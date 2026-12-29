@@ -6,7 +6,7 @@
     {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "snapchat-ads", "schemaFingerprint": "555b3a0d5d9abf48eec7bf00a641327bdd0fd8e033d420eb2623bc25ec9ddcad", "admitted": true, "effects": ["read"]},
     {"capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "snapchat-ads", "schemaFingerprint": "f457fe6b598df8a8338e338d0fb2209a819bf621e1e1017f3a352fecc154da70", "admitted": true, "effects": ["write"]},
     {"capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "snapchat-ads", "schemaFingerprint": "93ef797ddc2595c61f4f7118be6158ae0000fa3f6259b5faa9a190a1c12629a0", "admitted": true, "effects": ["conversion"]}
-  , {"capabilityId":"report.metrics.v1","version":1,"pluginId":"snapchat-ads","schemaFingerprint":"ca8e9c79db4a4c228cadd20cab73945a55e9cfae26e6547e79f3ca37cea0cd84","admitted":true,"effects":["read"]}, {"capabilityId":"campaign.status.v1","version":1,"pluginId":"snapchat-ads","schemaFingerprint":"ca8e9c79db4a4c228cadd20cab73945a55e9cfae26e6547e79f3ca37cea0cd84","admitted":true,"effects":["read"]}],
+  , {"capabilityId":"report.metrics.v1","version":1,"pluginId":"snapchat-ads","schemaFingerprint":"d834263b9597c04b8ef311511f2cd712e7be4309357949c33c93fcbc6a4c153b","admitted":true,"effects":["read"]}, {"capabilityId":"campaign.status.v1","version":1,"pluginId":"snapchat-ads","schemaFingerprint":"d834263b9597c04b8ef311511f2cd712e7be4309357949c33c93fcbc6a4c153b","admitted":true,"effects":["read"]}],
   "tools": [
     {"name": "list_organizations", "effects": ["read"], "capabilityId": "campaign.read.v1"},
     {"name": "list_accounts", "effects": ["read"], "capabilityId": "campaign.read.v1"},

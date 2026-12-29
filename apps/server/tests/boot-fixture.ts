@@ -5,7 +5,7 @@ import * as fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { bootServer, type BootedServer, type ServerBootIo } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { removeStateRoot } from './state-root.js';
@@ -21,7 +21,10 @@ export async function createFixture(_required: Record<string, never>) {
     await fs.writeFile(join(studioRoot, 'assets', 'app.js'), 'console.log("fixture")');
     let now = 1000;
     const clock: ClockPort = { now: () => now };
+    /** Connections to the app database, in boot order. */
     const handles: Database.Database[] = [];
+    /** Every other database a boot opens (timing records, schedules). */
+    const sidecars: Database.Database[] = [];
     const servers: BootedServer[] = [];
     const ready: string[] = [];
     const events: ObserverEvent[] = [];
@@ -29,8 +32,9 @@ export async function createFixture(_required: Record<string, never>) {
     const ids = { next: () => randomUUID() };
     const nativeIo = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)), studioRoot,
         ready: value => { ready.push('OM_READY ' + JSON.stringify(value)); } });
-    const io: ServerBootIo = { ...nativeIo, openSqlite(input) { const native = nativeIo.openSqlite(input); handles.push(native); return native; } };
-    return { directory, stateRoot, studioRoot, handles, ready, events, ids, clock, observer, io,
+    const io: ServerBootIo = { ...nativeIo, openSqlite(input) { const native = nativeIo.openSqlite(input);
+        (basename(input.path) === 'om.sqlite' ? handles : sidecars).push(native); return native; } };
+    return { directory, stateRoot, studioRoot, handles, sidecars, ready, events, ids, clock, observer, io,
         advance({ milliseconds }: { milliseconds: number }) { now += milliseconds; },
         async start(input: { env?: Record<string, string | undefined>; io?: Partial<ServerBootIo>; tracker?: Tracker }) {
             const result = await bootServer({ env: { OM_STATE_ROOT: stateRoot, ...input.env }, io: { ...io, ...input.io }, clock, ids, observer }, { tracker: input.tracker });
@@ -39,7 +43,7 @@ export async function createFixture(_required: Record<string, never>) {
         },
         async close() {
             for (const server of servers) await server.stop({});
-            for (const handle of handles) if (handle.open) handle.close();
+            for (const handle of [...handles, ...sidecars]) if (handle.open) handle.close();
             await removeStateRoot({ path: directory });
         },
     };

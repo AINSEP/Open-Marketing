@@ -1,6 +1,7 @@
 import { canonicalizeArguments, confirmationCardSchema, parseBoundary, toolCallSchema, toolOperationSchema, toolResultSchema } from '@open-marketing/contracts';
 import type { ConfirmationCard, Outcome, ToolCall, ToolOperation, ToolResult } from '@open-marketing/contracts';
 import type { z } from 'zod';
+import { readOnlyTools } from './read-tools.js';
 import type { StudioToolOperationInput, StudioToolOperations, StudioTrace } from './types.js';
 
 type Dependencies = Pick<StudioToolOperationInput<unknown>, 'api' | 'runtime'>;
@@ -45,8 +46,10 @@ export function createStudioToolOperations(): StudioToolOperations {
       .catch(() => unconfirmed({ operationId: attempt.call.operationId }));
     cards.delete(attempt);
     attempt.busy = false;
-    attempt.report = !result.settled && !input.signal?.aborted;
-    if (result.settled) attempts.delete(key);
+    // A read leaves nothing to reconcile, so the next run sends it again.
+    const open = !result.settled && !readOnlyTools.has(input.name);
+    attempt.report = open && !input.signal?.aborted;
+    if (!open) attempts.delete(key);
     publish();
     return parseSettlement({ call: call.value, attempt, result, schema: input.schema });
   }
@@ -78,11 +81,11 @@ async function execute(input: Poll & { signal?: AbortSignal; reconcile: boolean 
   try {
     let reply: Outcome<ToolResult> | undefined;
     if (!input.reconcile) {
-      reply = await api.tool?.({ call: attempt.call, signal, trace }).catch(() => undefined);
+      reply = await api.tool?.({ call: attempt.call, signal, trace }).catch(() => { /* A lost reply can follow acceptance. Reconcile by operation ID before any other action. */ return undefined; });
       const settled = reply && posted({ reply, attempt });
       if (settled && !signal.aborted) return settled;
     }
-    const receipt = await poll(input).catch(() => undefined);
+    const receipt = await poll(input).catch(() => { /* A failed poll preserves the unconfirmed receipt and the attempt identity. */ return undefined; });
     return receipt ?? unconfirmed({ operationId: attempt.call.operationId, reply });
   } finally {
     input.signal?.removeEventListener('abort', abort);
@@ -91,7 +94,8 @@ async function execute(input: Poll & { signal?: AbortSignal; reconcile: boolean 
 }
 
 function posted({ reply, attempt }: { reply: Outcome<ToolResult>; attempt: Attempt }): Settlement | undefined {
-  if (!reply.ok) return refusals.has(reply.error.code) ? { settled: true, result: reply } : undefined;
+  // A read the server could not answer has no receipt to wait for; its own error is the answer.
+  if (!reply.ok) return refusals.has(reply.error.code) || readOnlyTools.has(attempt.call.name) ? { settled: true, result: reply } : undefined;
   const result = toolResultSchema.safeParse(reply.value);
   if (!result.success) return;
   if (result.data.status === 'completed') return { settled: true, result: { ok: true, value: result.data.output } };
@@ -119,7 +123,7 @@ async function poll(input: Poll): Promise<Settlement | undefined> {
 }
 
 async function scopedReceipt({ api, operationId, signal, trace }: Pick<Dependencies, 'api'> & { operationId: string; signal: AbortSignal; trace: StudioTrace }): Promise<ToolOperation | undefined> {
-  const read = await api.operation?.({ operationId, signal, trace }).catch(() => undefined);
+  const read = await api.operation?.({ operationId, signal, trace }).catch(() => { /* Missing readback leaves the operation unsettled. */ return undefined; });
   const receipt = toolOperationSchema.safeParse(read?.ok ? read.value : undefined);
   if (!signal.aborted && receipt.success && receipt.data.operationId === operationId) return receipt.data;
 }
@@ -145,7 +149,7 @@ function terminal({ receipt, settleUnknown }: { receipt: ToolOperation; settleUn
 
 async function readCard({ api, attempt, runtime, trace, cardId }: Poll & { cardId?: string }): Promise<ConfirmationCard | null> {
   if (!cardId) return null;
-  const found = await api.approvalCard?.({ cardId, signal: attempt.controller.signal, trace }).catch(() => undefined);
+  const found = await api.approvalCard?.({ cardId, signal: attempt.controller.signal, trace }).catch(() => { /* A card read failure must never invent a substitute card. */ return undefined; });
   const parsed = confirmationCardSchema.safeParse(found?.ok ? found.value : undefined);
   if (!parsed.success) return null;
   const card = parsed.data;

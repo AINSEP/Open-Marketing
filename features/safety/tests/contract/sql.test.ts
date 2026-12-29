@@ -19,6 +19,40 @@ it('balance reads do not insert state, change versions, or append financial jour
   expect(await harness.repo.getGenerationAllowanceView({ context })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
  } finally { harness.close(); }
 });
+it("reads generation settings, assessments, and reservations without persisting state", async () => {
+ const harness = createHarness({ backend: "sql" });
+ try {
+  const rows = harness.sqlite!.db.prepare("SELECT version, payload FROM safety_state");
+  const input = { context, ...generationRequest().generation };
+  unwrap({ outcome: await harness.repo.getGenerationAllowance({ context }) });
+  unwrap({ outcome: await harness.repo.assessGeneration(input) });
+  expect(rows.all()).toEqual([]);
+
+  const reservation = unwrap({ outcome: await harness.repo.reserveGeneration({ ...input, expectedKind: "normal_write", expectedRevision: 0 }) });
+  const before = rows.all();
+  harness.time.setNow({ now: harness.time.clock.now({}) + 3 * 86400000 });
+  unwrap({ outcome: await harness.repo.getGenerationAllowance({ context }) });
+  unwrap({ outcome: await harness.repo.assessGeneration(input) });
+  expect(unwrap({ outcome: await harness.repo.getGenerationReservation({ context, reservationId: reservation.reservationId }) })).toEqual(reservation);
+  expect(rows.all()).toEqual(before);
+ } finally { harness.close(); }
+});
+it("reads an existing halt without changing its state version or journal", async () => {
+ const harness = createHarness({ backend: "sql" });
+ try {
+  const rows = harness.sqlite!.db.prepare("SELECT version, payload FROM safety_state");
+  const journal = harness.sqlite!.db.prepare("SELECT kind, payload FROM safety_journal");
+  const accountId = "account";
+  expect(await harness.repo.getHalt({ context, accountId })).toMatchObject({ ok: false });
+  expect(rows.all()).toEqual([]);
+  const halt = unwrap({ outcome: await harness.repo.halt({ context, adAccountId: accountId }) });
+  const before = rows.all();
+  const events = journal.all();
+  expect(unwrap({ outcome: await harness.repo.getHalt({ context, accountId }) })).toEqual(halt);
+  expect(rows.all()).toEqual(before);
+  expect(journal.all()).toEqual(events);
+ } finally { harness.close(); }
+});
 it("rolls back state and financial journal together on SQLite append failure", async () => {
  const harness = createHarness({ backend: "sql" });
  harness.sqlite!.setJournalFailure({ fail: true });
@@ -41,7 +75,7 @@ it("reopening the SQL adapter preserves defaults, setting history and halt", asy
 });
 it("corrupt durable financial state fails closed rather than resetting allowance", async () => {
  const harness = createHarness({ backend: "sql" });
- unwrap({ outcome: await harness.repo.getGenerationAllowance({ context }) });
+ unwrap({ outcome: await harness.repo.halt({ context, adAccountId: "account" }) });
  harness.sqlite!.db.prepare("UPDATE safety_state SET payload = ?").run('{"settings":{}}');
  expect(await harness.repo.getGenerationAllowance({ context })).toMatchObject({ ok: false, error: { code: "unavailable" } });
  harness.close();
@@ -121,6 +155,21 @@ it("SQL confirmation expiry and corrupt storage fail closed after reopening", as
  expect(await reopened.confirm({ context, approver, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: "allow" } })).toMatchObject({ ok: false, error: { code: "expired" } });
  sqlite.db.prepare("UPDATE safety_confirmations SET payload=?").run("{broken");
  expect(await reopened.get({ context, cardId: card.cardId })).toMatchObject({ ok: false, error: { code: "unavailable", retryable: false } });
+});
+
+it("SQL revoke keeps an expired unanswered card readable and drops a waiting one", async () => {
+ const sqlite = sqliteFixture(); confirmationFixtures.push(sqlite);
+ const time = timing();
+ const port = createSqlConfirmationExchange({ ...time, db: sqlite.port, ttlMs: 10 });
+ const waiting = unwrap({ outcome: await port.present({ context, request: spendRequest({ operationId: "waiting" }) }) });
+ const expired = unwrap({ outcome: await port.present({ context, request: spendRequest({ operationId: "expired" }) }) });
+ unwrap({ outcome: await port.revoke({ context, cardId: waiting.cardId, retainDecision: true }) });
+ expect(await port.get({ context, cardId: waiting.cardId })).toEqual({ ok: true, value: null });
+ time.setNow({ now: expired.expiresAt });
+ unwrap({ outcome: await port.revoke({ context, cardId: expired.cardId, retainDecision: true }) });
+ expect(await port.get({ context, cardId: expired.cardId, includeDecision: true })).toEqual({ ok: true, value: expired });
+ expect(await port.confirm({ context, approver, response: { cardId: expired.cardId, operationId: expired.operationId,
+  argumentsDigest: expired.argumentsDigest, choice: "allow" } })).toMatchObject({ ok: false, error: { code: "expired" } });
 });
 
 it("persists identity and answer time across reopen and rejects old or malformed identity", async () => {

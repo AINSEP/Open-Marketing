@@ -1,28 +1,18 @@
+import { segmentKey, saveInput, current, save, list, remove, missing, type Segment, type SegmentRules } from './audience-segments-store.js';
+export { segmentRulesSchema, type Segment, type SegmentRules } from './audience-segments-store.js';
 /** Audience segments: named, saved lead filters the owner or the assistant creates
  * (for example "Won in the last 30 days" or tags "LA" + "25-34"). Members are evaluated on read from
  * the leads feature; a segment stores rules, never people. Sending a segment to an ad platform goes
  * through contacts (consent-checked destination hashes) and a caller-owned upload port. */
 import { z } from 'zod';
-import { idSchema, type CallContext, type CallOptions, type ClockPort, type Outcome, type SqlSession, type UnitOfWork } from '@open-marketing/contracts';
-import { leadStageSchema, leadTagSchema, type Lead, type LeadsService } from '@open-marketing/leads';
+import { idSchema, type CallContext, type CallOptions, type ClockPort, type Outcome, type UnitOfWork, type CampaignExclusionMembers, type SavedAudienceExclusion } from '@open-marketing/contracts';
+import { type Lead, type LeadsService } from '@open-marketing/leads';
 import type { ContactService } from '@open-marketing/contacts';
 import type { createSubjectLane } from './subject-lane.js';
 import { localFailure } from './local-auth.js';
 
-export const segmentRulesSchema = z.strictObject({
-    stage: leadStageSchema.optional().describe('Only leads at this stage.'), tags: z.array(leadTagSchema).min(1).max(5).optional().describe('Tags a lead must all have to match.'),
-    source: z.string().trim().min(1).max(200).optional().describe('Exact manual source to filter on.'), query: z.string().trim().min(1).max(100).optional().describe('Text to match against lead name or source.'),
-    createdWithinDays: z.number().int().min(1).max(365).optional().describe('Only include leads created within this rolling number of days.'),
-}).refine(rules => Object.keys(rules).length > 0, 'A segment needs at least one rule');
-const segmentKey = z.strictObject({ segmentId: idSchema.describe('ID of a segment returned by the segments list.'), revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER - 1).describe('Current revision of the selected segment.') });
-const saveInput = z.strictObject({ name: z.string().trim().min(1).max(120).regex(/^[^\r\n]+$/).describe('Name shown in the segments list.'), rules: segmentRulesSchema.describe('Lead filters to evaluate as this segment.'), edit: segmentKey.optional().describe('Existing segment and revision to change. Omit to create.') });
 const membersInput = z.strictObject({ segmentId: idSchema.describe('Saved segment to evaluate.'), limit: z.number().int().min(1).max(500).optional().describe('Maximum matching lead records, defaulting to 100.') });
 const sendInput = z.strictObject({ segmentId: idSchema.describe('Saved segment whose eligible contacts will be sent.'), pluginId: idSchema.describe('Installed ad platform plugin ID.'), connectionId: idSchema.describe('Saved connection for the destination.'), accountId: idSchema.describe('Ad account owning the destination audience.'), audienceId: idSchema.describe('Existing custom audience ID in that ad account.') });
-const stored = z.strictObject({ name: saveInput.shape.name, rules: segmentRulesSchema });
-const row = z.strictObject({ segmentId: idSchema, revision: segmentKey.shape.revision, payload: z.string().max(8000) });
-
-export type SegmentRules = z.infer<typeof segmentRulesSchema>;
-export type Segment = z.infer<typeof stored> & { segmentId: string; revision: number };
 export type SegmentMember = { leadId: string; subjectId: string; name: string | null; stage: Lead['stage']; tags: string[] };
 /** One hashed member upload to one ad-platform audience. Implemented by the ad agent-plugin host. */
 export interface AudienceUploadPort {
@@ -31,52 +21,6 @@ export interface AudienceUploadPort {
 }
 export type AudienceDeps = { unit: UnitOfWork; clock: ClockPort; leads: Pick<LeadsService, 'list'>; contacts?: Pick<ContactService, 'identifiersFor'>; upload?: AudienceUploadPort; subjectLane?: ReturnType<typeof createSubjectLane> };
 type Scope = { context: CallContext };
-type Query = Scope & { session: SqlSession };
-
-const columns = 'segment_id AS segmentId, revision, payload';
-const scopeValues = ({ context }: Scope) => [context.scope.ownerId, context.scope.workspaceId];
-const stale = () => localFailure<never>({ code: 'conflict', message: 'This segment changed. List segments again and use its current revision.' });
-const missing = () => localFailure<never>({ code: 'unavailable', message: 'No audience segment with that ID in this workspace.' });
-
-function readRow({ value }: { value: unknown }): Segment {
-    const { payload, ...identity } = row.parse(value);
-    return { ...identity, ...stored.parse(JSON.parse(payload)) };
-}
-
-async function current(input: Query & { segmentId: string }) {
-    const result = await input.session.query({ text: 'SELECT ' + columns + ' FROM server_audience_segment WHERE owner_id=$1 AND workspace_id=$2 AND segment_id=$3',
-        values: [...scopeValues(input), input.segmentId] });
-    return result.rows[0] ? readRow({ value: result.rows[0] }) : null;
-}
-
-async function save(input: Query & { value: z.infer<typeof saveInput>; operationId?: string }): Promise<Outcome<Segment>> {
-    const { edit, ...data } = input.value;
-    if (edit) {
-        const result = await input.session.query({ text: 'UPDATE server_audience_segment SET revision=$4, payload=$5 WHERE owner_id=$1 AND workspace_id=$2 AND segment_id=$3 AND revision=$6 RETURNING revision',
-            values: [...scopeValues(input), edit.segmentId, edit.revision + 1, JSON.stringify(data), edit.revision] });
-        return result.rows.length ? { ok: true as const, value: { ...data, segmentId: edit.segmentId, revision: edit.revision + 1 } } : stale();
-    }
-    if (!input.operationId) return localFailure({ code: 'invalid_input', message: 'A stable segment operation ID is required.' });
-    const result = await input.session.query({ text: 'INSERT INTO server_audience_segment(owner_id,workspace_id,segment_id,revision,payload) VALUES ($1,$2,$3,1,$4) ON CONFLICT DO NOTHING RETURNING revision',
-        values: [...scopeValues(input), input.operationId, JSON.stringify(data)] });
-    return result.rows.length ? { ok: true as const, value: { ...data, segmentId: input.operationId, revision: 1 } } : stale();
-}
-
-async function list(input: Query & { cursor?: string; limit?: number }) {
-    const limit = input.limit ?? 50;
-    const result = await input.session.query({ text: 'SELECT ' + columns + ' FROM server_audience_segment WHERE owner_id=$1 AND workspace_id=$2 AND segment_id>$3 ORDER BY segment_id LIMIT $4',
-        values: [...scopeValues(input), input.cursor ?? '', limit + 1] });
-    const items = result.rows.slice(0, limit).map(value => readRow({ value }));
-    return { ok: true as const, value: { items, cursor: result.rows.length > limit ? items.at(-1)!.segmentId : null } };
-}
-
-async function remove(input: Query & { value: z.infer<typeof segmentKey> }) {
-    const result = await input.session.query({ text: 'DELETE FROM server_audience_segment WHERE owner_id=$1 AND workspace_id=$2 AND segment_id=$3 AND revision=$4 RETURNING segment_id',
-        values: [...scopeValues(input), input.value.segmentId, input.value.revision] });
-    return result.rows.length ? { ok: true as const, value: { segmentId: input.value.segmentId, deleted: true } } : stale();
-}
-
-/** The leads list query for a segment; extra tags beyond the first are matched after the read. */
 export function segmentQuery(required: { rules: SegmentRules; now: number }) {
     const { rules, now } = required;
     return {
@@ -116,11 +60,58 @@ async function members(input: Scope & { deps: AudienceDeps; value: z.infer<typeo
     return result.ok ? { ok: true as const, value: { segment, ...result.value } } : result;
 }
 
+function sharingIdentifiers(input: Scope & { deps: AudienceDeps; subjectId: string; pluginId: string }, options?: CallOptions) {
+    return input.deps.contacts!.identifiersFor({ context: input.context, subjectId: input.subjectId, destination: input.pluginId, purpose: 'custom_audience' }, options);
+}
+
+/** Reopen the reviewed rules, then check permission under the contact lane at each upload. */
+async function sendCampaignExclusion(input: Scope & { deps: AudienceDeps; selection: SavedAudienceExclusion; pluginId: string;
+    add: Parameters<CampaignExclusionMembers['send']>[0]['add'] }, options?: CallOptions): Promise<Outcome<void>> {
+    const { deps, selection } = input;
+    if (!deps.contacts || !deps.subjectLane) return localFailure({ message: 'Campaign audience sharing unavailable' });
+    const reviewed = { segment: await load({ ...input, segmentId: selection.segmentId }), selection };
+    if (!matchesAudienceSelection(reviewed)) return changedExclusion();
+    const evaluated = await evaluate({ ...input, segment: reviewed.segment, limit: 500, signal: options?.signal });
+    if (!evaluated.ok) return evaluated;
+    if (evaluated.value.truncated) return localFailure({ code: 'limit_exceeded', message: 'Use a saved exclusion list with at most 500 matching leads' });
+    return shareCampaignMembers({ ...input, lane: deps.subjectLane, items: evaluated.value.items }, options);
+}
+
+async function shareCampaignMembers(input: Parameters<typeof sendCampaignExclusion>[0] & { lane: NonNullable<AudienceDeps['subjectLane']>; items: SegmentMember[] },
+    options?: CallOptions): Promise<Outcome<void>> {
+    const uploaded = new Set<string>();
+    for (const subjectId of new Set(input.items.map(item => item.subjectId))) {
+        const result = await input.lane.run({ context: input.context, subjectIds: [subjectId],
+            work: () => shareCampaignMember({ ...input, subjectId, uploaded }, options) }, options);
+        if (!result.ok) return result;
+    }
+    return uploaded.size > 0 ? { ok: true, value: undefined } : localFailure({ code: 'invalid_input', message: 'The exclusion list has no consented email contacts for this destination' });
+}
+
+async function shareCampaignMember(input: Parameters<typeof sendCampaignExclusion>[0] & { subjectId: string; uploaded: Set<string> },
+    options?: CallOptions): Promise<Outcome<void>> {
+    const identifiers = await sharingIdentifiers(input, options);
+    if (!identifiers.ok) return identifiers.error.code === 'forbidden' ? { ok: true, value: undefined } : identifiers;
+    const emailSha256 = identifiers.value.identifiers.email;
+    if (!emailSha256 || input.uploaded.has(emailSha256)) return { ok: true, value: undefined };
+    const result = await input.add({ emailSha256 }, options);
+    if (result.ok) input.uploaded.add(emailSha256);
+    return result;
+}
+
+export function matchesAudienceSelection(input: { segment: Segment | null; selection: SavedAudienceExclusion }): input is { segment: Segment; selection: SavedAudienceExclusion } {
+    const { segment, selection } = input;
+    return segment !== null && segment.segmentId === selection.segmentId && segment.revision === selection.revision && segment.name === selection.name;
+}
+export function changedExclusion() {
+    return localFailure<never>({ code: 'conflict', message: 'The saved exclusion audience changed or is unavailable. Choose it again before requesting approval.' });
+}
+
 type SendOutcome = 'accepted' | 'unknown' | 'not_permitted' | 'no_email' | 'failed';
 /** One subject: consent-checked destination hash from contacts, then one upload. Never throws. */
 async function sendOne(input: Scope & { deps: AudienceDeps; value: z.infer<typeof sendInput>; subjectId: string; operationId?: string; signal?: AbortSignal }): Promise<SendOutcome> {
     const { deps, value } = input;
-    const hashed = await deps.contacts!.identifiersFor({ context: input.context, subjectId: input.subjectId, destination: value.pluginId, purpose: 'custom_audience' }, { signal: input.signal });
+    const hashed = await sharingIdentifiers({ ...input, pluginId: value.pluginId }, { signal: input.signal });
     if (!hashed.ok) return hashed.error.code === 'forbidden' ? 'not_permitted' : 'failed';
     const emailSha256 = hashed.value.identifiers.email;
     if (!emailSha256) return 'no_email';
@@ -160,6 +151,7 @@ export function bindAudience(deps: AudienceDeps) {
         get: async (input: Scope & { segmentId: string }) => (await load({ ...input, deps })) ?? null,
         members: (input: Scope & { value: z.infer<typeof membersInput> }, optional?: CallOptions) => members({ ...input, deps, signal: optional?.signal }),
         send: (input: Scope & { value: z.infer<typeof sendInput>; operationId?: string }, optional?: CallOptions) => send({ ...input, deps, signal: optional?.signal }),
+        sendCampaignExclusion: (input: Scope & Omit<Parameters<typeof sendCampaignExclusion>[0], 'context' | 'deps'>, optional?: CallOptions) => sendCampaignExclusion({ ...input, deps }, optional),
         remove: (input: Scope & { value: z.infer<typeof segmentKey> }) => deps.unit.transaction({ work: ({ session }) => remove({ ...input, session }) }),
     };
 }

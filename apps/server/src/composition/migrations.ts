@@ -47,8 +47,17 @@ export const migrationManifest = [
     { version: 39, feature: 'server', local: 13, path: 'apps/server/migrations/0013_reports_audience.sql' },
     { version: 40, feature: 'server', local: 14, path: 'apps/server/migrations/0014_assistant_event_log.sql' },
     { version: 41, feature: 'server', local: 15, path: 'apps/server/migrations/0015_hosted_connectors.sql' },
-    // 42 (post drafts, server 16) and 43 (leads) must ship before 44: the ledger refuses a version applied out of order.
-    { version: 44, feature: 'server', local: 17, path: 'apps/server/migrations/0017_office_notes.sql' },
+    { version: 42, feature: 'server', local: 16, path: 'apps/server/migrations/0016_post_drafts.sql' },
+    { version: 43, feature: 'leads', local: 4, path: 'features/leads/migrations/0004_enquiry_profile.sql' },
+    { version: 44, feature: 'workspaces', local: 2, path: 'features/workspaces/migrations/0002_binding_login_account.sql' },
+    { version: 45, feature: 'server', local: 17, path: 'apps/server/migrations/0017_alert_redaction.sql' },
+    { version: 46, feature: 'server', local: 18, path: 'apps/server/migrations/0018_text_erasure.sql' },
+    { version: 47, feature: 'server', local: 19, path: 'apps/server/migrations/0019_saved_copy.sql' },
+    { version: 48, feature: 'server', local: 20, path: 'apps/server/migrations/0020_chat_history.sql' },
+    { version: 49, feature: 'server', local: 21, path: 'apps/server/migrations/0021_tool_operation_receipts.sql' },
+    { version: 50, feature: 'server', local: 22, path: 'apps/server/migrations/0022_run_receipts.sql' },
+    { version: 51, feature: 'server', local: 23, path: 'apps/server/migrations/0023_record_retention.sql' },
+    { version: 52, feature: 'server', local: 24, path: 'apps/server/migrations/0024_office_notes.sql' },
 ] as const;
 
 /** Load trusted scripts through injected filesystem access; validate the full batch before execution.

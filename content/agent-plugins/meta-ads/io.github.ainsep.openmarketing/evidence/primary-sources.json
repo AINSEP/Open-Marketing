@@ -1,4 +1,19 @@
 {
+  "pagePhotoPublication": {
+    "sources": [
+      "https://github.com/facebook/facebook-android-sdk/blob/main/facebook-core/src/main/java/com/facebook/GraphRequest.kt#L487-L522",
+      "https://github.com/facebook/facebook-php-business-sdk/blob/main/examples/PagePhotosPost.php"
+    ],
+    "fields": "The Page photos edge accepts a multipart photo and caption. Use a Page access token. Picture publishing requires pages_manage_posts and Page content creation access in the owner's login configuration."
+  },
+  "nativeLeadForm": {
+    "sources": [
+      "https://raw.githubusercontent.com/facebook/facebook-nodejs-business-sdk/83321d06ba8c38f7f2a16df5dbaa38cca846c551/src/objects/ad-set.js",
+      "https://raw.githubusercontent.com/facebook/facebook-nodejs-business-sdk/83321d06ba8c38f7f2a16df5dbaa38cca846c551/src/objects/ad-creative-link-data-call-to-action-value.js",
+      "https://raw.githubusercontent.com/facebook/facebook-nodejs-business-sdk/83321d06ba8c38f7f2a16df5dbaa38cca846c551/src/objects/leadgen-form.js"
+    ],
+    "fields": "The SDK declares ON_AD, LEAD_GENERATION, promoted_object, lead_gen_form_id and the form's page_id, name and status. The fixture checks a paused create and rejects a changed form or creative binding."
+  },
   "checkedOn": "2026-10-12",
   "sources": [
     {

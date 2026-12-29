@@ -2,7 +2,7 @@ import { createSqliteFixture } from "@open-marketing/om-db/testing";
 import { readFileSync } from "node:fs";
 import type { Outcome, CallContext, ClockPort, IdPort, ConfirmationCard, GenerationCostQuote } from "@open-marketing/contracts";
 import { createMemorySafetyRepo, createSqlSafetyRepo, createMemoryConfirmationExchange, createMemoryAccountDispatchLock, createMemoryPlatformLimitEvidence, createMemorySpendPolicy, createMemoryVerifiedEffectResolver, createMemorySafetyAudit, createSafetyService, digestArguments } from "../index.js";
-import type { AdSpendCapSettings, ApprovalAnswer, SafetyRepoPort, EffectRequest, FrozenDispatchRequest, FrozenGenerationRequest, VerifiedStopFixture, SafetyService, PlatformLimitEvidence, PlatformLimitEvidencePort } from "../index.js";
+import type { AdSpendCapSettings, ApprovalAnswer, ConfirmationExchangePort, SafetyRepoPort, EffectRequest, FrozenDispatchRequest, FrozenGenerationRequest, VerifiedStopFixture, SafetyService, PlatformLimitEvidence, PlatformLimitEvidencePort } from "../index.js";
 export const context: CallContext = { scope: { ownerId: "owner", workspaceId: "workspace" }, principal: { kind: "owner", ownerId: "owner" }, correlationId: "correlation", traceId: "trace", runId: "run" };
 export const approver = { kind: "local_token" as const, ownerId: context.scope.ownerId, deviceId: "fixture-device", tokenId: "fixture-token-reference" };
 export const otherContext: CallContext = { ...context, scope: { ownerId: "other", workspaceId: "workspace" }, principal: { kind: "owner", ownerId: "other" } };
@@ -80,7 +80,7 @@ export function createHarness(required: { backend: "memory" | "sql"; now?: numbe
  return { time, repo, confirmations, locks, audit, service, sqlite, close() { sqlite?.close(); } };
 }
 /** Owner approval is exercised through the real exchange, not forged by the test. */
-export async function approve(required: { harness: Harness; service: SafetyService; request: EffectRequest; choice?: "allow" | "allow_chat" | "always_allow" }): Promise<FrozenDispatchRequest> {
+export async function approve(required: { harness: { confirmations: Pick<ConfirmationExchangePort, 'confirm'> }; service: SafetyService; request: EffectRequest; choice?: "allow" | "allow_chat" | "always_allow" }): Promise<FrozenDispatchRequest> {
  const card = unwrap({ outcome: await required.service.prepareApproval({ context, request: required.request }) });
  unwrap({ outcome: await required.harness.confirmations.confirm({ context, approver, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: required.choice ?? "allow" } }) });
  return { ...required.request, approvalId: card.cardId, policyRevision: 0 };

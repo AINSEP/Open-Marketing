@@ -33,7 +33,7 @@ it('shows a memory chip and opens a breakdown by App, Server and Agent with warn
   const restore = stubStudioDialogs();
   const { host, calls, props } = hostWith(snapshot);
   try {
-    render(createElement(MemoryMonitor, { api: props.api }));
+    render(createElement(MemoryMonitor, { api: props.api, active: true }));
     const chip = await screen.findByRole('menuitem', { name: /Memory: ~0.7 GB/ });
     expect(chip.textContent).toContain('~0.7 GB');
     await userEvent.setup().click(chip);
@@ -56,6 +56,18 @@ it('omits memory diagnostics from the settings menu when sampling is unavailable
     await userEvent.setup().click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByRole('menuitem', { name: 'Go to settings' })).toBeTruthy();
     expect(screen.queryByRole('menuitem', { name: /Memory/ })).toBeNull();
+  } finally { host.dispose(); }
+});
+
+it('reads memory only once the settings menu is open', async () => {
+  const { host, calls, props } = hostWith(snapshot);
+  try {
+    render(createElement(Shell, props));
+    const settings = await screen.findByRole('button', { name: 'Settings' });
+    expect(calls).toEqual([]);
+    await userEvent.setup().click(settings);
+    expect(await screen.findByRole('menuitem', { name: /Memory: ~0.7 GB/ })).toBeTruthy();
+    expect(calls).toEqual([false]);
   } finally { host.dispose(); }
 });
 

@@ -1,6 +1,6 @@
 # Meta Ads plugin
 
-Server-side Meta campaign codecs, strict hierarchy/cap readback, stop-only mapping, exact spend-report normalization and a typed CAPI backend. The plugin stays **disabled by default**; paused deployment, account/token/Instagram discovery, setup checks, campaign status and metrics are admitted. Activation, pause, budget mutations, organic publishing and conversions remain unadmitted. [Open evidence facts](io.github.ainsep.openmarketing/evidence/README.md) are the first adoption gate; actual hosted tools and schemas remain unavailable.
+Server-side Meta campaign codecs, strict hierarchy/cap readback, stop-only mapping, exact spend-report normalization and a typed CAPI backend. OM offers paused deployment, account/token/Instagram discovery, setup checks, campaign status, metrics and Instagram publishing; campaigns are activated and paused through OM's reviewed campaign tools, and spending or posting goes through an approval card. [Open evidence facts](io.github.ainsep.openmarketing/evidence/README.md) records what is still unverified against the vendor, including its hosted tools and schemas.
 
 No vendor tool, credential or MCP configuration is exported to the agent. `mcp.json` has no servers. Portable format follows [Agent Plugins 1.1.0](https://github.com/agentplugins/agent-plugins-spec/blob/main/spec/1.1.0.md); OM declarations and implementation live in `io.github.ainsep.openmarketing`. Portable capability fingerprints identify proposed local codec bytes; the trusted host replaces them with captured schemas/installed digest at admission.
 
@@ -38,7 +38,7 @@ Deferred: authenticated tools/list capture and primary hosted behavior, full cam
 
 ## Organic Instagram (I1)
 
-The public entry exports `invokeMetaInstagram`, `tools`, closed command/post schemas and types. The four definitions are `instagram_accounts`, `instagram_publish_post`, `instagram_post_status` and `instagram_media_insights`. The assistant can use them after the Coordinator binds them into the server composition and ONE tool catalog; `mcp.json` remains empty. The plugin remains `admitted:false`, with no new per-endpoint evidence gate.
+The public entry exports `invokeMetaInstagram`, `tools`, closed command/post schemas and types. The four definitions are `instagram_accounts`, `instagram_publish_post`, `instagram_post_status` and `instagram_media_insights`. The host exposes these tools through its tool catalog when the package is enabled and a connection is available. Publishing requires an approval card. The package declares no MCP servers.
 
 The publish tool takes one post: `image {igUserId, caption, imageUrl}`, `carousel {igUserId, caption, items:[{imageUrl}|{videoUrl}]}`, `reel {igUserId, caption, videoUrl}`, or `resume {igUserId, caption, containerId}`, with `kind` naming the variant. The host wraps publish arguments in `command: {kind:"instagram_publish_post", post}`; other tool arguments go directly beside the command's tool-name `kind`. Context, connection and a stable operation ID are supplied by the server. Example:
 
@@ -94,6 +94,7 @@ Plugin-owned target options:
 - `instagramUserId`: optional; must equal the Page's linked professional Instagram ID, which is the default.
 - `callToAction`: legacy override (`LEARN_MORE`, `SIGN_UP`, `SHOP_NOW`, `CONTACT_US`, `BOOK_NOW`, `DOWNLOAD`, `SUBSCRIBE` or `GET_QUOTE`); defaults are respectively `LEARN_MORE` for traffic, `SIGN_UP` for leads and `SHOP_NOW` for sales.
 - Prefer the ad's own neutral copy: `headline`, `primaryText`, `description` and `callToAction` (`shop_now`, `learn_more`, …) on each ad. It wins over the `primaryText`/`headline`/`callToAction` options.
+- `excludedAudienceIds`: optional; 1 to 10 Meta custom audience IDs, comma-separated, whose members are not shown the ads (for example existing customers). The IDs come from the owner's Meta Ads Manager; the review lists them.
 - `pixelId`: required for website leads and sales; the selected ad account must own the pixel. Leads optimize for LEAD, sales for PURCHASE. Missing/foreign pixels fail setup; no fallback to traffic.
 
 Payment and Instagram-link blockers stop preparation before the approval card. Unknown setup evidence also stops preparation. Automatic placements remain in use. The image creative sends `instagram_user_id` beside `page_id` and an explicit CTA whose link matches the destination. Reviewed names are preserved; references and checkpoints identify objects.
@@ -119,7 +120,7 @@ Field references checked on 2026-11-30 (public documentation only; no account ca
    - start and end dates
    - an HTTPS link and a rights-cleared JPEG/PNG
    - CTA `LEARN_MORE`
-5. **Deploy paused.** Review the exact card and click Allow. In Ads Manager, check that the campaign, ad set and ad are PAUSED, carry the draft's name and show the Instagram identity.
+5. **Deploy paused.** Use the paused deployment tool. In Ads Manager, check that the campaign, ad set and ad are PAUSED, carry the draft's name and show the Instagram identity.
 6. **Activate in Ads Manager**, until M5 exists. A daily budget is an average, not a hard ceiling: Meta can spend more than $10 on a given day.
 7. **Next day:** "show yesterday's spend, impressions and clicks for this campaign". OM reads its database, filled by the 15-minute sync. Compare with Ads Manager in the account's timezone.
 8. **Stop:** pause in Ads Manager, then ask OM for the campaign status.

@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "browser-playwright", "version": "0.1.0", "license": "Apache-2.0",
+  "name": "browser-playwright", "version": "0.1.1", "license": "Apache-2.0",
   "description": "Read the guide to Chrome and the Open Marketing in-app browser.\nUse when: choosing how to open a page with the default browser or deciding whether the in-app tab applies.\nDon't use when: you already have a tab and want to see its contents — use om_browser_look instead.\nArguments: Use the inapp-browser skill name for the browser workflow.\nReturns: The source identity and browser guidance. Read instructions before selecting a browser action.\nSide effects: None; read-only.\nFails when: The Chrome and in-app browser guide is disabled or its revision is stale (conflict).",
   "extensions": {
     "io.github.ainsep.openmarketing": {

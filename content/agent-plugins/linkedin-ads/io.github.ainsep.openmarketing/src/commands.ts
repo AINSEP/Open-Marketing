@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { canonicalizeArguments, callContextSchema, dailyLimitRequirementSchema, moneyExposureSchema, idSchema, definePluginTools, parseBoundary } from "@open-marketing/contracts";
+import { accountDiscoveryTool, canonicalizeArguments, callContextSchema, dailyLimitRequirementSchema, moneyExposureSchema, idSchema, definePluginTools, parseBoundary } from "@open-marketing/contracts";
 import type { EffectCategory, HaltStopRequest, Outcome } from "@open-marketing/contracts";
 import type { LinkedInWireRequest } from "./wire.js";
 import { encodeLinkedInReport, reportCommandSchema } from "./reporting.js";
@@ -58,13 +58,13 @@ export interface LinkedInEncodedCommand { readonly request: LinkedInWireRequest;
  * Zod refinements stay in the adapter boundary; the fixed ABI derives JSON Schema below.
  * Draft child variants are internal to neutral deployment, not additional standalone tools.
  */
-export const { tools, parseTool } = definePluginTools({ tools: commandSchema.options.filter(schema => !["create_campaign_draft", "create_creative_draft"].includes(schema.shape.kind.value)).map(schema => ({
+export const { tools, parseTool } = definePluginTools({ tools: [...commandSchema.options.filter(schema => !["create_campaign_draft", "create_creative_draft"].includes(schema.shape.kind.value)).map(schema => ({
   name: schema.shape.kind.value,
   ...(schema.shape.kind.value === "list_accounts" ? { capabilityId: "campaign.read.v1" } : {}),
   description: "LinkedIn " + schema.shape.kind.value,
   effects: [commandEffect({ kind: schema.shape.kind.value })],
   inputSchema: schema,
-})) });
+})), accountDiscoveryTool({ platform: "LinkedIn Ads" })] });
 
 /** Map only documented fields/paths. No egress or arbitrary updater.
  * @param required - Unknown command, server-bound account and currency.
@@ -135,7 +135,7 @@ function mapCommand(required: { command: ParsedCommand; accountId: string }): Li
       const conversion = "urn:lla:llaPartnerConversion:" + command.conversionId;
       return { url: `https://api.linkedin.com/rest/campaignConversions/(campaign:${encodeURIComponent(campaign)},conversion:${encodeURIComponent(conversion)})`, method: "PUT", restliMethod: "UPDATE", body: JSON.stringify({ campaign, conversion }) };
     }
-    case "list_lead_forms": return { url: `https://api.linkedin.com/rest/leadForms?q=owner&owner=(sponsoredAccount:${encodeURIComponent(account)})&start=${command.start}&count=${command.count}`, method: "GET", restliMethod: "FINDER" };
+    case "list_lead_forms": return leadFormsRequest({ accountId, start: command.start, count: command.count });
     default: { const exhaustive: never = command; return exhaustive; }
   }
 }
@@ -186,4 +186,11 @@ export function stopArgumentsDigest(request: Pick<HaltStopRequest, "action" | "a
   // Same algorithm as features/safety/src/rules.ts digestArguments.
   const canonical = canonicalizeArguments({ arguments: { action: request.action, adAccountId: request.adAccountId, entityIds: request.entityIds } });
   return canonical.ok ? { ok: true, value: createHash("sha256").update(canonical.value).digest("hex") } : canonical;
+}
+
+/** One account-scoped REST.li form finder with an explicit offset. */
+export function leadFormsRequest({ accountId, start, count }: { accountId: string; start: number; count: number }): LinkedInWireRequest {
+  const account = "urn:li:sponsoredAccount:" + accountId;
+  return { url: `https://api.linkedin.com/rest/leadForms?q=owner&owner=(sponsoredAccount:${encodeURIComponent(account)})&start=${start}&count=${count}`,
+    method: "GET", restliMethod: "FINDER" };
 }

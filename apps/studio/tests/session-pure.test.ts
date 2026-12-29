@@ -12,7 +12,7 @@ import {
 import type { StudioPayload, StudioRun } from '../src/shared/api/index.js';
 import { parseStudioEvent } from '../src/shared/api/validation.js';
 import { localizeChatRunNotice } from '../src/features/chat-run/model/localized-transport.js';
-import { chatRunDictionaries } from '../src/features/chat-run/chat-run-i18n.js';
+import { studioDictionaries } from './support/words.js';
 import { sampleCards } from '../src/shared/api/sample-data.js';
 import { testRuntime } from './support/runtime.js';
 
@@ -284,6 +284,9 @@ const notices = {
   timeout: 'The CLI run reached its deadline and was stopped. Outcomes are unconfirmed.',
   cancelled: 'The CLI run was cancelled.',
   cli_failed: 'The selected CLI stopped before finishing. Check Activity before trying again. No other runtime was used.',
+  AGENT_AUTH_REQUIRED: 'The selected AI needs sign-in or a valid API key.',
+  RATE_LIMITED: 'The selected AI has reached its usage limit. Try again later or choose another AI.',
+  UPSTREAM_UNAVAILABLE: 'The selected AI service is overloaded or unavailable. Try again in a moment.',
 } satisfies Record<CliFailure['category'], string>;
 
 it.each(cliFailureSchema.shape.category.options)('uses the safe CLI notice for %s', category => {
@@ -309,6 +312,6 @@ it.each(failureDetails)('shows the error detail on its own line after the existi
   const notice = sentence + '\nDetails: ' + payload.detail;
   expect(patches).toEqual([{ status: 'unavailable', notice }]);
   expect(localizeChatRunNotice({ message: notice, t: (key, vars) =>
-    (chatRunDictionaries.es[key] ?? key).replace('{detail}', () => String(vars?.detail ?? '')) }))
+    (studioDictionaries.es?.[key] ?? key).replace('{detail}', () => String(vars?.detail ?? '')) }))
     .toBe(sentence + '\nDetalles: ' + payload.detail);
 });

@@ -1,8 +1,9 @@
+import { discoverAccounts } from "./account-discovery.js";
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { callContextSchema, dailyLimitRequirementSchema, digestSchema, effectEnvelopeSchema, idSchema, moneyExposureSchema, parseBoundary, pluginConfigurationSchema, scopeSchema } from "@open-marketing/contracts";
-import type { CallContext, CallOptions, ClockPort, DailyLimitRequirement, EffectEnvelope, HaltStopRequest, MoneyExposure, ObserverPort, Outcome, PluginToolsFactory } from "@open-marketing/contracts";
+import type { CallContext, CallOptions, ClockPort, DailyLimitRequirement, EffectEnvelope, HaltStopRequest, MoneyExposure, ObserverPort, Outcome, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginToolsFactory } from "@open-marketing/contracts";
 import { boundTikTokJson, decodeTikTokAcknowledgement, decodeTikTokRead, digestTikTokArguments, encodeTikTokCommand, failure, isTikTokRead, parseTool, tiktokCommandSchema, tiktokHaltCommandSchema, tiktokStatus, tiktokSchemaFingerprints, tools, vendorIdSchema } from "./commands.js";
 import type { TikTokCommand, TikTokDispatchCommand, TikTokEncoded, TikTokReadCommand } from "./commands.js";
 import { createTikTokCredentials, createTikTokFetchEgress } from "./transport.js";
@@ -42,7 +43,8 @@ export function createTikTokAdsAdapter(required: Dependencies): TikTokAdsAdapter
  * Binding failures precede all I/O; host guarded fetch owns authority. O(b), no retries.
  * @example createTools(dependencies).invoke(invocation)
  */
-export const createTools: PluginToolsFactory = dependencies => ({ async invoke(input, options) {
+export const createTools = (dependencies: PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>): ReturnType<PluginToolsFactory> => ({ async invoke(input, options) {
+  if (input.name === "accounts_discover") return discoverAccounts({ dependencies, call: input }, options);
   const command = parseTool({ name: input.name, input: input.input });
   if (!command.ok) return command;
   const configuration = pluginConfigurationSchema.safeParse(dependencies.configuration);

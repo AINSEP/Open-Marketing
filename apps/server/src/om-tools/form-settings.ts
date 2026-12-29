@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { idSchema, type CallContext, type ClockPort, type IdPort } from '@open-marketing/contracts';
-import { publicationSchema, type FormPublicationPort, type FormsService } from '@open-marketing/forms';
+import { publicationSchema, publishedFormLimit, type FormPublicationPort, type FormsService } from '@open-marketing/forms';
 import { localFailure } from '../composition/local-auth.js';
 import { serviceDefinition } from './service-definition.js';
 
@@ -9,6 +9,8 @@ export type FormSettings = {
     publications: Pick<FormPublicationPort, 'findBySlug'>;
     clock: ClockPort;
     ids: IdPort;
+    /** Where visitors reach hosted forms from outside this computer, when the owner set one. */
+    publicOrigin?: string;
 };
 
 const getForm = z.strictObject({ slug: idSchema.describe('Published form slug from om_forms_list.') });
@@ -20,12 +22,28 @@ const fieldEdit = z.strictObject({
 const editForm = getForm.extend({
     expectedPublicationId: idSchema.describe('Current publicationId returned by om_forms_get.'),
     fields: fieldEdit.array().min(1).max(20).describe('Every field on the current form, once each.'),
+    title: z.string().trim().min(1).max(200).optional().describe('New readable name of the form. Omit to keep the current one.'),
 });
 type Edit = z.infer<typeof editForm>;
-const publishedItems = z.array(z.strictObject({ slug: idSchema, publicationId: idSchema })).max(10);
+const publishedItems = z.array(z.strictObject({ slug: idSchema, publicationId: idSchema, fieldCount: z.number().int().min(1).max(20),
+    title: z.string().optional(), url: z.url().optional(), responseCount: z.number().int().min(0) })).max(publishedFormLimit);
 
 async function readPublication(input: { settings: FormSettings; context: CallContext; slug: string; signal?: AbortSignal }) {
     return input.settings.publications.findBySlug(input, { signal: input.signal });
+}
+
+/** The list carries each form's answer count, so no answers leave the server just to be counted. */
+async function listForms({ forms, publicOrigin, context, signal }: Pick<FormSettings, 'forms' | 'publicOrigin'> & { context: CallContext; signal?: AbortSignal }) {
+    const listed = await forms.listPublished({ context }, { signal });
+    if (!listed.ok) return listed;
+    const rows: z.infer<typeof publishedItems> = [];
+    for (const item of listed.value) {
+        const counted = await forms.countSubmissions({ context, publicationId: item.publicationId }, { signal });
+        if (!counted.ok) return counted;
+        const url = publicOrigin ? { url: new URL('/f/' + item.slug, publicOrigin).href } : {};
+        rows.push({ ...item, ...url, responseCount: counted.value });
+    }
+    return { ok: true as const, value: rows };
 }
 
 /** Keep field identity and consent evidence intact across immutable publication versions. */
@@ -41,7 +59,8 @@ async function prepareEdit(input: { settings: FormSettings; context: CallContext
         return localFailure<never>({ code: 'invalid_input', message: 'Edit the fields in the current form.' });
     const consentFields = new Set(current.value.consent.map(item => item.fieldId));
     const fields = current.value.fields.map(field => consentFields.has(field.id) ? field : { ...field, ...changes.get(field.id)! });
-    return { ok: true as const, value: { ...current.value, fields } };
+    const { title } = input.value;
+    return { ok: true as const, value: { ...current.value, fields, ...(title === undefined ? {} : { title }) } };
 }
 
 export function formSettingsDefinitions(required: { formSettings?: FormSettings }) {
@@ -52,10 +71,10 @@ export function formSettingsDefinitions(required: { formSettings?: FormSettings 
 Use when: You need to find a live lead form before inspecting its fields.
 Don't use when: You know the form slug and need its current fields — use om_forms_get instead.
 Arguments: The workspace comes from the current session.
-Returns: Up to ten slug and publicationId pairs. Pass slug to om_forms_get.
+Returns: Up to 100 forms with slug, publicationId, fieldCount and responseCount (responses held across all versions), the title when the form has one, and url: the public address to share, absent when the workspace has none. Pass slug to om_forms_get.
 Side effects: None; read-only.
 Fails when: The forms service receives a cancellation (cancelled) or the result exceeds the publication listing bound (unavailable)`, policy: 'read', schema: z.strictObject({}),
-            outputSchema: publishedItems, invoke: ({ context, signal }) => settings.forms.listPublished({ context }, { signal }) }),
+            outputSchema: publishedItems, invoke: ({ context, signal }) => listForms({ forms: settings.forms, publicOrigin: settings.publicOrigin, context, signal }) }),
             search: { keywords: ['published forms', 'lead form list', 'form slugs'],
                 queries: ['Which enquiry forms are live?', 'Find the signup forms we have published.'] } },
         { ...serviceDefinition({ name: 'om_forms_get', capability: `Read the latest published version of a lead form.

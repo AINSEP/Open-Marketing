@@ -12,14 +12,28 @@ import { failure } from "./ports.js";
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const eventSchema = z.strictObject({ eventId: idSchema, definitionId: idSchema, subjectId: idSchema, occurredAt: epochSchema, destination: idSchema, purpose: idSchema,
   identifiers: z.strictObject({ email: hash }), identifierDigests: z.strictObject({ email: hash }) });
+// Lead evidence can include phone and website fields. This destination only receives the email hash.
+const leadEventSchema = eventSchema.extend({
+  definitionId: z.enum(["qualified", "won"]),
+  identifiers: z.object({ email: hash }).catchall(z.string().max(2048)).transform(({ email }) => ({ email })),
+  identifierDigests: z.object({ email: hash }).catchall(hash).transform(({ email }) => ({ email })),
+});
 const grantSchema = z.strictObject({ kind: z.literal("measurement"), grantId: idSchema, scope: scopeSchema, connectionId: idSchema, accountId: idSchema, definitionIds: z.array(idSchema).min(1).max(16),
   destination: idSchema, purpose: idSchema, payloadSchema: idSchema, payloadVersion: z.literal(1), expiresAt: epochSchema, revoked: z.boolean() });
-const requestSchema = z.strictObject({ context: z.strictObject({ scope: scopeSchema, serviceId: idSchema, correlationId: idSchema, traceId: idSchema }), event: eventSchema, grant: grantSchema, deliveryId: idSchema });
+const requestSchema = z.strictObject({ context: z.strictObject({ scope: scopeSchema, serviceId: idSchema, correlationId: idSchema, traceId: idSchema }), event: z.union([eventSchema, leadEventSchema]), grant: grantSchema, deliveryId: idSchema });
 const goalSchema = z.strictObject({ name: z.string().trim().min(1).max(100), createdAt: epochSchema, enhancedConversionsEnabled: z.literal(true) });
 const configurationSchema = pluginConfigurationSchema.extend({ accountId: vendorIdSchema });
 const conversionMappingSchema = z.strictObject({ accountId: vendorIdSchema, customerId: vendorIdSchema, purpose: idSchema, payloadSchema: idSchema,
   conversionGoals: z.record(idSchema, goalSchema).refine(value => Object.keys(value).length > 0 && Object.keys(value).length <= 100) });
-const conversionSettingsSchema = z.object({ conversionConfiguration: conversionMappingSchema });
+const savedGoals = z.strictObject({ accountId: vendorIdSchema, customerId: vendorIdSchema,
+  enhancedGoalNames: z.record(idSchema, goalSchema.shape.name),
+  enhancedGoalCreatedAt: z.record(idSchema, z.string().regex(/^[1-9][0-9]*$/).transform(Number).pipe(epochSchema)),
+}).transform(({ accountId, customerId, enhancedGoalNames, enhancedGoalCreatedAt }) => ({
+  accountId, customerId, purpose: "measurement", payloadSchema: "om.conversion",
+  conversionGoals: Object.fromEntries(Object.entries(enhancedGoalNames).flatMap(([stage, name]) =>
+    Object.hasOwn(enhancedGoalCreatedAt, stage) ? [[stage, { name, createdAt: enhancedGoalCreatedAt[stage], enhancedConversionsEnabled: true as const }]] : [])),
+})).pipe(conversionMappingSchema);
+const conversionSettingsSchema = z.object({ conversionConfiguration: z.union([conversionMappingSchema, savedGoals]) });
 const capiConfigurationSchema = configurationSchema.extend({ ...conversionMappingSchema.shape, destination: z.literal("microsoft-ads") });
 export type MicrosoftAdsConversionConfiguration = z.infer<typeof capiConfigurationSchema>;
 export type MicrosoftAdsConversionRequest = z.infer<typeof requestSchema>;

@@ -76,3 +76,9 @@ it('default allowance is explicit USD $10/UTC and navigation success needs a com
  expect(DEFAULT_GENERATION_ALLOWANCE).toEqual({ amount: { minorUnits: 1000, currency: 'USD' }, dayTimezone: 'UTC', revision: 0 });
  expect(parseBoundary({ schema: navigationResultSchema, input: { status: 'completed', actionId: 'a' } }).ok).toBe(false);
 });
+
+it('a caller may raise the exact JSON size limit', () => {
+ const text = ' '.repeat(1048576) + '0';
+ expect(parseExactIntegerJson({ text })).toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
+ expect(parseExactIntegerJson({ text }, { maxBytes: 2 * 1048576 })).toEqual({ ok: true, value: 0 });
+});

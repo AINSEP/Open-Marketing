@@ -1,3 +1,5 @@
+import { campaignChoices, campaignChoicesRequest } from "./ad-choices.js";
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import type { PluginCapabilitiesFactory, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { context, envelope, vendorId, projectStatus, projectMetrics } from "./metrics-status.js";
 import { z } from "zod";
@@ -94,20 +96,13 @@ async function send(required: { dependencies: RedditDependencies; request: Reddi
 /** Stream into a fixed buffer before parsing; Content-Length is never trusted. O(b) time/space. */
 async function readBody(required: { response: Response }): Promise<Outcome<unknown>> {
   if (!required.response.body) return failure({ code: "protocol_mismatch" });
-  const reader = required.response.body.getReader();
-  const bytes = Buffer.alloc(1048576);
-  let length = 0;
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      if (length + chunk.value.byteLength > bytes.length) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      bytes.set(chunk.value, length);
-      length += chunk.value.byteLength;
-    }
-    return decodeJson({ text: bytes.subarray(0, length).toString("utf8") });
+    const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: 1048576, result: "details" });
+    return decodeJson({ text });
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded" });
+    throw error;
   }
-  finally { reader.releaseLock(); }
 }
 /** Malformed bounded JSON is a protocol failure; stream/abort errors reach the I/O wrapper. */
 function decodeJson(required: { text: string }): Outcome<unknown> {
@@ -204,6 +199,16 @@ function prepareCapability(required: { dependencies: CapabilityDependencies; inp
   } catch { return failure({ code: "invalid_input" }); }
 }
 
+/** Audience names are not offered: campaigns only. One guarded read, no paging. */
+async function adChoices(required: { dependencies: CapabilityDependencies; input: Parameters<PluginCapability<"ad.choices.list.v1">>[0] }, optional?: CallOptions) {
+  const checked = prepareCapability(required, optional);
+  if (!checked.ok) return checked;
+  if (required.input.input.kind !== "campaign") return failure({ code: "not_implemented" });
+  const request = campaignChoicesRequest({ accountId: checked.value.connection.accountId });
+  const response = await requestCapability({ dependencies: required.dependencies, context: checked.value.context, request }, optional);
+  return response.ok ? campaignChoices({ body: response.value }) : response;
+}
+
 /** Read bounded UTC daily pages with vendor account currency and exact integers.
  * @example capabilities["report.metrics.v1"]({ context, connection, input: { grain: "account", days } })
  * @complexity One account GET plus <=50 report POSTs under a 25s pre-issue budget, each <=15s/1MiB; <=5,000 rows, no retries. */
@@ -292,6 +297,10 @@ async function readStatus(required: { dependencies: CapabilityDependencies; cont
 export const createCapabilities: PluginCapabilitiesFactory = required => {
   const configuration = pluginConfigurationSchema.extend({ accountId: accountIdSchema }).safeParse(required.configuration);
   return {
+    "ad.choices.list.v1": async (input, options) => {
+      if (!configuration.success) return failure({ code: "invalid_input" });
+      return adChoices({ dependencies: { ...required, configuration: configuration.data }, input }, options).catch(() => failure({ code: options?.signal?.aborted ? "cancelled" : "unavailable" }));
+    },
     "report.metrics.v1": async (input, options) => {
       if (!configuration.success) return failure({ code: "invalid_input" });
       return reportMetrics({ dependencies: { ...required, configuration: configuration.data }, input }, options).catch(() => failure({ code: options?.signal?.aborted ? "cancelled" : "unavailable" }));

@@ -9,7 +9,8 @@ import type { CampaignRef } from "@open-marketing/campaign-wire";
 export interface CampaignRepoPort {
   /** Immutable local-only intent; duplicate operation/same values deduplicates, changed values conflict. */
   saveNeutral(required: SaveLocalCampaign, optional?: CallOptions): Promise<Outcome<NeutralCampaignRecord>>;
-  updateNeutral(required: CampaignRef & { context: CallContext; campaign: LocalCampaignPlan; dailySpendCap?: NeutralCampaignRecord["dailySpendCap"] | null }, optional?: CallOptions): Promise<Outcome<NeutralCampaignRecord>>;
+  updateNeutral(required: CampaignRef & { context: CallContext; campaign: LocalCampaignPlan; dailySpendCap?: NeutralCampaignRecord["dailySpendCap"] | null;
+    targetCostPerLead?: NeutralCampaignRecord["targetCostPerLead"] | null; offer?: string | null }, optional?: CallOptions): Promise<Outcome<NeutralCampaignRecord>>;
   deleteNeutral(required: CampaignRef & { context: CallContext }, optional?: CallOptions): Promise<Outcome<void>>;
   getNeutral(required: { context: CallContext; campaignId: string }, optional?: CallOptions): Promise<Outcome<NeutralCampaignRecord | null>>;
   /** Scoped keyset page, ordered by campaignId, limit 1..100; cursor is the last returned ID. */

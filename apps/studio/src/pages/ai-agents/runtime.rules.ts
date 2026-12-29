@@ -43,9 +43,10 @@ export function cliCard({ runtime, t, settings }: RuntimeLabels & { settings?: A
   };
 }
 
+// Jini's card line already says Installed (or the version), so only the sign-in fact is added here.
 function cliFacts({ runtime, t }: RuntimeLabels) {
   if (runtime.discoveryPending || !runtime.installed) return [];
-  return runtime.authStatus === 'ok' ? [t('Signed in')] : [t('Installed')];
+  return runtime.authStatus === 'ok' ? [t('Signed in')] : [];
 }
 
 export function modelStatusLabel({ runtime, t }: RuntimeLabels) {
@@ -57,4 +58,9 @@ export function modelStatusLabel({ runtime, t }: RuntimeLabels) {
 
 export function pluginSetupHref({ id }: { id: string }) {
   return '#/addons/agent-plugins?tab=installed&setup=' + encodeURIComponent(id);
+}
+
+/** A runtime's models as picker options. The sample preview also translates their labels. */
+export function modelOptions({ models, t }: { models: Runtime['models']; t?: I18nContextValue['t'] }) {
+  return models.map(model => ({ value: model.id, label: t ? t(model.label) : model.label }));
 }

@@ -69,7 +69,7 @@ but missing click/impression data is null. Coverage/finality/lag have not been
 verified live, so reports conservatively remain `complete:false`, `freshness:stale`,
 `finality:provisional`, `restated:false`.
 
-Standalone MCP remains read-only. No scheduler, reviews, media, migrations or
+Standalone MCP remains read-only. No scheduler, media, migrations or
 plugin-local approval policy is added.
 
 ## Host setup and fixtures
@@ -205,3 +205,21 @@ References: [create](https://developers.google.com/my-business/reference/rest/v4
 [LocalPost and states](https://developers.google.com/my-business/reference/rest/v4/accounts.locations.localPosts),
 [deprecation schedule](https://developers.google.com/my-business/content/sunset-dates),
 [change log](https://developers.google.com/my-business/content/change-log).
+
+## Location reviews
+
+The connected catalog offers `list_reviews` and `reply_to_review` for a bound
+account and location. List returns one page of up to 20 reviews with the
+reviewer, rating, text, dates and any reply. Reuse the cursor with the same
+location. The reply uses the exact public-post approval. Open Marketing reads
+the review again before sending and reads the reply back after one send.
+
+These tools use location reviews **list** and **get** (GET) and **updateReply**
+(PATCH) from the Business Profile Reviews API. The existing OAuth connection
+requests `https://www.googleapis.com/auth/business.manage`. Google must approve
+the project and allow it to use the reviews API. Open Marketing cannot check
+that approval ahead of time.
+
+- [Google's current reviews REST discovery document](https://github.com/googleapis/discovery-artifact-manager/blob/master/discoveries/businessprofilereviews.v1alpha.json)
+- [Business Profile OAuth scopes and setup](https://developers.google.com/my-business/content/implement-oauth)
+- [Business Profile API access requirements](https://developers.google.com/my-business/content/prereqs)

@@ -5,9 +5,10 @@ import { findCapabilityInputError } from '@jini-ai/core/contracts/capabilities';
 import { A2UI_DISPLAY_ONLY_PROPERTY, createA2uiInterpreter, createLabCatalog, flattenRenderTree } from '@jini-ai/protocol/a2ui';
 import type { ApplyMessageResult, Catalog, ComponentInstance } from '@jini-ai/protocol/a2ui';
 import { describeComponentTool, searchComponentsTool } from '@jini-ai/mcp';
+import { chartKindProblem } from '@jini-ai/core/contracts/charts';
 import { CHART_SPEC_COMPONENT_ID, chartSpecSchema } from '@jini-ai/ui/charts';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
-import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, epochSchema, idSchema, moneySchema, parseBoundary, studioPageToolIds, studioToolFailureText, themePackActionSchema, themePackCapability, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, chatDisplayActionHandle, chatDisplaySchema, chatWatchPreferenceHandle, epochSchema, idSchema, mediaContentUrlPattern, moneySchema, parseBoundary, studioPageToolIds, studioToolFailureText, themePackActionSchema, themePackCapability, surfaceAcknowledgementSchema, toolDescriptorSchema, watchPreferenceSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import type { OmToolDefinition } from './om-tool-types.js';
 import { serviceDefinition } from './om-tools/service-definition.js';
@@ -31,8 +32,17 @@ const allowanceHandoff = 'allowance-owner-handoff';
 const allowanceProposalSchema = z.strictObject({ minorUnits: moneySchema.shape.minorUnits, revision: epochSchema });
 const tabExample = 'Use navigation.open({page:"activity",tab:"leads"}) for a tab.';
 const entityExample = 'For an entity, use page.navigate({page:"media-library",entity:{type:"media",id:"<asset-id>"}}) or navigation.open({page:"media-library",tab:"library",item:"<asset-id>"}). The Slides, Docs, Spreadsheets and PDF pages each open a saved file by its ID, for example navigation.open({page:"slides",item:"<deck-id>"}).';
+const presentationExample = 'Use when: the person asks to see a saved presentation, document, spreadsheet or PDF on screen, or to start a presentation or slideshow. To start presenting use navigation.open({page:"slides",item:"<deck-id>",tab:"present"}). Fails when: no file has that ID, the presentation has no slides, or a PDF is open for signing.';
 const selectionAdvice = 'If selection is unconfirmed, check page.context and offer to open the item from the visible list if it is not already open.';
+/** What people ask when they want a screen or saved file in front of them. */
+const searches: Readonly<Record<string, OmToolDefinition['search']>> = {
+    'navigation.open': {
+        keywords: ['open on screen', 'start presentation', 'slideshow', 'show my deck', 'open page', 'navigate workspace', 'go to screen', 'view section', 'switch tab'],
+        queries: ['Start the slideshow for my launch deck.', 'Put that document up on my screen.', 'Take me to another page in my workspace.'],
+    },
+};
 const descriptions: Readonly<Record<string, string>> = {
+    'page.click': 'Use a handle from page.find_elements. Only supported local controls can be clicked. A published handle may be readable without being clickable. The dashboard account setup links can open the setup page. Signing in, connecting an account and answering approvals are user actions. Use the tool catalog for business actions.',
     'page.scroll_to': `
 Use when: A published Studio control is offscreen and you want it brought into view.
 Don't use when: You only want to move the viewport without targeting a control — use page.scroll instead.
@@ -48,7 +58,7 @@ Returns: wentBack is true after the driver completes. Use page.context to check 
 Side effects: Changes the route of the live frontend. It does not edit the records on either page.
 Fails when: The run has no active frontend for history navigation (unavailable), or the empty input has unexpected fields (invalid_input).`,
     'page.navigate': 'Do not pass query.tab. ' + tabExample + ' ' + entityExample + ' ' + selectionAdvice,
-    'navigation.open': 'Open a tab with {page:"activity",tab:"leads"}. ' + entityExample + ' ' + selectionAdvice,
+    'navigation.open': 'Open a tab with {page:"activity",tab:"leads"}. ' + entityExample + ' ' + presentationExample + ' ' + selectionAdvice,
     'page.fill': `In an open Studio chat, handle ${chatDisplayActionHandle} saves device-local display preferences. Pass text as JSON with tools (${chatDisplaySchema.shape.tools.options.join(', ')}), done (boolean) and thinking (boolean). For “Let me watch you work” or “Work in the background”, use ${chatWatchPreferenceHandle} with text ${watchPreferenceSchema.options.join(', ')}. The returned field confirms the saved preference for subsequent turns. For an owner-only generation allowance change, first read om_allowance_get and open Settings → Allowance with navigation.open. Then use ${allowanceHandoff} with text '{"minorUnits":400,"revision":0}', replacing the example amount and revision with the requested USD cents and the read revision. This opens a proposal only. Ask the owner to select Save limit, and read om_allowance_get after they confirm. Offer a separate owner proposal to undo, using the verified new revision. Never fill or click the owner Save control yourself.`,
 };
 const renderUiToolName = 'assistant_render_ui';
@@ -79,9 +89,9 @@ export function createUiCatalog(required: Record<string, never>): Catalog {
 export function prepareUiSurface(required: { input: unknown; surfaceId: string; clock: ClockPort; ids: IdPort }): Outcome<readonly unknown[]> {
     const parsed = checkedRenderInput({ input: required.input });
     if (!parsed.ok) return parsed;
-    const missingColumn = parsed.value.components.map(component => missingHeatmapColumn({ component })).find(key => key !== undefined);
-    if (missingColumn !== undefined) return localFailure({ code: 'invalid_input',
-        message: studioToolFailureText.heatmapColumnPrefix + missingColumn + studioToolFailureText.heatmapColumnSuffix });
+    const problem = parsed.value.components.map(component => neutralChartProblem({ component })).find(reason => reason !== undefined);
+    if (problem !== undefined) return localFailure({ code: 'invalid_input',
+        message: studioToolFailureText.chartProblemPrefix + problem + '.' });
     const catalog = createUiCatalog({});
     const messages = [
         { version: 'v1.0', createSurface: { surfaceId: required.surfaceId, catalogId: catalog.catalogId, dataModel: {},
@@ -108,12 +118,11 @@ function surfaceRejection({ applied }: { applied: ApplyMessageResult }): string 
 
 const neutralChart = z.object({ component: z.literal(CHART_SPEC_COMPONENT_ID), spec: z.unknown() });
 
-function missingHeatmapColumn({ component }: { component: unknown }): string | undefined {
+function neutralChartProblem({ component }: { component: unknown }): string | undefined {
     const chart = neutralChart.safeParse(component).data;
     if (!chart) return;
     const spec = chartSpecSchema.safeParse(chart.spec).data;
-    if (spec?.kind !== 'heatmap') return;
-    return spec.series.find(({ key }) => !spec.data.some(row => typeof row[key] === 'number'))?.key;
+    return spec && chartKindProblem({ spec });
 }
 
 /** Reject missing/cyclic references and expansion beyond the declared rendering bounds. */
@@ -187,7 +196,7 @@ Fails when: The component ID is unknown or its description cannot be represented
         definition({ name: renderUiToolName, description: `Render a chart, table or other data display in the live Studio conversation.
 Use when: You want to make a chart from retrieved spreadsheet rows, display a data table, or show text options side by side. Use every source row in the chart or its aggregation. A repeated date and channel alone does not make a row a duplicate. If any row is left out, identify each excluded row, explain why, and state the effect on totals.
 Don't use when: You want to remove a chart note or undo an edit — use assistant_chart_surface instead.
-Arguments: Use search_components and describe_component for props. Pass flat components with exactly one component whose ID is root, and reference children by ID. To show text options side by side, use a Row with a shadcn.card for each option. Pass the current surfaceId as target to replace a chart.
+Arguments: Use search_components and describe_component for props. Use chart.spec with kind funnel, heatmap or combo and the corresponding data shape from describe_component. Pass flat components with exactly one component whose ID is root, and reference children by ID. To show text options side by side, use a Row with a shadcn.card for each option. For an Image use the displayUrl returned by media_import_file. Pass the current surfaceId as target to replace a chart.
 Returns: An acknowledgement with placement and charts in display order. Check each renderer for a provider ID. A table fallback means the chart did not render. If status is sent, the rendering outcome is still pending. Read assistant_chart_surface with that surfaceId before reporting whether it drew.
 Side effects: Adds a display card when target is omitted or replaces the specified chart in place. It does not save the result to Reports.
 Fails when: The view has no bound frontend (unavailable), components are invalid (invalid_input), or the surface exceeds the response bounds (limit_exceeded).`, schema: renderSchema, policy: 'write', frontend: true, parse: checkedRenderInput,
@@ -212,12 +221,13 @@ Arguments: Read the chart first for surfaceId and revision. Use the note's compo
 Returns: A chart snapshot or edit acknowledgement. Check surfaceId, placement, charts and revision to confirm the result.
 Side effects: Edits the live card when requested, keeping its placement. It does not change a saved report.
 Fails when: The live chart is unavailable (unavailable), a revision changed (conflict), or the note or replacement is invalid (invalid_input).`, schema: chartSurfaceInputSchema, policy: 'write', frontend: true,
+            search: { keywords: ['edit chart card', 'undo chart edit'], queries: ['Undo my last change to that chart.', 'Remove the note from the chart card.'] },
             invoke: async input => required.frontend?.chartSurface?.({ ...input, input: chartSurfaceInputSchema.parse(input.input) })
                 ?? localFailure({ code: 'unavailable', message: 'No live chart transport is bound to this run' }) }),
         appearanceThemePackTool(required),
         ...studioCapabilities.map((capability): OmToolDefinition => ({ name: capability.id, capability: capability.description,
             description: [capability.description, descriptions[capability.id]].filter(Boolean).join(' '),
-            revision: 'a5-1', effects: [capability.risk], policy: capability.risk, sideEffects: capability.risk === 'write' || localReadEffects.includes(capability.id) ? 'local' : 'none',
+            revision: 'a5-1', search: searches[capability.id], effects: [capability.risk], policy: capability.risk, sideEffects: capability.risk === 'write' || localReadEffects.includes(capability.id) ? 'local' : 'none',
             inputSchema: toolDescriptorSchema.shape.inputSchema.parse(capability.inputSchema),
             unavailableReason: !required.frontend ? 'NEEDS A5 composition: no authenticated frontend-session transport' : undefined,
             parse: (input: { input: unknown }) => checkedPageInput({ capability, input: input.input }),
@@ -240,12 +250,25 @@ Fails when: The input is invalid (invalid_input) or no authenticated Studio fron
             return frontend?.page({ context, signal, name: themePackCapability, input: value })
                 ?? localFailure({ code: 'unavailable', message: 'Open Studio to manage theme packs.' });
         },
-    }), requiresExactApproval: ({ input }) => themePackActionSchema.safeParse(input).data?.action === 'remove',
+    }), search: { keywords: ['theme pack', 'install a theme'], queries: ['Install this theme pack file.', 'Remove a theme pack I added to Studio.'] },
+        requiresExactApproval: ({ input }) => themePackActionSchema.safeParse(input).data?.action === 'remove',
+        // Removing a pack is a delete, so its card is a delete card.
+        argumentPolicy: ({ input }) => themePackActionSchema.safeParse(input).data?.action === 'remove' ? 'destructive' : 'write',
         unavailableReason: frontend ? undefined : 'No authenticated Studio frontend is available' };
 }
+const previewSource = z.object({ component: z.literal('Image'), url: z.string() });
+/** The chat card draws "Image unavailable" for every other address, so the model must hear it first. */
+function unshowablePreviewSource({ component }: { component: unknown }): boolean {
+    const url = previewSource.safeParse(component).data?.url;
+    return url !== undefined && !mediaContentUrlPattern.test(url);
+}
+
 function checkedRenderInput({ input }: { input: unknown }): Outcome<z.infer<typeof renderSchema>> {
     const parsed = parseBoundary({ schema: renderSchema, input });
     if (!parsed.ok) return parsed;
+    if (parsed.value.components.some(component => unshowablePreviewSource({ component }))) {
+        return localFailure({ code: 'invalid_input', message: studioToolFailureText.localPreview });
+    }
     const nested = parsed.value.components.findIndex(component => component !== null && typeof component === 'object' && Object.hasOwn(component, 'props'));
     return nested === -1 ? parsed : localFailure({ code: 'invalid_input',
         message: `Invalid components[${nested}${studioToolFailureText.component}` });

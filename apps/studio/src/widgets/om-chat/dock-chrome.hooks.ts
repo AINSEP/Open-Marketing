@@ -9,7 +9,6 @@ import { watchPreferenceSchema } from '@open-marketing/contracts';
 import type { DockSettingsMenuSection } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
 import { useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { ChatDisplayStorage } from '../../shared/ui/chat-display.js';
-import { omChatDictionaries } from './om-chat-i18n.js';
 
 type Fab = ComponentProps<typeof ChatFab>;
 const storageKey = 'om.chat-fab.v1';
@@ -21,7 +20,13 @@ export function dockText({ key, t, locale }: Pick<I18nContextValue, 'locale' | '
 }
 
 export function translateAssistantLabel({ key, locale }: { key: string; locale: string }) {
-  return translateDock({ key, locale, hostDictionary: omChatDictionaries });
+  return translateDock({ key, locale, hostDictionary: {} });
+}
+
+/** The header asks for its labels by key; give it Studio's words before Jini's. */
+export function useAssistantLabels(): typeof translateAssistantLabel {
+  const { t } = useI18n();
+  return useMemo(() => label => dockText({ ...label, t }), [t]);
 }
 
 // The shared notice assumes that picking sets a readable filesystem root. Studio sends references only.
@@ -32,6 +37,7 @@ const chatProductCopy: Record<string, string> = {
   'Folders added to the message: {paths}. Active file root: {path}.': 'Folders added to the message: {paths}.',
   'The assistant can now read {path}, replacing the previous folder.': 'Folder added to the message: {path}.',
   'The assistant can now read {path}.': 'Folder added to the message: {path}.',
+  'Stop AI chat when you exit chat assistant': 'Stop the AI when I close the chat',
   Retried: 'Resolved',
 };
 
@@ -102,7 +108,7 @@ export function useDockFab({ panelRef, open, storage, onToggle }: {
 /** Only one modal owns focus at a time. Return to Settings only when it launched Keys. */
 export function useDockDialogs({ open, panelRef, setupRequest }: { open: boolean; panelRef: RefObject<HTMLElement | null>; setupRequest?: number }) {
   const dialog = useChatSettingsDialog({});
-  const [keysSource, setKeysSource] = useState<'dashboard' | 'settings' | null>(null);
+  const [keysSource, setKeysSource] = useState<'dashboard' | 'header' | null>(null);
   const restore = useRef(false);
   const restoreGear = useRef(false);
   const keyButton = useRef<HTMLButtonElement>(null);
@@ -121,26 +127,25 @@ export function useDockDialogs({ open, panelRef, setupRequest }: { open: boolean
     dialog.close();
   }, [open, dialog.close]);
   useEffect(() => {
-    if (dialog.open && restore.current) {
-      restore.current = false;
-      keyButton.current?.focus();
-    }
     if (!dialog.open && restoreGear.current) {
       restoreGear.current = false;
       panelRef.current?.querySelector<HTMLButtonElement>('.jini-assistant-dock-icon-button')?.focus();
     }
   }, [dialog.open, panelRef]);
+  useEffect(() => {
+    if (keysSource || !restore.current) return;
+    restore.current = false;
+    keyButton.current?.focus();
+  }, [keysSource]);
   const showSettings = () => dialog.show({});
   const closeSettings = () => {
     restoreGear.current = true;
     dialog.close();
   };
-  const showKeys = () => { dialog.close(); setKeysSource('settings'); };
+  const showKeys = () => { dialog.close(); setKeysSource('header'); };
   const closeKeys = () => {
+    restore.current = keysSource === 'header';
     setKeysSource(null);
-    if (keysSource !== 'settings') return;
-    restore.current = true;
-    showSettings();
   };
   return { settings: { ...dialog, show: showSettings, close: closeSettings },
     keys: { open: keysSource !== null, ref: keyButton, show: showKeys, close: closeKeys, leave: () => setKeysSource(null) } };

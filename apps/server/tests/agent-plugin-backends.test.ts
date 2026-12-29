@@ -1,3 +1,4 @@
+import { toolNeedsExactApproval } from '../src/om-tool-types.js';
 import { createEgressLane } from '../src/composition/egress-lane.js';
 import { createSqlContactRepo } from '@open-marketing/contacts';
 import { createSubjectLane } from '../src/composition/subject-lane.js';
@@ -14,9 +15,12 @@ import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { MailProviderModule } from '@jini-ai/platform/mail';
 import type { CallContext, CallOptions, Outcome, ToolCall, CampaignDeploymentRequired, PluginToolsFactory, PluginCapabilityDependencies, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilitiesFactory, PluginCapability, HaltStopPermit } from '@open-marketing/contracts';
-import { boundedJsonSchema, browserBackendListSchema, campaignActivationName, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema } from '@open-marketing/contracts';
+import { boundedJsonSchema, browserBackendListSchema, campaignActivationName, unsentRequestDetail, capabilityCatalog, definePluginTools, pluginConfigurationSchema, pluginConnectionConfigurationSchema, campaignDeploymentReceiptSchema, toolFailureDetails, toolFailureDetailSchema, publicReviewReplyCapability, publicReviewReplyInputSchema } from '@open-marketing/contracts';
 import { createHubspotFake } from '../../../development/e2e/fake-services/hubspot.mjs';
 import * as tikTokSource from '../../../content/agent-plugins/tiktok-ads/io.github.ainsep.openmarketing/src/index.js';
+import resendProvider from '../../../content/agent-plugins/resend-email/io.github.ainsep.openmarketing/src/index.js';
+import { mailFetch } from '../../../development/e2e/fake-services/messaging.mjs';
+import { configureVendorCoverage } from '../../../development/e2e/fake-services/c1-vendors.mjs';
 import * as metaSource from '../../../content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/index.js';
 import * as whatsAppSource from '../../../content/agent-plugins/whatsapp-business/io.github.ainsep.openmarketing/src/index.js';
 import * as twilioSource from '../../../content/agent-plugins/twilio-sms/io.github.ainsep.openmarketing/src/index.js';
@@ -31,6 +35,7 @@ import type { AgentPluginState } from '../src/composition/agent-plugin-backends.
 import { bindServerDatabase, provisionWorkspace } from '../src/composition/database.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
+import { isUnsentRefusal } from '../src/om-tools/unsent-refusal.js';
 import { createOmTools, toolPolicy } from '../src/om-tools.js';
 import type { OmToolDefinition } from '../src/om-tools.js';
 import { createMemoryConversionDeliveryState, createMemoryConversionVerification, createMemoryMeasurementGrant } from '@open-marketing/measure';
@@ -39,6 +44,7 @@ import { formRetryPolicy } from '../src/composition/forms.js';
 import { createMemoryCampaignRepo } from '@open-marketing/campaigns';
 import type { NeutralCampaignLaunch } from '@open-marketing/campaigns';
 import { bindPausedCampaignDeployment } from '../src/composition/campaigns.js';
+import { servingCampaignActivationHost } from '../src/composition/campaign-activation.js';
 import { handleOwnerRequest } from '../src/inbound/owner.js';
 
 /** Captured approval evidence; each fixture owns its audit records. */
@@ -245,6 +251,31 @@ it('sends only through the selected declared mail provider with call-local setti
     } finally { f.close(); }
 });
 
+it('submits mail through the installed sender only after the host reserves delivery', async () => {
+    const pluginId = 'resend-email';
+    const reserve = vi.fn(async () => ({ ok: true as const, value: 'reserved' as const }));
+    const f = await fixture({ only: pluginId, fetch: async (url, options) => {
+        expect(reserve).toHaveBeenCalledOnce();
+        return mailFetch(url, options);
+    } });
+    const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/resend-email/plugin.json', import.meta.url), 'utf8'));
+    f.states.set(pluginId, { enabled: true, bundled: false, admitted: true, revision: 'a'.repeat(64),
+        entryUrl: 'file:///installed/resend-email/io.github.ainsep.openmarketing/dist/index.mjs',
+        metadata: manifest.extensions['io.github.ainsep.openmarketing'] });
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return { default: resendProvider }; } });
+    const message = { workspaceId: context.scope.workspaceId, from: { email: 'sender@example.test' },
+        to: { email: 'recipient@example.test' }, subject: 'Fixture subject', text: 'Fixture body' };
+    try {
+        expect(await binding.mail({ context, pluginId, request: { connectionId: 'connection', idempotencyKey: 'mail-fixture', message, reserve } }))
+            .toMatchObject({ ok: true, providerMessageId: 'fixture-mail-receipt' });
+        expect(f.calls).toHaveLength(1);
+        const options = f.calls[0]?.options;
+        expect(new Headers(options?.headers).get('Idempotency-Key')).toBe('mail-fixture');
+        expect(JSON.parse(String(options?.body))).toMatchObject({ from: message.from.email, to: [message.to.email],
+            subject: message.subject, text: message.text });
+    } finally { f.close(); }
+});
+
 it('refuses provider success without a guarded send or quota reservation', async () => {
     const f = await mailBackendFixture();
     const create = f.provider.create;
@@ -350,15 +381,21 @@ it.each(['native failure', 'oversized response', 'provider throw after send'])('
         if (scenario === 'oversized response') return new Response('x'.repeat(1048577));
         return Response.json({ id: 'fixture-message' });
     } });
+    const observe = vi.fn();
+    const binding = bindAgentPluginBackends({ ...f.ports, observer: { observe } });
     const create = f.provider.create;
     if (scenario === 'provider throw after send') f.provider.create = ctx => {
         const inner = create(ctx);
-        return { ...inner, async send(input) { await inner.send(input); throw new Error(ctx.credential.token); } };
+        return { ...inner, async send(input) { await inner.send(input); throw new TypeError(ctx.credential.token); } };
     };
     try {
-        const result = await f.binding.mail(f.request);
+        const result = await binding.mail(f.request);
         expect(result).toMatchObject({ ok: false, unknown: true, retryable: false });
         expect(JSON.stringify(result)).not.toContain('fixture-token-for-fixture-mail');
+        if (scenario === 'provider throw after send') {
+            expect(observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'server.plugin.mail', vendorMessage: 'TypeError' }));
+            expect(JSON.stringify(observe.mock.calls)).not.toContain('fixture-token-for-fixture-mail');
+        }
         expect(f.calls).toHaveLength(1); expect(f.reservations()).toBe(1);
     } finally { f.close(); }
 });
@@ -645,7 +682,7 @@ it('native bundle digests cover actual bytes, change on rebuild, and reject over
 });
 
 /** Actual plugin transports against a bounded synthetic social account, never native fetch. */
-function socialVendor(required: { failLinkedIn?: boolean; failRead?: boolean; includeTikTok?: boolean; failTikTok?: boolean; activation?: boolean; metaReply?(input: { step: string }): Promise<Response | undefined> } = {}) {
+function socialVendor(required: { failLinkedIn?: boolean; failRead?: boolean; includeTikTok?: boolean; failTikTok?: boolean; activation?: boolean; loseBudgetWrite?: boolean; metaReply?(input: { step: string }): Promise<Response | undefined> } = {}) {
     const rows = new Map<string, Record<string, unknown>>(); let meta = 200, linkedin = 400;
     // Existing single-link Meta creative that verifies the reviewed destination before any POST.
     rows.set('987', { id: '987', account_id: '123', object_story_spec: { link_data: { link: 'https://example.test/landing' } } });
@@ -656,12 +693,10 @@ function socialVendor(required: { failLinkedIn?: boolean; failRead?: boolean; in
         if (uri.hostname === 'business-api.tiktok.com') return tikTokDeploymentResponse({ uri, init, rows, fail: required.failTikTok });
         const isMeta = uri.hostname === 'graph.facebook.com';
         const key = decodeURIComponent(uri.pathname.split('/').at(-1)!);
+        if (required.loseBudgetWrite && String(init?.body).startsWith('daily_budget=')) throw new Error('Fixture write reply lost');
         const launch = isMeta && required.activation ? activationResponse({ key, rows, init }) : null;
         if (launch) return launch;
-        if (init?.method === 'GET') {
-            if (required.failRead) throw new Error('Fixture read unavailable');
-            return Response.json(rows.get(key) ?? {});
-        }
+        if (init?.method === 'GET') return fixtureRead({ row: rows.get(key) }, { fail: required.failRead });
         if (!isMeta) return linkedInCreate({ key, body: String(init?.body), rows, id: String(++linkedin), fail: required.failLinkedIn });
         const reply = await required.metaReply?.({ step: key });
         if (reply) return reply;
@@ -737,7 +772,7 @@ function socialMetadata(required: { pluginId: string }) {
 /** Prepared vendor plans isolate approval/outbox regressions from unsupported v2 translation.
  * Only these two translators are doubled; deployment codecs/adapters and readback remain real.
  */
-function usePreparedSocialPlans(required: { ports: Parameters<typeof bindAgentPluginBackends>[0] }): void {
+function bindPreparedSocialPlans(required: { ports: Parameters<typeof bindAgentPluginBackends>[0]; activation?: boolean }): void {
     const plans = {
         'meta-ads': {
             campaign: { kind: 'create-campaign', name: 'Traffic', objective: 'OUTCOME_TRAFFIC', specialAdCategories: [] },
@@ -752,8 +787,8 @@ function usePreparedSocialPlans(required: { ports: Parameters<typeof bindAgentPl
     };
     const load = required.ports.loadModule;
     required.ports.loadModule = async input => {
-        const module = await load(input);
         const pluginId = new URL(input.moduleUrl).pathname.split('/').at(-4);
+        const module = required.activation && pluginId === 'meta-ads' ? metaSource : await load(input);
         if (pluginId !== 'meta-ads' && pluginId !== 'linkedin-ads') return module;
         return { ...module, translateCampaign: () => ({ ok: true, value: plans[pluginId] }) };
     };
@@ -762,7 +797,7 @@ function usePreparedSocialPlans(required: { ports: Parameters<typeof bindAgentPl
 async function deploymentFixture(required: Parameters<typeof socialVendor>[0] = {}) {
     const campaign = required.activation ? { ...socialCampaign, targets: socialCampaign.targets.slice(0, 1) } : required.includeTikTok ? { ...socialCampaign, targets: [...socialCampaign.targets, { ...socialCampaign.targets[0], pluginId: 'tiktok-ads' }] } : socialCampaign;
     const vendor = socialVendor(required); const f = await fixture({ admitted: true, fetch: vendor.fetch });
-    usePreparedSocialPlans({ ports: f.ports });
+    bindPreparedSocialPlans({ ports: f.ports, activation: required.activation });
     for (const [pluginId, state] of f.states) { state.capabilities = [capabilityRow({ pluginId, capabilityId: 'campaign.create-paused.v1', effects: ['write'] })]; state.enabled = ['meta-ads', 'linkedin-ads'].includes(pluginId) || (pluginId === 'tiktok-ads' && required.includeTikTok === true); state.metadata = { ...state.metadata, campaignFixture: socialMetadata({ pluginId }) }; }
     if (required.activation) {
         const state = f.states.get('meta-ads')!;
@@ -887,16 +922,18 @@ it.each([false, true])('composes exact launch approval and checks halt again at 
         const campaign = f.vendor.rows.get('201')!;
         const before = f.calls.filter(call => call.options?.method === 'POST').length;
         let proof = false;
+        const assistant: CallContext = { ...context, runId: 'owner-chat', principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'owner-chat' } };
         const host = bindAgentPluginBackends({ ...f.ports, mode: 'production', unit: f.unit, confirmations: f.confirmations,
             policyForTransaction() { throw new Error('Unexpected conversion'); },
             async wait(_input, options) {
                 return new Promise(resolve => options?.signal?.addEventListener('abort', () => resolve({ ok: true, value: undefined }), { once: true }));
             },
-            activationHost: { mode: 'desktop', drafts: f.repo, repo: f.safetyRepo, ids: f.ids, audit: createMemorySafetyAudit({}), policy: createMemorySpendPolicy({}),
-                async billingProof() { return proof ? { ok: true, value: 'f'.repeat(64) } : { ok: false, error: { code: 'unavailable', message: 'Fixture only', retryable: false } }; } } });
-        const tools = createOmTools({ ...f.ports, definitions: host.definitions, confirmations: f.confirmations, authorize: () => ({ ok: true, value: undefined }) });
+            activationHost: servingCampaignActivationHost({ mode: 'desktop', drafts: f.repo, repo: f.safetyRepo, ids: f.ids, audit: createMemorySafetyAudit({}),
+                accounts: { find: (input, options) => proof ? f.ports.accounts.find(input, options) : Promise.resolve({ ok: true, value: null }) } }) });
+        const tools = createOmTools({ ...f.ports, definitions: host.definitions, confirmations: f.confirmations, authorize: () => ({ ok: true, value: undefined }),
+            isAuthenticatedOwnerRun: ({ context }) => context.runId === assistant.runId });
         const input = { campaignId: f.draftId, deploymentOperationId: 'social-launch' };
-        const invoke = ({ operationId }: { operationId: string }) => tools.dispatch({ context, call: { name: campaignActivationName, operationId, input } });
+        const invoke = ({ operationId }: { operationId: string }) => tools.dispatch({ context: assistant, call: { name: campaignActivationName, operationId, input } });
         try {
             expect(value({ result: await f.binding.definitions({ context }) }).some(tool => tool.name === campaignActivationName)).toBe(false);
             expect(value({ result: await host.definitions({ context }) }).some(tool => tool.typedCapability === 'campaign.activation-evidence.v1')).toBe(false);
@@ -904,14 +941,28 @@ it.each([false, true])('composes exact launch approval and checks halt again at 
             proof = true;
             expect(await invoke({ operationId: 'no-cap' })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
             Object.assign(campaign, { spend_cap: '7500', can_use_spend_cap: true, is_adset_budget_sharing_enabled: false });
+            const beforeRefusal = f.calls.length;
+            for (const runId of ['delegated', 'scheduled', 'inbound', 'open-mode']) {
+                const caller: CallContext = { ...assistant, runId, principal: { kind: 'agent', agentInstanceId: 'fixture', runId } };
+                expect(await tools.dispatch({ context: caller, call: { name: campaignActivationName, operationId: 'refused-' + runId, input } }))
+                    .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+            }
+            expect(await tools.dispatch({ context: { ...context, runId: undefined }, authenticatedOwner: false,
+                call: { name: campaignActivationName, operationId: 'open-mode-refused', input } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+            expect(f.calls).toHaveLength(beforeRefusal);
             if (!halted) await expectActivationCards({ tools, invoke, before, calls: f.calls, native: f.native });
             else await expectHaltedActivation({ tools, invoke, f, before });
         } finally { await tools.dispose({}); }
     } finally { await f.closeAll(); }
 });
 
-it('uses the existing exact card for a higher budget and sends only the reviewed amount', async () => {
-    const f = await deploymentFixture({ activation: true });
+it.each([
+    { name: 'observed', lose: false, drift: {}, sent: ['daily_budget=5000'], operation: { status: 'completed', output: { status: 'budget_observed', dailyBudgetMinor: 5000 } } },
+    { name: 'reply lost after sending', lose: true, drift: {}, sent: ['daily_budget=5000'], operation: { status: 'unknown' } },
+    { name: 'spend cap changed after the card', lose: false, drift: { spend_cap: '7000' }, sent: [], operation: { status: 'failed' } },
+    { name: 'target changed after the card', lose: false, drift: {}, target: { campaign_id: '999' }, sent: [], operation: { status: 'failed' } },
+])('sends only the reviewed higher budget from the exact card: $name', async ({ lose, drift, target, sent, operation }) => {
+    const f = await deploymentFixture({ activation: true, loseBudgetWrite: lose });
     const host = bindAgentPluginBackends({ ...f.ports, mode: 'production', unit: f.unit, confirmations: f.confirmations,
         policyForTransaction() { throw new Error('Unexpected conversion'); },
         async wait(_input, options) {
@@ -929,7 +980,7 @@ it('uses the existing exact card for a higher budget and sends only the reviewed
         const dailyBudget = { currency: 'USD', minorUnits: 5000 };
         const spendCap = { currency: 'USD', minorUnits: 7500 };
         const input = { campaignId: f.draftId, deploymentOperationId: 'social-launch', budgetIncrease: { dailyBudget, spendCap } };
-        expect(await tools.dispatch({ context, call: { name: campaignActivationName, operationId, input } }))
+        expect(await tools.dispatch({ context: { ...context, runId: undefined }, authenticatedOwner: true, call: { name: campaignActivationName, operationId, input } }))
             .toMatchObject({ ok: true, value: { status: 'pending' } });
         const card = value({ result: await tools.card({ context, operationId }) })!;
         expect(card).toMatchObject({ classification: 'spend', allowedChoices: ['allow', 'cancel'], arguments: { input,
@@ -937,11 +988,13 @@ it('uses the existing exact card for a higher budget and sends only the reviewed
         expect(readWrites()).toHaveLength(before);
         const approver = { kind: 'local_token' as const, ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
         const response = { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' as const };
-        value({ result: await tools.answer({ context, approver, response }) });
-        expect(readWrites().slice(before).map(call => call.options?.body)).toEqual(['daily_budget=5000']);
-        expect(f.vendor.rows.get('202')).toMatchObject({ daily_budget: '5000', configured_status: 'PAUSED' });
-        expect(await tools.operation({ context, operationId })).toMatchObject({ ok: true,
-            value: { status: 'completed', output: { status: 'budget_observed', dailyBudgetMinor: 5000 } } });
+        Object.assign(f.vendor.rows.get('201')!, drift);
+        Object.assign(f.vendor.rows.get('202')!, target);
+        expect(await tools.answer({ context, approver, response })).toMatchObject({ ok: true });
+        const actual = value({ result: await tools.operation({ context, operationId }) });
+        expect(actual, JSON.stringify(actual)).toMatchObject(operation);
+        expect(readWrites().slice(before).map(call => call.options?.body)).toEqual(sent);
+        expect(f.vendor.rows.get('202')).toMatchObject({ configured_status: 'PAUSED' });
     } finally { await tools.dispose({}); await f.closeAll(); }
 });
 
@@ -970,7 +1023,8 @@ async function expectActivationCards({ tools, invoke, before, calls, native }: {
         expect(value({ result: await invoke({ operationId }) })).toMatchObject({ status: 'pending' });
         const card = value({ result: await tools.card({ context, operationId }) })!;
         expect(card).toMatchObject({ classification: 'spend', operationId, allowedChoices: ['allow', 'cancel'], arguments: { activation: {
-            configuredBudget: { currency: 'USD', minorUnits: 4321 }, dailyCeiling: { minorUnits: 7500 }, flightCeiling: { minorUnits: 7500 } } } });
+            name: 'Traffic', accountId: '123', configuredBudget: { currency: 'USD', minorUnits: 4321 },
+            dailyCeiling: { currency: 'USD', minorUnits: 7500 }, flightCeiling: { currency: 'USD', minorUnits: 7500 } } } });
         cards.push(card);
     }
     expect(calls.filter(call => call.options?.method === 'POST')).toHaveLength(before);
@@ -1243,6 +1297,20 @@ it('deduplicates checkpoint aliases by vendor ID and ignores malformed later ref
     } finally { await f.closeAll(); }
 });
 
+/** Arrange one Google destination with its creation and validation capabilities, and return its campaign. */
+function googleDestination({ f, effects, validatorAdmitted }: { f: Awaited<ReturnType<typeof fixture>>; effects: readonly ('read' | 'write')[]; validatorAdmitted: boolean }) {
+    const state = f.states.get('google-ads')!; state.metadata.loginCustomerId = '9999999999';
+    state.capabilities = [capabilityRow({ pluginId: 'google-ads', capabilityId: 'campaign.create-paused.v1', effects: ['write'] }), { capabilityId: 'campaign.validate.v1', version: 1, pluginId: 'google-ads', schemaFingerprint: 'b'.repeat(64), effects: [...effects], admitted: validatorAdmitted }];
+    // Reuse the capability fixture's cancellable pending deadline rather than an immediate expiry.
+    f.ports.wait = (_input, options) => new Promise(resolve => { options?.signal?.addEventListener('abort', () => resolve({ ok: false, error: { code: 'cancelled', message: 'Fixture timer cleared', retryable: false } }), { once: true }); });
+    const campaign = { ...socialCampaign, audience: { countries: ['US'], searchTerms: ['marketing tools'] }, targets: [{ ...socialCampaign.targets[0], pluginId: 'google-ads', accountId: '1234567890' }] };
+    state.metadata.campaignFixture = { scope: context.scope, connectionId: 'connection', resolved: {
+        binding: { scope: context.scope, connectionId: 'connection', customerId: '1234567890', currency: 'USD', timezone: 'UTC', mode: 'sandbox', pluginDigest: 'a'.repeat(64), schemaFingerprint: 'b'.repeat(64) },
+        currencyExponent: 2, creativeId: 'creative', creativeDigest: campaign.creativeDigest, locations: [{ country: 'US', id: '2840' }], cpcBidMicros: '2370000',
+        headlines: ['Open Marketing', 'Plan Search Campaigns', 'See Clear Reports'], descriptions: ['Plan paused Search campaigns.', 'Review each exact spend call.'], finalUrl: 'https://example.test/landing', euPoliticalAdvertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING' } };
+    return campaign;
+}
+
 it.each([[null, true, ['read']], ['A'.repeat(22), true, ['read']], [null, false, ['read']], [null, true, ['read', 'write']]] as const)('Google validates before creation and refuses an unsafe validator (secret %s, validator admitted %s, effects %j)', async (token, validatorAdmitted, effects) => {
     const f = await fixture({ admitted: true, only: 'google-ads', fetch: async (url, init) => {
         const body = JSON.parse(String(init?.body));
@@ -1257,15 +1325,7 @@ it.each([[null, true, ['read']], ['A'.repeat(22), true, ['read']], [null, false,
         return Response.json({ results: /FROM customer(?: LIMIT 2)?$/.test(String(body.query)) ? [{ customer: { id: '1234567890', currencyCode: 'USD', timeZone: 'UTC', testAccount: true } }] : [] });
     } });
     const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
-    const state = f.states.get('google-ads')!; state.metadata.loginCustomerId = '9999999999';
-    state.capabilities = [capabilityRow({ pluginId: 'google-ads', capabilityId: 'campaign.create-paused.v1', effects: ['write'] }), { capabilityId: 'campaign.validate.v1', version: 1, pluginId: 'google-ads', schemaFingerprint: 'b'.repeat(64), effects: [...effects], admitted: validatorAdmitted }];
-    // Reuse the capability fixture's cancellable pending deadline rather than an immediate expiry.
-    f.ports.wait = (_input, options) => new Promise(resolve => { options?.signal?.addEventListener('abort', () => resolve({ ok: false, error: { code: 'cancelled', message: 'Fixture timer cleared', retryable: false } }), { once: true }); });
-    const campaign = { ...socialCampaign, audience: { countries: ['US'], searchTerms: ['marketing tools'] }, targets: [{ ...socialCampaign.targets[0], pluginId: 'google-ads', accountId: '1234567890' }] };
-    state.metadata.campaignFixture = { scope: context.scope, connectionId: 'connection', resolved: {
-        binding: { scope: context.scope, connectionId: 'connection', customerId: '1234567890', currency: 'USD', timezone: 'UTC', mode: 'sandbox', pluginDigest: 'a'.repeat(64), schemaFingerprint: 'b'.repeat(64) },
-        currencyExponent: 2, creativeId: 'creative', creativeDigest: campaign.creativeDigest, locations: [{ country: 'US', id: '2840' }], cpcBidMicros: '2370000',
-        headlines: ['Open Marketing', 'Plan Search Campaigns', 'See Clear Reports'], descriptions: ['Plan paused Search campaigns.', 'Review each exact spend call.'], finalUrl: 'https://example.test/landing', euPoliticalAdvertising: 'DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING' } };
+    const campaign = googleDestination({ f, effects, validatorAdmitted });
     const binding = bindAgentPluginBackends({ ...f.ports, confirmations, integrations: { async access(input, optional) {
         const accessed = await f.ports.integrations.access(input, optional);
         return accessed.ok && token ? { ok: true, value: { ...accessed.value, secrets: { developerToken: token } } } : accessed;
@@ -1301,6 +1361,29 @@ it.each([[null, true, ['read']], ['A'.repeat(22), true, ['read']], [null, false,
         if (token) expect(JSON.stringify([result, f.native.prepare('SELECT * FROM job_attempt').all()])).not.toContain(token);
     } finally { f.close(); }
 });
+it.each([
+    ['refuses the check', () => Response.json({ error: { message: 'synthetic-vendor-text' } }, { status: 400 }), true],
+    ['fails during the check', () => new Response('{}', { status: 503 }), false],
+    ['does not answer the check', (): Response => { throw new Error('timeout'); }, false],
+] as const)('reports a launch as refused, with nothing created, only when the platform %s definitely', async (_name, reply, refused) => {
+    const f = await fixture({ admitted: true, only: 'google-ads', fetch: async (url, init) => {
+        const body = JSON.parse(String(init?.body));
+        if (String(url).endsWith('googleAds:mutate')) return reply();
+        return Response.json({ results: /FROM customer(?: LIMIT 2)?$/.test(String(body.query)) ? [{ customer: { id: '1234567890', currencyCode: 'USD', timeZone: 'UTC', testAccount: true } }] : [] });
+    } });
+    const campaign = googleDestination({ f, effects: ['read'], validatorAdmitted: true });
+    try {
+        const prepared = await f.binding.prepareCampaign({ context, campaign, operationId: 'google-refused' });
+        if (prepared.ok) throw new Error('Expected the check to stop the launch');
+        // The dispatcher reports a marked failure as failed, and every other write failure as unknown.
+        expect(isUnsentRefusal({ result: prepared })).toBe(refused);
+        const message = `${toolFailureDetails.platform_refused} Google Ads rejected the request during validation.`;
+        expect(prepared.error.message === message).toBe(refused);
+        expect(toolFailureDetailSchema.safeParse(prepared.error.message).success).toBe(refused);
+        expect(JSON.stringify(prepared)).not.toContain('synthetic-vendor-text');
+        expect(f.native.prepare('SELECT id FROM job').all()).toEqual([]);
+    } finally { f.close(); }
+});
 it('disabled preparation/dispatch and unresolved or incompatible metadata perform no credential access', async () => {
     const f = await fixture({ admitted: false, only: 'meta-ads' });
     f.states.get('meta-ads')!.enabled = false;
@@ -1311,7 +1394,7 @@ it('disabled preparation/dispatch and unresolved or incompatible metadata perfor
         expect(await f.binding.prepareCampaign({ context, campaign: { ...socialCampaign, targets: [socialCampaign.targets[0]] }, operationId: 'missing' })).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
         f.states.get('meta-ads')!.metadata.campaignFixture = socialMetadata({ pluginId: 'meta-ads' });
         const loadModule = f.ports.loadModule;
-        usePreparedSocialPlans({ ports: f.ports });
+        bindPreparedSocialPlans({ ports: f.ports });
         const call = value({ result: await f.binding.prepareCampaign({ context, campaign: { ...socialCampaign, targets: [socialCampaign.targets[0]] }, operationId: 'ready' }) }).calls[0];
         f.ports.loadModule = loadModule;
         f.states.get('meta-ads')!.enabled = false;
@@ -1458,6 +1541,36 @@ it('native reads honor explicit capability IDs and current effects', async () =>
     } finally { f.close(); }
 });
 
+it('presents an exact public approval for a plugin review reply before invoking it', async () => {
+    const capabilityId = publicReviewReplyCapability;
+    const definition = definePluginTools({ tools: [{ name: 'reply_to_review', capabilityId, description: 'Reply to one review.',
+        effects: ['post'], inputSchema: publicReviewReplyInputSchema }] });
+    const invoke = vi.fn(async () => ({ ok: true as const, value: { status: 'published' } }));
+    const f = await capabilityFixture({ module: { ...definition, createTools: () => ({ invoke }) },
+        capabilities: [capabilityRow({ capabilityId, effects: ['post'] })] });
+    const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
+    const tools = createOmTools({ definitions: f.binding.definitions, clock, observer, confirmations, authorize: () => ({ ok: true, value: undefined }) });
+    const call: ToolCall = { name: 'vendor_fixture_sixth_reply_to_review', operationId: 'review-operation',
+        input: { operationId: 'review-operation', connectionId: 'connection', accountId: '123', arguments: {
+            target: { account: 'Test account', location: 'Test location' },
+            review: { id: 'review-one', reviewer: 'A reviewer', rating: 4, text: 'Helpful service', createdAt: 10, updatedAt: 20, reply: null },
+            text: 'Thanks for the review!',
+        } } };
+    try {
+        expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        await vi.waitFor(async () => {
+            const listed = value({ result: await confirmations.list({ context, query: { limit: 10 } }) });
+            expect(listed.items).toMatchObject([{
+                reviewTitle: 'Post this public reply?', allowedChoices: ['allow', 'cancel'], reviewFacts: [
+                    { label: 'Account', value: 'Test account' }, { label: 'Location', value: 'Test location' },
+                    { label: 'Review', value: 'A reviewer · 4/5 · Helpful service' }, { label: 'Reply', value: 'Thanks for the review!' },
+                ],
+            }]);
+        });
+        expect(invoke).not.toHaveBeenCalled();
+    } finally { await tools.dispose({}); f.close(); }
+});
+
 it('runs both native account reads when their shipped capability IDs are explicitly admitted', async () => {
     const f = await fixture({ admitted: true, fetch: async url => {
         const target = new URL(String(url));
@@ -1498,7 +1611,9 @@ it('enabled Yandex retains owner status and deployment descriptors', async () =>
         expect(definitions.find(tool => tool.name === 'vendor_yandex_direct_campaign_status_v1')).toMatchObject({ effects: ['read'] });
         const deploy = definitions.find(tool => tool.name === 'vendor_yandex_direct_campaign_deploy_paused')!;
         expect(deploy).toMatchObject({ effects: ['write'],
-            inputSchema: { properties: { arguments: { properties: { plan: { properties: { campaign: expect.any(Object) } } } } } } });
+            // A plan too deep to fingerprint is published under $defs and referenced.
+            inputSchema: { $defs: { deploymentPlan: { properties: { campaign: expect.any(Object) } } },
+                properties: { arguments: { properties: { plan: { $ref: '#/$defs/deploymentPlan' } } } } } });
         expect(deploy.parse({ input: { operationId: 'draft', connectionId: 'connection', accountId: '123', arguments: { plan: {} } } })).toMatchObject({ ok: false });
         expect(definitions.some(tool => tool.name === 'vendor_yandex_direct_report_metrics_v1')).toBe(false);
         expect(f.calls).toEqual([]);
@@ -1531,6 +1646,67 @@ it('labels the admitted publishing capability and dispatches through the outbox'
     } finally { f.close(); }
 });
 
+it('passes only the verified image to the installed publishing capability', async () => {
+    const capabilityId = 'organic.publish-image.v1';
+    const bytes = new Uint8Array([1, 2, 3]);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const contentType = 'image/png';
+    const operationId = 'image-post';
+    const assetId = 'fixture-image';
+    const published = { status: 'published' as const, postId: 'fixture-post' };
+    const handler = vi.fn(async (_image: PluginCapabilityDependencies['publicationImage']) => ({ ok: true as const, value: published }));
+    const createCapabilities: PluginCapabilitiesFactory = ports => ({ [capabilityId]: () => handler(ports.publicationImage) });
+    const f = await capabilityFixture({ module: { createCapabilities }, capabilities: [capabilityRow({ capabilityId, effects: ['publish'] })] });
+    try {
+        const { workspaceId } = context.scope;
+        const createdAt = new Date(clock.now()).toISOString();
+        const record = { id: assetId, workspaceId, title: 'Fixture image', slug: 'fixture-image', alt: '', caption: '', credit: '',
+            status: 'active' as const, source: { sha256, contentType }, createdAt, updatedAt: createdAt, version: 1,
+            width: null, height: null, cssClass: null, htmlAttributes: null };
+        const blob = { id: 'fixture-blob', workspaceId, sha256, storageKey: 'fixture-storage', createdByPrincipal: 'fixture', createdAt, status: 'active' as const };
+        const readImage = vi.fn(async () => ({ ok: true as const, value: { asset: { record, blob, provenance: null }, bytes } }));
+        const binding = bindAgentPluginBackends({ ...f.ports, media: { readImage } });
+        const tool = value({ result: await binding.definitions({ context }) }).find(row => row.typedCapability === capabilityId)!;
+        const input = { operationId, connectionId: 'connection', accountId: '123', arguments: { text: 'Exact caption', image: { assetId, sha256 } } };
+        const stale = { ...input, operationId: 'stale-image', arguments: { ...input.arguments, image: { assetId, sha256: 'a'.repeat(64) } } };
+        const card = await tool.prepareReview!({ context, input });
+        expect(card).toMatchObject({ ok: true, value: { picture: { assetId, sha256, caption: 'Exact caption' },
+            reviewTitle: 'Publish this picture post?' } });
+        expect(await tool.prepareReview!({ context, input: stale })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(toolNeedsExactApproval(tool)).toBe(true);
+        expect(await tool.invoke({ context, input: stale })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(handler).not.toHaveBeenCalled();
+        expect(await tool.invoke({ context, input })).toEqual({ ok: true, value: published });
+        expect(readImage).toHaveBeenLastCalledWith(expect.objectContaining({ context, assetId }), expect.anything());
+        expect(handler).toHaveBeenCalledExactlyOnceWith({ bytes, contentType });
+        // A due scheduled post is sent through the dispatcher on the approval already given.
+        const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: f.ids });
+        const tools = createOmTools({ definitions: request => binding.definitions(request), confirmations, clock, observer, authorize: () => ({ ok: true, value: undefined }) });
+        const call = { name: tool.name, operationId: 'due-image', input: { ...input, operationId: 'due-image' } };
+        expect(await tools.dispatch({ context, call, ownerApprovedRevision: tool.revision })).toMatchObject({ ok: true, value: { status: 'completed', output: published } });
+        expect(handler).toHaveBeenCalledTimes(2);
+        const unapproved = { ...call, operationId: 'unapproved-image', input: { ...input, operationId: 'unapproved-image' } };
+        expect(await tools.dispatch({ context, call: unapproved })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(handler).toHaveBeenCalledTimes(2);
+        tools.dispose({});
+    } finally { f.close(); }
+});
+
+it('does not call a repeat of a sent plugin write unsent after its plugin is disabled', async () => {
+    const f = await capabilityFixture({ capabilities: [capabilityRow({ capabilityId: 'organic.publish.v1', effects: ['write'] })],
+        output: { status: 'published', postId: 'fixture-post' } });
+    const input = { operationId: 'sent-then-disabled', connectionId: 'connection', accountId: '123', arguments: { text: 'Exact update', languageCode: 'en' } };
+    try {
+        const tool = value({ result: await f.binding.definitions({ context }) }).find(tool => tool.name === 'vendor_fixture_sixth_organic_publish_v1')!;
+        expect(await tool.invoke({ context, input })).toEqual({ ok: true, value: f.output });
+        f.states.set('fixture-sixth', { ...f.states.get('fixture-sixth')!, enabled: false });
+        const repeat = await tool.invoke({ context, input });
+        expect(repeat).toMatchObject({ ok: false, error: { message: expect.not.stringContaining(unsentRequestDetail) } });
+        expect(isUnsentRefusal({ result: repeat })).toBe(false);
+        expect(f.calls).toHaveLength(1);
+    } finally { f.close(); }
+});
+
 it('honors explicit read-only mode before constructing a handler', async () => {
     const f = await capabilityFixture({ capabilities: [capabilityRow({ capabilityId: 'organic.publish.v1', effects: ['write'] })] });
     const backends = bindAgentPluginBackends({ ...f.ports, mode: 'read_only' });
@@ -1538,7 +1714,7 @@ it('honors explicit read-only mode before constructing a handler', async () => {
         const tool = value({ result: await backends.definitions({ context }) }).find(tool => tool.name === 'vendor_fixture_sixth_organic_publish_v1')!;
         expect(tool.unavailableReason).toBe('Local vendor account mode is read-only');
         expect(await tool.invoke({ context, input: { operationId: 'blocked-update', connectionId: 'connection', accountId: '123', arguments: { text: 'Update' } } }))
-            .toMatchObject({ ok: false, error: { code: 'unavailable' } });
+            .toMatchObject({ ok: false, error: { code: 'unavailable', message: expect.stringContaining(unsentRequestDetail) } });
         const send = value({ result: await backends.definitions({ context }) }).find(tool => tool.name === 'om_message_send')!;
         expect(send.unavailableReason).toBe('Local vendor account mode is read-only');
         expect(await send.invoke({ context, input: {} })).toMatchObject({ ok: false });
@@ -2226,6 +2402,61 @@ it('opens Meta discovery, status and paused deployment with mixed legacy admissi
     } finally { f.close(); }
 });
 
+it('accepts the direct deployment example and reports the supported objectives for a bad value', async () => {
+    const f = await fixture({ only: 'meta-ads' });
+    const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
+    const extension = manifest.extensions['io.github.ainsep.openmarketing'];
+    f.states.get('meta-ads')!.capabilities = extension.capabilities;
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; } });
+    try {
+        const tools = value({ result: await binding.definitions({ context }) });
+        const deploy = tools.find(tool => tool.name === 'vendor_meta_ads_campaign_deploy_paused')!;
+        const { plan } = extension.toolInputSchemas.campaign_deploy_paused.examples[0];
+        const input = { operationId: 'example-deploy', connectionId: 'connection', accountId: '123', arguments: { plan } };
+        expect(deploy.parse({ input })).toMatchObject({ ok: true });
+        const invalid = { ...input, arguments: { plan: { ...plan, campaign: { ...plan.campaign, objective: 'traffic' } } } };
+        expect(deploy.parse({ input: invalid })).toMatchObject({ ok: false, error: { code: 'invalid_input',
+            message: 'campaign.objective: choose one of OUTCOME_TRAFFIC, OUTCOME_LEADS, OUTCOME_SALES' } });
+        const noLocation = { ...input, arguments: { plan: { ...plan, adset: { ...plan.adset, targeting: { age_min: 18, age_max: 65 } } } } };
+        expect(deploy.parse({ input: noLocation })).toMatchObject({ ok: false, error: { code: 'invalid_input',
+            message: 'adset.targeting: provide exactly one of countries, zips, custom_locations' } });
+        const { dailyBudgetMinor: _budget, ...adset } = plan.adset;
+        const noBudget = { ...input, arguments: { plan: { ...plan, adset } } };
+        expect(deploy.parse({ input: noBudget })).toMatchObject({ ok: false, error: { code: 'invalid_input',
+            message: 'adset: provide exactly one of dailyBudgetMinor, lifetimeBudgetMinor' } });
+        expect(f.calls).toEqual([]);
+    } finally { f.close(); }
+});
+
+it('checks launch setup through the typed account-bound read capability', async () => {
+    const replies: Record<string, unknown> = {
+        debug_token: { data: { is_valid: true, scopes: ['ads_read'] } },
+        act_123: { account_status: 1, funding_source: '0' },
+        '456': { id: '456', instagram_business_account: { id: '789' } },
+    };
+    const f = await fixture({ only: 'meta-ads', fetch: async (input, init) => {
+        expect(init?.method).toBe('GET');
+        const edge = new URL(String(input)).pathname.split('/').at(-1) ?? '';
+        expect(replies).toHaveProperty(edge);
+        return Response.json(replies[edge]);
+    } });
+    const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
+    f.states.get('meta-ads')!.capabilities = manifest.extensions['io.github.ainsep.openmarketing'].capabilities;
+    const binding = bindAgentPluginBackends({ ...f.ports, async loadModule() { return metaSource; },
+        wait: (_input, options) => new Promise(resolve => options?.signal?.addEventListener('abort',
+            () => resolve({ ok: false, error: { code: 'cancelled', message: 'Fixture timer cleared', retryable: false } }), { once: true })),
+    });
+    try {
+        const result = await binding.invokeCapability({ context, pluginId: 'meta-ads', capabilityId: 'setup.check.v1',
+            connection: { connectionId: 'connection', accountId: '123' }, input: { pageId: '456' } });
+        expect(value({ result })).toMatchObject({ checks: expect.arrayContaining([
+            { id: 'payment', status: 'blocked', fix: 'Add a payment method in Meta Billing' },
+            { id: 'app_live', status: 'unknown', fix: 'Confirm the app is Live in the App Dashboard' },
+        ]) });
+        expect(f.calls).toHaveLength(3);
+    } finally { f.close(); }
+});
+
 it('discovers a specific Meta ad account from the bound accountId', async () => {
     const f = await fixture({ only: 'meta-ads', fetch: async () => Response.json({
         account_id: '123', name: 'Sandbox', currency: 'USD', timezone_name: 'America/Los_Angeles',
@@ -2246,8 +2477,11 @@ it('discovers a specific Meta ad account from the bound accountId', async () => 
     } finally { await tools.dispose({}); f.close(); }
 });
 
-it('requires an exact owner card for native Instagram publishing with bundled admission', async () => {
-    const f = await fixture({ only: 'meta-ads' });
+it('publishes the reviewed image only after its exact owner approval', async () => {
+    const accountId = '789', containerId = '803', mediaId = '804';
+    const plugins = { fetch: async () => new Response(null, { status: 404 }) };
+    configureVendorCoverage({ plugins, scenario: '99-publish' });
+    const f = await fixture({ only: 'meta-ads', fetch: plugins.fetch });
     const manifest = JSON.parse(readFileSync(new URL('../../../content/agent-plugins/meta-ads/plugin.json', import.meta.url), 'utf8'));
     f.states.get('meta-ads')!.capabilities = manifest.extensions['io.github.ainsep.openmarketing'].capabilities;
     const binding = bindAgentPluginBackends({ ...f.ports, mode: 'paused_campaigns', async loadModule() { return metaSource; } });
@@ -2256,11 +2490,24 @@ it('requires an exact owner card for native Instagram publishing with bundled ad
     const operationId = 'instagram-post';
     try {
         const call = { name: 'vendor_meta_ads_instagram_publish_post', operationId, input: { operationId, connectionId: 'connection',
-            accountId: '123', arguments: { kind: 'image', igUserId: '456', caption: 'Fixture post', imageUrl: 'https://example.com/image.jpg' } } };
+            accountId: '123', arguments: { kind: 'image', igUserId: accountId, caption: 'Fixture post', imageUrl: 'https://example.com/image.jpg' } } };
         expect(await tools.dispatch({ context, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
-        expect(await tools.card({ context, operationId })).toMatchObject({ ok: true, value: { allowedChoices: ['allow', 'cancel'] } });
+        const card = value({ result: await tools.card({ context, operationId }) })!;
+        expect(card.allowedChoices).toEqual(['allow', 'cancel']);
+        expect(card.arguments).toMatchObject({ tool: call.name, input: { arguments: call.input.arguments } });
         expect(f.accesses).toEqual([]);
         expect(f.calls).toEqual([]);
+        const approver = { kind: 'local_token' as const, ownerId: context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
+        const response = { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' as const };
+        expect(await tools.answer({ context, approver, response })).toMatchObject({ ok: true });
+        expect(await tools.operation({ context, operationId })).toMatchObject({ ok: true,
+            value: { status: 'completed', output: { status: 'published', mediaId } } });
+        const writes = f.calls.filter(({ options }) => options?.method === 'POST');
+        expect(writes.map(({ url }) => new URL(url).pathname.split('/').slice(-2).join('/')))
+            .toEqual([accountId + '/media', accountId + '/media_publish']);
+        expect(Object.fromEntries(new URLSearchParams(String(writes[0]?.options?.body))))
+            .toMatchObject({ caption: call.input.arguments.caption, image_url: call.input.arguments.imageUrl });
+        expect(new URLSearchParams(String(writes[1]?.options?.body)).get('creation_id')).toBe(containerId);
     } finally { await tools.dispose({}); f.close(); }
 });
 
@@ -2480,7 +2727,8 @@ it('hubspot tools reach the fake service with the brokered token and carry the a
         expect(Object.fromEntries(f.tools.map(tool => [tool.name.replace('vendor_hubspot_', ''), tool.policy]))).toEqual({
             accounts_discover: 'read', contacts_list: 'read', contacts_search: 'read', deals_list: 'read',
             contact_create: 'write', contact_update: 'write', deal_update: 'write', note_log: 'write',
-            contacts_bulk_upsert: 'destructive', contact_delete: 'destructive' });
+            contacts_bulk_upsert: 'write', contact_delete: 'destructive' });
+        expect(f.tool({ name: 'contacts_bulk_upsert' })).toMatchObject({ exactApproval: true, ownerAssistantWrite: true });
         expect(f.tools.every(tool => tool.unavailableReason === undefined)).toBe(true);
         const call = ({ name, args }: { name: string; args: Record<string, unknown> }) => f.tool({ name }).invoke({ context, input: { operationId: 'op-' + name, connectionId: 'connection', accountId: null, arguments: args } });
         // om_account_bind calls discovery with { accountId }, as for every plugin; a command kind is not part of its input.
@@ -2493,3 +2741,8 @@ it('hubspot tools reach the fake service with the brokered token and carry the a
         expect(f.fake.state.contacts.size).toBe(2);
     } finally { f.close(); }
 });
+
+function fixtureRead({ row }: { row: unknown }, { fail }: { fail?: unknown } = {}): Response {
+    if (fail) throw new Error('Fixture read unavailable');
+    return Response.json(row ?? {});
+}

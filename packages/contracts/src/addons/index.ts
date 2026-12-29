@@ -10,7 +10,7 @@ import type { CallContext, CallOptions, Outcome } from "../values/index.js";
 export const addonKindSchema = z.enum(["plugin", "agent-plugin", "skill"]);
 export type AddonKind = z.infer<typeof addonKindSchema>;
 /** Activation is operator-owned. Installation alone never implies enabled. */
-export const addonSummarySchema = z.strictObject({ id: idSchema, kind: addonKindSchema, name: z.string().min(1).max(200), description: z.string().max(4096), version: idSchema, enabled: z.boolean(), revision: idSchema, builtIn: z.boolean().optional(), admitted: z.boolean().optional(), catalogFailed: z.literal(true).optional(), hasCredentialCards: z.boolean().optional(), accountKinds: z.enum(['ad', 'social']).array().max(2).optional() });
+export const addonSummarySchema = z.strictObject({ id: idSchema, kind: addonKindSchema, name: z.string().min(1).max(200), description: z.string().max(4096), version: idSchema, enabled: z.boolean(), revision: idSchema, builtIn: z.boolean().optional(), admitted: z.boolean().optional(), catalogFailed: z.literal(true).optional(), catalogFailure: z.enum(['package', 'tools', 'connection']).optional(), hasCredentialCards: z.boolean().optional(), accountKinds: z.enum(['ad', 'social']).array().max(2).optional(), provides: z.string().min(1).max(128).array().max(8).optional(), skills: z.string().min(1).max(200).array().max(100).optional(), skillDescriptions: z.record(z.string(), z.string().max(4096)).optional() });
 export type AddonSummary = z.infer<typeof addonSummarySchema>;
 export const addonListRequestSchema = pageQuerySchema.extend({ kind: addonKindSchema.optional().describe('Filter to one add-on package kind.') });
 export type AddonListRequest = z.infer<typeof addonListRequestSchema>;
@@ -136,8 +136,18 @@ const modelOrigin = urlWithProtocol({ allowed: ({ url }) => url.protocol === 'ht
  (loopback.test(url.hostname) || privateLan.test(url.hostname) || /^\[f[cd][0-9a-f]{2}:/i.test(url.hostname))) })
  .refine(value => URL.canParse(value) && new URL(value).origin === value);
 const assetPath = z.string().max(240).regex(/^io\.github\.ainsep\.openmarketing\/assets\/[A-Za-z0-9_-]+\.(svg|png|html|json)$/);
-const field = z.object({ name, label: text, hint: text.optional(), required: z.boolean().optional(), type: z.enum(['string', 'integer']).default('string') });
-const secretField = field.omit({ type: true });
+/** An optional whole-value pattern, for an address or a key whose SDK would otherwise print a mistyped one. */
+const fieldPattern = z.string().min(3).max(512).refine(value => {
+ try { return value.startsWith('^') && value.endsWith('$') && Boolean(new RegExp(value)); } catch { return false; }
+}, 'Invalid field pattern');
+const choice = z.string().max(64);
+/** Jini's provider-setting shapes, so a card can carry a provider's own conditional requirements. */
+const requiredWhen = z.object({ field: name, in: z.array(choice).min(1).max(16) });
+const requiredUnless = z.object({ field: name, equals: choice, orPresent: name.optional(), headerNames: z.array(choice).max(8).optional() });
+const field = z.object({ name, label: text, hint: text.optional(), required: z.boolean().optional(), type: z.enum(['string', 'integer']).default('string'),
+ options: z.array(z.object({ value: choice.min(1), label: text })).min(1).max(16).optional(), default: choice.optional(),
+ pattern: fieldPattern.optional(), requiredWhen: requiredWhen.optional(), requiredUnless: requiredUnless.optional() });
+const secretField = field.omit({ type: true, options: true, default: true });
 // Zod's scalar refinement ABI reuses exact nonnegative money validation; no price arithmetic here.
 const modelPrice = z.string().max(32).refine(value => decimalToMicros({ value, rounding: 'reject' }).ok);
 /** Data-only provider declaration. Request fragments are bounded JSON objects, not execution authority.
@@ -233,7 +243,7 @@ export const pluginSecretStatusSchema = z.strictObject({ configured: z.boolean()
 export type PluginSecretStatus = z.infer<typeof pluginSecretStatusSchema>;
 
 /** Plugin-declared, non-secret conversion settings; declarations grant no authority. */
-export const conversionSettingsDeclarationSchema = z.strictObject({ fields: z.array(z.strictObject({ name, label: text, hint: text.optional(), kind: z.enum(['string', 'string-map']), format: z.enum(['decimal-id', 'code']) })).min(1).max(8)
+export const conversionSettingsDeclarationSchema = z.strictObject({ fields: z.array(z.strictObject({ name, label: text, hint: text.optional(), kind: z.enum(['string', 'string-map']), format: z.enum(['decimal-id', 'code', 'text']), optional: z.literal(true).optional() })).min(1).max(8)
  .refine(fields => new Set(fields.map(field => field.name)).size === fields.length) });
 export type ConversionSettingsDeclaration = z.infer<typeof conversionSettingsDeclarationSchema>;
 export const conversionSettingsValuesSchema = z.record(name, z.union([z.string().min(1).max(128), z.record(idSchema, z.string().min(1).max(128))]));

@@ -8,7 +8,8 @@ import { localFailure } from './composition/local-auth.js';
  * @example const events = createRecentEvents({}); events.recent({});
  * @complexity O(100) time/space at capacity; each event <=2 KiB, no I/O.
  */
-export function createRecentEvents(_required: Record<string, never>) {
+export function createRecentEvents(_required: Record<string, never>,
+    optional: { captured?: (required: { event: CaptureEvent }) => void } = {}) {
     const items: CaptureEvent[] = [];
     let disposed = false;
     function capture(input: { event: unknown }): Outcome<{ status: 'recorded' }> {
@@ -16,8 +17,11 @@ export function createRecentEvents(_required: Record<string, never>) {
         try {
             const parsed = parseBoundary({ schema: captureEventSchema, input: input.event });
             if (!parsed.ok) return parsed;
-            items.push(parsed.value);
+            const { errorMessage: _said, ...listed } = parsed.value as CaptureEvent & { errorMessage?: string };
+            items.push(listed as CaptureEvent);
             if (items.length > 100) items.shift();
+            try { optional.captured?.({ event: parsed.value }); }
+            catch { /* A sink failure must not change the result after recording the event. */ }
             return { ok: true, value: { status: 'recorded' } };
         } catch { return localFailure({ message: 'Local event capture unavailable' }); }
     }

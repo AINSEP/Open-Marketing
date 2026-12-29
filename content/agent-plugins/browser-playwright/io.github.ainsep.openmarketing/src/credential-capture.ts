@@ -24,7 +24,7 @@ export async function captureCredential({ tab, origin, elements, seal }: Capture
   if (originOf({ url: tab.page.url() }) !== origin) return browserRefusal({ reason: "site_blocked" });
   tab.protected = true;
   const generation = tab.generation;
-  const values = await Promise.all(elements.map(element => readElement({ tab, element }))).catch(() => null);
+  const values = await Promise.all(elements.map(element => readElement({ tab, element }))).catch(() => { /* An incomplete snapshot is unusable. The capture returns no partial values. */ return null; });
   if (options?.signal?.aborted) return browserRefusal({ reason: "stopped" });
   if (generation !== tab.generation || tab.controller !== "agent" || tab.page.isClosed() || tab.released) return browserRefusal({ reason: "stale_ref" });
   if (!values || !values.every(value => value !== null))

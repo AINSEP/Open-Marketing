@@ -27,3 +27,14 @@ export function bundledSkillPaths({ files }: { files: readonly { relativePath: s
     return match ? [match[1]] : [];
   });
 }
+
+/** One skill's folder out of its plugin, with paths starting at that folder. */
+export function skillFiles<File extends { relativePath: string }>({ files, skill }: { files: readonly File[]; skill: string }): File[] {
+  const folder = 'skills/' + skill + '/';
+  return files.flatMap(file => file.relativePath.startsWith(folder) ? [{ ...file, relativePath: file.relativePath.slice(folder.length) }] : []);
+}
+
+/** The file the inspector shows first: a skill's instructions, else the first file. */
+export function openingPath({ files }: { files: readonly { relativePath: string }[] }): string {
+  return (files.find(({ relativePath }) => relativePath === 'SKILL.md') ?? files[0])?.relativePath ?? '';
+}

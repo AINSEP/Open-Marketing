@@ -11,8 +11,10 @@ import { localFailure } from './composition/local-auth.js';
 /** The playbook's index names the topics, so core only bounds their shape and number. */
 const topicId = idSchema;
 const topicsMax = 100;
+/** A busy screen such as Activity names more than twenty actions. */
+const topicToolsMax = 40;
 const topicSchema = z.strictObject({ id: topicId, title: z.string().min(1).max(120), summary: z.string().min(1).max(400), explanation: z.string().min(1).max(6000) });
-const catalogTopicSchema = topicSchema.extend({ tools: idSchema.array().min(1).max(20) });
+const catalogTopicSchema = topicSchema.extend({ tools: idSchema.array().min(1).max(topicToolsMax) });
 const catalogSchema = boundedJsonSchema.pipe(z.strictObject({ version: idSchema, topics: catalogTopicSchema.array().min(1).max(topicsMax) })
     .refine(catalog => new Set(catalog.topics.map(topic => topic.id)).size === catalog.topics.length, 'Duplicate topic IDs'));
 /** Identity never comes from guide input. @example { operation: 'explain', topic: 'creative' } */
@@ -46,7 +48,7 @@ const capabilitySchema = z.strictObject({ tool: idSchema, status: z.enum(['conne
 const resultSchema = boundedJsonSchema.pipe(z.discriminatedUnion('operation', [
     z.strictObject({ version: idSchema, operation: z.literal('overview'), topics: topicSchema.omit({ explanation: true }).array().max(topicsMax) }),
     z.strictObject({ version: idSchema, operation: z.literal('explain'), topic: topicSchema,
-        capabilities: capabilitySchema.array().max(20), facts: factSchema.array().max(3), route: z.enum(['browser', '/addons/agent-plugins', 'settings']).optional() }),
+        capabilities: capabilitySchema.array().max(topicToolsMax), facts: factSchema.array().max(3), route: z.enum(['browser', '/addons/agent-plugins', 'settings']).optional() }),
 ]));
 const setupRoutes: Partial<Record<SiteGuideTopic, string>> = { browser: 'browser', 'local-access': 'settings', integrations: '/addons/agent-plugins' };
 

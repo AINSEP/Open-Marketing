@@ -1,12 +1,12 @@
 /** Secure owner form state. Tokens never enter snapshots, messages, or local storage. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent } from 'react';
 import { withRefreshHint } from '../../../shared/api/write-error.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
 import { setConversionSettingsSchema, conversionSettingsStatusSchema, connectIntegrationTokenSchema, pluginSecretSaveSchema, pluginSecretStatusSchema,
   mailProviderSelectionSchema, integrationSummarySchema } from '@open-marketing/contracts';
 import { usePluginOAuth } from '../../../shared/api/plugin-oauth.hooks.js';
-import { cardFields, connectionPlaintext, readCardForm, resetCredentialForm, submitOAuthClient } from '../../../shared/integrations/credential-form.js';
+import { cardFields, connectionPlaintext, readCardForm, resetCredentialForm, submitOAuthClient } from '../../../entities/integrations/index.js';
 import type { ConversionSettingsDeclaration, ConversionSettingsStatus, ConversionSettingsValues, AddonSummary, CredentialCard, IntegrationSummary, MailProviderSettings, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { addonName } from './presentation.rules.js';
@@ -14,8 +14,9 @@ import { findPluginLogo } from '../../../shared/ui/plugin-logo.rules.js';
 import { copyToClipboard, useT } from '@jini-ai/ui';
 import { readMessageConnections } from './message-composer.hooks.js';
 import type { MessageConnection } from './message-composer.hooks.js';
+import { useRetryRecoveredRead, type AddonReadConnection } from './read-recovery.hooks.js';
 
-export interface IntegrationsPageProps { api: StudioApiPort; runtime: StudioRuntime; onOpenChat?: () => void; reconnectVersion?: number }
+export interface IntegrationsPageProps extends AddonReadConnection { api: StudioApiPort; runtime: StudioRuntime; onOpenChat?: () => void; reconnectVersion?: number }
 /** Owner mail selection; server acknowledgements alone update saved state. No write retries.
  * @example useMailProvider({ api, runtime });
  * @complexity O(c) render time/space for c <=1000 candidates; one bounded request per action.
@@ -23,11 +24,16 @@ export interface IntegrationsPageProps { api: StudioApiPort; runtime: StudioRunt
 export function useMailProvider(required: IntegrationsPageProps) {
   const operation = useAddonOperation(required);
   const t = useT();
-  const [settings, setSettings] = useState<MailProviderSettings | null>(null);
+  const { api, runtime } = required;
+  const source = useMemo(() => ({ api, runtime }), [api, runtime]);
+  const [loaded, setLoaded] = useState<{ source: typeof source; settings: MailProviderSettings | null }>();
+  const current = loaded?.source === source;
+  const settings = current ? loaded.settings : null;
   const [selected, setSelected] = useState('');
   const [alertFrom, setAlertFrom] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  const loadFailed = current && !settings;
   const lock = useRef(false);
   const controller = useRef<AbortController | null>(null);
   const failure = 'Mail provider could not be confirmed. Refresh before resubmitting.';
@@ -35,10 +41,17 @@ export function useMailProvider(required: IntegrationsPageProps) {
   /** A failed refresh invalidates settings so saving requires a successful read. */
   const load = async (): Promise<boolean> => {
     const signal = controller.current?.signal;
-    const result = await required.api.addons?.mailProviderSettings({ signal }).catch(() => undefined);
+    let result: Outcome<MailProviderSettings> | undefined;
+    try {
+      result = await required.api.addons?.mailProviderSettings({ signal });
+    } catch {
+      // Both a synchronous adapter error and a rejected read expose the retry action.
+      result = undefined;
+    }
     if (signal?.aborted) return false;
-    if (!result?.ok) { setSettings(null); setStatus(failure); return false; }
-    setSettings(result.value); setSelected(result.value.selected ?? ''); setAlertFrom(result.value.alertFrom ?? '');
+    setLoaded({ source, settings: result?.ok ? result.value : null });
+    if (!result?.ok) return false;
+    setSelected(result.value.selected ?? ''); setAlertFrom(result.value.alertFrom ?? '');
     return true;
   };
   /** POST both settings once, then apply the ack or restore the last confirmed values. */
@@ -60,6 +73,9 @@ export function useMailProvider(required: IntegrationsPageProps) {
     finally { if (!signal?.aborted) { lock.current = false; setBusy(false); } }
   };
   useEffect(() => { const active = required.runtime.abort(); controller.current = active; lock.current = false; void perform({ work: load }); return () => active.abort(); }, [required.api, required.runtime]);
+  useRetryRecoveredRead({ ...required, busy: busy || lock.current, failed: loadFailed,
+    retry() { void perform({ work: load }); },
+  });
   /** Native select ABI; values remain local until an explicit save. */
   const change = ({ value }: { value: string }): void => { setSelected(value); };
   /** Native email ABI; the shared API schema validates before any request. */
@@ -68,7 +84,8 @@ export function useMailProvider(required: IntegrationsPageProps) {
   const resetFrom = (): void => { setAlertFrom(''); };
   const save = (): void => { void perform({ work: saveSelection }); };
   const refresh = (): void => { void perform({ work: load }); };
-  return { operation, settings, selected, alertFrom, status: t(status), busy, canSave, change, changeFrom, resetFrom, save, refresh,
+  return { operation, settings, loadFailed, selected: settings ? selected : '', alertFrom: settings ? alertFrom : '',
+    status: current ? t(status) : '', busy: !current || busy, canSave, change, changeFrom, resetFrom, save, refresh,
     hasSavedSettings: !!(settings?.selected || settings?.alertFrom),
     options: mailOptions({ settings, t }) };
 }
@@ -115,6 +132,7 @@ export function useIntegrations(required: IntegrationsPageProps) {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
   const [notice, setNotice] = useState('');
   const lock = useRef(false);
   const mounted = useRef(false);
@@ -126,7 +144,7 @@ export function useIntegrations(required: IntegrationsPageProps) {
     setLoading(true);
     try {
       const addons = required.api.addons;
-      if (!addons) { setPlugins([]); setError('Integrations are unavailable on this server.'); return; }
+      if (!addons) { setPlugins([]); setReadError('Integrations are unavailable on this server.'); return; }
       const [result, installed, messageConnections] = await Promise.all([
         addons.integrations({ query: { limit: 100, cursor: input.cursor }, signal: input.signal }),
         addons.list({ query: { kind: 'agent-plugin', limit: 100 }, signal: input.signal }).then(installed => {
@@ -140,8 +158,9 @@ export function useIntegrations(required: IntegrationsPageProps) {
       if (!current()) return;
       const view = messagingView({ outcome: messageConnections });
       setMessaging(view.items); setMessagingError(view.error);
-      if (!installed.ok) { setPlugins([]); setError(installed.error.message); return; }
-      if (!result.ok) { setError(result.error.message); return; }
+      if (!installed.ok) { setPlugins([]); setReadError(installed.error.message); return; }
+      if (!result.ok) { setReadError(result.error.message); return; }
+      setReadError('');
       setItems(result.value.items); setCursor(result.value.cursor);
       const connected = installed.value.items.filter(plugin => result.value.items.some(row => row.pluginId === plugin.id && row.status === 'saved'));
       const conversions = await Promise.all(connected.map(async plugin => {
@@ -149,15 +168,20 @@ export function useIntegrations(required: IntegrationsPageProps) {
         return settings?.ok && settings.value.declaration ? plugin.id : null;
       }));
       if (current()) setConversionPlugins(conversions.filter((id): id is string => id !== null));
-    } catch { if (current()) { setPlugins([]); setError('Integrations could not be loaded.'); } }
+    } catch { if (current()) { setPlugins([]); setReadError('Integrations could not be loaded.'); } }
     finally { if (currentEpoch()) setLoading(false); }
   };
   useEffect(() => {
     mounted.current = true;
     const controller = required.runtime.abort();
-    setError(''); void load({ signal: controller.signal });
+    void load({ signal: controller.signal });
     return () => { mounted.current = false; readEpoch.current++; controller.abort(); };
   }, [required.api, required.runtime, required.reconnectVersion]);
+
+  useRetryRecoveredRead({ ...required, busy: loading || busy || lock.current, failed: !!(readError || messagingError),
+    // As with manual refresh, the read epoch guards against unmount and superseding loads.
+    retry() { void load(); },
+  });
   const submitFor = (input: { pluginId: string; card: CredentialCard }) => async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     const form = readCardForm({ event, card: input.card });
     if (lock.current) return;
@@ -188,7 +212,7 @@ export function useIntegrations(required: IntegrationsPageProps) {
   const refresh = (): void => { setError(''); void load(); };
   const next = (): void => { if (cursor) void load({ cursor }); };
   const pluginRows = plugins.map(plugin => ({ ...required, pluginId: plugin.id, label: plugin.name, connections: items, submitFor, busy: busy || loading }));
-  return { operation, conversionPlugins, conversionRows: pluginRows.filter(row => conversionPlugins.includes(row.pluginId)), pluginRows, items, busy: busy || loading, updating: busy, loading, error: t(error), notice: t(notice), refresh, next, cursor, messaging,
+  return { operation, conversionPlugins, conversionRows: pluginRows.filter(row => conversionPlugins.includes(row.pluginId)), pluginRows, items, busy: busy || loading, updating: busy, loading, error: t(error || readError), notice: t(notice), refresh, next, cursor, messaging,
     messagingError: messagingError === null ? '' : t('Messaging connections could not be loaded: {reason}', { reason: t(messagingError) }),
     rows: items.map(connection => ({ connection, label: plugins.find(plugin => plugin.id === connection.pluginId)?.name ?? connection.pluginId, busy: busy || loading, disconnect,
       webhooks: messaging.filter(row => row.connectionId === connection.connectionId) })) };

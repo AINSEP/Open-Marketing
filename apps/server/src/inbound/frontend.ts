@@ -1,9 +1,10 @@
+import { helperFailureForChat } from '../assistant-helper-status.js';
 import { matchesRoute } from './route-match.js';
 /** Owner-authenticated browser relay. It executes no DOM or business operation itself. */
 import { z } from 'zod';
 import type { SurfaceEmission, SurfaceExchangeStore } from '@jini-ai/core';
 import { mcpUiSurfaceFrameSchema, watchCapability, studioPageToolIds, studioToolFailureText, watchMessageSchema, type WatchMessage } from '@open-marketing/contracts';
-import { a2uiSurfacePayloadSchema, boundedJsonSchema, idSchema, parseBoundary, surfaceAcknowledgementSchema } from '@open-marketing/contracts';
+import { a2uiSurfacePayloadSchema, boundedJsonSchema, type ChatFailure, idSchema, parseBoundary, surfaceAcknowledgementSchema } from '@open-marketing/contracts';
 import type { AssistantRunRequest, CallContext, ClockPort, IdPort, ObserverPort, Outcome, SurfaceAcknowledgement } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import { prepareUiSurface, type UiFrontendPort } from '../ui-tools.js';
@@ -26,6 +27,9 @@ const responseSchema = z.discriminatedUnion('ok', [
 function pageRefusal({ message }: { message: string }): Outcome<never> {
     const page = /^"([A-Za-z0-9/_-]{1,120})" is not a published page\./u.exec(message)?.[1];
     if (page !== undefined) return localFailure({ code: 'invalid_input', message: '"' + page + studioToolFailureText.page });
+    // Forward only authored control refusals. Other frontend text may include page data.
+    if (message === studioToolFailureText.localControlOnly || message === studioToolFailureText.localControlUnavailable
+        || message === studioToolFailureText.localRunUnavailable) return localFailure({ code: 'invalid_input', message });
     const refusal = 'Browser refused the page action: ' + message;
     return /^Entity ".*" was not found on /su.test(message)
         ? { ok: false, error: { code: 'invalid_input', reason: 'not_found', message: refusal.slice(0, 1024), retryable: false } }
@@ -43,7 +47,7 @@ export interface FrontendSessions {
     bindRun(required: { context: CallContext; runId: string; expiresAt: number; conversationId?: string } & Pick<AssistantRunRequest, 'frontendSessionId' | 'frontendBindToken' | 'watch'>): Outcome<void>;
     watch(required: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
     actionContext(required: { context: CallContext; runId: string; frontendSessionId: string; watchToken?: string }): Outcome<CallContext>;
-    endRun(required: { context: CallContext; runId: string; status: 'completed' | 'cancelled' | 'interrupted' }): Promise<void>;
+    endRun(required: { context: CallContext; runId: string; status: 'completed' | 'cancelled' | 'interrupted'; failure?: ChatFailure }): Promise<void>;
     dispose(required: Record<string, never>): Promise<void>;
 }
 function sameOwner(required: { left: CallContext; right: CallContext }): boolean {
@@ -79,6 +83,11 @@ export function createFrontendSessions(required: {
     const pending = new Map<string, Pending>();
     const deliveries = new Map<string, ChartDelivery>();
     let disposed = false;
+    // Every change notice has a number, so a page that reconnects can tell whether it missed one.
+    // The first attachment's id names this server run: after a restart no earlier number matches.
+    let serverRun: string | undefined;
+    let changeCount = 0;
+    const lastChange = () => `${serverRun}.${changeCount}`;
     let disconnects = Promise.resolve();
     let disconnectFailure: { reason: unknown } | undefined;
 
@@ -100,13 +109,16 @@ export function createFrontendSessions(required: {
         for (const entry of pending.values()) if (entry.binding === input.binding)
             entry.finish(localFailure({ code: 'cancelled', message: 'Frontend invocation voided; browser effects remain unconfirmed' }));
     }
-    function removeBinding(input: { runId: string; binding: Binding; status?: 'cancelled' | 'interrupted' }): void {
+    function removeBinding(input: { runId: string; binding: Binding; status?: 'cancelled' | 'interrupted'; failure?: ChatFailure }): void {
         bindings.delete(input.runId);
         voidPending(input);
         if (!input.binding.completed || input.status) discardDeliveries({ binding: input.binding });
         disconnect({ context: input.binding.context, runId: input.runId });
+        const failure = helperFailureForChat(input);
         if (!input.binding.session.closed) enqueue({ session: input.binding.session, value: { type: 'voided', runId: input.runId,
-            frontendSessionId: input.binding.session.id, status: input.status ?? 'interrupted' } });
+            frontendSessionId: input.binding.session.id, status: input.status ?? 'interrupted',
+            // The browser ends its run on this frame, ahead of the polled error event, so it says why.
+            ...(failure ? { failure } : {}) } });
     }
     function discardDeliveries({ binding, session }: { binding?: Binding; session?: Session }): void {
         for (const [id, delivery] of deliveries)
@@ -241,7 +253,8 @@ export function createFrontendSessions(required: {
         const cleanup = streamLifetime({ session, signal: input.request.signal, schedule: required.schedule, live: () => [...bindings.values()].some(binding => binding.session === session && !binding.completed && binding.expiresAt > required.clock.now({})) });
         sessions.set(session.id, session);
         logAttachment({ ...input, outcome: 'attached' });
-        enqueue({ session, value: { type: 'attached', sessionId: session.id, bindToken: session.token } });
+        serverRun ??= session.id;
+        enqueue({ session, value: { type: 'attached', sessionId: session.id, bindToken: session.token, changes: lastChange() } });
         if (input.request.signal?.aborted) session.close();
         return { status: 200, body: undefined, contentType: 'text/event-stream; charset=utf-8',
             headers: { 'x-accel-buffering': 'no' }, stream: { chunks: sessionFrames({ session, settleDisconnects }), async cancel() { session.close(); await settleDisconnects(); } } };
@@ -309,9 +322,10 @@ export function createFrontendSessions(required: {
         },
     };
     function notify({ context, message }: { context: CallContext; message: { type: 'addons-changed' } | { type: 'projection-changed'; projection: WorkspaceProjection } }): void {
+        changeCount++;
         for (const session of sessions.values()) {
             if (sameOwner({ left: session.context, right: context }))
-                enqueue({ session, value: { ...message, frontendSessionId: session.id } });
+                enqueue({ session, value: { ...message, frontendSessionId: session.id, changes: lastChange() } });
         }
     }
     return { frontend,

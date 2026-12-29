@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { z } from "zod";
 import type { CallContext, CallOptions, Outcome, ObserverPort } from "@open-marketing/contracts";
 import type { CampaignCapabilityPort } from "../ports.js";
@@ -59,8 +60,8 @@ async function invoke<T>(required: { dependencies: Dependencies; context: CallCo
     const response = await dependencies.backend.invoke({ context, operation, operationId, payload, timeoutMs: dependencies.timeoutMs }, optional);
     if (!response.ok) result = response;
     else result = parseBoundary({ schema, input: response.value });
-  } catch { result = fail({ code: "unavailable", message: "Campaign capability unavailable" }); }
-  try { dependencies.observer?.observe({ operation: "campaigns.capability." + operation, outcome: result.ok ? "succeeded" : result.error.code, correlationId: context.correlationId, traceId: context.traceId, runId: context.runId }); }
+  } catch (error) { result = failedWithCause({ outcome: fail({ code: "unavailable", message: "Campaign capability unavailable" }), error }); }
+  try { dependencies.observer?.observe({ operation: "campaigns.capability." + operation, outcome: result.ok ? "succeeded" : result.error.code, correlationId: context.correlationId, traceId: context.traceId, runId: context.runId, ...(!result.ok && result.error.cause ? { vendorMessage: result.error.cause } : {}) }); }
   catch { /* Telemetry cannot turn an uncertain write into failure or success. */ }
   return result;
 }

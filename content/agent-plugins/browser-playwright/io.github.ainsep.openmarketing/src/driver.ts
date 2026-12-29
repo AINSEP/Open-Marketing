@@ -1,15 +1,17 @@
-import { browserDownloadMessage, browserRefusal } from "@open-marketing/contracts";
+import { browserDownloadMessage, browserLogCause, browserRefusal } from "@open-marketing/contracts";
 import type { BrowserActReceipt, BrowserCapabilities, BrowserDriver, BrowserHandoffRequest, BrowserHandoffState, BrowserLookRequest, BrowserLookResult,
   BrowserTab, BrowserTabsRequest, BrowserTabsResult, CallOptions, Outcome } from "@open-marketing/contracts";
 import { perform, plan } from "./actions.js";
 import { createConnection } from "./connection.js";
-import type { Live, TabState } from "./connection.js";
+import type { BrowserBackendInput, Live, TabState } from "./connection.js";
 import type { launchChrome } from "./chrome.js";
-import type { OpenCdpRelay } from "./relay.js";
 import { find, holds, locate, readElement, snapshot } from "./snapshot.js";
 import { captureCredential } from "./credential-capture.js";
 
 const navigationTimeoutMs = 30_000;
+const screenshotTimeoutMs = 5_000;
+const scrollTimeoutMs = 2_000;
+const waitPollMs = 100;
 
 /** Every mandatory item works (S0 spike checks 1–8); no optional extras in v1. Uploads take OM media as local files;
  * downloads land in OM's folder on this computer. */
@@ -22,21 +24,29 @@ const stopResumeMs = 15_000; // upper bound: Playwright action and look timeouts
 const delay = (input: { ms: number }) => new Promise<void>(resolve => { setTimeout(resolve, input.ms); });
 const pageUrl = (required: { url: string }) => /^https?:/.test(required.url) ? required.url.slice(0, 2048) : "about:blank";
 
+/** The server log keeps why a call failed. Only the first line: Playwright's call log after it can repeat typed text. */
+function logFailure({ step, error }: { step: "navigate" | "call"; error: unknown }): void {
+  process.stderr.write("browser." + step + " failed: " + browserLogCause({ text: String(error).split("\n", 1)[0]! }) + "\n");
+}
+
 async function navigate({ page, url }: { page: TabState["page"]; url: string }): Promise<Outcome<void>> {
   try {
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: navigationTimeoutMs });
     return ok({ value: undefined });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (!/^page\.goto: Download is starting(?:\s|$)/.test(message)) return failed({ message });
+    if (!/^page\.goto: Download is starting(?:\s|$)/.test(message)) {
+      logFailure({ step: "navigate", error });
+      return failed({ message });
+    }
     return { ok: false, error: { code: "unavailable", retryable: false,
       message: browserDownloadMessage } };
   }
 }
 
 /** BrowserDriver over OM's persistent Chrome profile with the desktop relay as a fallback. Construction is inert.
- * @example createBrowserBackend({ openCdpRelay, profileRoot }) */
-export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; profileRoot?: string },
+ * @example createBrowserBackend({ openCdpRelay }) */
+export function createBrowserBackend(required: BrowserBackendInput,
   optional: { launch?: typeof launchChrome } = {}): BrowserDriver {
   const connection = createConnection(required, optional);
   const capabilities = required.profileRoot ? { ...inappCapabilities, label: "Open Marketing Chrome" } : inappCapabilities;
@@ -68,27 +78,29 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
     options?.signal?.addEventListener("abort", stopped, { once: true });
     try {
       return await Promise.race([track({ running: input.run(live.value, tab) }), cut.promise]);
-    } catch {
+    } catch (error) {
       if (tab?.page.isClosed()) return browserRefusal({ reason: "tab_gone" });
+      logFailure({ step: "call", error });
       return failed({ message: "The Open Marketing browser call failed" });
     } finally { options?.signal?.removeEventListener("abort", stopped); }
   }
 
   function stale(input: { tab: TabState }): void { input.tab.generation += 1; input.tab.refs.clear(); }
 
-  async function listTabs(input: { live: Live; openedTabId?: string }): Promise<Outcome<BrowserTabsResult>> {
+  async function listTabs(input: { live: Live; openedTabId?: string; includeSites?: true }): Promise<Outcome<BrowserTabsResult>> {
     const visible = [...input.live.tabs.values()].filter(tab => !tab.released && !tab.page.isClosed());
     const idOf = new Map(visible.map(tab => [tab.page, tab.tabId]));
     const tabs: BrowserTab[] = await Promise.all(visible.map(async tab => {
-      const opener = await tab.page.opener().catch(() => null);
+      const opener = await tab.page.opener().catch(() => { /* The opener may have closed. The current tab is still valid. */ return null; });
       const openerTabId = opener ? idOf.get(opener) : undefined;
       if (openerTabId && input.live.tabs.get(openerTabId)?.protected) tab.protected = true;
-      const title = tab.protected ? "" : await tab.page.title().catch(() => "");
+      const title = tab.protected ? "" : await tab.page.title().catch(() => { /* Title metadata is optional when the tab navigates during listing. */ return ""; });
       return { tabId: tab.tabId, url: tab.protected ? "about:blank" : pageUrl({ url: tab.page.url() }),
         title: tab.protected ? "" : title.slice(0, 512), active: (input.openedTabId ?? input.live.active) === tab.tabId,
         ...(openerTabId ? { openerTabId } : {}), controller: tab.controller, dialogOpen: tab.dialog !== undefined };
     }));
-    return ok({ value: { tabs } });
+    const recentSites = input.includeSites ? await input.live.profileSites?.list() : undefined;
+    return ok({ value: recentSites?.length ? { tabs, recentSites } : { tabs } });
   }
 
   async function openTab(input: { live: Live; url?: string }): Promise<Outcome<BrowserTabsResult>> {
@@ -118,7 +130,7 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
       }
       case "history": {
         const moves = { back: () => tab.page.goBack(navigation), forward: () => tab.page.goForward(navigation), reload: () => tab.page.reload(navigation) };
-        await moves[request.direction]().catch(() => undefined);
+        await moves[request.direction]().catch(() => { /* End-of-history navigation can leave the page unchanged. Read back the current tab. */ return undefined; });
         break;
       }
     }
@@ -126,19 +138,23 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
   }
 
   async function screenshot(input: { tab: TabState; request: Extract<BrowserLookRequest, { op: "screenshot" }> }): Promise<Outcome<BrowserLookResult>> {
+    const { tab, request } = input;
+    const generation = tab.generation;
+    const resolved = await Promise.all(request.mask.map(ref => locate({ tab, ref })));
     const masks = [];
-    for (const ref of input.request.mask) {
-      const found = await locate({ tab: input.tab, ref });
+    for (const found of resolved) {
       if (!found.ok) return found; // a mask that cannot be placed fails closed
       masks.push(found.value.locator);
     }
-    const options = { type: "png" as const, mask: masks, maskColor: "#000000", timeout: 15_000 };
+    const options = { type: "png" as const, mask: masks, maskColor: "#000000", timeout: screenshotTimeoutMs };
     let bytes: Buffer;
-    if (input.request.ref) {
-      const target = await locate({ tab: input.tab, ref: input.request.ref });
+    if (request.ref) {
+      const target = await locate({ tab, ref: request.ref });
       if (!target.ok) return target;
       bytes = await target.value.locator.screenshot(options);
-    } else bytes = await input.tab.page.screenshot({ ...options, fullPage: input.request.fullPage });
+    } else bytes = await tab.page.screenshot({ ...options, fullPage: request.fullPage });
+    // Mask refs belong to the page that was inspected, so a concurrent navigation invalidates the image.
+    if (tab.generation !== generation) return browserRefusal({ reason: "stale_ref", detail: "The page changed during capture. Take a fresh snapshot." });
     return ok({ value: { op: "screenshot", image: { mime: "image/png", bytes: new Uint8Array(bytes) }, screenshotId: "shot-" + input.tab.tabId + "-" + input.tab.generation } });
   }
 
@@ -148,7 +164,7 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
       const result = await holds({ tab: input.tab, condition: input.request.until });
       if (!result.ok) return result;
       if (result.value || Date.now() >= deadline) return ok({ value: { op: "wait", passed: result.value } });
-      await delay({ ms: 100 });
+      await delay({ ms: Math.min(waitPollMs, Math.max(0, deadline - Date.now())) });
     }
   }
 
@@ -159,17 +175,22 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
     if (!ref) { await input.tab.page.mouse.wheel(dx, dy); return ok({ value: { op: "scroll" } }); }
     const found = await locate({ tab: input.tab, ref });
     if (!found.ok) return found;
-    await found.value.locator.evaluate((element, delta) => element.scrollBy(delta.dx, delta.dy), { dx, dy });
+    await found.value.locator.evaluate((element, delta) => element.scrollBy(delta.dx, delta.dy), { dx, dy }, { timeout: scrollTimeoutMs });
     return ok({ value: { op: "scroll" } });
+  }
+
+  function lookRefusal({ tab }: { tab: TabState }): Outcome<never> | undefined {
+    if (tab.protected) return browserRefusal({ reason: "sensitive_field", detail: "use secure capture or handoff on this tab" });
+    if (tab.dialog) return browserRefusal({ reason: "dialog_open", detail: "A dialog is holding this tab. Handle the dialog before looking again." });
   }
 
   async function lookAt(input: { tab: TabState; request: BrowserLookRequest & { live?: true } }): Promise<Outcome<BrowserLookResult>> {
     const { tab, request } = input;
-    if (tab.protected) return browserRefusal({ reason: "sensitive_field", detail: "use secure capture or handoff on this tab" });
-    const snapshotId = "s" + ++snapshots;
+    const refusal = lookRefusal({ tab });
+    if (refusal) return refusal;
     switch (request.op) {
-      case "snapshot": { const taken = await snapshot({ tab, includeText: request.includeText, snapshotId }); return taken.ok ? ok({ value: { op: "snapshot", snapshot: taken.value } }) : taken; }
-      case "find": { const found = await find({ tab, query: request.query, role: request.role, snapshotId }); return found.ok ? ok({ value: { op: "find", matches: found.value } }) : found; }
+      case "snapshot": { const taken = await snapshot({ tab, includeText: request.includeText, snapshotId: "s" + ++snapshots }); return taken.ok ? ok({ value: { op: "snapshot", snapshot: taken.value } }) : taken; }
+      case "find": { const found = await find({ tab, query: request.query, role: request.role }); return found.ok ? ok({ value: { op: "find", matches: found.value } }) : found; }
       case "element": { const element = await readElement({ tab, ref: request.ref, live: request.live }); return element.ok ? ok({ value: { op: "element", element: element.value } }) : element; }
       case "screenshot": return screenshot({ tab, request });
       case "wait": return wait({ tab, request });
@@ -194,7 +215,7 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
 
   function handoff(input: { tab: TabState; request: BrowserHandoffRequest }): Promise<Outcome<BrowserHandoffState>> {
     const { tab, request } = input;
-    if (request.op === "request") { tab.controller = "user"; stale({ tab }); void tab.page.bringToFront().catch(() => undefined); }
+    if (request.op === "request") { tab.controller = "user"; stale({ tab }); void tab.page.bringToFront().catch(() => { /* The handoff already grants the user control even if the host cannot raise the window. */ return undefined; }); }
     if (request.op === "resume") { tab.controller = "agent"; stale({ tab }); }
     const state = tab.controller === "user" ? "waiting_for_user" : request.op === "resume" ? "resumed" : "agent";
     return Promise.resolve(ok({ value: { tabId: tab.tabId, state } }));
@@ -203,7 +224,7 @@ export function createBrowserBackend(required: { openCdpRelay: OpenCdpRelay; pro
   return {
     capabilities: () => capabilities,
     tabs: (request, options) => guarded({ tabId: request.op === "list" || request.op === "open" ? undefined : request.tabId, run: (live, tab) => {
-      if (request.op === "list") return listTabs({ live });
+      if (request.op === "list") return listTabs({ live, includeSites: true });
       if (request.op === "open") return openTab({ live, url: request.url });
       return tabOp({ live, tab: tab!, request });
     } }, options),

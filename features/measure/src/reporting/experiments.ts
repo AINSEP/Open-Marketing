@@ -127,7 +127,7 @@ export function readExperiment(required: AbReadoutInput): Outcome<AbReadout> {
  * Zero leads never mean free acquisition; null evidence stays unknown. Pure constant work
  * on <=38-digit micros and <=1e9 leads; BigInt comparisons never round money.
  */
-function costGoal(required: { spend: string | null; leads: number | null; target: string | null }): z.infer<typeof costGoalSchema> {
+export function costGoal(required: { spend: string | null; leads: number | null; target: string | null }): z.infer<typeof costGoalSchema> {
   const { spend, leads, target } = required;
   if (leads === 0) return { spend, cplMicros: { status: "zero_denominator" }, goal: "insufficient_data" };
   if (spend === null || leads === null) return { spend, cplMicros: { status: "unavailable" }, goal: "unknown" };

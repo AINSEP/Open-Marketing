@@ -113,14 +113,17 @@ function encodeRequest(required: { input: Parameters<MetaInstagramDispatch>[0] }
   const adsOrigin = `https://graph.facebook.com/${adsGraphVersion}`;
   const adsPath = input.request.endpoint.startsWith(adsOrigin) ? input.request.endpoint.slice(adsOrigin.length) : '';
   const advertisingPath = /^\/act_([1-9][0-9]{0,31})\/(campaigns|adsets|ads|adcreatives)$/.exec(adsPath);
+  const audienceCreate = adsPath === `/act_${input.effect.accountId}/customaudiences` && input.request.method === 'POST'
+    && input.effect.effects.join() === 'write';
   const advertising = input.request.method === 'POST' && advertisingPath !== null && advertisingPath[1] === input.effect.accountId;
-  const reportingPath = /^\/act_([1-9][0-9]{0,31})(?:\/(?:insights|campaigns|ads|adsets|adspixels))?$/.exec(adsPath);
+  const reportingPath = /^\/act_([1-9][0-9]{0,31})(?:\/(?:insights|campaigns|ads|adsets|adspixels|customaudiences))?$/.exec(adsPath);
   const reporting = isAdsReportingRequest({ input, reportingPath, adsPath });
   const targetingSearch = input.request.method === 'GET' && adsPath === '/search' && input.effect.effects.length === 1 && input.effect.effects[0] === 'read';
   const audience = input.request.method === 'POST' && /^\/[1-9][0-9]{0,31}\/users$/.test(adsPath) && input.effect.effects.length === 1 && input.effect.effects[0] === 'write';
   const conversion = input.request.method === 'POST' && /^\/[1-9][0-9]{0,31}\/events$/.test(adsPath) && input.effect.effects.length === 1 && input.effect.effects[0] === 'conversion';
   const discovery = input.request.method === 'GET' && input.effect.accountId === null && input.effect.effects.join() === 'read' && /^\/(?:me\/adaccounts|debug_token|act_[1-9][0-9]{0,31})$/.test(adsPath);
-  if (!advertising && !reporting && !targetingSearch && !audience && !conversion && !discovery && !/^https:\/\/graph\.facebook\.com\/v[1-9][0-9]{0,2}\.[0-9]{1,2}\/(?:me\/accounts|[1-9][0-9]*(?:\/(?:media|media_publish|content_publishing_limit|insights))?)$/.test(input.request.endpoint))
+  const leadForms = input.request.method === 'GET' && input.effect.effects.join() === 'read' && /^\/[1-9][0-9]{0,31}\/(?:leadgen_forms|leads)$/.test(adsPath);
+  if (!audienceCreate && !advertising && !reporting && !leadForms && !targetingSearch && !audience && !conversion && !discovery && !/^https:\/\/graph\.facebook\.com\/v[1-9][0-9]{0,2}\.[0-9]{1,2}\/(?:me\/accounts|[1-9][0-9]*(?:\/(?:media|media_publish|content_publishing_limit|insights))?)$/.test(input.request.endpoint))
     return failure({ code: 'forbidden', message: 'Instagram destination outside plugin scope' });
   return encodedParameters({ input });
 }
@@ -232,12 +235,18 @@ export async function graphResponse(required: { response: Response; signal?: Abo
   if (response.ok) return body;
   return failure({ code: "unavailable", message: "Meta outcome unknown" });
 }
+/** A read says whether the sign-in or the access was refused, so the person can be told which. */
+function readRefusal(required: { status: number; code?: number }): 'unauthenticated' | 'forbidden' | 'invalid_input' {
+  const { status, code = 0 } = required;
+  if (status === 401 || code === 190) return 'unauthenticated';
+  return status === 403 || code === 10 || (code >= 200 && code <= 299) ? 'forbidden' : 'invalid_input';
+}
 /** Keep reads retryable on throttling, ask for reconnect on an expired token, and preserve sanitized write refusal diagnostics. */
 async function graphRejection(required: { status: number; token: string; requireReconnect?: GraphCredential["requireReconnect"]; throttled: boolean; clientError: boolean; error?: { code?: number; error_subcode?: number; message?: string; error_user_title?: string; error_user_msg?: string } }, optional?: { read: boolean }): Promise<Outcome<never>> {
   const { status, token, error } = required;
   if (required.throttled && optional?.read) return { ok: false, error: { code: 'limit_exceeded', message: 'Meta throttled this read. Wait before retrying.', retryable: true } };
   if (!required.clientError) return failure({ code: 'limit_exceeded', message: 'Meta asked OM to wait before another request' });
-  const code = required.throttled ? 'limit_exceeded' : 'invalid_input';
+  const code = required.throttled ? 'limit_exceeded' : optional?.read ? readRefusal({ status, code: error?.code }) : 'invalid_input';
   const expired = error?.code === 190 && error.error_subcode === 463;
   if (expired) await required.requireReconnect?.({}).catch(() => undefined);
   const message = error ? [error.message, error.error_user_title, error.error_user_msg].filter(Boolean).join(" - ") : "Meta request rejected";

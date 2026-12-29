@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, Outcome } from "@open-marketing/contracts";
 import type { ClaimedJob, JobDispatchPort } from "./ports.js";
 import type { JobRequest, ProcessResult, TransportResult } from "./types.js";
@@ -43,7 +44,7 @@ export function createJobHandlerRegistry(required: { maxHandlers?: number; maxAc
         const { promise: attempt, resolve: release } = Promise.withResolvers<void>();
         binding.active.add(attempt);
         try { return await input.work(); }
-        catch { return jobFailure({ code: "unavailable", message: "Job handler attempt failed" }); }
+        catch (error) { return failedWithCause({ outcome: jobFailure({ code: "unavailable", message: "Job handler attempt failed" }), error }); }
         finally { active--; binding.active.delete(attempt); release(); }
     }
     /** Unpublish first, then drain. Cleanup cannot hide a possible remote effect. @complexity O(a) active calls. */
@@ -135,5 +136,5 @@ async function retire(required: { binding: Binding }): Promise<Outcome<{ readonl
     try {
         await required.binding.handler.dispose({});
         return { ok: true, value: { removed: true } };
-    } catch { return jobFailure({ code: "unavailable", message: "Job handler disposal failed" }); }
+    } catch (error) { return failedWithCause({ outcome: jobFailure({ code: "unavailable", message: "Job handler disposal failed" }), error }); }
 }

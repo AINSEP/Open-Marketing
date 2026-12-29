@@ -41,7 +41,7 @@ describe("SQL boundary/restart", () => {
     first.database.prepare("UPDATE campaign SET record_json=? WHERE campaign_id=?").run("{invalid", saved.campaignId);
     expect(await first.repo.get({ context, campaignId: saved.campaignId })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
     const unavailable = createSqlCampaignRepo({ db: { async query() { throw new Error("private database detail"); } } });
-    expect(await unavailable.get({ context, campaignId: saved.campaignId })).toEqual({ ok: false, error: { code: "unavailable", message: "Campaign SQL unavailable", retryable: false } });
+    expect(await unavailable.get({ context, campaignId: saved.campaignId })).toEqual({ ok: false, error: { code: "unavailable", message: "Campaign SQL unavailable", retryable: false, cause: "Error" } });
   });
   it("appends observations without overwriting earlier evidence", async () => {
     const first = createSqlFixture();

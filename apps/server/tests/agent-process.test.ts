@@ -1,3 +1,5 @@
+import { createAgentCrashRecorder } from '../src/composition/crash-channel.js';
+import { agentScratchRoot } from '../src/composition/diagnostic-files.js';
 /** Written-only I4 process/authority/CLI coverage. Build agent/features before execution. */
 import { expect, it, describe, vi } from 'vitest';
 import { randomBytes, randomUUID, createHmac } from 'node:crypto';
@@ -8,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import type { CallContext, ClockPort, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import { startRunSchema, parseBoundary } from '@open-marketing/contracts';
-import { createLocalAgent, createNodeAgentEffects, agentHostEnvironment, agentProviderEnvironment, windowsRuntimeEnvironment, type AgentEffects } from '../src/composition/agent.js';
+import { createLocalAgent, createNodeAgentEffects, agentHostEnvironment, agentProviderEnvironment, windowsRuntimeEnvironment, agentFault, type AgentEffects } from '../src/composition/agent.js';
 import { bootFailureCause, bootServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
@@ -32,6 +34,44 @@ it('reports an agent process exit before readiness', async () => {
             controlToken: 'fixture-control', grantKey: 'fixture-grant', exited() {} });
         expect(result).toMatchObject({ ok: false, error: { code: 'unavailable', message: expect.stringMatching(/exited before readiness/) } });
     } finally { await fs.rmdir(emptyRoot); }
+});
+
+it('records a ready child’s unexpected exit locally and leaves the report alone on an orderly stop', async () => {
+    const directory = await fs.mkdtemp(join(tmpdir(), 'agent-exit-record-'));
+    const stateRoot = join(directory, 'state');
+    const scratch = await agentScratchRoot({ stateRoot });
+    const entry = join(directory, 'apps/agent/dist/composition');
+    const release = join(directory, 'allow-exit');
+    const report = join(stateRoot, 'agent-crash.json');
+    const recorder = createAgentCrashRecorder({ stateRoot, clock: { now: () => 1000 } });
+    const effects = createNodeAgentEffects({ projectRoot: directory, stateRoot, ids: { next: randomUUID }, recordCrash: recorder });
+    const input = { serverUrl: 'http://127.0.0.1:31000', instanceId: 'fixture', controlToken: 'fixture-control', grantKey: 'fixture-grant' };
+    let child: Awaited<ReturnType<typeof effects.launch>> | undefined;
+    try {
+        await fs.mkdir(entry, { recursive: true });
+        await fs.writeFile(join(entry, 'serve.js'), `
+            const { existsSync } = require('node:fs');
+            console.log('OM_AGENT_READY ' + JSON.stringify({ origin: 'http://127.0.0.1:31000', pid: process.pid }));
+            setInterval(() => { if (existsSync(${JSON.stringify(release)})) process.exit(17); }, 20);
+        `);
+        const exited = Promise.withResolvers<void>();
+        child = await effects.launch({ ...input, exited: () => exited.resolve() });
+        if (!child.ok) throw new Error(child.error.message);
+        await fs.writeFile(release, '');
+        await exited.promise;
+        const saved = JSON.parse(await fs.readFile(report, 'utf8'));
+        expect(saved).toEqual({ at: 1000, reason: 'nonzero-exit', exitCode: 17 });
+        expect(await child.value.stop({})).toMatchObject({ ok: true });
+        await fs.unlink(release);
+        child = await effects.launch({ ...input, exited() {} });
+        if (!child.ok) throw new Error(child.error.message);
+        expect(await child.value.stop({})).toMatchObject({ ok: true });
+        expect(JSON.parse(await fs.readFile(report, 'utf8'))).toEqual(saved);
+    } finally {
+        if (child?.ok) await child.value.stop({});
+        await removeStateRoot({ path: directory });
+        await fs.rm(scratch, { recursive: true, force: true });
+    }
 });
 
 it('accepts agent readiness after a slow cold start', async () => {
@@ -308,8 +348,9 @@ it('CLI interruption cancels exactly once; malformed/foreign events print no par
     expect(output.join('')).not.toContain('should-not-print');
 });
 
-it('a killed real child interrupts active runs, never restarts, and stop reaps it', async () => {
+it('a killed real child interrupts its runs, is replaced after backoff, and the replacement can run', async () => {
     const f = await processFixture({ adapter: 'process' });
+    let replacementPid: number | null = null;
     try {
         expect(f.pid).not.toBe(process.pid); expect(f.pid).toBeGreaterThan(0);
         const receipt = value({ result: await f.agent.owner.start({ context: f.context, prompt: 'fixture prompt' }) }); await f.entered;
@@ -320,8 +361,27 @@ it('a killed real child interrupts active runs, never restarts, and stop reaps i
         const page = value({ result: await f.agent.owner.events({ context: f.context, runId: receipt.runId, after: 0 }) });
         expect(page.status).toBe('interrupted'); expect(page.events.some(event => event.kind === 'ended')).toBe(false);
         expect((await f.agent.owner.start({ context: f.context, prompt: 'again' })).ok).toBe(false);
+        const terminal = page.events.at(-1)!;
+        expect(terminal).toMatchObject({ kind: 'error', payload: { category: 'helper_stopped' } });
+        const terminalPage = await handleOwnerRequest({ context: f.context, services: { runs: f.agent.owner } as OwnerServices,
+            request: { method: 'GET', path: '/api/runs/' + receipt.runId + '/events', query: { after: String(terminal.sequence - 1) } } });
+        expect(terminalPage.status).toBe(200);
+        expect(terminalPage.body).toEqual({ ok: true, value: { ...page, events: [{ ...terminal, payload: { code: 'unavailable' } }] } });
+        const dead = f.credentials();
+        await vi.waitFor(() => expect(f.agent.state({})).toBe('running'), { timeout: 15_000 });
+        replacementPid = f.agent.pid({});
+        expect(replacementPid).toBeGreaterThan(0);
+        expect(replacementPid).not.toBe(f.pid);
+        expect(f.credentials().controlToken).not.toBe(dead.controlToken);
+        expect(f.credentials().grantKey).not.toBe(dead.grantKey);
+        expect(f.requests).toHaveLength(1);
+        f.release();
+        const next = value({ result: await f.agent.owner.start({ context: f.context, prompt: 'new run' }) });
+        await vi.waitFor(async () => expect(await f.agent.owner.events({ context: f.context, runId: next.runId, after: 0 }))
+            .toMatchObject({ ok: true, value: { status: 'completed' } }));
     } finally { await f.close(); }
     expect(() => process.kill(f.pid, 0)).toThrow();
+    if (replacementPid !== null) expect(() => process.kill(replacementPid, 0)).toThrow();
 });
 
 it('boot wires a real child, HTTP owner routes and om ask prompt-file polling; JSON remains one receipt', async () => {
@@ -561,4 +621,31 @@ it('records every interrupted run before waiting on cleanup after the runtime ex
             expect(result.events.slice(-1)).toMatchObject([{ kind: 'error', runId, payload: { code: 'unavailable' } }]);
         }, { timeout: 500 });
     } finally { cleanup.resolve(); await f.close(); }
+});
+
+it('sends one agent cancellation when two owner Stop requests arrive together', async () => {
+    const f = await processFixture({ adapter: 'memory' });
+    try {
+        const { runId } = value({ result: await f.agent.owner.start({ context: f.context, prompt: 'Fixture turn' }) });
+        await f.entered;
+        const eventsPath = '/internal/v1/runs/' + runId + '/events';
+        await vi.waitFor(async () => {
+            await f.agent.owner.events({ context: f.context, runId, after: 0 });
+            expect(f.controlPaths).toContain(eventsPath);
+        });
+        const input = { context: f.context, runId };
+        const stopped = { ok: true, value: { runId, status: 'cancelled' } };
+        expect(await Promise.all([f.agent.owner.cancel(input), f.agent.owner.cancel(input)])).toEqual([stopped, stopped]);
+        expect(f.controlPaths.filter(path => path === '/internal/v1/runs/' + runId + '/cancel')).toHaveLength(1);
+        expect(await f.agent.owner.events({ ...input, after: 0 })).toMatchObject({ ok: true, value: {
+            status: 'cancelled', events: [{ kind: 'started' }, { kind: 'cancelled' }],
+        } });
+    } finally { await f.close(); }
+});
+
+it('passes the CLI-stop fault to the agent only in development and test', () => {
+ const OM_FAULT = 'http.approval:unavailable,agent.runStop:unavailable';
+ expect(agentFault({ env: { NODE_ENV: 'development', OM_FAULT } })).toBe('run-stop');
+ expect(agentFault({ env: { NODE_ENV: 'production', OM_FAULT } })).toBeUndefined();
+ expect(agentFault({ env: { NODE_ENV: 'test', OM_FAULT: 'http.approval:unavailable' } })).toBeUndefined();
 });

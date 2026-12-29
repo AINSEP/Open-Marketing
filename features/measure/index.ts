@@ -30,11 +30,13 @@ export { createMemoryMeasureRepo } from "./src/adapters/memory-repo.js";
 export { metricSyncRequestSchema, campaignResultsQuerySchema, metricDaySchema, verifiedLeadCountsSchema } from "./src/reporting/metrics.js";
 export type { MetricSyncRequest, MetricSyncReceipt, CampaignResultsQuery, MetricDay, MetricsRepoPort, VerifiedLeadCounts, VerifiedLeadCountsPort } from "./src/reporting/metrics.js";
 export { syncMetrics } from "./src/reporting/metrics-sync.js";
+export { assessSync } from "./src/reporting/sync-health.js";
+export type { SyncHistory, SyncAssessment } from "./src/reporting/sync-health.js";
 export { campaignResults, campaignResultsSchema } from "./src/reporting/campaign-results.js";
 export type { CampaignResults } from "./src/reporting/campaign-results.js";
 export { createMemoryMetricsRepo } from "./src/adapters/memory-metrics.js";
 export { createSqlMetricsRepo } from "./src/adapters/sql-metrics.js";
-export { calculateExperimentSampleSize, readExperiment, calculateCreativeFatigue, sampleSizeInputSchema, abReadoutInputSchema, creativeFatigueInputSchema } from "./src/reporting/experiments.js";
+export { calculateExperimentSampleSize, readExperiment, calculateCreativeFatigue, costGoal, sampleSizeInputSchema, abReadoutInputSchema, creativeFatigueInputSchema } from "./src/reporting/experiments.js";
 export type { SampleSizeInput, AbReadoutInput, CreativeFatigueInput } from "./src/reporting/experiments.js";
 export { leadEvidenceSelection } from "./src/reporting/lead-evidence.js";
 

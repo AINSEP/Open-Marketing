@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "google-ads",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read the Google Search campaign and reporting guide.\nUse when: choosing how to review a Google Ads campaign, a report or a Search plan.\nDon't use when: You need a workspace result immediately — use om_campaigns_get instead.\nArguments: Choose the Google Ads skill listed for the package.\nReturns: Instructions for selecting an account, reporting or working on a Google Search campaign.\nSide effects: None; read-only.\nFails when: The Google Ads guide was discovered at an outdated revision (conflict).",
   "license": "Apache-2.0",
   "extensions": {
@@ -14,6 +14,7 @@
         "read_campaign": "inspect search campaign, google campaign details, ads configuration",
         "create_paused": "draft google search ads, stage campaign offline, build disabled campaign",
         "activate": "enable google search campaign, resume ads, launch search campaign",
+        "accounts_discover": "which google ads accounts, find google customer id, link google account",
         "search_terms_report": "search terms, actual customer searches, search query spend, keyword discovery",
         "add_negative_keyword": "block search phrase, exclude query, negative keyword, unwanted traffic"
       },
@@ -28,6 +29,7 @@
         "read_budget": {"examples": [{"campaignId": "201"}]},
         "read_campaign": {"examples": [{"campaignId": "201"}]},
         "report": {"examples": [{"startDate": "2026-03-08", "endDate": "2026-03-09"}]},
+        "accounts_discover": {"examples": [{}]},
         "search_terms_report": {"examples": [{"campaignId": "201", "days": {"start": "2026-03-08", "end": "2026-03-09"}}]},
         "set_budget": {"examples": [{"campaignId": "123", "averageDailyBudgetMicros": "5000000"}]},
         "tracking.tag.v1": {"examples": [{"campaignKey": {"pluginId": "google-ads", "accountId": "1234567890", "vendorCampaignId": "201"}, "destinationUrl": "https://example.com/offer"}]}
@@ -141,11 +143,11 @@
             ],
             "activate": [
               "write",
-              "spend"
+              "ad_spend"
             ],
             "set_budget": [
               "write",
-              "spend"
+              "ad_spend"
             ],
             "pause": [
               "write"
@@ -154,14 +156,18 @@
         }
       },
       "capabilities": [
-        {"capabilityId": "search.terms.report.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "923bc35d15e8493d3b3372ecef24554b208b205c5aad29d37fa317db168b096b", "admitted": true, "effects": ["read"]},
-        {"capabilityId": "add.negative.keyword.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "4be1367753e8d987e8e2542f1ca8ea51b31948d8a685e22efd0e68a23c268589", "admitted": true, "effects": ["write"]},
-        {"capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "923bc35d15e8493d3b3372ecef24554b208b205c5aad29d37fa317db168b096b", "admitted": true, "effects": ["write"]},
+        {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "26decdaa66a788d0613b937776cc80793cab56906ae8e987fc02606ba7a32ece", "admitted": true, "effects": ["read"]},
+        {"capabilityId": "ad.choices.list.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "64263fce89292686e2526271c45076635bcd64e333370d145f2ad68121c02d7f", "admitted": true, "effects": ["read"]},
+        {"capabilityId": "lead.forms-list.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "370fc64d3933833dac23c007993c08cdbe179b49d5ff66145b0126b727c68b01", "admitted": true, "effects": ["read"]},
+        {"capabilityId": "lead.submissions-read.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "370fc64d3933833dac23c007993c08cdbe179b49d5ff66145b0126b727c68b01", "admitted": true, "effects": ["read"]},
+        {"capabilityId": "search.terms.report.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "68aff6eb2535e74f400baf742c383191a621c5e021d11e1277adde204a4a2fe0", "admitted": true, "effects": ["read"]},
+        {"capabilityId": "add.negative.keyword.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "eb1079c08a99f97fa5282d91258ad4b639b656e65c08dc2fddd74ec7d6afbccf", "admitted": true, "effects": ["write"]},
+        {"capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "google-ads", "schemaFingerprint": "68aff6eb2535e74f400baf742c383191a621c5e021d11e1277adde204a4a2fe0", "admitted": true, "effects": ["write"]},
         {
           "capabilityId": "google-ads.search.v1",
           "version": 1,
           "pluginId": "google-ads",
-          "schemaFingerprint": "fd25e39bcc4628fe90b7a30502c4833575a2db6b0f5584fc5d02cf54ea7c1465",
+          "schemaFingerprint": "b044905acb78f1e993270d51eb36bb557483d537dcc54bdf1509af86dea51147",
           "admitted": true,
           "effects": [
             "write",
@@ -172,7 +178,7 @@
           "capabilityId": "google-ads.reporting.v1",
           "version": 1,
           "pluginId": "google-ads",
-          "schemaFingerprint": "fd25e39bcc4628fe90b7a30502c4833575a2db6b0f5584fc5d02cf54ea7c1465",
+          "schemaFingerprint": "b044905acb78f1e993270d51eb36bb557483d537dcc54bdf1509af86dea51147",
           "admitted": true,
           "effects": [
             "read"
@@ -182,7 +188,7 @@
           "capabilityId": "google-ads.stop.v1",
           "version": 1,
           "pluginId": "google-ads",
-          "schemaFingerprint": "fd25e39bcc4628fe90b7a30502c4833575a2db6b0f5584fc5d02cf54ea7c1465",
+          "schemaFingerprint": "b044905acb78f1e993270d51eb36bb557483d537dcc54bdf1509af86dea51147",
           "admitted": true,
           "effects": [
             "halt_stop"
@@ -192,7 +198,7 @@
           "capabilityId": "google-ads.conversions.v1",
           "version": 1,
           "pluginId": "google-ads",
-          "schemaFingerprint": "fd25e39bcc4628fe90b7a30502c4833575a2db6b0f5584fc5d02cf54ea7c1465",
+          "schemaFingerprint": "b044905acb78f1e993270d51eb36bb557483d537dcc54bdf1509af86dea51147",
           "admitted": true,
           "effects": [
             "conversion"
@@ -202,7 +208,7 @@
           "capabilityId": "campaign.validate.v1",
           "version": 1,
           "pluginId": "google-ads",
-          "schemaFingerprint": "b15d2729a4f3257de6471b3e6289735594925ffff4562f95c72cf2e1f8c3a8de",
+          "schemaFingerprint": "370fc64d3933833dac23c007993c08cdbe179b49d5ff66145b0126b727c68b01",
           "admitted": true,
           "effects": [
             "read"
@@ -212,7 +218,7 @@
           "capabilityId": "report.metrics.v1",
           "version": 1,
           "pluginId": "google-ads",
-          "schemaFingerprint": "b15d2729a4f3257de6471b3e6289735594925ffff4562f95c72cf2e1f8c3a8de",
+          "schemaFingerprint": "370fc64d3933833dac23c007993c08cdbe179b49d5ff66145b0126b727c68b01",
           "admitted": true,
           "effects": [
             "read"
@@ -222,7 +228,7 @@
           "capabilityId": "campaign.status.v1",
           "version": 1,
           "pluginId": "google-ads",
-          "schemaFingerprint": "b15d2729a4f3257de6471b3e6289735594925ffff4562f95c72cf2e1f8c3a8de",
+          "schemaFingerprint": "370fc64d3933833dac23c007993c08cdbe179b49d5ff66145b0126b727c68b01",
           "admitted": true,
           "effects": [
             "read"
@@ -232,7 +238,7 @@
           "capabilityId": "tracking.tag.v1",
           "version": 1,
           "pluginId": "google-ads",
-          "schemaFingerprint": "b15d2729a4f3257de6471b3e6289735594925ffff4562f95c72cf2e1f8c3a8de",
+          "schemaFingerprint": "370fc64d3933833dac23c007993c08cdbe179b49d5ff66145b0126b727c68b01",
           "admitted": true,
           "effects": [
             "read"

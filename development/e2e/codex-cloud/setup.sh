@@ -6,10 +6,15 @@ om_e2e_cloud_setup() (
   cd "$(git rev-parse --show-toplevel)"
   om_e2e_tools="$PWD/test-results/e2e-cloud"
   mkdir -p "$om_e2e_tools/bin"
-  export PATH="$om_e2e_tools/bin:$om_e2e_tools/node_modules/.bin:$PATH"
+  export PATH="$om_e2e_tools/bin:$om_e2e_tools/node_modules/.bin:$om_e2e_tools/corepack/node_modules/.bin:$PATH"
 
-  if [[ "$(node --version 2>/dev/null)" != v24.2.0 ]] || ! command -v corepack >/dev/null; then
-    npm install --prefix "$om_e2e_tools" --no-save --no-audit --no-fund node@24.2.0 corepack@0.34.0
+  if [[ "$(node --version 2>/dev/null)" != v24.2.0 ]]; then
+    npm install --global=false --prefix "$om_e2e_tools" --no-save --no-audit --no-fund node@24.2.0 corepack@0.34.0
+    hash -r
+  elif ! command -v corepack >/dev/null; then
+    # Reuse the working Node and install only the missing package manager shim.
+    mkdir -p "$om_e2e_tools/corepack"
+    npm install --global=false --prefix "$om_e2e_tools/corepack" --no-save --no-audit --no-fund corepack@0.34.0
     hash -r
   fi
   [[ "$(node --version)" == v24.2.0 ]]

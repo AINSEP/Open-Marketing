@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, Outcome } from "@open-marketing/contracts";
 import type { CampaignDependencies } from "./dependencies.js";
 import type { CampaignJob, CampaignReadback, LaunchReceipt } from "./types.js";
@@ -61,7 +62,7 @@ async function checkedEffect(required: { dependencies: CampaignDependencies; con
     const current = await checkIntent(required, optional);
     if (!current.ok) return current;
     return await performEffect(required, optional);
-  } catch { return fail({ code: "unavailable", message: "Claimed campaign dispatch unavailable" }); }
+  } catch (error) { return failedWithCause({ outcome: fail({ code: "unavailable", message: "Claimed campaign dispatch unavailable" }), error }); }
 }
 async function currentReceipt(required: { dependencies: CampaignDependencies; context: CallContext; operationId: string }, optional?: CallOptions): Promise<Outcome<LaunchReceipt>> {
   const found = await readJob({ jobs: required.dependencies.jobs, context: required.context, operationId: required.operationId }, optional);

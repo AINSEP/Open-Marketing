@@ -28,7 +28,11 @@ export function createSandboxGeneration(required: { repo: CreativeRepoPort; cloc
             if (status.state === 'cancelled') return localFailure({ code: 'cancelled', message: 'Sandbox generation cancelled' });
             if (status.reservationId === null || status.dispatchState !== 'dispatching' || status.asyncOperationId !== null)
                 return localFailure({ code: 'conflict', message: 'Sandbox render requires a new reserved dispatch' });
-            const rendered = await render();
+            let rendered: Outcome<Uint8Array>;
+            try { rendered = await render(); }
+            catch {
+                rendered = localFailure({ code: 'unavailable', message: 'Sandbox image render failed' });
+            }
             const operation = terminalOperation({ context: input.context, status, rendered, now: required.clock.now({}) });
             const saved = await required.repo.save({ context: input.context, status: { ...status, operation, asyncOperationId: operation.id,
                 state: rendered.ok ? 'succeeded' : 'failed' } }, options);

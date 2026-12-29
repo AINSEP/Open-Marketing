@@ -5,14 +5,15 @@ import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 /** Owner-only manifest forms; private credentials go directly to the authenticated server API. */
 import { useIntegrations, useConnectionRow, useOAuthVendor, usePluginSecret, useMailProvider } from '../model/integrations.hooks.js';
-import { OAuthHandoff, OAuthSetup } from '../../../shared/integrations/OAuthSetup.js';
+import { OAuthHandoff, OAuthSetup, CredentialFields, useFilledForm } from '../../../entities/integrations/index.js';
 import type { ConnectionRowProps, IntegrationsPageProps, OAuthVendorProps, PluginCardRow } from '../model/integrations.hooks.js';
 import { ApprovalCard } from '../../../features/approve/index.js';
+import { LeadConversionSetting } from './LeadConversionSetting.js';
 import { ConversionGrants } from './ConversionGrants.js';
 import { DraftsAndReviews } from './DraftsAndReviews.js';
 import { MessageComposer } from './MessageComposer.js';
-import { CredentialFields } from '../../../shared/integrations/CredentialFields.js';
 import { PluginLogo } from '../../../shared/ui/index.js';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import type { PluginLogoAsset } from '../../../shared/ui/plugin-logo.rules.js';
 
 /** Advanced tools and saved mail selection are composed into Agent Plugins. */
@@ -25,13 +26,14 @@ export function AdvancedIntegrations(props: IntegrationsPageProps & { page: Retu
     {props.page.messaging.length > 0 && <MessageComposer {...props} connections={props.page.messaging} connectionsError={props.page.messagingError} />}
     {!props.page.messaging.length && props.page.messagingError && <p role="status" className="error-notice">{props.page.messagingError}</p>}
     {props.page.conversionRows.map(renderConversionTools)}
+    {tab === 'advanced' && <LeadConversionSetting api={props.api} runtime={props.runtime} />}
     {props.page.conversionRows.length > 0 && <ConversionGrants {...props} />}
   </section>;
 }
 function renderConversionTools(props: OAuthVendorProps) { return <ConversionTools key={props.pluginId} {...props} />; }
 function ConversionTools(props: OAuthVendorProps) {
   const t = useT();
-  return <section className="settings-card" aria-label={t('{name} conversion sharing', { name: props.label })} data-agent-element="integration-conversion-advanced"><h2>{t('{name} conversion sharing', { name: props.label })}</h2>
+  return <section className="settings-card" data-shell-surface="card" aria-label={t('{name} conversion sharing', { name: props.label })} data-agent-element="integration-conversion-advanced"><h2>{t('{name} conversion sharing', { name: props.label })}</h2>
     <p>{t('Ask the assistant to configure conversion settings for this service.')}</p>
     <button type="button" onClick={props.onOpenChat} disabled={!props.onOpenChat} data-agent-element="integration-conversion-settings">{t('Ask the assistant to configure conversions')}</button>
   </section>;
@@ -42,20 +44,26 @@ const applyMailFromLimit: RefCallback<HTMLInputElement> = input => { input?.setA
 /** Labels and connection readiness come from the server's plugin declarations. */
 export function MailProviderCard({ mail, showEmpty, embedded }: { mail: ReturnType<typeof useMailProvider>; showEmpty?: boolean; embedded?: boolean }) {
   const t = useT();
-  if (!showEmpty && !mail.hasSavedSettings && !mail.settings?.candidates.length) return null;
+  if (!showEmpty && !mail.loadFailed && !mail.hasSavedSettings && !mail.settings?.candidates.length) return null;
   // Inside the Email sender card it is a plain group: no second card, and no heading repeating the field label.
-  return <section className={embedded ? 'mail-provider-fields' : 'settings-card mail-provider-fields'} aria-label={t('Mail provider')} {...agentHandle({ handle: 'mail-provider' }, { label: t('Mail provider'), role: 'region' })}>{!embedded && <h2>{t('Mail provider')}</h2>}
+  return <section className={embedded ? 'mail-provider-fields' : 'settings-card mail-provider-fields'} data-shell-surface={embedded ? undefined : 'card'} aria-label={t('Mail provider')} {...agentHandle({ handle: 'mail-provider' }, { label: t('Mail provider'), role: 'region' })}>{!embedded && <h2>{t('Mail provider')}</h2>}
+    {mail.loadFailed ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load the mail provider.')} retrying={mail.busy} onRetry={mail.refresh} /> : <MailProviderFields mail={mail} />}
+  </section>;
+}
+function MailProviderFields({ mail }: { mail: ReturnType<typeof useMailProvider> }) {
+  const t = useT();
+  return <>
     <Select className="jini-input" label={t('Mail provider')} agentHandle={false} value={mail.selected} onValueChange={mail.change} disabled={mail.busy || !mail.settings}
       options={[{ value: '', label: t('None') }, ...mail.options]} />
     <TextField label={t('From address')} type="email" value={mail.alertFrom} onValueChange={mail.changeFrom} placeholder={t('Default from plugin')}
       ref={applyMailFromLimit} attrs={{ 'aria-describedby': 'mail-from-hint' }} disabled={mail.busy || !mail.settings} />
-    <p id="mail-from-hint" className="muted">{t('Default from plugin when empty.')}</p>
-    <Button onPress={mail.resetFrom} disabled={mail.busy || !mail.settings}>{t('Use plugin default')}</Button>
+    <p id="mail-from-hint" className="muted">{t('Leave empty to use the sender address that comes with the provider.')}</p>
+    <Button variant="secondary" className="om-minor-action" onPress={mail.resetFrom} disabled={mail.busy || !mail.settings}>{t('Use plugin default')}</Button>
     <div className="integration-actions"><Button onPress={mail.save} disabled={mail.busy || !mail.canSave}>{t('Save mail provider')}</Button>
-      <Button onPress={mail.refresh} disabled={mail.busy}>{t('Refresh mail providers')}</Button></div>
+      <Button variant="secondary" onPress={mail.refresh} disabled={mail.busy}>{t('Refresh mail providers')}</Button></div>
     <AddonApproval operation={mail.operation} />
     {mail.status && <p role="status">{mail.status}</p>}
-  </section>;
+  </>;
 }
 /** Narrow list-render ABI; no credential fields exist in the list contract. */
 function renderConnection(logo: PluginLogoAsset | undefined, row: ConnectionRowProps) { return <ConnectionRow key={row.connection.connectionId} {...row} logo={logo} />; }
@@ -70,15 +78,15 @@ function renderWebhook(webhook: ReturnType<typeof useConnectionRow>['webhooks'][
 }
 function Webhook({ webhook }: { webhook: ReturnType<typeof useConnectionRow>['webhooks'][number] }) {
   const t = useT();
-  if (!webhook.url) return <p className="muted">{t('Webhook URL unavailable: set OM_PUBLIC_ORIGIN / bind the account')}</p>;
+  if (!webhook.url) return <p className="muted">{t('Replies can’t arrive here yet, because Open Marketing has no public web address. You can still send messages.')}</p>;
   return <p data-agent-private="true">{t('Inbound webhook URL')} <code>{webhook.url}</code> <button type="button" onClick={webhook.copy}>{t('Copy webhook URL')}</button></p>;
 }
 /** Existing credential cards and connection actions, now inside their Agent Plugin row. */
-export function PluginConnectionDetails(props: { plugin: ReturnType<typeof useOAuthVendor>; rows: readonly ConnectionRowProps[] }) {
+export function PluginConnectionDetails(props: { plugin: ReturnType<typeof useOAuthVendor>; rows: readonly ConnectionRowProps[]; keysElsewhere?: boolean }) {
   const t = useT();
   return <div className="package-connection-details">
-    {props.plugin.cardRows.map(renderCard)}
-    {!props.plugin.cardRows.length && (props.plugin.busy ? <p role="status">{t('Loading connection options…')}</p> : <p>{t('Ask the assistant to help connect this service. Connection options are not available yet.')}</p>)}
+    {!props.keysElsewhere && props.plugin.cardRows.map(renderCard)}
+    {!props.keysElsewhere && !props.plugin.cardRows.length && (props.plugin.busy ? <p role="status">{t('Loading connection options…')}</p> : <p>{t('Ask the assistant to help connect this service. Connection options are not available yet.')}</p>)}
     <ul>{props.rows.map(renderConnection.bind(null, props.plugin.logo))}</ul>
     {props.plugin.notice && <p role="status">{props.plugin.notice}</p>}{props.plugin.error && <p role="alert" className="error-notice">{props.plugin.error}</p>}
   </div>;
@@ -109,23 +117,36 @@ function CardAction({ row }: { row: PluginCardRow }) {
         {row.challenge && <OAuthHandoff url={row.challenge.authorizationUrl} name={row.label} copyLink={row.copyLink} />}</div>
       {row.card && <ApprovalCard key={row.card.cardId} card={row.card} api={row.api} runtime={row.runtime} sample={false} />}
     </div>;
-    case 'oauth-client': return <><form onSubmit={row.saveClient} data-private="true" data-agent-private="true">
-      <CredentialFields fields={row.fields} /><div className="integration-actions"><button type="submit" disabled={row.busy}>{t('Save client configuration')}</button><button type="button" onClick={row.clearClient} disabled={row.busy} data-action="integrations_oauth_client_clear">{t('Clear client configuration')}</button></div>
-    </form><AddonApproval operation={row.clear} /></>;
-    case 'api-key': case 'app-credentials': return <form onSubmit={row.submitConnection} data-private="true" data-agent-private="true">
-      <CredentialFields fields={row.fields} /><button type="submit" className="primary-button" disabled={row.busy}>{t('Save token')}</button>
-    </form>;
+    case 'oauth-client': return <ClientForm {...row} />;
+    case 'api-key': case 'app-credentials': return <TokenForm {...row} />;
     case 'plugin-secret': return <PluginSecretForm {...row} />;
     default: return <p>{t('Setup unavailable on this server.')}</p>;
   }
+}
+/** Save stays off while the form is empty; clearing a stored configuration has its own button. */
+function ClientForm(row: PluginCardRow) {
+  const t = useT();
+  const input = useFilledForm({ fields: row.fields });
+  return <><form {...input.form} onSubmit={row.saveClient} data-private="true" data-agent-private="true">
+    <CredentialFields fields={row.fields} /><div className="integration-actions"><button type="submit" disabled={row.busy || !input.filled}>{t('Save client configuration')}</button><button type="button" onClick={row.clearClient} disabled={row.busy} data-action="integrations_oauth_client_clear">{t('Clear client configuration')}</button></div>
+  </form><AddonApproval operation={row.clear} /></>;
+}
+/** Save stays off while the form is empty; a stored token is replaced, never read back into it. */
+function TokenForm(row: PluginCardRow) {
+  const t = useT();
+  const input = useFilledForm({ fields: row.fields });
+  return <form {...input.form} onSubmit={row.submitConnection} data-private="true" data-agent-private="true">
+    <CredentialFields fields={row.fields} /><button type="submit" className="primary-button" disabled={row.busy || !input.filled}>{t('Save token')}</button>
+  </form>;
 }
 /** Only declared plugin-secret cards mount a secret status reader. */
 function PluginSecretForm(props: PluginCardRow) {
   const t = useT();
   const field = usePluginSecret({ ...props, card: props.credential });
+  const input = useFilledForm({ fields: field.fields });
   return <div><p role="status">{field.status}</p>
-    <form onSubmit={field.submit} data-private="true" data-agent-private="true"><CredentialFields fields={field.fields} />
-      <div className="integration-actions"><button type="submit" className="primary-button" disabled={field.busy}>{t('Save secret')}</button><button type="button" onClick={field.clear} disabled={field.busy} data-action="integrations_plugin_secret_clear">{t('Clear secret')}</button><button type="button" onClick={field.refresh} disabled={field.busy}>{t('Refresh secret status')}</button></div>
+    <form {...input.form} onSubmit={field.submit} data-private="true" data-agent-private="true"><CredentialFields fields={field.fields} />
+      <div className="integration-actions"><button type="submit" className="primary-button" disabled={field.busy || !input.filled}>{t('Save secret')}</button><button type="button" onClick={field.clear} disabled={field.busy} data-action="integrations_plugin_secret_clear">{t('Clear secret')}</button><button type="button" onClick={field.refresh} disabled={field.busy}>{t('Refresh secret status')}</button></div>
     </form>
     <AddonApproval operation={field.operation} />
   </div>;

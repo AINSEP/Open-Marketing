@@ -37,13 +37,16 @@ const integrations: Integrations = async ({ query: listQuery }) => {
   expect(listQuery).toEqual({ limit: 100 });
   return { ok: true, value: { items: [connection], cursor: null } };
 };
+const adPlugins: NonNullable<StudioApiPort['addons']>['list'] = async () => ({ ok: true, value: { items: [
+  { id: connection.pluginId, kind: 'agent-plugin', name: 'Fixture ads', description: '', version: '1', revision: '1', enabled: true, accountKinds: ['ad'] },
+], cursor: null } });
 const unexpectedTool: Tool = async ({ call }) => { throw new Error('Unexpected reporting operation ' + call.name); };
 function fixture({ tool = unexpectedTool, storage }: { tool?: Tool; storage?: MeasureProps['storage'] } = {}) {
   const host = testRuntime();
   const sample = createSampleStudioApi({ runtime: host.runtime });
   const defaultAccount: Tool = input => input.call.name === 'om_measure_account_default'
     ? Promise.resolve(completed({ output: { account: null } })) : tool(input);
-  const props: MeasureProps = { api: { ...sample, addons: { ...sample.addons!, integrations }, tool: defaultAccount }, runtime: host.runtime, storage };
+  const props: MeasureProps = { api: { ...sample, addons: { ...sample.addons!, integrations, list: adPlugins }, tool: defaultAccount }, runtime: host.runtime, storage };
   return props;
 }
 function mount(props: MeasureProps) {
@@ -79,7 +82,7 @@ it('M1 replaces a connection initialization error with the new API’s selected 
   await ready(result);
   expect(result.current.connectionOptions).toEqual([
     { value: '', label: 'Choose a connection' },
-    { value: connection.connectionId, label: `${connection.pluginId} / ${connection.connectionId}` },
+    { value: connection.connectionId, label: 'Fixture ads' },
   ]);
   expect(result.current.error).toBe('');
 });
@@ -164,10 +167,11 @@ it('M5 preserves exact values and distinct unavailable, unsupported and zero pro
   await ready(result);
   setPeriod(result);
   await act(async () => result.current.load());
+  const retrieved = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'long' }).format(2000);
   expect(result.current.display).toEqual({ period: '2026-10-01 to 2026-10-03 (end exclusive)', timezone: 'Unavailable', coverage: 'Complete',
     missingDays: 'None', unattributed: 'Unavailable (forbidden)', rows: [{ id: 'owner-account-campaign', spend: '1.234567 Unknown currency',
       impressions: '9007199254740993', clicks: 'Unavailable', conversions: 'Unsupported', leads: '0' }],
-    observations: ['2026-10-01: fresh; final; retrieved 1970-01-01T00:00:02.000Z; data through unknown'] });
+    observations: [`2026-10-01: fresh; final; retrieved ${retrieved}; data through unknown`] });
 });
 
 function persisted({ value = JSON.stringify({ receipt, query }) }: { value?: string } = {}): NonNullable<MeasureProps['storage']> {

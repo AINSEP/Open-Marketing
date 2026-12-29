@@ -8,6 +8,8 @@
 .dev-events-list:empty { display: none; }
 .dev-events .dev-events-list > li { margin: 0; padding: var(--jini-space-3) var(--jini-space-4); }
 .dev-events .dev-events-list > li + li { border-block-start: var(--jini-border-width) solid var(--jini-panel-border); }
-.dev-event-line { display: flex; align-items: baseline; gap: var(--jini-space-3); }
+/* On a phone the time moves to its own line instead of breaking words. */
+.dev-event-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--jini-space-1) var(--jini-space-3); }
+.dev-event-line > * { max-inline-size: 100%; overflow-wrap: break-word; }
+.dev-events-head > button { flex: none; white-space: nowrap; }
 .dev-event-line time { margin-inline-start: auto; color: var(--jini-muted); font-size: var(--jini-font-size-sm); white-space: nowrap; }
-.dev-event-kind { color: var(--jini-muted); font-size: var(--jini-font-size-xs); text-transform: uppercase; letter-spacing: .04em; }

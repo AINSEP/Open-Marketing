@@ -7,7 +7,8 @@ import * as fs from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { removeStateRoot } from './state-root.js';
-import { join } from 'node:path';
+import { writeLegacyRecharts } from './jini-recharts.js';
+import { basename, join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { createAgentPluginLayout } from '@jini-ai/agent-plugins/lifecycle';
 import type { ArchiveEntry, ArchiveReaderPort } from '@jini-ai/agentic/skills/install';
@@ -19,6 +20,7 @@ import { createEgressLane } from '../src/composition/egress-lane.js';
 import { createSubjectLane } from '../src/composition/subject-lane.js';
 import { bindBrowser } from '../src/composition/browser.js';
 import { readAddonYaml, loadAddonModule } from '../src/composition/serve.js';
+import { createBootPhases } from '../src/observability/timing.js';
 import { createSqlAddonRepository } from '../src/addons.js';
 import { addonBoundary, createMemoryPluginRepo, createPluginService } from '@open-marketing/plugins';
 import { AddonRepositorySuite } from '@open-marketing/plugins/testing';
@@ -222,7 +224,8 @@ it('refuses bundled Agent Plugin replacement before closing the enabled runtime'
         expect(await f.binding.readOAuthMetadata({ context, pluginId: installed.id })).toEqual({ ok: true, value: null });
         const enabled = value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: installed.id, enabled: true } }) });
         expect(await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin', spend: true }) } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
-        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([{ ...enabled, builtIn: true, hasCredentialCards: false }]);
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([{ ...enabled, builtIn: true, hasCredentialCards: false,
+            skillDescriptions: { 'fixture-skill': 'Fixture instructions' } }]);
         expect(value({ result: await f.binding.addons.describe({ context, kind: 'agent-plugin', id: installed.id, revision: installed.revision, skill: 'fixture-skill' }) }).instructions).toBe(markdown);
     } finally { await f.dispose(); }
 });
@@ -285,6 +288,30 @@ it('restores executable contributions and retains standalone activation across b
     } finally { await f.dispose(); }
 });
 
+it('reports ready before saved MCP sessions connect, and an owner disable still wins', async () => {
+    const f = await fixture({});
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    try {
+        const files = agentFiles({});
+        const manifest = JSON.parse(files['plugin.json']);
+        manifest.extensions['io.github.ainsep.openmarketing'].enabled = true;
+        const declaration = JSON.stringify({ $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
+            mcpServers: { fixture: { type: 'streamable-http', url: 'https://fixture.invalid/mcp' } } });
+        await writeBundledFixture({ root: f.root, files: { ...files, 'plugin.json': JSON.stringify(manifest), 'mcp.json': declaration } });
+        const restarted = bindServerAddons({ ...f.dependencies, sessions: { ...f.dependencies.sessions, reload: () => gate } });
+        expect(await restarted.start({ deferSessions: true })).toMatchObject({ ok: true });
+        // Already on: the record matches, so boot never runs the write that re-reads every package.
+        const activations = (await fs.readdir(f.root, { recursive: true })).find(name => name.endsWith('/activations.json'))!;
+        expect(readFileSync(join(f.root, activations), 'utf8')).not.toContain('system:restore');
+        const disabling = restarted.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled: false } });
+        release();
+        expect(await disabling).toMatchObject({ ok: true, value: { enabled: false } });
+        expect((await restarted.externalMcp.list({ context }))).toMatchObject({ ok: true, value: [{ enabled: false }] });
+        value({ result: await restarted.dispose() });
+    } finally { release(); await f.dispose(); }
+});
+
 it('seeds a bundled default-on plugin and preserves an operator disable across restart', async () => {
     const f = await fixture({});
     try {
@@ -298,6 +325,19 @@ it('seeds a bundled default-on plugin and preserves an operator disable across r
         value({ result: await bindServerAddons(f.dependencies).start() });
         expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0].enabled).toBe(false);
         expect(f.sessionEvents.some(event => event.startsWith('reload:'))).toBe(false);
+    } finally { await f.dispose(); }
+});
+
+it('times start-up for each bundled add-on by its fixed id', async () => {
+    const f = await fixture({});
+    try {
+        await writeBundledFixture({ root: f.root, files: agentFiles({}) });
+        const phases = createBootPhases({});
+        value({ result: await bindServerAddons({ ...f.dependencies, timeStep: phases.step }).start() });
+        expect(phases.steps().map(step => step.name)).toEqual(expect.arrayContaining([
+            'add-ons: update check', 'add-ons: charts', 'add-ons: bundled copy', 'add-on copy: fixture-agent',
+            'add-ons: plugin restore', 'add-ons: installed package read', 'add-on restore: fixture-agent', 'add-ons: other restore']));
+        expect(phases.steps().find(step => step.name === 'add-ons: installed package read')?.counts).toEqual({ 'om.addons.revisions': 1 });
     } finally { await f.dispose(); }
 });
 
@@ -345,11 +385,12 @@ it('enables legacy seeded charts while honoring their recorded owner disables', 
     const argumentsDigest = value({ result: digestArguments({ arguments: { operation: 'disable.requested', pluginId } }) });
     const restarted = bindServerAddons({ ...f.dependencies, async readChoices() { return [argumentsDigest]; } });
     try {
-        const paths = ['jini.plugin.json', 'client/provider.js', 'client/styles.css', 'server/index.mjs', 'NOTICE'];
-        for (const id of ['charts-recharts', pluginId]) {
-            const source = new URL('../../../content/plugins/' + id + '/0.1.0/', import.meta.url);
-            await fs.cp(source, join(f.root, 'content/plugins', id, '0.1.0'), { recursive: true });
-            const files = await Promise.all(paths.map(async path => ({ path, base64: await fs.readFile(new URL(path, source), 'base64') })));
+        const chartjs = join(f.root, 'content/plugins', pluginId, '0.1.2');
+        await fs.cp(new URL('../../../content/plugins/' + pluginId + '/0.1.2/', import.meta.url), chartjs, { recursive: true });
+        for (const [id, source] of [['charts-recharts', await writeLegacyRecharts({ root: f.root })], [pluginId, chartjs]] as const) {
+            const manifest = JSON.parse(await fs.readFile(join(source, 'jini.plugin.json'), 'utf8')) as { integrity: Record<string, string> };
+            const files = await Promise.all(['jini.plugin.json', ...Object.keys(manifest.integrity)]
+                .map(async path => ({ path, base64: await fs.readFile(join(source, path), 'base64') })));
             const installed = value({ result: await f.binding.addons.install({ context, request: { kind: 'plugin', upload: { kind: 'files', files } } }) });
             expect(installed).toMatchObject({ id, enabled: true });
             await createSqlAddonRepository({ db: f.db }).save({ context, addon: { ...installed, enabled: false } });
@@ -422,6 +463,17 @@ it.each([true, false])('seeds enabled model-only data without capabilities.json 
         expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: true });
         expect(await f.binding.agentPluginState({ context, pluginId: 'fixture-agent' }))
             .toMatchObject({ enabled: true, capabilities: [], metadata: manifest.extensions['io.github.ainsep.openmarketing'] });
+    } finally { await f.dispose(); }
+});
+
+it('still lists what a model package provides after it is switched off', async () => {
+    const f = await fixture({});
+    try {
+        await writeBundledFixture({ root: f.root, files: { 'plugin.json': JSON.stringify(bundledModelManifest({ admitted: true })) } });
+        value({ result: await f.binding.start() });
+        value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled: false } }) });
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0])
+            .toMatchObject({ enabled: false, provides: ['model'] });
     } finally { await f.dispose(); }
 });
 
@@ -542,7 +594,7 @@ function fixtureBrowser(input: { fixture: Awaited<ReturnType<typeof fixture>>; a
         jobs: bindAgentPluginJobs({ ...f.dependencies, ids }), egressLane: createEgressLane({ clock: f.dependencies.clock, wait: noIo }),
         subjectLane: createSubjectLane({ resolveSubject: noIo }), accountLocks: createMemoryAccountDispatchLock({ ids }),
     });
-    return bindBrowser({ ...f.dependencies, audit: { record: noIo }, media: { readImage: noIo, uploadImage: noIo }, ids, env: {}, plugins: backends });
+    return bindBrowser({ ...f.dependencies, audit: { record: noIo }, media: { uploadImage: noIo }, ids, env: {}, plugins: backends });
 }
 
 async function timedOwner(input: { services: OwnerServices; method: 'GET' | 'POST'; path: string; body?: unknown }) {
@@ -562,6 +614,36 @@ it.each([['skill'], ['site-guide'], ['tools']] as const)('omits missing capabili
         expect(await f.binding.agentPluginState({ context, pluginId: 'fixture-agent' }))
             .toMatchObject({ enabled: true, capabilities: [] });
     } finally { await f.dispose(); }
+});
+
+it('reads an installed plugin package once for the tool catalog, until a package changes', async () => {
+    const f = await fixture({});
+    const filesystem = { ...f.dependencies.effects.filesystem };
+    const readdir = vi.spyOn(filesystem, 'readdir');
+    const binding = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, filesystem } });
+    const walks = () => readdir.mock.calls.filter(([path]) => String(path).endsWith('/skills/fixture-skill')).length;
+    const state = () => binding.discoverAgentPlugins({ context }).state({ pluginId: 'fixture-agent' });
+    const toggle = async ({ enabled }: { enabled: boolean }) => value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled } }) });
+    try {
+        value({ result: await binding.start() });
+        expect(await state()).toBeNull();
+        value({ result: await binding.addons.install({ context, request: { kind: 'agent-plugin', upload: filesUpload({ files: agentFiles({}) }) } }) });
+        const first = await state();
+        expect(first).toMatchObject({ enabled: true });
+        const walked = walks();
+        // Each tool request asks again with its own discovery.
+        expect(await state()).toEqual(first);
+        expect(await state()).toEqual(first);
+        expect(walks()).toBe(walked);
+        await toggle({ enabled: false });
+        expect(await state()).toBeNull();
+        await toggle({ enabled: true });
+        expect(await state()).toEqual(first);
+        expect(walks()).toBeGreaterThan(walked);
+        await toggle({ enabled: false });
+        value({ result: await binding.addons.uninstall({ context, request: { kind: 'agent-plugin', id: 'fixture-agent' } }) });
+        expect(await state()).toBeNull();
+    } finally { await binding.dispose(); await f.dispose(); }
 });
 
 /** Discover the actual published snapshot rather than relying on a test-owned layout formula. */
@@ -648,6 +730,34 @@ it('skips extraction on unchanged restart and snapshots only changed package con
     } finally { mkdtemp.mockRestore(); await f.dispose(); }
 });
 
+it('installs a new bundled revision without reading superseded ones', async () => {
+    const f = await fixture({});
+    const filesystem = { ...f.dependencies.effects.filesystem };
+    const readFile = vi.spyOn(filesystem, 'readFile');
+    const read: string[] = [];
+    const timeStep = async <T>(required: { name: string; run(): Promise<T> }) => {
+        if (!required.name.startsWith('add-on copy: ')) return required.run();
+        readFile.mockClear();
+        const result = await required.run();
+        read.push(...readFile.mock.calls.map(([path]) => String(path)));
+        return result;
+    };
+    const dependencies = { ...f.dependencies, effects: { ...f.dependencies.effects, filesystem }, timeStep };
+    try {
+        const source = await writeBundledFixture({ root: f.root, files: agentFiles({}) });
+        const revisions: string[] = [];
+        for (const text of ['', '\nSecond.', '\nThird.']) {
+            await fs.writeFile(join(source, 'skills/fixture-skill/SKILL.md'), markdown + text);
+            read.length = 0;
+            value({ result: await bindServerAddons(dependencies).start() });
+            revisions.push(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0].revision);
+        }
+        const [first, second] = revisions;
+        expect(read.some(path => path.endsWith(join(second!, 'plugin.json')))).toBe(true);
+        expect(read.some(path => path.endsWith(join(first!, 'plugin.json')))).toBe(false);
+    } finally { readFile.mockRestore(); await f.dispose(); }
+});
+
 it('recreates a missing digest snapshot while keeping the same catalog revision', async () => {
     const f = await fixture({});
     try {
@@ -659,6 +769,41 @@ it('recreates a missing digest snapshot while keeping the same catalog revision'
         value({ result: await bindServerAddons(f.dependencies).start() });
         expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0]).toEqual(first);
         expect(await fs.readFile(join(snapshot, 'skills/fixture-skill/SKILL.md'), 'utf8')).toBe(markdown);
+    } finally { await f.dispose(); }
+});
+
+// Computed outside the code under test: sha256 of sha256 over each sorted [path, byteLength] header and its bytes.
+// A change here reinstalls every bundled plugin at the owner's next start.
+const pinnedDigest = 'e3a5c2392545d42d63ec1d9a66b519f5e8539ae29390e8f87f196b3f6203349a';
+const pinnedMetadata = 'io.github.ainsep.openmarketing';
+const pinnedFiles = {
+    'plugin.json': '{"$schema":"https://agent-plugins.org/schemas/1.0.0/plugin.schema.json","name":"fixture-agent","version":"1.0.0","description":"Pinned package","extensions":{"io.github.ainsep.openmarketing":{"capabilities":[{"effects":["read"]}]}}}',
+    LICENSE: 'Fixture license',
+    'skills/fixture-skill/SKILL.md': '---\n{"name":"fixture-skill","description":"Fixture instructions"}\n---\nPinned instructions.',
+    'skills/fixture-skill/Z.md': 'upper',
+    'skills/fixture-skill/a.test.md': 'kept test',
+    [pinnedMetadata + '/dist/index.mjs']: 'export {};',
+    [pinnedMetadata + '/dist/declared.tsbuildinfo']: 'shipped',
+};
+
+it('keeps the bundled digest of an unchanged package', async () => {
+    const f = await fixture({});
+    try {
+        await writeBundledFixture({ root: f.root, files: { ...pinnedFiles, 'node_modules/cache.txt': 'ignored',
+            'skills/fixture-skill/cache.tsbuildinfo': 'ignored' } });
+        value({ result: await f.binding.start() });
+        expect(basename(await bundledSnapshot({ root: f.root }))).toBe(pinnedDigest);
+    } finally { await f.dispose(); }
+});
+
+it.each(['skills/fixture-skill/linked.md', 'LICENSE'])('refuses a bundled symlink at %s', async path => {
+    const f = await fixture({});
+    try {
+        const source = await writeBundledFixture({ root: f.root, files: agentFiles({}) });
+        await fs.writeFile(join(f.root, 'outside.md'), 'outside');
+        await fs.symlink(join(f.root, 'outside.md'), join(source, path));
+        expect(await f.binding.start()).toMatchObject({ ok: false });
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
     } finally { await f.dispose(); }
 });
 
@@ -765,7 +910,7 @@ it('reports safe ZIP, manifest, integrity, active upgrade and downgrade refusals
         const corrupt = { ...executable, files: executable.files.map(file => file.path === 'server/index.mjs'
             ? { ...file, base64: Buffer.from('private-fixture-value').toString('base64') } : file) };
         const cases: [AddonUpload, RegExp][] = [
-            [{ kind: 'zip', base64: 'AAAA' }, /valid ZIP/],
+            [{ kind: 'zip', base64: 'AAAA' }, /Could not read the ZIP/],
             [filesUpload({ files: { 'plugin.json': '{}', 'jini.plugin.json': '{}' } }), /exactly one add-on package root/],
             [filesUpload({ files: { ...agent, 'plugin.json': JSON.stringify({ ...manifest, name: undefined }) } }), /name in plugin.json/],
             [filesUpload({ files: { ...agent, 'plugin.json': JSON.stringify({ ...manifest,
@@ -863,6 +1008,20 @@ it('refuses ZIP traversal before installation and closes the archive', async () 
         expect(value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
         expect(archive.closed()).toBe(true);
     } finally { await binding.dispose(); await f.dispose(); }
+});
+
+it('tells the uploader what was wrong with an archive', async () => {
+    const entry = ({ path, kind, size }: { path: string; kind: 'file' | 'other'; size: number }): ArchiveEntry => ({ kind, path, size, async *read() { yield new Uint8Array(1); } });
+    for (const [bad, message] of [
+        [entry({ path: '.DS_Store', kind: 'file', size: 1 }), /File path not allowed: ".DS_Store"/],
+        [entry({ path: 'link', kind: 'other', size: 1 }), /link or special file/],
+        [entry({ path: 'big.bin', kind: 'file', size: 16777217 }), /larger than 16 MiB/],
+        [entry({ path: 'short.bin', kind: 'file', size: 2 }), /recorded size/],
+    ] as const) {
+        const archive = stubArchive({ entries: [bad] });
+        expect(await decodeAddonUpload({ upload: { kind: 'zip', base64: 'AAAA' }, archiveReader: archive.reader }))
+            .toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringMatching(message) } });
+    }
 });
 
 it('accepts 4096 ZIP entries and refuses 4097 before installation, counting directories', async () => {
@@ -1237,6 +1396,7 @@ it('seeds a declared registry package unchanged and retains activation on restar
         const upstream = new URL('../node_modules/@jini-ai/agent-plugins/higgsfield-media/', import.meta.url);
         const manifest = JSON.parse(await fs.readFile(new URL('plugin.json', upstream), 'utf8'));
         expect(row).toMatchObject({ name: row.id, enabled: true, builtIn: true, version: manifest.version, hasCredentialCards: true });
+        expect(Object.keys(row.skillDescriptions ?? {}).sort()).toEqual([...row.skills ?? []].sort());
         const cards = value({ result: await binding.readCredentialCards({ context, pluginId: row.id }) });
         expect(cards.credentialCards[0]).toMatchObject({ title: 'Connect Higgsfield', saveKind: 'oauth', pluginId: row.id });
         expect(JSON.parse(value({ result: await binding.readOAuthMetadata({ context, pluginId: row.id }) })!)).toMatchObject({ provider: { clientAuth: 'none', usesPkce: true } });
@@ -1261,6 +1421,47 @@ it('seeds a declared registry package unchanged and retains activation on restar
     } finally { await binding.dispose(); await f.dispose(); }
 });
 
+it.each([
+    ['calendar', ['rpc.mjs', 'providers/remote/tools.mjs', 'providers/remote/availability.mjs',
+        'providers/remote/events.mjs', 'providers/remote/http.mjs', 'providers/remote/time.mjs',
+        'lib/timing.mjs', 'lib/validate.mjs']],
+    ['higgsfield-media', ['server.mjs', 'rpc.mjs', 'http-session.mjs']],
+] as const)('replaces an older bundled %s snapshot with all its stdio files', async (pluginId, runtimeFiles) => {
+    const f = await fixture({});
+    const upstream = new URL('../node_modules/@jini-ai/agent-plugins/' + pluginId + '/', import.meta.url);
+    const source = new URL('../../../content/agent-plugins/' + pluginId + '/package-source.json', import.meta.url);
+    const dependencies = { ...f.dependencies, yamlReader: { read: readAddonYaml } };
+    const reload = vi.spyOn(dependencies.sessions, 'reload');
+    let binding = bindServerAddons(dependencies);
+    try {
+        const declaration = JSON.parse(await fs.readFile(source, 'utf8'));
+        const { runtimePaths: _runtimePaths, includeMcp: _includeMcp, ...older } = declaration;
+        const sourcePath = 'content/agent-plugins/' + pluginId + '/package-source.json';
+        await writeBundledFixture({ root: f.root, pluginId, files: { 'package-source.json': JSON.stringify(older) } });
+        value({ result: await binding.start() });
+        const query = { kind: 'agent-plugin' as const, id: pluginId };
+        const previous = await binding.packageDirectory({ context, query });
+        expect(await fs.readFile(join(previous.rootDir, 'mcp.json'))).toEqual(await fs.readFile(new URL('mcp.json', upstream)));
+        await expect(fs.access(join(previous.rootDir, runtimeFiles[0]))).rejects.toMatchObject({ code: 'ENOENT' });
+        value({ result: await binding.dispose() });
+
+        await fs.writeFile(join(f.root, sourcePath), JSON.stringify(declaration));
+        binding = bindServerAddons(dependencies);
+        value({ result: await binding.start() });
+        const current = await binding.packageDirectory({ context, query });
+        const launch = reload.mock.calls.findLast(([{ connection }]) => connection.server.type === 'stdio')?.[0].connection.server;
+        if (declaration.includeMcp === false) {
+            await expect(fs.access(join(current.rootDir, 'mcp.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+            expect(value({ result: await binding.externalMcp.list({ context, pluginId }) })).toEqual([]);
+            expect(await binding.findTrustedPage({ context, pluginId })).toMatchObject({ pluginId });
+        } else expect(launch).toMatchObject({ args: [join(current.rootDir, runtimeFiles[0])],
+            env: { JINI_PLUGIN_MCP_MODULE: expect.stringMatching(/^file:/) } });
+        for (const path of ['plugin.json', ...(declaration.includeMcp === false ? [] : ['mcp.json']), ...runtimeFiles]) {
+            expect(await fs.readFile(join(current.rootDir, path))).toEqual(await fs.readFile(new URL(path, upstream)));
+        }
+    } finally { await binding.dispose(); await f.dispose(); }
+});
+
 it('trusts the bundled Calendar page without admitting an Open Marketing backend', async () => {
     const f = await fixture({});
     const binding = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } });
@@ -1271,6 +1472,7 @@ it('trusts the bundled Calendar page without admitting an Open Marketing backend
         value({ result: await binding.start() });
         const catalog = async () => value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items;
         expect(await catalog()).toMatchObject([{ id: pluginId, enabled: true }]);
+        expect(value({ result: await binding.externalMcp.list({ context, pluginId }) })).toEqual([]);
         expect(await binding.findTrustedPage({ context, pluginId })).toMatchObject({ pluginId });
         // Page files are asked for together; they share one integrity check, so they get the same verdict.
         const [first, second] = await Promise.all([binding.findTrustedPage({ context, pluginId }), binding.findTrustedPage({ context, pluginId })]);
@@ -1281,6 +1483,109 @@ it('trusts the bundled Calendar page without admitting an Open Marketing backend
         value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: pluginId, enabled: false } }) });
         expect(await catalog()).toMatchObject([{ id: pluginId, enabled: false }]);
     } finally { await binding.dispose(); await f.dispose(); }
+});
+
+it('loads bundled mailbox skills and waits for a scoped credential transport before offering mailbox calls', async () => {
+    const f = await fixture({});
+    const binding = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } });
+    const pluginId = 'gmail';
+    try {
+        const source = new URL('../../../content/agent-plugins/gmail/package-source.json', import.meta.url);
+        await writeBundledFixture({ root: f.root, pluginId, files: { 'package-source.json': await fs.readFile(source) } });
+        value({ result: await binding.start() });
+        const [plugin] = value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items;
+        expect(plugin).toMatchObject({ id: pluginId, enabled: true, builtIn: true, skills: ['draft-reply', 'inbox-triage'] });
+        const draft = value({ result: await binding.addons.describe({ context, kind: 'agent-plugin', id: pluginId,
+            revision: plugin.revision, skill: 'draft-reply' }) });
+        expect(draft.instructions).toContain('the host approves the');
+        expect(value({ result: await binding.externalMcp.list({ context, pluginId }) })).toEqual([]);
+        expect(value({ result: await binding.readOAuthMetadata({ context, pluginId }) })).toBeNull();
+    } finally { await binding.dispose(); await f.dispose(); }
+});
+
+it('keeps a trusted page verdict across requests until the package is switched off or on', async () => {
+    const f = await fixture({});
+    const binding = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } });
+    const pluginId = 'calendar';
+    const trustedPage = () => binding.findTrustedPage({ context, pluginId });
+    try {
+        const source = new URL('../../../content/agent-plugins/calendar/package-source.json', import.meta.url);
+        await writeBundledFixture({ root: f.root, pluginId, files: { 'package-source.json': await fs.readFile(source) } });
+        value({ result: await binding.start() });
+        const first = await trustedPage();
+        expect(first).toMatchObject({ pluginId });
+        // One page asks once per file and command, one after another. A new object means a new walk.
+        expect(await trustedPage()).toBe(first);
+        value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: pluginId, enabled: false } }) });
+        expect(await trustedPage()).toBeUndefined();
+        value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: pluginId, enabled: true } }) });
+        const again = await trustedPage();
+        expect(again).toMatchObject({ pluginId });
+        expect(again).not.toBe(first);
+    } finally { await binding.dispose(); await f.dispose(); }
+});
+
+/** A switched-on bundled fixture; a new version is a new installed revision. */
+function shippedFixture(required: { name: string; version: string }): Record<string, string> {
+    const files = agentFiles({ version: required.version });
+    const manifest = JSON.parse(files['plugin.json']!);
+    manifest.name = required.name;
+    manifest.extensions['io.github.ainsep.openmarketing'].enabled = true;
+    return { ...files, 'plugin.json': JSON.stringify(manifest) };
+}
+
+it('boots and checks a page from shipped revisions without reading superseded or other packages', async () => {
+    const f = await fixture({});
+    const filesystem = { ...f.dependencies.effects.filesystem };
+    const readFile = vi.spyOn(filesystem, 'readFile');
+    // Jini keeps an unchanged package's index, so a later check only stats its manifest.
+    const stat = vi.spyOn(filesystem, 'stat');
+    const phases = createBootPhases({});
+    const dependencies = { ...f.dependencies, effects: { ...f.dependencies.effects, filesystem } };
+    const restarted = bindServerAddons({ ...dependencies, timeStep: phases.step });
+    const pluginId = 'fixture-agent';
+    const otherId = 'fixture-other';
+    try {
+        await writeBundledFixture({ root: f.root, files: shippedFixture({ name: pluginId, version: '1.0.0' }) });
+        await writeBundledFixture({ root: f.root, pluginId: otherId, files: shippedFixture({ name: otherId, version: '1.0.0' }) });
+        value({ result: await f.binding.start() });
+        const repo = createSqlAddonRepository({ db: f.db });
+        const revision = async () => (await repo.list({ context })).find(row => row.id === pluginId)!.revision;
+        const superseded = await revision();
+        await writeBundledFixture({ root: f.root, files: shippedFixture({ name: pluginId, version: '1.1.0' }) });
+        value({ result: await restarted.start() });
+        const shipped = await revision();
+        expect(shipped).not.toBe(superseded);
+        expect(phases.steps().find(step => step.name === 'add-ons: installed package read')?.counts).toEqual({ 'om.addons.revisions': 2 });
+        readFile.mockClear();
+        stat.mockClear();
+        expect(await restarted.findTrustedPage({ context, pluginId })).toMatchObject({ pluginId });
+        const read = [...readFile.mock.calls, ...stat.mock.calls].map(([path]) => String(path));
+        expect(read.some(path => path.endsWith(join(shipped, 'plugin.json')))).toBe(true);
+        expect(read.some(path => path.includes(superseded) || path.includes(join(otherId, 'package')))).toBe(false);
+        // Checks of two plugins that run together each get their own package.
+        value({ result: await restarted.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: otherId, enabled: true } }) });
+        const pages = await Promise.all([pluginId, otherId].map(id => restarted.findTrustedPage({ context, pluginId: id })));
+        expect(pages).toMatchObject([{ pluginId }, { pluginId: otherId }]);
+    } finally { readFile.mockRestore(); stat.mockRestore(); await restarted.dispose(); await f.dispose(); }
+});
+
+it('restores a catalog revision that is not the recorded shipped copy instead of switching it off', async () => {
+    const f = await fixture({});
+    const restarted = bindServerAddons(f.dependencies);
+    try {
+        const source = await writeBundledFixture({ root: f.root, files: shippedFixture({ name: 'fixture-agent', version: '1.0.0' }) });
+        value({ result: await f.binding.start() });
+        const repo = createSqlAddonRepository({ db: f.db });
+        const [older] = await repo.list({ context });
+        await writeBundledFixture({ root: f.root, files: shippedFixture({ name: 'fixture-agent', version: '1.1.0' }) });
+        value({ result: await bindServerAddons(f.dependencies).start() });
+        // No longer shipped: the digest record still names 1.1.0, while the catalog row records 1.0.0.
+        await fs.rm(source, { recursive: true });
+        await repo.save({ context, addon: older! });
+        value({ result: await restarted.start() });
+        expect((await repo.list({ context }))[0]).toMatchObject({ enabled: true, revision: older!.revision });
+    } finally { await restarted.dispose(); await f.dispose(); }
 });
 
 it('copies a declared package page folder and trusts it only while the bundled plugin is switched on', async () => {
@@ -1379,4 +1684,70 @@ it('cancels a ZIP being read, closes its reader and leaves no install behind', a
         expect(archive.closed()).toBe(true);
         expect(value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([]);
     } finally { await binding.dispose(); await f.dispose(); }
+});
+
+it('cancels a ZIP after the final chunk even when it matches an installed revision', async () => {
+    const f = await fixture({});
+    const abort = new AbortController();
+    const archive = stubArchive({ entries: [{ kind: 'file', path: 'references/payload.txt', size: 4, async *read() {
+        yield Buffer.from('data');
+        abort.abort();
+    } }] });
+    const binding = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, archiveReader: archive.reader } });
+    try {
+        const upload = filesUpload({ files: { 'SKILL.md': markdown, 'references/payload.txt': 'data' } });
+        const installed = value({ result: await binding.addons.install({ context, request: { upload } }) });
+        const request = { upload: { kind: 'zip' as const, base64: 'AAAA' } };
+        expect(await binding.addons.install({ context, request }, { signal: abort.signal }))
+            .toMatchObject({ ok: false, error: { code: 'cancelled' } });
+        expect(archive.closed()).toBe(true);
+        expect(value({ result: await binding.addons.list({ context, query: { limit: 100 } }) }).items).toEqual([installed]);
+    } finally { await binding.dispose(); await f.dispose(); }
+});
+
+it('restarts an unchanged enabled Agent Plugin without switching it on again', async () => {
+    const f = await fixture({});
+    const restarted = bindServerAddons(f.dependencies);
+    try {
+        const addon = value({ result: await f.binding.addons.install({ context, request: { upload: upload({ kind: 'agent-plugin' }) } }) });
+        value({ result: await f.binding.addons.setEnabled({ context, request: { kind: addon.kind, id: addon.id, enabled: true } }) });
+        const root = join(f.root, 'addons');
+        const path = join(root, (await fs.readdir(root, { recursive: true })).find(name => name.endsWith('/activations.json'))!);
+        const before = await fs.readFile(path, 'utf8');
+        value({ result: await restarted.start() });
+        expect(await fs.readFile(path, 'utf8')).toBe(before);
+        expect(value({ result: await restarted.addons.list({ context, query: { limit: 100 } }) }).items[0]).toMatchObject({ enabled: true });
+    } finally { await restarted.dispose(); await f.dispose(); }
+});
+
+it('reports package revision lookup faults once and skips expected digest misses', async () => {
+    const f = await fixture({});
+    const operation = 'addons.catalog.package-revision';
+    try {
+        await writeBundledFixture({ root: f.root, files: agentFiles({}) });
+        value({ result: await f.binding.start() });
+        const snapshot = await bundledSnapshot({ root: f.root });
+        const other = createHash('sha256').update(Buffer.from(basename(snapshot), 'hex')).digest('hex');
+        const read = () => f.binding.readCredentialCards({ context, pluginId: 'fixture-agent' });
+        const reports = () => f.events.filter(event => (event as { operation: string }).operation === operation);
+        f.events.length = 0;
+        expect(await read()).toMatchObject({ ok: true });
+        expect(reports()).toHaveLength(0);
+
+        const filesystem = { ...f.dependencies.effects.filesystem };
+        vi.spyOn(filesystem, 'lstat').mockImplementation((path, options) => {
+            if (basename(String(path)) === other) return Promise.reject(Object.assign(new Error('Fixture I/O fault'), { code: 'EIO' }));
+            return f.dependencies.effects.filesystem.lstat(path, options);
+        });
+        const faulty = bindServerAddons({ ...f.dependencies, effects: { ...f.dependencies.effects, filesystem } });
+        try {
+            expect(await faulty.readCredentialCards({ context, pluginId: 'fixture-agent' })).toMatchObject({ ok: true });
+            expect(reports()).toEqual([expect.objectContaining({ vendorMessage: 'Error EIO' })]);
+        } finally { await faulty.dispose(); }
+
+        f.events.length = 0;
+        await removeStateRoot({ path: snapshot });
+        expect(await read()).toMatchObject({ ok: false });
+        expect(reports()).toEqual([expect.objectContaining({ vendorMessage: 'Error ENOENT' })]);
+    } finally { await f.dispose(); }
 });

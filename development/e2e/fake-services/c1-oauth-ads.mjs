@@ -8,11 +8,13 @@ const providers = [
   { pluginId: 'google-ads', externalId: '1234567890', tokenUrl: 'https://oauth2.googleapis.com/token' },
   { pluginId: 'linkedin-ads', externalId: '123', tokenUrl: 'https://www.linkedin.com/oauth/v2/accessToken' },
 ];
+const gbpLocation = 'accounts/111/locations/222';
+const gbpProviders = [{ pluginId: 'google-business-profile', externalId: gbpLocation, tokenUrl: 'https://oauth2.googleapis.com/token' }];
 const routes = '/api/addons/v1/integrations/oauth';
 const fixtureCode = 'c1-synthetic-authorization-code';
 const fakeClient = { clientId: 'c1-fixture-client', clientSecret: 'c1-fixture-client-secret' };
 
-function configureTokenExchange({ oauth }) {
+function configureTokenExchange({ oauth, providers }) {
   const refuse = oauth.fetchFn;
   /** @param {{ url: string | URL | Request }} required @param {RequestInit} [init] */
   const exchange = ({ url }, init) => {
@@ -52,7 +54,7 @@ async function connect({ origin, ownerToken, provider }) {
   return { ...provider, connectionId: started.output.transactionId };
 }
 
-async function seedOAuth({ state, owner, database }) {
+async function seedOAuth({ state, owner, database, providers }) {
   const { serverUrl } = JSON.parse(await readFile(join(state, 'server.json'), 'utf8'));
   const { token: ownerToken } = JSON.parse(await readFile(owner, 'utf8'));
   const { origin } = loopback({ address: serverUrl });
@@ -64,7 +66,7 @@ async function seedOAuth({ state, owner, database }) {
   seedBindings({ database, accounts });
 }
 
-function configureOAuthSeed({ io }) {
+function configureOAuthSeed({ io, providers }) {
   const state = process.env.OM_STATE_ROOT;
   const { db, owner } = paths({ state });
   const open = io.openSqlite;
@@ -75,11 +77,11 @@ function configureOAuthSeed({ io }) {
     const opened = open({ path });
     if (path === db) {
       database = opened;
-      configureTokenExchange({ oauth: io.oauth });
+      configureTokenExchange({ oauth: io.oauth, providers });
     }
     return opened;
   };
-  io.catalogEvidence = () => seedOAuth({ state, owner, database }).catch(error => {
+  io.catalogEvidence = () => seedOAuth({ state, owner, database, providers }).catch(error => {
     const message = /^Fixture OAuth owner route |^Synthetic OAuth callback |^Fixture authorization /.test(error.message) ? error.message : error.code ?? error.name;
     process.stderr.write('C1 fixture OAuth setup failed (' + message + ')\n');
     throw error;
@@ -100,7 +102,16 @@ const hierarchyCampaign = { ...campaign, name: 'Fixture Search campaign', advert
   geoTargetTypeSetting: { positiveGeoTargetType: 'PRESENCE', negativeGeoTargetType: 'PRESENCE' },
   networkSettings: { targetGoogleSearch: true, targetPartnerSearchNetwork: false, targetSearchNetwork: false, targetContentNetwork: false },
 };
+const leadForm = { id: '900', resourceName: 'customers/1234567890/assets/900', leadFormAsset: { headline: 'Fixture sign-up form' } };
+const leadSubmission = { id: '906', resourceName: 'customers/1234567890/leadFormSubmissionData/906', asset: leadForm.resourceName,
+  submissionDateTime: '2026-01-05 10:00:00+00:00', leadFormSubmissionFields: [
+    { fieldType: 'FULL_NAME', fieldValue: 'Fixture Lead' }, { fieldType: 'EMAIL', fieldValue: 'google-lead@example.invalid' },
+  ] };
 const googleReads = [
+  [/^SELECT customer\.id, customer\.descriptive_name FROM customer LIMIT 2$/, [{ customer: { ...customer, descriptiveName: 'Fixture Shop' } }]],
+  [/^SELECT asset\.id, asset\.resource_name, asset\.name, asset\.lead_form_asset\.headline FROM asset WHERE asset\.type = 'LEAD_FORM' LIMIT 2501$/, [{ asset: leadForm }]],
+  [/^SELECT lead_form_submission_data\..* FROM lead_form_submission_data WHERE lead_form_submission_data\.asset = 'customers\/1234567890\/assets\/900'$/, [{ leadFormSubmissionData: leadSubmission }]],
+  [/^SELECT campaign\.id, campaign\.name FROM campaign WHERE /, [{ campaign: { id: '201', name: 'Fixture Search campaign' } }]],
   [/^SELECT customer\.id, customer\.currency_code, customer\.time_zone(?:, customer\.test_account)? FROM customer(?: LIMIT 2)?$/, [{ customer }]],
   [/^SELECT customer\.id, customer\.remarketing_setting\.google_global_site_tag FROM customer LIMIT 2$/, [
     { customer: { id: customer.id, remarketingSetting: { googleGlobalSiteTag: '<!-- Fixture Google tag -->' } } },
@@ -149,11 +160,14 @@ function validatedOnly({ body }) {
 }
 
 async function googleFixture({ request, url }) {
+  if (request.method === 'GET' && url.href === 'https://googleads.googleapis.com/v26/customers:listAccessibleCustomers')
+    return Response.json({ resourceNames: ['customers/1234567890'] });
   const base = 'https://googleads.googleapis.com/v26/customers/1234567890/googleAds:';
   if (request.method !== 'POST') return;
   if (url.href === base + 'mutate' && validatedOnly({ body: await request.clone().json() })) return Response.json({});
   if (url.href !== base + 'search') return;
   const { query } = await request.clone().json();
+  if (/FROM customer_client /.test(query)) return Response.json({ results: [{ customerClient: { id: '1234567890', descriptiveName: 'Fixture Shop', level: '0' } }] });
   const matched = googleReads.find(([pattern]) => typeof query === 'string' && pattern.test(query));
   if (matched) return Response.json({ results: matched[1] });
 }
@@ -165,11 +179,46 @@ async function adFixture({ request }) {
   return googleFixture({ request, url });
 }
 
+/** The one Business Profile write the publish case approves; anything else stays refused. */
+async function businessPublishFixture({ request }) {
+  if (request.method !== 'POST' || request.url !== 'https://mybusiness.googleapis.com/v4/' + gbpLocation + '/localPosts') return;
+  if (request.headers.get('authorization') !== 'Bearer c1-fixture-access-token') return;
+  const body = await request.clone().json();
+  if (body.topicType === 'STANDARD' && body.summary === 'Synthetic Business Profile publish')
+    return Response.json({ name: gbpLocation + '/localPosts/333', state: 'LIVE' });
+}
+
+/** One review that shows the reply once it is sent. Any other write stays refused. */
+function businessReviewFixture() {
+  const url = 'https://businessprofilereviews.googleapis.com/v1alpha/locations/222/reviews';
+  const review = { name: 'locations/222/reviews/review-one', reviewer: { displayName: 'Fixture Reviewer' }, starRating: 4,
+    comment: 'Synthetic helpful service', createTime: '2026-12-01T10:00:00Z', updateTime: '2026-12-02T12:00:00Z' };
+  let reviewReply;
+  const current = () => ({ ...review, ...reviewReply && { reviewReply } });
+  return async ({ request }) => {
+    if (request.headers.get('authorization') !== 'Bearer c1-fixture-access-token') return;
+    if (request.method === 'GET' && request.url === url + '?pageSize=5') return Response.json({ reviews: [current()] });
+    if (request.method === 'GET' && request.url === url + '/review-one') return Response.json(current());
+    if (request.method !== 'PATCH' || request.url !== url + '/review-one/reply?updateMask=comment') return;
+    const { comment } = await request.clone().json();
+    if (comment !== 'Synthetic thank you') return;
+    reviewReply = { comment, updateTime: '2026-12-04T10:00:00Z', reviewReplyState: 'APPROVED' };
+    return Response.json(reviewReply);
+  };
+}
+
 export function configureOAuthAdCoverage({ io, scenario }) {
-  if (!['70-oauthads', '72-google'].includes(scenario)) return;
-  configureOAuthSeed({ io });
+  const lanes = { '70-oauthads': { providers, answer: adFixture }, '72-google': { providers, answer: adFixture },
+    '91-google': { providers: providers.slice(0, 1), answer: adFixture },
+    '92-accounts': { providers, answer: adFixture }, '98-publish': { providers: gbpProviders, answer: businessPublishFixture },
+    '98-reviews': { providers: gbpProviders, answer: businessReviewFixture() },
+    // Its account and campaign reads come from the c1-ad-status fixtures underneath.
+    '88-linkedin': { providers: providers.filter(({ pluginId }) => pluginId === 'linkedin-ads'), answer: async () => undefined } };
+  const lane = lanes[scenario];
+  if (!lane) return;
+  configureOAuthSeed({ io, providers: lane.providers });
   const fallback = io.agentPlugins.fetch;
   /** @type {typeof globalThis.fetch} */
-  const guarded = async (input, init) => await adFixture({ request: new Request(input, init) }) ?? fallback(input, init);
+  const guarded = async (input, init) => await lane.answer({ request: new Request(input, init) }) ?? fallback(input, init);
   io.agentPlugins.fetch = guarded;
 }

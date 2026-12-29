@@ -21,7 +21,7 @@ function fixture({ kind, terminal = 'ended', mode = 'model', heldCancellation }:
   let starts = 0, cancellations = 0; const cursors: number[] = [], prompts: string[] = [];
   const receipt = { runId: 'run', mode, status: 'pending' as const, expiresAt: 301000, conversationId: 'chat' };
   const status = { ended: 'completed', cancelled: 'cancelled', error: 'interrupted' }[terminal];
-  const usage = { kind: 'usage' as const, durationMs: 8000, costUsdMicros: '70000', totalCostUsdMicros: '580000', complete: false, costBasis: 'estimated' as const };
+  const usage = { kind: 'usage' as const, durationMs: 8000, inputTokens: 12 };
   async function pause({ signal }: { signal?: AbortSignal }) {
     entered.resolve();
     if (signal?.aborted) return;
@@ -70,8 +70,8 @@ describe.each([{ kind: 'memory', mode: 'model' }, { kind: 'http', mode: 'model' 
       expect(r.events).toEqual([{ kind: 'text', text: 'Hello' }]);
       f.release(); await r.done;
       expect(r.completions()).toBe(1); expect(r.statuses.at(-1)).toBe('succeeded'); expect(r.errors).toEqual([]);
-      expect(r.events).toContainEqual({ kind: 'usage', durationMs: 8000, inputTokens: undefined, outputTokens: undefined, costUsd: .07 });
-      expect(r.events).toContainEqual({ kind: 'ext', name: 'om.usage-evidence', data: { costBasis: 'estimated', complete: false, totalCostUsdMicros: '580000' } });
+      expect(r.events).toContainEqual({ kind: 'usage', durationMs: 8000, inputTokens: 12, outputTokens: undefined });
+      expect(r.events).toContainEqual({ kind: 'ext', name: 'om.usage-tokens', data: { count: 12 } });
       expect(f.starts()).toBe(1); await vi.waitFor(() => expect(f.host.pending()).toBe(0));
     } finally { f.release(); f.session.dispose(); }
   });
@@ -173,6 +173,16 @@ it.each([[new Error('Minified React error #185; reply text'), 'react_error_185 a
     expect(session.getSnapshot().notice).toBe('Run stream interrupted. Saved work remains on the server.');
     expect(observed).toEqual([{ operation: 'studio.chat.stream_interrupted', outcome, correlationId: 'correlation', traceId: 'trace', runId: 'run' }]);
     expect(checkpoints.at(-1)).toEqual([{ kind: 'text', text: 'Hello' }]);
+  } finally { session.dispose(); }
+});
+// Root: the session recovered from a rejected request and dropped the reason (bug 5852).
+it('logs why a chat could not be switched', async () => {
+  const host = testRuntime(), observed: unknown[] = [];
+  const api = { ...createSampleStudioApi({ runtime: host.runtime }), async conversation(): Promise<never> { throw new TypeError('saved text'); } };
+  const session = createChatSession({ api, runtime: host.runtime, observer: { observe(value) { observed.push(value); } }, async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
+  try {
+    await session.selectConversation({ conversationId: 'saved' });
+    expect(observed).toContainEqual({ operation: 'studio.chat.switch', outcome: 'TypeError', correlationId: 'studio.chat.switch', traceId: 'studio.chat.switch' });
   } finally { session.dispose(); }
 });
 it('observing a reattached run does not expire it at the old five minute limit', async () => {

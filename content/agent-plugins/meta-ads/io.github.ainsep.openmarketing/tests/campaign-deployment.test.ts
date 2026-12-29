@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
 import { uploadAdImage } from "../src/ad-image.js";
 import { expect, it } from "vitest";
-import { campaignDeploymentPlanSchema, deployCampaignPaused, readCampaignDeployment, translateCampaign } from "../src/index.js";
+import { campaignDeploymentPlanSchema, createCapabilities, deployCampaignPaused, readCampaignDeployment, translateCampaign } from "../src/index.js";
 import { pluginConfigurationSchema } from "@open-marketing/contracts";
 import type { CampaignDeploymentRequired, CallContext, PluginCapabilityDependencies } from "@open-marketing/contracts";
 const context: CallContext = { scope: { ownerId: "owner", workspaceId: "workspace" }, principal: { kind: "service", serviceId: "campaigns" }, correlationId: "correlation", traceId: "trace" };
 const plan = { campaign: { kind: "create-campaign", name: "Traffic", objective: "OUTCOME_TRAFFIC", specialAdCategories: [] },
   adset: { kind: "create-adset", name: "Traffic", campaignId: { from: "campaign" }, targeting: { countries: ["US"], age_min: 18, age_max: 65 }, billingEvent: "IMPRESSIONS", optimizationGoal: "LINK_CLICKS", dailyBudgetMinor: 4321, schedule: { start: 1791849600000, end: 1792022400000 } },
   ad: { kind: "create-ad", name: "Traffic", adsetId: { from: "adset" }, creativeId: "987", destinationUrl: "https://example.test/landing" } };
+type DeploymentPlan = typeof plan;
 const creative = { id: "987", account_id: "123", object_story_spec: { link_data: { link: plan.ad.destinationUrl } } };
 type FixtureOptions = { committedPost?: number; duplicateAdset?: boolean; badAck?: boolean; failPost?: number; checkpointFail?: number; change?: Record<string, unknown>; readFailure?: boolean; readId?: string };
 /** Simulate a scoped read or its failure; optional drift affects just the selected row. */
@@ -26,7 +27,7 @@ function readFixtureResponse(required: { url: string; rows: Map<string, object>;
 function createFixtureResponse(required: { body: Record<string, string>; id: string; rows: Map<string, object>; badAck?: boolean }): Response {
   const { body, id, rows } = required;
   const row: Record<string, unknown> = { ...body, id, account_id: "123", configured_status: body.status };
-  for (const key of ["targeting", "special_ad_categories", "creative", "promoted_object"]) if (body[key]) row[key] = JSON.parse(body[key]);
+  for (const key of ["targeting", "special_ad_categories", "special_ad_category_country", "creative", "promoted_object"]) if (body[key]) row[key] = JSON.parse(body[key]);
   if (body.creative) row.creative = { id: JSON.parse(body.creative).creative_id };
   delete row.status; delete row.bid_strategy; rows.set(id, row);
   return Response.json(required.badAck ? { id: "bad" } : { id });
@@ -45,6 +46,8 @@ function fixture(options: FixtureOptions = {}) {
       calls.push({ url: String(url), body, method }); expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer synthetic-secret");
       if (method === "GET") return readFixtureResponse({ url: String(url), rows, options });
       posts++; if (posts === options.failPost) throw new Error("ambiguous write");
+      if (new URL(String(url)).pathname === "/v26.0/201/users")
+        return Response.json({ audience_id: "201", num_received: 1, num_invalid_entries: 0 });
       const result = createFixtureResponse({ body, id: String(200 + posts), rows, badAck: options.badAck });
       return posts === options.committedPost ? new Response(null, { status: 503 }) : result;
     },
@@ -138,6 +141,46 @@ it.each([{ failPost: 2 }, { checkpointFail: 2 }])("retains first ID and stops on
   const f = fixture(options); expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "unknown", references: { campaign: "201" } } });
   expect(f.counts().posts).toBe(options.failPost ? 2 : 1);
 });
+it("sends excluded custom audiences beside geography and accepts the reordered, named readback", async () => {
+  const geo = { countries: ["US"] };
+  const f = fixture({ change: { targeting: { geo_locations: geo, age_min: 18, age_max: 65,
+    excluded_custom_audiences: [{ id: "902", name: "Customers" }, { id: "901", name: "Trial users" }] } } });
+  const plan = f.input.plan as DeploymentPlan;
+  const excluded_custom_audiences = [{ id: "901" }, { id: "902" }];
+  f.input.plan = { ...plan, adset: { ...plan.adset, targeting: { ...geo, excluded_custom_audiences, age_min: 18, age_max: 65 } } };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "acknowledged" } });
+  expect(JSON.parse(f.calls[2].body.targeting)).toEqual({ geo_locations: geo, age_min: 18, age_max: 65, excluded_custom_audiences, targeting_automation: { advantage_audience: 0 } });
+});
+
+it("populates a separate exclusion audience in the bound account before ad creation", async () => {
+  const f = fixture();
+  const emailSha256 = "e".repeat(64);
+  f.input.plan = { ...plan, savedAudienceExclusion: true,
+    adset: { ...plan.adset, targeting: { ...plan.adset.targeting, excluded_custom_audiences: [{ id: "901" }] } } };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(f.counts().posts).toBe(0);
+
+  f.input.exclusionMembers = { send: ({ add }) => add({ emailSha256 }) };
+  const deployed = await deployCampaignPaused(f.input);
+  expect(deployed).toMatchObject({ ok: true, value: { status: "acknowledged", references: { exclusion: "201", campaign: "203" }, entityIds: ["203", "204", "205"] } });
+  const writes = f.calls.filter(call => call.method === "POST");
+  expect(writes.map(call => new URL(call.url).pathname)).toEqual([
+    "/v26.0/act_123/customaudiences", "/v26.0/201/users", "/v26.0/act_123/campaigns", "/v26.0/act_123/adsets", "/v26.0/act_123/ads",
+  ]);
+  expect(JSON.parse(writes[1].body.payload)).toEqual({ schema: "EMAIL_SHA256", data: [emailSha256] });
+  expect(JSON.parse(writes[3].body.targeting).excluded_custom_audiences).toEqual([{ id: "201" }, { id: "901" }]);
+  expect(f.calls.map(call => [call.method, new URL(call.url).pathname])).toContainEqual(["GET", "/v26.0/201"]);
+  expect(JSON.stringify(f.checkpoints)).not.toContain(emailSha256);
+});
+
+it("stops a saved exclusion before uploading when the new audience belongs to another account", async () => {
+  const f = fixture({ readId: "201", change: { account_id: "999" } });
+  f.input.plan = { ...plan, savedAudienceExclusion: true };
+  f.input.exclusionMembers = { send: ({ add }) => add({ emailSha256: "e".repeat(64) }) };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: false, error: { code: "forbidden" } });
+  expect(f.calls.filter(call => call.method === "POST").map(call => new URL(call.url).pathname)).toEqual(["/v26.0/act_123/customaudiences"]);
+});
+
 it("recovers the uniquely marked ad set after a committed 503 without creating again", async () => {
   const options: FixtureOptions = { committedPost: 2 };
   const f = fixture(options);
@@ -390,4 +433,168 @@ it("keeps readback of created ads and distinguishes an uncertain write from an u
   } });
   expect(f.counts().posts).toBe(4);
   expect(f.calls.filter(call => call.method === "POST").every(({ body }) => body.status === "PAUSED")).toBe(true);
+});
+
+it("sends a lifetime budget as lifetime_budget and reads it back", async () => {
+  const f = fixture();
+  const { dailyBudgetMinor: _daily, ...adset } = plan.adset;
+  const result = await deployCampaignPaused({ ...f.input, plan: { ...plan, adset: { ...adset, lifetimeBudgetMinor: 9000 } } });
+  expect(result).toMatchObject({ ok: true, value: { status: "acknowledged" } });
+  expect(f.calls[2].body.lifetime_budget).toBe("9000"); expect(f.calls[2].body.daily_budget).toBeUndefined();
+});
+
+it.each([{ lifetimeBudgetMinor: 9000 }, { dailyBudgetMinor: undefined }])("refuses a plan without exactly one ad set budget: %j", change => {
+  expect(campaignDeploymentPlanSchema.safeParse({ ...plan, adset: { ...plan.adset, ...change } }).success).toBe(false);
+});
+
+it("refuses a plan without an end time", () => {
+  const schedule = { start: plan.adset.schedule.start };
+  expect(campaignDeploymentPlanSchema.safeParse({ ...plan, adset: { ...plan.adset, schedule } }).success).toBe(false);
+});
+
+it.each([
+  { labelled: true, status: "acknowledged" },
+  { labelled: false, status: "unknown" },
+])("labels a political creative and reads the label back: $labelled", async ({ labelled, status }) => {
+  const f = fixture(); const writes: Record<string, string>[] = []; const rows = new Map<string, object>();
+  f.input.plan = { ...plan, campaign: { ...plan.campaign, specialAdCategories: ["ISSUES_ELECTIONS_POLITICS"], specialAdCategoryCountry: ["US"] },
+    ad: { kind: "create-ad", name: "Traffic", adsetId: { from: "adset" }, destinationUrl: plan.ad.destinationUrl,
+      assetId: "asset", digest: imageDigest, pageId: "456", instagramUserId: "789", callToAction: "LEARN_MORE", message: "Hello", headline: "Headline", description: "Free shipping", link: plan.ad.destinationUrl } };
+  f.input.assets = { readImage: async () => ({ ok: true, value: { bytes: imageBytes } }) };
+  f.input.dependencies = { ...f.input.dependencies, fetch: async (url, init) => {
+    if (init?.method === "GET") return readFixtureResponse({ url: String(url), rows, options: {} });
+    const body = init?.body instanceof FormData ? {} : Object.fromEntries(new URLSearchParams(String(init?.body)));
+    writes.push(body);
+    if (new URL(String(url)).pathname.endsWith("/adimages")) return Response.json({ images: { image: { hash: "hash" } } });
+    const stored: Record<string, string> = { ...body };
+    if (!labelled) delete stored.authorization_category;
+    return createFixtureResponse({ body: stored, id: String(200 + writes.length), rows });
+  } };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status } });
+  expect(writes[1].authorization_category).toBe("POLITICAL");
+  expect(JSON.parse(writes[2].special_ad_category_country)).toEqual(["US"]);
+});
+it("rejects a hand-written plan that declares a category without its targeting rules", () => {
+  const declared = { ...plan, campaign: { ...plan.campaign, specialAdCategories: ["HOUSING"], specialAdCategoryCountry: ["US"] } };
+  expect(campaignDeploymentPlanSchema.safeParse(declared).success).toBe(true);
+  expect(campaignDeploymentPlanSchema.safeParse({ ...declared, adset: { ...plan.adset, targeting: { countries: ["US"], age_min: 25, age_max: 65 } } }).success).toBe(false);
+  expect(campaignDeploymentPlanSchema.safeParse({ ...declared, adset: { ...plan.adset, targeting: { countries: ["DE"], age_min: 18, age_max: 65 } } }).success).toBe(false);
+  expect(campaignDeploymentPlanSchema.safeParse({ ...plan, campaign: { ...plan.campaign, specialAdCategories: ["HOUSING"] } }).success).toBe(false);
+});
+
+/** Run the dry run against one synthetic Graph answer and record every POST that left. */
+async function validated(required: { answer: () => Response }) {
+  const f = fixture(); const posts: { path: string; body: string }[] = [];
+  const read = f.input.dependencies.fetch;
+  const fetch: typeof read = async (url, init) => {
+    if ((init?.method ?? "GET") === "GET") return read(url, init);
+    posts.push({ path: new URL(String(url)).pathname, body: String(init?.body) });
+    return required.answer();
+  };
+  const call = { context, connection: { connectionId: "connection", accountId: "123" }, input: { operationId: "launch", plan } };
+  const result = await createCapabilities({ ...f.input.dependencies, fetch })["campaign.validate.v1"](call);
+  return { result, posts, checkpoints: f.checkpoints };
+}
+it("checks the campaign with one validate-only POST and says which levels it did not check", async () => {
+  const { result, posts, checkpoints } = await validated({ answer: () => Response.json({ success: true }) });
+  expect(result).toEqual({ ok: true, value: { status: "validated", validated: ["campaign"], notValidated: ["adset", "creative", "ad"] } });
+  expect(posts).toEqual([{ path: "/v26.0/act_123/campaigns", body: new URLSearchParams({ name: "Traffic", objective: "OUTCOME_TRAFFIC", special_ad_categories: "[]",
+    is_adset_budget_sharing_enabled: "false", status: "PAUSED", execution_options: '["validate_only"]' }).toString() }]);
+  expect(checkpoints).toEqual([]);
+});
+it("never calls a check validated when Meta returns an object id", async () => {
+  const { result, posts } = await validated({ answer: () => Response.json({ id: "201" }) });
+  expect(result).toMatchObject({ ok: false, error: { code: "conflict", message: expect.stringContaining("201") } });
+  // A campaign may exist: this must not be reported as a refusal that created nothing.
+  expect(result).not.toHaveProperty("error.reason");
+  expect(posts).toHaveLength(1);
+});
+it("reports a plan Meta rejects", async () => {
+  const { result } = await validated({ answer: () => Response.json({ error: { message: "Bad objective", code: 100 } }, { status: 400 }) });
+  expect(result).toMatchObject({ ok: false, error: { code: "invalid_input", reason: "platform_refused", message: "Bad objective" } });
+});
+it.each([
+  ["is down", () => new Response(null, { status: 503 })],
+  ["gives an unclear reply", () => Response.json({})],
+  ["does not answer", () => { throw new Error("timeout"); }],
+] as const)("stays unsupported, without retrying, when the check %s", async (_name, answer) => {
+  const { result, posts } = await validated({ answer });
+  expect(result).toEqual({ ok: true, value: { status: "unsupported", notValidated: ["campaign", "adset", "creative", "ad"] } });
+  expect(posts).toHaveLength(1);
+});
+
+
+const nativeLeadForm = { formId: "789", pageId: "456", formName: "Request a quote" };
+const nativeLeadPlan = {
+  ...plan, nativeLeadForm, campaign: { ...plan.campaign, objective: "OUTCOME_LEADS" },
+  adset: { ...plan.adset, optimizationGoal: "LEAD_GENERATION" },
+};
+const nativeCreative = { id: "987", account_id: "123", object_story_spec: { page_id: "456", link_data: {
+  link: plan.ad.destinationUrl, call_to_action: { value: { lead_gen_form_id: "789" } },
+} } };
+
+function nativeJob({ creativeId = "987", pageId = "456", creativeFormId = "789" }: { creativeId?: string; pageId?: string; creativeFormId?: string } = {}) {
+  const f = fixture();
+  const reads: string[] = [];
+  const originalFetch = f.input.dependencies.fetch;
+  f.input.plan = nativeLeadPlan;
+  f.input.dependencies = { ...f.input.dependencies, async fetch(url, init) {
+    const id = new URL(String(url)).pathname.split("/").at(-1);
+    if (id === "789") {
+      reads.push(id);
+      return Response.json({ id, page_id: pageId, name: nativeLeadForm.formName, status: "ACTIVE" });
+    }
+    if (id === "987") {
+      reads.push(id);
+      return Response.json({ ...nativeCreative, id: creativeId, object_story_spec: { ...nativeCreative.object_story_spec, link_data: {
+        ...nativeCreative.object_story_spec.link_data, call_to_action: { value: { lead_gen_form_id: creativeFormId } },
+      } } });
+    }
+    return originalFetch(url, init);
+  } };
+  return { ...f, reads };
+}
+
+it("creates a paused native form ad only after verifying its active form and creative", async () => {
+  const f = nativeJob();
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status: "acknowledged", state: "paused" } });
+  const [campaignWrite, groupWrite, adWrite] = f.calls.filter(call => call.method === "POST");
+  expect(campaignWrite.body).toMatchObject({ status: "PAUSED", objective: "OUTCOME_LEADS" });
+  expect(groupWrite.body).toMatchObject({ status: "PAUSED", destination_type: "ON_AD", optimization_goal: "LEAD_GENERATION" });
+  expect(JSON.parse(groupWrite.body.promoted_object)).toEqual({ page_id: "456" });
+  expect(adWrite.body).toMatchObject({ status: "PAUSED", creative: '{"creative_id":"987"}' });
+  expect(f.reads).toContain("789");
+});
+
+it.each([{ creativeId: "555" }, { pageId: "555" }, { creativeFormId: "555" }])("refuses a differing form binding before writes: %j", async change => {
+  const f = nativeJob(change);
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: false, error: { code: "conflict" } });
+  expect(f.counts().posts).toBe(0);
+  expect(f.checkpoints).toEqual([]);
+});
+
+it.each([{ formId: "789", status: "acknowledged" }, { formId: "999", status: "unknown" }])(
+"sends the native form in a new creative and checks its readback: $status", async ({ formId, status }) => {
+  const f = fixture();
+  const writes: Record<string, string>[] = [];
+  const rows = new Map<string, object>();
+  f.input.plan = { ...nativeLeadPlan, ad: { ...plan.ad, creativeId: undefined, assetId: "asset", digest: imageDigest,
+    pageId: "456", instagramUserId: "567", callToAction: "SIGN_UP", message: "Request a quote", link: plan.ad.destinationUrl } };
+  f.input.assets = { readImage: async () => ({ ok: true, value: { bytes: imageBytes } }) };
+  f.input.dependencies = { ...f.input.dependencies, async fetch(url, init) {
+    const path = new URL(String(url)).pathname;
+    if (path.endsWith("/789")) return Response.json({ id: "789", page_id: "456", name: nativeLeadForm.formName, status: "ACTIVE" });
+    if (path.endsWith("/202")) return Response.json({ ...nativeCreative, id: "202", object_story_spec: {
+      ...nativeCreative.object_story_spec, link_data: { ...nativeCreative.object_story_spec.link_data,
+        call_to_action: { value: { lead_gen_form_id: formId } } },
+    } });
+    if (init?.method === "GET") return readFixtureResponse({ url: String(url), rows, options: {} });
+    const body = init?.body instanceof FormData ? {} : Object.fromEntries(new URLSearchParams(String(init?.body)));
+    writes.push(body);
+    if (path.endsWith("/adimages")) return Response.json({ images: { image: { hash: "hash" } } });
+    return createFixtureResponse({ body, id: String(200 + writes.length), rows });
+  } };
+  expect(await deployCampaignPaused(f.input)).toMatchObject({ ok: true, value: { status, entityIds: ["203", "204", "205"] } });
+  const story = JSON.parse(writes[1].object_story_spec);
+  expect(story.link_data.call_to_action).toEqual({ type: "SIGN_UP", value: { link: plan.ad.destinationUrl, lead_gen_form_id: "789" } });
 });

@@ -1,16 +1,23 @@
+import { publicReviewReplyCapability, publicReviewReplyInputSchema } from '@open-marketing/contracts';
+import { observeFailureCause } from '../failure-detail.js';
+import { campaignDeployments, campaignJobPayloadSchema, campaignStopTargets, deploymentReferencesSchema, history, jobEvidence,
+    latestDeploymentReceipt, pluginJobBoundary, savedCampaignEvidence, savedDeploymentReferences } from './plugin-job-store.js';
+export { countAddonJobs, latestDeploymentReceipt, savedDeploymentReferences } from './plugin-job-store.js';
+export type { CampaignDeploymentSummary, CampaignStopTarget } from './plugin-job-store.js';
 import type { WorkTrace } from './work-trace.js';
+import { capabilityDescriptions, providedDescription } from './capability-descriptions.js';
 import { cooldownRefusal, type createEgressLane, type EgressAttempt } from './egress-lane.js';
 /** Installed vendor namespaces contribute to the ONE catalog. Vendor codecs stay in their packages. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { browserCompanionInstallationSchema, timeWindowSchema } from '@open-marketing/contracts';
+import { campaignValidateOutputSchema, browserCompanionInstallationSchema, timeWindowSchema } from '@open-marketing/contracts';
 import type { BrowserBackendList, BrowserCompanionInstallation } from '@open-marketing/contracts';
 import { createMailAdapterContext, createMailProviderRegistry } from '@jini-ai/platform/mail';
 import type { MailProviderModule, MailerSendResult } from '@jini-ai/platform/mail';
 import { fetchTextWithTimeout } from '@jini-ai/platform/fetch-with-timeout';
-import { appErrorSchema, campaignDeploymentReceiptSchema, pluginToolSchema, capabilityCatalog, pluginConfigurationSchema, pluginConnectionConfigurationSchema, capabilityIdSchema, capabilityEnvelopeSchema, effectiveCapabilityEffects, callContextSchema, addonToolEffectsSchema, boundedJsonSchema, generationCostQuoteSchema, moneySchema, dailyLimitRequirementSchema, haltStopRequestSchema, idSchema, mailManifestExtensionSchema, browserManifestExtensionSchema, moneyExposureSchema, parseBoundary, scopeSchema, toolDescriptorSchema, toolDisplayNameSchema } from '@open-marketing/contracts';
-import type { BrowserDriverDescriptor, AddonKind, Page, PageQuery, CampaignDeploymentReceipt, CampaignDeploymentRequired, CallableCapabilityId, CapabilityInput, CapabilityOutput, CapabilityEnvelope, PluginCapabilitiesFactory, PluginToolsFactory, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilityDependencies, PluginCapability, CallContext, CallOptions, ClockPort, HaltStopPermit, IdPort, ObserverPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
-import { digestArguments, effectRequestSchema } from '@open-marketing/safety';
+import { appErrorSchema, nativeLeadFormSchema, campaignDeploymentReceiptSchema, pluginToolSchema, capabilityCatalog, pluginConfigurationSchema, pluginConnectionConfigurationSchema, capabilityIdSchema, capabilityEnvelopeSchema, effectiveCapabilityEffects, callContextSchema, addonToolEffectsSchema, boundedJsonSchema, generationCostQuoteSchema, moneySchema, dailyLimitRequirementSchema, haltStopRequestSchema, idSchema, mailManifestExtensionSchema, browserManifestExtensionSchema, moneyExposureSchema, parseBoundary, scopeSchema, toolDescriptorSchema, toolDisplayNameSchema, toolFailureDetails } from '@open-marketing/contracts';
+import type { AppError, BrowserDriverDescriptor, Page, PageQuery, CampaignDeploymentRequired, CallableCapabilityId, CapabilityInput, CapabilityOutput, CapabilityEnvelope, PluginCapabilitiesFactory, PluginToolsFactory, PluginConfiguration, PluginConnectionConfiguration, PluginCapabilityDependencies, PluginCapability, CallContext, CallOptions, ClockPort, HaltStopPermit, IdPort, ObserverPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
+import { digestArguments } from '@open-marketing/safety';
 import type { AccountDispatchLockPort, SafetyRepoPort, SafetyService } from '@open-marketing/safety';
 import type { CampaignConstituent, ConfirmationExchangePort, DispatchPermit, EffectRequest, FrozenDispatchRequest } from '@open-marketing/safety';
 import type { CampaignValidationEvidence, NeutralCampaignLaunch } from '@open-marketing/contracts';
@@ -30,6 +37,8 @@ import type { Integrations } from '../integrations.js';
 import type { AlertMailPort } from '../alerts/email.js';
 import { readBoundedPages } from '../addon-tools.js';
 import { discoverAgentPlugins, mapEnabledAgentPlugins, type AgentPluginDiscovery, type DiscoverAgentPlugins } from '../agent-plugin-discovery.js';
+import { claimedOperation, refusedBeforeJob, unsentRefusal } from '../om-tools/unsent-refusal.js';
+import { parseToolInput } from '../om-tools/service-definition.js';
 import { toolPolicy } from '../om-tool-types.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { formRetryPolicy } from './forms.js';
@@ -37,30 +46,35 @@ import { localFailure } from './local-auth.js';
 import { processingAllowed } from './identity.js';
 import { bindCampaignActivation, type CampaignActivationHost, type ActivationBinding, type ActivationCapability } from './campaign-activation.js';
 import type { createSubjectLane } from './subject-lane.js';
-import { organicImageDefinitions, type OrganicImageDestination } from './organic-image-review.js';
+import { imagePublishCapability } from './organic-schedule-types.js';
+import { organicImageDefinitions, publicationReview, readApprovedImage, type OrganicImageDestination } from './organic-image-review.js';
 import { emailReadinessDefinition } from './email-readiness.js';
 import { emailDraftDefinitions } from './email-drafts.js';
 import { bindCatalogAudit } from './catalog.js';
 import { bindCampaignActivationJobs, pluginOperationKey, type ActivationIntent, type ActivationReadback } from './campaign-activation-jobs.js';
 
 export type { AgentPluginState } from '../addons.js';
+import type { Audience } from './audience-segments.js';
+import { changedExclusion, matchesAudienceSelection } from './audience-segments.js';
+import type { SavedAudienceExclusion } from '@open-marketing/contracts';
+
+type ConversionStorage = { unit: UnitOfWork; policyForTransaction(required: { unit: UnitOfWork }): PolicyService };
 /** Native namespace import and fetch are injected by serve; fixtures replace both without networking. */
 export type AgentPluginEffects = { organicImageDestination?: OrganicImageDestination; fetch: typeof fetch; loadModule(required: { moduleUrl: string }): Promise<object>;
     moduleDigest(required: { moduleUrl: string }): Promise<string>;
     wait(required: { milliseconds: number }, optional?: CallOptions): Promise<Outcome<void>> };
-type ConversionStorage = { unit: UnitOfWork; policyForTransaction(required: { unit: UnitOfWork }): PolicyService };
 type Dependencies = AgentPluginEffects & { activationHost?: CampaignActivationHost; trace?: WorkTrace } & { egressLane: ReturnType<typeof createEgressLane>; addons: Pick<Addons, 'list'>; projectRoot: string; clock: ClockPort; observer: ObserverPort;
     state(required: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null>;
     discoverAgentPlugins?: DiscoverAgentPlugins;
     integrations: Pick<Integrations, 'access'> & {
         list?(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<{ connectionId: string; pluginId: string; status: string }>>> };
     accounts: AccountBindingLookupPort; accountList?: AccountBindingListPort; publicOrigin?: string; safetyRepo: Pick<SafetyRepoPort, 'snapshot'>;
-    jobs: ReturnType<typeof bindAgentPluginJobs>; activationReadback?: ActivationReadback; media?: Pick<MediaLibrary, 'readImage'>; messaging?: { contacts: Pick<ContactService, 'resolve'>; policy: Pick<PolicyService, 'snapshot'>; paidSending: Pick<PaidSendingAllowances, 'reserve' | 'settle'> }; safety?: SafetyService; confirmations?: ConfirmationExchangePort; accountLocks: AccountDispatchLockPort; subjectLane: ReturnType<typeof createSubjectLane> }
+    jobs: ReturnType<typeof bindAgentPluginJobs>; audience?: () => Pick<Audience, 'get' | 'sendCampaignExclusion'> | undefined; activationReadback?: ActivationReadback; media?: Pick<MediaLibrary, 'readImage'>; messaging?: { contacts: Pick<ContactService, 'resolve'>; policy: Pick<PolicyService, 'snapshot'>; paidSending: Pick<PaidSendingAllowances, 'reserve' | 'settle'> }; safety?: SafetyService; confirmations?: ConfirmationExchangePort; accountLocks: AccountDispatchLockPort; subjectLane: ReturnType<typeof createSubjectLane> }
     & ({ mode: 'production' } & ConversionStorage | { mode: 'read_only' | 'sandbox' | 'paused_campaigns' } & Partial<ConversionStorage>);
 type Namespace = Record<string, unknown>;
 type Factory<T> = (required: Record<string, unknown>) => T;
 type Contribution = { ownerOnly?: true; connectionOnly?: true; unavailableReason?: string; capability?: CapabilityEnvelope; capabilityId?: string; name: string; description: string; inputSchema: Record<string, unknown>; effects: readonly string[]; parse(required: { input: unknown }): Outcome<unknown> };
-const assistantWriteCapabilities = new Set(['organic.publish.v1']);
+const assistantWriteCapabilities = new Set(['organic.publish.v1', imagePublishCapability]);
 const selectionSchema = z.strictObject({ operationId: idSchema.describe('Stable identity of this exact tool operation.'),
     connectionId: idSchema.describe('Verified saved integration connection ID.'), accountId: idSchema.nullable().describe('Bound provider account ID, or null for connection-only tools.'),
     arguments: z.record(z.string(), boundedJsonSchema).describe('Arguments specific to the selected plugin command.'),
@@ -69,7 +83,7 @@ const selectionSchema = z.strictObject({ operationId: idSchema.describe('Stable 
 type Selection = z.infer<typeof selectionSchema>;
 type Invocation = Parameters<OmToolDefinition['invoke']>[0];
 type ExecutableState = AgentPluginState & { packageRevision?: string };
-type Execution = { activation?: { createCapabilities: PluginCapabilitiesFactory; guard?: Invocation['activationGuard'] }; egress?: EgressAttempt; egressFailure?: Extract<Outcome<never>, { ok: false }>; campaignHandoff?: { writeStarted: boolean }; dependencies: Dependencies; context: CallContext; pluginId: string; state: ExecutableState; module: Namespace; contribution: Contribution; input: Selection; signal?: AbortSignal; stopPermit?: HaltStopPermit; authorization?: FrozenDispatchRequest; dispatchPermit?: DispatchPermit; checkpoint?: DeploymentCheckpoint; evidence?: Record<string, unknown>[] };
+type Execution = { savedAudienceExclusion?: SavedAudienceExclusion; activation?: { createCapabilities: PluginCapabilitiesFactory; guard?: Invocation['activationGuard'] }; egress?: EgressAttempt; egressFailure?: Extract<Outcome<never>, { ok: false }>; campaignHandoff?: { writeStarted: boolean }; dependencies: Dependencies; context: CallContext; pluginId: string; state: ExecutableState; module: Namespace; contribution: Contribution; input: Selection; signal?: AbortSignal; stopPermit?: HaltStopPermit; authorization?: FrozenDispatchRequest; dispatchPermit?: DispatchPermit; checkpoint?: DeploymentCheckpoint; evidence?: Record<string, unknown>[] };
 type MailInvocation = { context: CallContext; pluginId: string; request: Omit<Parameters<AlertMailPort['send']>[0], 'context' | 'pluginId'> };
 type MailAttempt = { egressed: boolean; refused: boolean };
 type WebhookInvocation = { context: CallContext; pluginId: string; connection: { connectionId: string; accountId: string };
@@ -121,7 +135,7 @@ export function bindAgentPluginBackends(required: Dependencies) {
             const digests: string[] = [];
             for (const target of input.campaign.targets) {
                 const checked = await pluginJobBoundary({ ...required, context: input.context,
-                    execute: () => pausedCampaignExecution({ dependencies: required, context: input.context, target }, options) });
+                    execute: () => inspectDestination({ dependencies: required, context: input.context, target }, options) });
                 if (!checked.ok) return checked;
                 digests.push(checked.value.state.revision);
             }
@@ -154,7 +168,7 @@ export function bindAgentPluginBackends(required: Dependencies) {
                 reconcile: (request: Parameters<ReturnType<typeof createConversionDispatcher>['reconcile']>[0], options?: CallOptions) => reconcileConversion({ dependencies: required, dispatcher: input, input: request }, options) };
         },
         haltStop: (input: { context: CallContext; pluginId: string; permit: HaltStopPermit }) => haltStop({ dependencies: required, ...input }),
-        /** Pause one remote campaign by hand after the owning exact `om_campaign_pause` card. */
+        /** Pause one remote campaign through the typed cut-only binding. */
         pauseCampaign: (input: Omit<Parameters<typeof pauseCampaign>[0], 'dependencies'>, options?: CallOptions) => pauseCampaign({ dependencies: required, ...input }, options),
         /** Send through the selected installed module; reserve must recheck notification consent.
          * @example backends.mail({ context, pluginId, request: { connectionId, idempotencyKey, message, reserve } }); */
@@ -218,7 +232,7 @@ Use when: The user has reviewed the recipient, channel and content and wants the
 Don't use when: You only want to see how many SMS segments the text uses — use om_message_preview instead.
 To reach everyone with a tag or in a segment: One call reaches one contact. List the people first with om_audience_segment_members or om_leads_list, then send to each of them.
 Arguments: Use the connection and account IDs from om_message_connections, and the recipient's international phone number. maxCost is the approved ceiling in USD cents.
-Returns: A delivery result with status and deliveryId when available. Read reason on failed results and reconcile unknown delivery before retrying.
+Returns: A delivery result with status and deliveryId when available. Read reason on failed results and reconcile unknown delivery before retrying. Reason address_removed means the number is no longer saved for that contact: read the contact and ask which saved number to use. Reason unknown_recipient means no contact has that number.
 Side effects: May send the reviewed message and incur charges within the approved ceiling after consent checks. It does not add contacts or consent.
 Fails when: The message input is invalid (invalid_input) or sending is unavailable in local mode (not_implemented). Policy refusals are returned as failed with a reason.`,
         search: { keywords: ['deliver text', 'send SMS', 'send message', 'text a contact'],
@@ -227,9 +241,11 @@ Fails when: The message input is invalid (invalid_input) or sending is unavailab
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(messageSendSchema, { io: 'input' })),
         parse: input => parseBoundary({ schema: messageSendSchema, input: input.input }),
         invoke: input => pluginJobBoundary({ ...required.dependencies, context: input.context, execute: async () => {
-            if (unavailableReason) return localFailure({ code: 'not_implemented', message: unavailableReason });
+            const stopped = (result: Outcome<never>) =>
+                refusedBeforeJob({ result, history: required.dependencies.jobs.history }, { context: input.context, operationId: claimedOperation(input) });
+            if (unavailableReason) return stopped(localFailure({ code: 'not_implemented', message: unavailableReason }));
             const parsed = parseBoundary({ schema: messageSendSchema, input: input.input });
-            if (!parsed.ok) return parsed;
+            if (!parsed.ok) return stopped(parsed);
             const { operationId, pluginId, connectionId, accountId, ...args } = parsed.value;
             return required.dependencies.jobs.dispatch({ context: input.context, pluginId,
                 input: { operationId, connectionId, accountId, arguments: args },
@@ -241,13 +257,17 @@ function messageFailed(required: { reason: string }): Outcome<{ status: 'failed'
     return { ok: true, value: { status: 'failed', reason: required.reason } };
 }
 
+const recipientRefusals: Readonly<Record<string, string>> = {
+    'Subject not found': 'unknown_recipient', 'Address is no longer saved for this contact': 'address_removed',
+};
+
 /** Resolve a known contact, then keep merged consent current under the same lane as STOP ingress.
  * No plugin call or reservation precedes the decision. @complexity One resolve + bounded lineage.
  */
 async function dispatchMessage(required: MessageCall): Promise<Outcome<unknown>> {
     const messaging = required.dependencies.messaging!;
-    const contact = await messaging.contacts.resolve({ context: required.context, identifier: { kind: 'phone', raw: required.input.recipient } }, { signal: required.signal });
-    if (!contact.ok) return messageFailed({ reason: contact.error.message === 'Subject not found' ? 'unknown_recipient' : 'recipient_unavailable' });
+    const contact = await messaging.contacts.resolve({ context: required.context, identifier: { kind: 'phone', raw: required.input.recipient }, savedOnly: true }, { signal: required.signal });
+    if (!contact.ok) return messageFailed({ reason: recipientRefusals[contact.error.message] ?? 'recipient_unavailable' });
     const execution = await messageExecution(required);
     if (!execution) return messageFailed({ reason: 'not_implemented' });
     const subjectId = contact.value.subjectId;
@@ -273,7 +293,10 @@ async function messageExecution(required: { dependencies: Dependencies; context:
         const channel = z.string().regex(/^[a-z][a-z0-9_-]*$/).safeParse(execution.module.messageChannel);
         if (!channel.success || typeof execution.module.sendMessage !== 'function') return undefined;
         return { ...execution, messageChannel: channel.data };
-    } catch { return undefined; }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'message.publisher.load', error });
+        return undefined;
+    }
 }
 
 const messageTargetSchema = z.strictObject({ pluginId: idSchema.describe('Messaging plugin ID from the connections list.'), connectionId: idSchema.describe('Saved messaging connection identifier.'), accountId: idSchema.describe('Account ID bound to that messaging connection.') });
@@ -375,12 +398,15 @@ async function messagePreview(required: MessageRead & { input: z.infer<typeof me
         const counted = segmentOutcomeSchema.safeParse(exported<(input: { content: string }) => unknown>({ module: execution.module, name: 'countMessageSegments' })({ content: required.input.content }));
         if (!counted.success) return localFailure({ code: 'unavailable', message: 'Segment count unavailable' });
         return counted.data.ok ? { ok: true, value: { segments: counted.data.value } } : localFailure({ code: 'invalid_input', message: 'Message cannot be segmented' });
-    } catch { return localFailure({ code: 'unavailable', message: 'Segment count unavailable' }); }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'message.preview', error }, { classOnly: true });
+        return localFailure({ code: 'unavailable', message: 'Segment count unavailable' });
+    }
 }
 
 /** Bind guarded credentials/fetch for this call only. Invalid post-send receipts stay uncertain. */
 async function callMessage(required: MessageCall & { execution: Execution }): Promise<Outcome<unknown>> {
-    const dependencies = pluginDependencies(required.execution);
+    const dependencies = await pluginDependencies(required.execution);
     if (!dependencies.ok) return messageFailed({ reason: 'plugin_unavailable' });
     // Adapt the injected wait to the plugin's deadline ABI; cancel every timer at call end.
     const timers: AbortController[] = [];
@@ -399,7 +425,10 @@ async function callMessage(required: MessageCall & { execution: Execution }): Pr
         const receipt = messageReceiptSchema.safeParse(result.value);
         if (!receipt.success || receipt.data.deliveryId !== required.input.operationId) return { ok: true, value: { status: 'unknown' } };
         return { ok: true, value: receipt.data };
-    } catch { return { ok: true, value: { status: 'unknown' } }; }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'message.dispatch', error }, { classOnly: true });
+        return { ok: true, value: { status: 'unknown' } };
+    }
     finally { timers.forEach(timer => timer.abort()); }
 }
 
@@ -465,8 +494,10 @@ function capabilityContributions(required: { module: Namespace; state: AgentPlug
         const catalog = capabilityCatalog[capability.capabilityId];
         const effects = effectiveCapabilityEffects({ capabilityId: capability.capabilityId, declaredEffects: capability.effects });
         if (!effects.ok || !catalog.input) throw new Error('Capability unavailable');
-        return { capability, ownerOnly: assistantWriteCapabilities.has(capability.capabilityId) ? true as const : undefined, name: capability.capabilityId, description: 'Plugin capability ' + capability.capabilityId,
-            effects: effects.value, inputSchema: z.toJSONSchema(catalog.input, { io: 'input' }),
+        const written = capabilityDescriptions[capability.capabilityId];
+        const schema = z.toJSONSchema(catalog.input, { io: 'input' });
+        return { capability, ownerOnly: assistantWriteCapabilities.has(capability.capabilityId) ? true as const : undefined, name: capability.capabilityId, description: written ? providedDescription({ description: written.description, pluginId: required.pluginId, capabilityId: capability.capabilityId }) : 'Plugin capability ' + capability.capabilityId,
+            effects: effects.value, inputSchema: written ? { ...schema, description: written.arguments } : schema,
             parse: input => parseBoundary<unknown>({ schema: catalog.input!, input: input.input }) };
     });
 }
@@ -524,13 +555,13 @@ async function executeCapability(required: Execution): Promise<Outcome<unknown>>
             controller.abort(expired);
             return failure();
         });
-        return await Promise.race([capabilityCall({ ...required, signal, capabilityId: required.contribution.capability!.capabilityId as CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' | AudienceCapability }), cancelled, deadline]);
+        return await Promise.race([capabilityCall({ ...required, signal, capabilityId: required.contribution.capability!.capabilityId as InvokedCapabilityId }), cancelled, deadline]);
     }
     finally { signal.removeEventListener('abort', onAbort); timer.abort(); controller.abort(); }
 }
 
 // Keys the host owns or reads itself.
-const hostOwned = new Set(['admitted', 'enabled', 'version', 'capabilities', 'credentialCards', 'credentialAssets', 'servers', 'provides',
+const hostOwned = new Set(['loginAccountId', 'admitted', 'enabled', 'version', 'capabilities', 'credentialCards', 'credentialAssets', 'servers', 'provides',
     'campaignFixture', 'mailAdapters', 'modelProvider', 'browserDrivers']);
 
 /** Share opaque install options across tool and mail contexts; host declarations stay private.
@@ -543,11 +574,21 @@ export function installSettings(required: { state: AgentPluginState }): Record<s
  * @returns Schema-validated install settings and binding, or a typed boundary failure.
  * @complexity O(k) metadata keys; no credentials or I/O.
  */
-function pluginConfiguration(required: Execution) {
+function pluginConfiguration(required: Execution & { loginAccountId?: string }) {
     const schema = required.contribution.connectionOnly === true && required.input.accountId === null ? pluginConnectionConfigurationSchema : pluginConfigurationSchema;
     return parseBoundary<PluginConfiguration | PluginConnectionConfiguration>({ schema, input: { scope: required.context.scope, connectionId: required.input.connectionId,
         accountId: required.input.accountId, pluginDigest: required.state.revision,
-        settings: installSettings(required) } });
+        settings: { ...installSettings(required), ...(required.loginAccountId === undefined ? {} : { loginAccountId: required.loginAccountId }) } } });
+}
+
+/** The saved link names the manager account to sign in through; install metadata never can.
+ * @complexity One indexed binding read, none for connection-only calls. */
+async function linkedLoginAccount(required: Execution): Promise<Outcome<string | undefined>> {
+    const { context, pluginId, input } = required;
+    if (input.accountId === null) return { ok: true, value: undefined };
+    const found = await required.dependencies.accounts.find({ context: ownerLookup({ context }), pluginId, externalAccountId: input.accountId }, { signal: required.signal });
+    if (!found.ok) return found;
+    return { ok: true, value: found.value?.connectionId === input.connectionId ? found.value.loginAccountId : undefined };
 }
 
 /** Resolve one declared default through Jini's registry; no provider or credential is cached.
@@ -605,7 +646,10 @@ async function readCompanionInstallation(required: { dependencies: Dependencies;
         const driver = await browserDriverModule(required);
         const raw = driver.ok ? await driver.value.probe?.({}) : undefined;
         return browserCompanionInstallationSchema.safeParse(raw).data ?? 'unavailable';
-    } catch { return 'unavailable'; }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'server.browser.companion.probe', error }, { classOnly: true });
+        return 'unavailable';
+    }
 }
 
 /** Studio's backend picker: first declaration per installed plugin. */
@@ -673,7 +717,8 @@ async function mail(required: MailInvocation & { dependencies: Dependencies }): 
         const result = await provider.create(ctx).send({ workspaceId: required.request.message.workspaceId, idempotencyKey: required.request.idempotencyKey,
             sourceContext: { module: 'om.mail' }, message: required.request.message });
         return mailOutcome({ result, attempt });
-    } catch {
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'server.plugin.mail', error }, { classOnly: true });
         return { ok: false, retryable: false, errorCode: 'unavailable', message: 'Mail delivery unavailable', ...(attempt.egressed ? { unknown: true } : {}) };
     }
 }
@@ -718,9 +763,11 @@ export function egressKey(required: Pick<Execution, 'context' | 'pluginId' | 'in
  * @returns Typed configuration failure before any credentials or egress.
  * @complexity O(k) metadata keys; construction performs no I/O and retains no tokens.
  */
-function pluginDependencies<C extends PluginConfiguration | PluginConnectionConfiguration = PluginConfiguration>(required: Execution): Outcome<PluginCapabilityDependencies<C>>;
-function pluginDependencies(required: Execution): Outcome<PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>> {
-    const configuration = pluginConfiguration(required);
+function pluginDependencies<C extends PluginConfiguration | PluginConnectionConfiguration = PluginConfiguration>(required: Execution): Promise<Outcome<PluginCapabilityDependencies<C>>>;
+async function pluginDependencies(required: Execution): Promise<Outcome<PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>>> {
+    const login = await linkedLoginAccount(required);
+    if (!login.ok) return login;
+    const configuration = pluginConfiguration({ ...required, loginAccountId: login.value });
     if (!configuration.ok) return configuration;
     const key = egressKey(required);
     const lane = required.dependencies.egressLane;
@@ -734,7 +781,7 @@ function pluginDependencies(required: Execution): Outcome<PluginCapabilityDepend
         const signal = AbortSignal.any(signals);
         let admission: Outcome<void> | undefined;
         const admit = input.admit;
-        const result = await lane.run<Response | T>({ key, effect, attempt: required.egress,
+        const run = () => lane.run<Response | T>({ key, effect, attempt: required.egress,
           ...(admit ? { admit: () => (admission = admit({})) } : {}), async work({ markStarted, observeResponse }) {
             const wire = { ...required, url, options, signal, markStarted };
             const reply = await (required.activation ? guardedActivationFetch(wire) : guardedFetch(wire));
@@ -742,6 +789,9 @@ function pluginDependencies(required: Execution): Outcome<PluginCapabilityDepend
             observeResponse({ response: reply.value });
             return { ok: true, value: await classify({ response: reply.value }) };
         } }, { signal });
+        // Sharing holds the subject lane, so take the account lock before the egress lane.
+        const result = await (required.savedAudienceExclusion && options?.method?.toUpperCase() === 'POST'
+            ? writeWithBarrier({ execution: { ...required, signal }, execute: run }) : run());
         if (result.ok) return result.value;
         if (result !== admission) required.egressFailure = result;
         return requireEgress({ allowed: false, message: result.error.message });
@@ -755,9 +805,9 @@ function pluginDependencies(required: Execution): Outcome<PluginCapabilityDepend
 /** Preserve host admission failures and report the deadline held by the host's outbound lane.
  * Work errors still propagate when native egress failed. No result is retried here. */
 async function pluginEgressOutcome<T extends Outcome<unknown>>(required: { execution: Execution; work(): Promise<T> }): Promise<T | Extract<Outcome<never>, { ok: false }>> {
-    const { context, dependencies: { trace } } = required.execution;
+    const { context, pluginId, contribution, dependencies: { trace } } = required.execution;
     const run = () => settlePluginEgress(required);
-    return trace ? trace({ context, name: 'server.plugin.call', run }) : run();
+    return trace ? trace({ context, name: 'server.plugin.call', run }, { label: pluginId + ' ' + contribution.name }) : run();
 }
 
 async function settlePluginEgress<T extends Outcome<unknown>>(required: { execution: Execution; work(): Promise<T> }): Promise<T | Extract<Outcome<never>, { ok: false }>> {
@@ -841,27 +891,37 @@ async function ingestWebhook(required: WebhookInvocation & { dependencies: Depen
         if (typeof execution.module.ingestWebhook !== 'function') return unavailable();
         const credential = await credentials(execution).access({}, optional);
         if (!credential.ok) return unavailable();
-        const dependencies = pluginDependencies(execution);
+        const dependencies = await pluginDependencies(execution);
         if (!dependencies.ok || !await bindingCurrent(execution)) return unavailable();
         const result = await exported<WebhookEntry>({ module: execution.module, name: 'ingestWebhook' })({
             dependencies: dependencies.value, rawBody: required.rawBody, headers: required.headers, path: required.path }, optional);
         return await bindingCurrent(execution) ? result : unavailable();
-    } catch { return unavailable(); }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'server.plugin.webhook', error }, { classOnly: true });
+        return unavailable();
+    }
+}
+
+type InvokedCapabilityId = CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' | typeof imagePublishCapability | 'campaign.cut.v1' | AudienceCapability;
+
+function boundCapabilityInput({ capabilityId, input, pluginId }: Execution & { capabilityId: InvokedCapabilityId }) {
+    const parsed = parseBoundary<CapabilityInput<typeof capabilityId>>({ schema: capabilityCatalog[capabilityId].input, input: input.arguments });
+    if (!parsed.ok || capabilityId !== 'tracking.tag.v1') return parsed;
+    // A tracking request carries a second account key. It must match the bound account.
+    const key = capabilityCatalog['tracking.tag.v1'].input.parse(parsed.value).campaignKey;
+    return key.pluginId === pluginId && key.accountId === input.accountId ? parsed
+        : localFailure<never>({ code: 'forbidden', message: 'Tracking campaign outside binding' });
 }
 
 /** Call-scoped factory and catalog validation; no token/adapter registry survives a call.
  * Missing exports return not_implemented; malformed input/output returns a typed boundary failure.
  * @complexity One factory/capability call; O(n) output validation, reporting bounded to 5000 rows.
  */
-async function capabilityCall(required: Execution & { capabilityId: CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' | 'campaign.cut.v1' | AudienceCapability }): Promise<Outcome<unknown>> {
+async function capabilityCall(required: Execution & { capabilityId: InvokedCapabilityId }): Promise<Outcome<unknown>> {
     const { capabilityId } = required;
-    const parsed = parseBoundary<CapabilityInput<typeof capabilityId>>({ schema: capabilityCatalog[capabilityId].input, input: required.input.arguments });
+    const parsed = boundCapabilityInput(required);
     if (!parsed.ok) return parsed;
-    if (capabilityId === 'tracking.tag.v1') {
-        const key = capabilityCatalog['tracking.tag.v1'].input.parse(parsed.value).campaignKey;
-        if (key.pluginId !== required.pluginId || key.accountId !== required.input.accountId) return localFailure({ code: 'forbidden', message: 'Tracking campaign outside binding' });
-    }
-    const dependencies = pluginDependencies(required);
+    const dependencies = await capabilityDependencies(required);
     if (!dependencies.ok) return dependencies;
     const factory = required.activation?.createCapabilities ?? required.module.createCapabilities;
     if (typeof factory !== 'function') return localFailure({ code: 'not_implemented', message: 'Plugin has no ' + capabilityId + ' capability' });
@@ -875,8 +935,21 @@ async function capabilityCall(required: Execution & { capabilityId: CallableCapa
     return capabilityOutputScope({ execution: required, capabilityId, output: outcome.value.value });
 }
 
+/** Supply only the exact approved image to a publisher's call-local factory. */
+async function capabilityDependencies(required: Execution & { capabilityId: string }): Promise<Outcome<PluginCapabilityDependencies>> {
+    const dependencies = await pluginDependencies(required);
+    if (!dependencies.ok || required.capabilityId !== imagePublishCapability) return dependencies;
+    const reference = capabilityCatalog[imagePublishCapability].input.shape.image.safeParse(required.input.arguments.image);
+    if (!reference.success) return localFailure({ code: 'invalid_input', message: 'Choose the exact image to publish.' });
+    // Checked again here: the image can change between the approval and this call.
+    const media = await readApprovedImage({ ...required, media: required.dependencies.media, ...reference.data }, { signal: required.signal });
+    if (!media.ok) return media;
+    const { bytes, contentType } = media.value;
+    return { ok: true, value: { ...dependencies.value, publicationImage: { bytes, contentType } } };
+}
+
 /** Schema-valid data must also belong to the requested identity/window, not another account. */
-function capabilityOutputScope(required: { execution: Execution; capabilityId: CallableCapabilityId | ActivationCapability | 'campaign.halt-stop.v1' | 'organic.publish.v1' | 'campaign.cut.v1' | AudienceCapability; output: unknown }): Outcome<unknown> {
+function capabilityOutputScope(required: { execution: Execution; capabilityId: InvokedCapabilityId; output: unknown }): Outcome<unknown> {
     const { execution } = required;
     if (required.capabilityId === 'report.metrics.v1') return reportingOutputScope(required);
     if (required.capabilityId === 'campaign.status.v1') {
@@ -912,6 +985,27 @@ async function destinationRefusal(required: { dependencies: Dependencies; contex
     return prefix + 'plugin changed during the check; try again';
 }
 
+async function inspectDestination(input: Parameters<typeof pausedCampaignExecution>[0], options?: CallOptions): Promise<Outcome<Execution>> {
+    const { savedAudienceExclusion: selection } = input.target;
+    if (selection) {
+        const audience = input.dependencies.audience?.();
+        const segment = await audience?.get({ context: input.context, segmentId: selection.segmentId });
+        if (!matchesAudienceSelection({ segment: segment ?? null, selection })) return changedExclusion();
+    }
+    return pausedCampaignExecution(input, options);
+}
+
+/** Why this plugin cannot translate the target, or undefined when it can. */
+function translatorRefusal({ module, target }: { module: Namespace; target: NeutralCampaignLaunch['targets'][number] }): Outcome<never> | undefined {
+    if (typeof module.translateCampaign !== 'function') return localFailure({ code: 'not_implemented', message: 'NEEDS: live campaign translator' });
+    // A translator that does not declare support would read a lifetime draft as having no budget at all.
+    if (target.lifetimeBudget && module.lifetimeBudgets !== true)
+        return localFailure({ code: 'invalid_input', message: `${target.pluginId} supports daily budgets only. Use dailyBudget for this destination.` });
+    if (target.savedAudienceExclusion && module.savedAudienceExclusions !== true)
+        return localFailure({ code: 'invalid_input', message: 'This destination does not support saved audience exclusions' });
+    return undefined;
+}
+
 /** One reviewed constituent per target; translators receive call-local read-only effects and cancellation.
  * @complexity Bounded bundle/catalog reads plus the translator's bounded preparation reads; metadata <=64 KiB. */
 async function prepareDestination(required: { dependencies: Dependencies; context: CallContext; campaign: NeutralCampaignLaunch; operationId: string; target: NeutralCampaignLaunch['targets'][number] }, optional?: CallOptions): Promise<Outcome<{ constituent: CampaignConstituent; evidence: CampaignValidationEvidence; review: DestinationReview | null }>> {
@@ -925,11 +1019,12 @@ async function prepareDestination(required: { dependencies: Dependencies; contex
     if (!resolved.ok) return resolved;
     const definitions = await pluginDefinitions({ dependencies, context, pluginId: target.pluginId });
     const definition = definitions.find(tool => tool.name.endsWith('_' + deploymentName));
-    if (!definition || definition.unavailableReason) return localFailure({ message: 'Campaign deployment unavailable' });
+    if (!definition || definition.unavailableReason) return unsentRefusal({ result: localFailure({ message: 'Campaign deployment unavailable' }) });
     const module: Namespace = { ...await dependencies.loadModule({ moduleUrl: pluginModuleUrl({ state }) + '?revision=' + definition.revision }) };
-    const configured = pluginDependencies(execution);
+    const configured = await pluginDependencies(execution);
     if (!configured.ok) return configured;
-    if (typeof module.translateCampaign !== 'function') return localFailure({ code: 'not_implemented', message: 'NEEDS: live campaign translator' });
+    const unsupported = translatorRefusal({ module, target });
+    if (unsupported) return unsupported;
     const translated = await pluginEgressOutcome({ execution, work: async () => exported<(input: Record<string, unknown>, options?: CallOptions) => (Outcome<unknown> & { review?: unknown }) | Promise<Outcome<unknown> & { review?: unknown }>>({ module, name: 'translateCampaign' })({
         campaign: required.campaign, target, resolved: resolved.value, context, dependencies: configured.value, assets: campaignAssets(execution) }, { signal: optional?.signal }) });
     if (!translated.ok) return translated;
@@ -944,7 +1039,7 @@ async function pausedCampaignExecution(required: { dependencies: Dependencies; c
     const { dependencies, context, target } = required;
     const execution = await pluginExecution({ dependencies, context, pluginId: target.pluginId,
         connection: { connectionId: target.connectionId, accountId: target.accountId }, effects: ['read'], capabilityId: 'campaign.create-paused.v1' }, optional);
-    if (!execution) return localFailure({ message: await destinationRefusal({ dependencies, context, target }, optional) });
+    if (!execution) return unsentRefusal({ result: localFailure({ message: await destinationRefusal({ dependencies, context, target }, optional) }) });
     if (!await campaignDestinationOpen({ dependencies, context, accountId: target.accountId }, optional)) return zeroHandoffCampaignHalt;
     return { ok: true, value: execution };
 }
@@ -964,30 +1059,70 @@ function campaignMetadata(required: { dependencies: Dependencies; context: CallC
     return { ok: true, value: fixture.data.resolved };
 }
 
-const destinationReviewSchema = z.strictObject({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema,
-    window: timeWindowSchema, ages: z.strictObject({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
-    geography: z.string().min(1).max(1400) });
+// Mirrors the campaign contract's specialCategory values.
+const neutralSpecialCategory = z.enum(['housing', 'employment', 'financial_services', 'politics']).optional();
+const destinationReviewSchema = z.strictObject({ state: z.enum(['paused', 'draft']), dailyBudget: moneySchema.optional(), lifetimeBudget: moneySchema.optional(),
+    window: timeWindowSchema, nativeLeadForm: nativeLeadFormSchema.optional(), ages: z.strictObject({ min: z.int().positive(), max: z.int().positive() }).refine(ages => ages.min <= ages.max).optional(),
+    gender: z.enum(['female', 'male']).optional(), interests: z.array(z.string().min(1).max(200)).min(1).max(10).optional(),
+    specialCategory: neutralSpecialCategory, savedAudienceExclusion: z.literal(true).optional(), geography: z.string().min(1).max(1400) });
 export type DestinationReview = z.infer<typeof destinationReviewSchema>;
+
+/** A destination must echo each requested audience filter in its review; a plugin that drops one is refused, never silently widened. */
+function unmetTargeting(required: { audience: NeutralCampaignLaunch['audience']; specialCategory: NeutralCampaignLaunch['specialCategory']; review: DestinationReview | null }): string | undefined {
+    const { ageRange, gender, interests } = required.audience;
+    const review = required.review;
+    if (required.specialCategory && review?.specialCategory !== required.specialCategory)
+        return 'Destination cannot declare a special ad category. Choose an ad platform that can, or create this campaign on that platform';
+    if (ageRange && canonicalDigest({ value: review?.ages ?? null }) !== canonicalDigest({ value: ageRange })) return 'Destination cannot honor the requested age range';
+    if (gender && review?.gender !== gender) return 'Destination cannot target by gender';
+    if (interests && canonicalDigest({ value: interestKeys({ names: review?.interests }) }) !== canonicalDigest({ value: interestKeys({ names: interests }) }))
+        return 'Destination cannot target by interests';
+    return undefined;
+}
+function interestKeys({ names = [] }: { names?: readonly string[] }): string[] {
+    return names.map(name => name.toLowerCase()).sort();
+}
 
 /** Bind prepared review facts to the draft and compute the nominal elapsed-flight exposure in minor units. */
 export function checkDestinationReview(required: { campaign: NeutralCampaignLaunch; target: NeutralCampaignLaunch['targets'][number]; review: DestinationReview | null }): Outcome<void> {
     const { campaign, target, review } = required;
     const { window } = campaign.schedule;
-    if (review && canonicalDigest({ value: [review.dailyBudget, review.window] }) !== canonicalDigest({ value: [target.dailyBudget, window] }))
-        return localFailure({ code: 'conflict', message: 'Prepared daily budget, currency or flight differs from the draft' });
-    const { ageRange } = campaign.audience;
-    if (ageRange && canonicalDigest({ value: review?.ages ?? null }) !== canonicalDigest({ value: ageRange }))
-        return localFailure({ code: 'invalid_input', message: 'Destination cannot honor the requested age range' });
-    const flightDays = BigInt(Math.ceil((window.end - window.start) / 86400000));
-    const nominal = BigInt(target.dailyBudget.minorUnits) * flightDays;
-    if (nominal > BigInt(Number.MAX_SAFE_INTEGER)) return localFailure({ code: 'limit_exceeded', message: `Nominal flight estimate ${nominal} minor units ${target.dailyBudget.currency} exceeds the supported range` });
-    if (nominal !== BigInt(target.expectedExposure.minorUnits)) return localFailure({ code: 'invalid_input', message: `Set expected exposure for ${target.pluginId} account ${target.accountId} to ${nominal} minor units ${target.dailyBudget.currency}` });
+    const reviewed = review && [review.dailyBudget ?? null, review.lifetimeBudget ?? null, review.window];
+    if (reviewed && canonicalDigest({ value: reviewed }) !== canonicalDigest({ value: [target.dailyBudget ?? null, target.lifetimeBudget ?? null, window] }))
+        return localFailure({ code: 'conflict', message: 'Prepared budget, currency or flight differs from the draft' });
+    if (canonicalDigest({ value: review?.nativeLeadForm ?? null }) !== canonicalDigest({ value: target.nativeLeadForm ?? null }))
+        return localFailure({ code: 'conflict', message: 'The destination cannot verify the requested native lead form' });
+    if (Boolean(target.savedAudienceExclusion) !== (review?.savedAudienceExclusion === true))
+        return localFailure({ code: 'conflict', message: 'The destination cannot verify the requested saved audience exclusion' });
+    const unmet = unmetTargeting({ audience: campaign.audience, specialCategory: campaign.specialCategory, review });
+    if (unmet) return localFailure({ code: 'invalid_input', message: unmet });
+    return exposureMatches({ target, window });
+}
+
+/** A lifetime budget is itself the exposure; a daily budget is counted over every elapsed flight day. */
+function exposureMatches({ target, window }: { target: NeutralCampaignLaunch['targets'][number]; window: { start: number; end: number } }): Outcome<void> {
+    const { currency } = target.expectedExposure;
+    const days = BigInt(Math.ceil((window.end - window.start) / 86400000));
+    const nominal = target.lifetimeBudget ? BigInt(target.lifetimeBudget.minorUnits) : BigInt(target.dailyBudget!.minorUnits) * days;
+    if (nominal > BigInt(Number.MAX_SAFE_INTEGER)) return localFailure({ code: 'limit_exceeded', message: `Nominal flight estimate ${nominal} minor units ${currency} exceeds the supported range` });
+    if (nominal !== BigInt(target.expectedExposure.minorUnits)) return localFailure({ code: 'invalid_input', message: `Set expected exposure for ${target.pluginId} account ${target.accountId} to ${nominal} minor units ${currency}` });
     return { ok: true, value: undefined };
 }
 
 /** Parse and dry-run the exact constituent arguments through the existing guarded read tool.
  * A declared unavailable/failing validator prevents the write; absent validators are explicit.
  * @complexity One bounded definition scan and at most one 30s capability invocation per target. */
+/** A platform's definite refusal of the check leaves nothing created and the draft unchanged, so the launch is
+ * reported as failed with the platform's reason. Any other failure stays unmarked, and so stays unknown.
+ * @example return validationFailure({ error: result.error });
+ */
+function validationFailure<T>(required: { error: AppError }): Outcome<T> {
+    const { error } = required;
+    if (error.reason !== 'platform_refused') return { ok: false, error };
+    const message = `${toolFailureDetails.platform_refused} ${error.message}`.replace(/\s+/g, ' ').trim().slice(0, 1024);
+    return unsentRefusal({ result: localFailure({ code: 'invalid_input', message }) });
+}
+
 async function validatedDestination(required: { context: CallContext; target: NeutralCampaignLaunch['targets'][number]; campaign: NeutralCampaignLaunch;
     definitions: readonly OmToolDefinition[]; definition: OmToolDefinition; review: unknown; requiresReview: boolean;
     args: { tool: string; input: { operationId: string; connectionId: string; accountId: string; arguments: { plan: unknown } } } }): Promise<Outcome<{ constituent: CampaignConstituent; evidence: CampaignValidationEvidence; review: DestinationReview | null }>> {
@@ -1006,14 +1141,19 @@ async function validatedDestination(required: { context: CallContext; target: Ne
         if (validator.unavailableReason || !validator.effects.every(effect => effect === 'read')) return localFailure({ code: 'forbidden', message: 'Campaign validation unavailable' });
         const result = await validator.invoke({ context, input: { operationId: hash({ value: ['validate', args.input.operationId] }),
             connectionId: args.input.connectionId, accountId: args.input.accountId, arguments: { operationId: args.input.operationId, plan: args.input.arguments.plan } } });
-        if (!result.ok) return result;
-        status = 'validated';
+        if (!result.ok) return validationFailure({ error: result.error });
+        status = evidenceStatus({ output: result.value });
     }
     const evidence = { pluginDigest, schemaFingerprint, argumentsDigest, status,
         evidenceDigest: canonicalDigest({ value: { pluginDigest, schemaFingerprint, argumentsDigest, status } }) };
     const constituent: CampaignConstituent = { arguments: boundedJsonSchema.parse(args) as CampaignConstituent['arguments'], pluginDigest, schemaFingerprint,
         envelope: { operationId: args.input.operationId, connectionId: args.input.connectionId, accountId: args.input.accountId, effects: ['write'], argumentsDigest, moneyExposure: null, requiredLimit: null } };
     return { ok: true, value: { constituent, evidence, review: review.data } };
+}
+/** The card says vendor-validated only when no level was left unchecked. */
+function evidenceStatus(required: { output: unknown }): CampaignValidationEvidence['status'] {
+    const output = campaignValidateOutputSchema.safeParse(required.output);
+    return output.success && output.data.status === 'validated' && !output.data.notValidated?.length ? 'validated' : 'unsupported';
 }
 /** Shared catalog name derivation for direct reads and campaign dry runs; no I/O. */
 export function capabilityToolName(required: { pluginId: string; capabilityId: string }): string {
@@ -1030,11 +1170,17 @@ function deploymentContribution(required: { module: Namespace }): Contribution[]
         || typeof required.module.readCampaignDeployment !== 'function') return [];
     const plan = z.toJSONSchema(schema, { io: 'input' });
     if (plan.not && Object.keys(plan.not).length === 0) return []; // A reject-all placeholder is not a deployment command.
-    return [{ name: deploymentName, description: 'Create a PAUSED/DRAFT campaign after exact owner approval', effects: ['write'],
+    return [{ name: deploymentName, description: `Create a paused campaign after exact approval.
+Use when: You have the complete platform-specific plan and the bound account.
+Don't use when: You have a saved workspace draft — use om_campaign_deploy_paused.
+Arguments: Give connectionId, accountId, and arguments.plan. Follow this tool's plan schema and example, including the required fields and exact values.
+Returns: The approval card, followed by the campaign creation result after approval.
+Side effects: Creates paused ads on the selected account after approval.
+Fails when: A plan field is missing or invalid (invalid_input), or the account cannot be used (forbidden).`, effects: ['write'],
         inputSchema: { type: 'object', properties: { plan }, required: ['plan'], additionalProperties: false },
         parse: input => { const parsed = z.strictObject({ plan: boundedJsonSchema }).safeParse(input.input);
             if (!parsed.success) return localFailure({ code: 'invalid_input', message: 'Invalid deployment plan' });
-            return parseBoundary({ schema, input: parsed.data.plan }); } }];
+            return parseToolInput({ schema, inputSchema: plan, input: parsed.data.plan }, { showAcceptedValues: true }); } }];
 }
 /** Resolve the exact acknowledged parent using the existing bounded deployment journal. */
 async function activationDeployment(required: { context: CallContext; operationId: string; jobs: Dependencies['jobs'] }) {
@@ -1050,7 +1196,7 @@ async function activationDeployment(required: { context: CallContext; operationI
     return { ok: true as const, value: { call, request, campaignId: campaignId.data.campaign, entityIds: receipt.entityIds } };
 }
 
-type CampaignExecution = { context: CallContext; call: CampaignConstituent; checkpoint: DeploymentCheckpoint; evidence?: Record<string, unknown>[]; signal?: AbortSignal };
+type CampaignExecution = { context: CallContext; call: CampaignConstituent; savedAudienceExclusion?: SavedAudienceExclusion; checkpoint: DeploymentCheckpoint; evidence?: Record<string, unknown>[]; signal?: AbortSignal };
 /** Closed paused writes use the existing host account barrier. Recovery can only read. */
 async function executeCampaign(required: CampaignExecution & { dependencies: Dependencies }): Promise<Outcome<unknown>> {
     const authority = campaignExecutionAuthority(required);
@@ -1069,7 +1215,9 @@ async function executeCampaign(required: CampaignExecution & { dependencies: Dep
         campaignHandoff: required.evidence === undefined ? { writeStarted: false } : undefined };
     if (canonicalDigest({ value: definition(execution).inputSchema }) !== required.call.schemaFingerprint) return localFailure({ code: 'conflict', message: 'Campaign schema changed' });
     if (!await bindingCurrent(execution)) return localFailure({ code: 'forbidden', message: 'Campaign authority changed' });
-    return required.evidence ? deployment(execution) : writeWithBarrier({ execution, execute: () => dispatchPausedCampaign(execution) });
+    if (required.evidence) return deployment(execution);
+    if (required.savedAudienceExclusion) return dispatchPausedCampaign(execution);
+    return writeWithBarrier({ execution, execute: () => dispatchPausedCampaign(execution) });
 }
 async function dispatchPausedCampaign(execution: Execution): Promise<Outcome<unknown>> {
     const { accountId } = execution.input;
@@ -1122,51 +1270,6 @@ Fails when: The deployment operation cannot be found in scope (forbidden).`,
             return campaignEvidence({ ...required, context: input.context, ...key });
         } }) };
 }
-const deploymentReferencesSchema = z.record(idSchema, idSchema).refine(refs => Object.keys(refs).length <= 500);
-const campaignJobPayloadSchema = z.object({ operationId: idSchema,
-    payload: z.object({ pluginId: z.literal('om-campaigns'), input: z.object({ operationId: idSchema,
-        arguments: z.object({ intent: z.literal('deploy-paused'), request: effectRequestSchema.passthrough() }) }) }) })
-    .refine(job => job.operationId === job.payload.input.operationId && job.operationId === job.payload.input.arguments.request.envelope.operationId);
-/** Exactly one stop scope: the halted ad account or the saved campaign paused by hand. */
-const stopTargetKey = z.union([z.strictObject({ accountId: idSchema, campaignId: z.undefined() }), z.strictObject({ accountId: z.undefined(), campaignId: idSchema })]);
-const campaignPageKeysSchema = z.array(z.strictObject({ campaignId: idSchema, draftOperationId: idSchema })).max(100);
-export type CampaignDeploymentSummary = { campaignId: string; operationId: string; status: 'paused' | 'draft' | 'partial' | 'denied' | 'unknown'; references: string[] };
-/** One remote campaign a saved deployment names, with the vendor connection and ad account it lives in. */
-export type CampaignStopTarget = { readonly connectionId: string; readonly accountId: string; readonly campaignId: string };
-/** Select a receipt, never its Outcome wrapper or malformed later evidence.
- * @complexity O(n*b) time, O(n+b) space; <=528 entries of <=64 KiB each, no I/O. */
-export function latestDeploymentReceipt(required: { evidence: Record<string, unknown>[] }): z.infer<typeof campaignDeploymentReceiptSchema> | undefined {
-    for (const entry of required.evidence.slice().reverse()) {
-        const receipt = campaignDeploymentReceiptSchema.safeParse(entry.result);
-        if (receipt.success) return receipt.data;
-    }
-    return undefined;
-}
-/** A saved receipt names the remote campaign a stop may target. An unknown (lost) deployment may
- * still be serving, so its reconciled campaign reference is a target too; a stop only reduces spend
- * and the plugin status read re-verifies ownership before any permit. */
-function stopCampaignId({ receipt }: { receipt?: CampaignDeploymentReceipt }): string | undefined {
-    if (!receipt) return undefined;
-    const references = z.record(idSchema, idSchema).safeParse(receipt.references);
-    if (references.success) return references.data.campaign;
-    return receipt.status === 'acknowledged' ? receipt.entityIds[0] : undefined;
-}
-/** One saved deployment contributes the remote campaign IDs its receipts name, optionally for one account. */
-async function jobStopTargets(required: { session: SqlSession; tenantId: string; jobId: string; payload: unknown; accountId?: string }): Promise<Outcome<readonly CampaignStopTarget[]>> {
-    const payload = boundedJsonSchema.safeParse(required.payload);
-    const job = payload.success ? campaignJobPayloadSchema.safeParse(payload.data) : undefined;
-    if (!job?.success) return { ok: true, value: [] };
-    const targets: CampaignStopTarget[] = [];
-    for (const call of job.data.payload.input.arguments.request.pausedCampaignCalls ?? []) {
-        const accountId = call.envelope.accountId;
-        if (!accountId || (required.accountId !== undefined && accountId !== required.accountId)) continue;
-        const journal = await jobEvidence({ session: required.session, tenantId: required.tenantId, jobId: required.jobId });
-        if (!journal.ok) return journal;
-        const campaignId = stopCampaignId({ receipt: latestDeploymentReceipt({ evidence: journal.value.filter(item => item.operationId === call.envelope.operationId) }) });
-        if (campaignId) targets.push({ connectionId: call.envelope.connectionId, accountId, campaignId });
-    }
-    return { ok: true, value: targets };
-}
 /** A failed read cannot erase validated references or claim they are current. O(n) bounded history. */
 export function reconciliationObservation(required: { result: Outcome<unknown>; evidence: Record<string, unknown>[] }): unknown {
     if (required.result.ok) return required.result.value;
@@ -1180,31 +1283,6 @@ async function campaignEvidence(required: { dependencies: Dependencies; context:
     const { complete, entities, outcomes } = savedCampaignEvidence({ request, evidence: saved.value.evidence });
     return { ok: true, value: { complete, entities, outcomes } };
 }
-/** Project both reconciliation and list summaries from the same bounded, ordered journal. */
-function savedCampaignEvidence(required: { request: EffectRequest; evidence: Record<string, unknown>[] }) {
-    const calls = required.request.pausedCampaignCalls ?? [];
-    const references = new Set<string>();
-    const outcomes = calls.map(call => {
-        const entries = required.evidence.filter(item => item.operationId === call.envelope.operationId);
-        const receipt = latestDeploymentReceipt({ evidence: entries });
-        const explicit = Array.isArray(receipt?.references) ? receipt.references : [];
-        for (const id of [...(receipt?.entityIds ?? []), ...explicit, ...Object.values(savedDeploymentReferences({ evidence: entries }))]) references.add(id);
-        return { operationId: call.envelope.operationId, tool: String(call.arguments.tool), connectionId: call.envelope.connectionId, accountId: call.envelope.accountId,
-            result: receipt ?? { status: entries.some(item => item.status !== 'not_attempted') ? 'unknown' : 'not_attempted' } };
-    });
-    const entities = outcomes.flatMap(item => {
-        const receipt = campaignDeploymentReceiptSchema.safeParse(item.result);
-        if (!receipt.success || receipt.data.status !== 'acknowledged') return [];
-        return receipt.data.entityIds.map(entityId => ({ operationId: item.operationId, entityId, state: receipt.data.state }));
-    });
-    const complete = entities.length > 0 && entities.length <= 500
-        && outcomes.every(item => z.object({ status: z.literal('acknowledged'), entityIds: z.array(idSchema).min(1) }).safeParse(item.result).success);
-    const verified = entities.every(entity => entity.state === 'paused') ? 'paused' : 'draft';
-    const partial = references.size ? 'partial' : null;
-    const status: CampaignDeploymentSummary['status'] | null = complete ? verified : partial;
-    return { complete, entities, outcomes, status, references: [...references].slice(0, 8) };
-}
-
 type ConversionAuthority = Pick<Parameters<typeof createConversionDispatcher>[0], 'policy' | 'grants' | 'audit'>;
 /** Bind current evidence, grant and audit to this unit; final policy is always measure's bridge. */
 type ConversionAuthorityFactory = (required: { unit: UnitOfWork }) => Omit<ConversionAuthority, 'policy'>
@@ -1225,8 +1303,9 @@ async function conversionJob(required: { unit: UnitOfWork; dependencies: Depende
     const job = await outbox.get({ tenantId: fence.tenantId, id: fence.id });
     if (!job || job.state !== 'leased' || job.leaseToken !== fence.token || job.leaseExpiresAt! <= fence.now) return localFailure({ code: 'conflict', message: 'Conversion claim unavailable or expired' });
     if (job.context?.scope.ownerId !== context.scope.ownerId || job.context.scope.workspaceId !== context.scope.workspaceId) return localFailure({ code: 'forbidden', message: 'Conversion job outside scope' });
-    const saved = z.object({ operationId: idSchema, handler: idSchema, idempotencyKey: idSchema, argumentsDigest: idSchema, payload: z.object({ subjectId: idSchema, eventId: idSchema, deliveryId: idSchema }) }).parse(JSON.parse(job.payload));
+    const saved = z.object({ operationId: idSchema, handler: idSchema, idempotencyKey: idSchema, argumentsDigest: idSchema, payload: z.object({ subjectId: idSchema, eventId: idSchema, deliveryId: idSchema, grantId: idSchema.optional() }) }).parse(JSON.parse(job.payload));
     if (saved.idempotencyKey !== job.idempotencyKey || saved.argumentsDigest !== job.requestDigest) return localFailure({ code: 'conflict', message: 'Conversion job envelope mismatch' });
+    if (saved.payload.grantId !== undefined && saved.payload.grantId !== required.input.grant.grantId) return localFailure({ code: 'conflict', message: 'Conversion grant identity mismatch' });
     if (saved.handler !== job.operation || saved.operationId !== required.input.deliveryId || saved.payload.subjectId !== required.input.event.subjectId
         || saved.payload.eventId !== required.input.event.eventId || saved.payload.deliveryId !== required.input.deliveryId) return localFailure({ code: 'conflict', message: 'Conversion job identity mismatch' });
     return { ok: true, value: { outbox, fence, context } };
@@ -1325,7 +1404,7 @@ async function conversionCall(required: { dependencies: Dependencies; authority:
             attempt.egressed = true;
             return await dependencies.fetch(url, options);
         } } };
-        const deps = pluginDependencies(wrapped);
+        const deps = await pluginDependencies(wrapped);
         if (!deps.ok) return conversionOutcome({ attempt, action: required.action, result: deps });
         const guarded = deps.value.fetch;
         const observed: typeof fetch = async (url, options) => {
@@ -1333,7 +1412,7 @@ async function conversionCall(required: { dependencies: Dependencies; authority:
             const lock = await dependencies.accountLocks.acquire({ purpose: 'dispatch', context, accountId: input.grant.accountId }, { signal: required.signal });
             if (!lock.ok) { attempt.refused = true; throw new Error('Conversion account barrier unavailable'); }
             try { return await guarded(url, options); }
-            catch { if (!attempt.egressed) attempt.refused = true; throw new Error('Conversion transport unavailable'); }
+            catch (error) { if (!attempt.egressed) attempt.refused = true; throw new Error('Conversion transport unavailable', { cause: error }); }
             finally {
                 const released = await dependencies.accountLocks.release({ lockId: lock.value.lockId });
                 if (!released.ok) throw new Error('Conversion account barrier release failed');
@@ -1346,7 +1425,10 @@ async function conversionCall(required: { dependencies: Dependencies; authority:
             } } });
         const result = required.action === 'reconcile' ? await backend.reconcile({ ...input, deliveryId: input.deliveryId }, { signal: required.signal }) : await backend.deliver(required.input, { signal: required.signal });
         return conversionOutcome({ result, attempt, action: required.action });
-    } catch { return conversionOutcome({ result: undefined, attempt, action: required.action }); }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.input.context, operation: 'server.plugin.conversion', error: error instanceof Error ? error.cause ?? error : error }, { classOnly: true });
+        return conversionOutcome({ result: undefined, attempt, action: required.action });
+    }
 }
 /** The foreign fetch ABI can carry a method on Request or RequestInit; refuse both
  * forms of writes on claim-less diagnostic reads. @complexity O(1), no I/O. */
@@ -1410,7 +1492,8 @@ async function pluginDefinitions(required: { dependencies: Dependencies; context
         moduleUrl.searchParams.set('revision', state.revision);
         const module = z.record(z.string(), z.unknown()).parse({ ...await dependencies.loadModule({ moduleUrl: moduleUrl.href }) });
         return [...capabilityContributions({ module, state, pluginId, pluginDigest: loaded.revision, privateCapability: required.privateCapability }), ...contributions({ module }), ...deploymentContribution({ module })].map(contribution => definition({ dependencies, context, pluginId, state, module, contribution, egress: required.egress }));
-    } catch {
+    } catch (error) {
+        observeFailureCause({ observer: dependencies.observer, context, operation: 'server.plugin.catalog', error }, { classOnly: true });
         const message = 'Agent-plugin unavailable; check installed metadata and runtime bundle';
         return [{ name: 'vendor_' + pluginId.replaceAll('-', '_') + '_unavailable', description: pluginId + ': ' + message,
             capability: pluginId, effects: ['write'], policy: 'write', revision: 'unavailable', inputSchema: { type: 'object' },
@@ -1463,8 +1546,9 @@ function definition(required: Omit<Execution, 'input' | 'signal'>): OmToolDefini
     const inputSchema: Record<string, unknown> = z.toJSONSchema(selectionSchema, { io: 'input' });
     const properties = inputSchema.properties as Record<string, unknown>;
     properties.arguments = contribution.inputSchema;
-    // Preserve shallow descriptors' fingerprints. Hoist only plans that exceed the wire depth.
-    if (contribution.name === deploymentName && !toolDescriptorSchema.shape.inputSchema.safeParse(inputSchema).success) {
+    // Preserve shallow descriptors' fingerprints. Hoist only plans too deep to fingerprint: digests stop at
+    // depth 16, while a descriptor allows 64, so the descriptor check cannot decide this.
+    if (contribution.name === deploymentName && !digestArguments({ arguments: inputSchema }).ok) {
         const args = contribution.inputSchema.properties as { plan: Record<string, unknown> };
         const { $schema: _dialect, ...deploymentPlan } = args.plan;
         inputSchema.$defs = { deploymentPlan };
@@ -1477,6 +1561,10 @@ function definition(required: Omit<Execution, 'input' | 'signal'>): OmToolDefini
         effects, policy, revision: state.revision, bindOperationId: true, inputSchema: toolDescriptorSchema.shape.inputSchema.parse(inputSchema), unavailableReason,
         modelInputSchema: toolDescriptorSchema.shape.inputSchema.safeParse(modelSelectionInput({ inputSchema, metadata: state.metadata, name: contribution.name })).data,
         ...(contribution.name === deploymentName ? { exactApproval: true as const } : {}),
+        ...(contribution.capabilityId === 'crm.records-bulk-write.v1'
+            ? { exactApproval: true as const, ownerAssistantWrite: true as const } : {}),
+        ...reviewReplyApproval({ contribution }),
+        ...pictureApproval({ contribution, media: dependencies.media, account: toolDisplayNameSchema.safeParse(state.displayName).data ?? pluginId }),
         safety: dependencies.safety, ownerOnly: contribution.ownerOnly, connectionOnly: contribution.connectionOnly, typedCapability: contribution.capability?.capabilityId,
         parse: input => parseSelection({ contribution, input: input.input }),
         prepareEffect: async input => {
@@ -1494,6 +1582,36 @@ function definition(required: Omit<Execution, 'input' | 'signal'>): OmToolDefini
         invoke: input => invoke({ ...required, invocation: input }),
     };
 }
+/** A picture publisher's card always shows the exact picture and caption, whoever called the tool. */
+function pictureApproval({ contribution, media, account }: { contribution: Contribution; media: Dependencies['media']; account: string }): Pick<OmToolDefinition, 'prepareReview'> {
+    if (contribution.capability?.capabilityId !== imagePublishCapability) return {};
+    return { async prepareReview({ context, input }) {
+        const selection = parseSelection({ contribution, input });
+        if (!selection.ok) return selection;
+        const checked = parseBoundary({ schema: capabilityCatalog[imagePublishCapability].input, input: selection.value.arguments });
+        if (!checked.ok) return checked;
+        const { image, text } = checked.value;
+        return publicationReview({ context, media, ...image, caption: text,
+            account: (selection.value.accountId ?? selection.value.connectionId) + ' · ' + account });
+    } };
+}
+/** The existing public-post card shows the same snapshot and reply that the tool must verify before sending. */
+function reviewReplyApproval({ contribution }: { contribution: Contribution }): Pick<OmToolDefinition, 'prepareReview'> {
+    if (contribution.capabilityId !== publicReviewReplyCapability || !contribution.effects.includes('post')) return {};
+    return { async prepareReview({ input }) {
+        const selection = parseSelection({ contribution, input });
+        if (!selection.ok) return selection;
+        const checked = parseBoundary({ schema: publicReviewReplyInputSchema, input: selection.value.arguments });
+        if (!checked.ok) return checked;
+        const { target, review, text } = checked.value;
+        const reviewText = ((review.reviewer || 'Reviewer') + ' · ' + review.rating + '/5 · ' + (review.text || 'No review text')).slice(0, 2048);
+        return { ok: true, value: { reviewTitle: 'Post this public reply?', reviewFacts: [
+            { label: 'Account', value: target.account }, { label: 'Location', value: target.location },
+            { label: 'Review', value: reviewText }, { label: 'Reply', value: text },
+        ] } };
+    } };
+}
+
 function unavailable(required: { dependencies: Dependencies; policy: string }): string | undefined {
     if (required.policy !== 'read' && required.dependencies.mode === 'read_only') return 'Local vendor account mode is read-only';
     return undefined;
@@ -1638,36 +1756,61 @@ function financialApprovalMissing({ policy, permit, reviewed, safety }: Pick<Inv
     return (policy === 'spend' || policy === 'generation') && !permit && (!!safety || !reviewed);
 }
 
+/** A read reports its failure as it is. A write stopped before its job exists says it was not sent. */
+function stoppedEarly({ result, invocation, dependencies }: { result: Outcome<never>; invocation: Invocation; dependencies: Dependencies },
+    { read }: { read: boolean }): Promise<Outcome<never>> {
+    if (read) return Promise.resolve(result);
+    return refusedBeforeJob({ result, history: dependencies.jobs.history }, { context: invocation.context, operationId: claimedOperation(invocation) });
+}
+
 /** One existing outbox claim surrounds the complete tool workflow (including plugin subcalls).
  * The dispatcher already owns financial withDispatch; gateways never nest that lock or show a card.
  */
 async function invoke(required: Omit<Execution, 'input' | 'signal'> & { invocation: Invocation }): Promise<Outcome<unknown>> {
-    const parsed = parseSelection({ contribution: required.contribution, input: required.invocation.input });
-    if (!parsed.ok) return parsed;
     const policy = toolPolicy({ effects: required.contribution.effects });
     const read = policy === 'read';
+    const stopped = (result: Outcome<never>) => stoppedEarly({ ...required, result }, { read });
+    const parsed = parseSelection({ contribution: required.contribution, input: required.invocation.input });
+    if (!parsed.ok) return stopped(parsed);
     if (financialApprovalMissing({ ...required.invocation, policy, safety: required.dependencies.safety }))
-        return localFailure({ code: 'forbidden', message: 'Spend approval is required' });
+        return stopped(localFailure({ code: 'forbidden', message: 'Spend approval is required' }));
     const egress = required.egress ?? (read ? { reachedWire: false, refused: false } : undefined);
     const execution: Execution = { ...required, egress, context: required.invocation.context, input: parsed.value, signal: required.invocation.signal, authorization: required.invocation.authorization, dispatchPermit: required.invocation.permit };
     try {
-        if (!await bindingCurrent(execution)) return localFailure({ message: 'Plugin disabled or account binding unavailable' });
-        const allowed = invocationAllowed(execution);
-        if (!allowed.ok) return allowed;
-        if (required.contribution.name === deploymentName && !required.invocation.reviewed)
-            return localFailure({ code: 'forbidden', message: 'Campaign deployment requires exact approval' });
+        const ready = await readyToInvoke({ execution, invocation: required.invocation });
+        if (!ready.ok) return stopped(ready);
         if (read) return await executePlugin(execution);
         return await dispatchPluginWrite({ execution, invocation: required.invocation });
-    } catch { return localFailure({ message: 'Plugin binding failed; reconcile any submitted operation' }); }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.invocation.context, operation: 'server.plugin.invoke', error }, { classOnly: true });
+        return localFailure({ message: 'Plugin binding failed; reconcile any submitted operation' });
+    }
 }
 
-function dispatchPluginWrite({ execution, invocation }: { execution: Execution; invocation: Invocation }): Promise<Outcome<unknown>> {
+/** Host checks that run before any job or plugin call. Their refusals are definite, so they are marked unsent. */
+async function readyToInvoke({ execution, invocation }: { execution: Execution; invocation: Invocation }): Promise<Outcome<unknown>> {
+    if (!await bindingCurrent(execution)) return unsentRefusal({ result: localFailure({ message: 'Plugin disabled or account binding unavailable' }) });
+    const allowed = invocationAllowed(execution);
+    if (!allowed.ok) return unsentRefusal({ result: allowed });
+    if (execution.contribution.name === deploymentName && !invocation.reviewed)
+        return localFailure({ code: 'forbidden', message: 'Campaign deployment requires exact approval' });
+    return allowed;
+}
+
+async function dispatchPluginWrite({ execution, invocation }: { execution: Execution; invocation: Invocation }): Promise<Outcome<unknown>> {
     if (invocation.permit && invocation.authorization?.campaignApproval) return executePlugin(execution);
     const { context, pluginId, input, dependencies, contribution } = execution;
-    const dispatch = () => dependencies.jobs.dispatch({ context, pluginId, input,
-        execute: ({ jobId }) => contribution.name === deploymentName
-            ? dispatchReviewedDeployment({ execution, jobId, reviewed: invocation.reviewed }) : executePlugin(execution) });
-    return writeWithBarrier({ execution, execute: dispatch });
+    let handedOver = false;
+    const dispatch = () => {
+        handedOver = true;
+        return dependencies.jobs.dispatch({ context, pluginId, input,
+            execute: ({ jobId }) => contribution.name === deploymentName
+                ? dispatchReviewedDeployment({ execution, jobId, reviewed: invocation.reviewed }) : executePlugin(execution) });
+    };
+    const result = await writeWithBarrier({ execution, execute: dispatch });
+    // The account barrier refused before the job was claimed.
+    if (result.ok || handedOver) return result;
+    return stoppedEarly({ result, invocation, dependencies }, { read: false });
 }
 
 function dispatchReviewedDeployment({ execution, jobId, reviewed }: { execution: Execution; jobId: string; reviewed: Invocation['reviewed'] }): Promise<Outcome<unknown>> {
@@ -1687,7 +1830,7 @@ function invocationAllowed(required: Execution): Outcome<void> {
     return { ok: true, value: undefined };
 }
 /** Financial calls already hold withDispatch. Ordinary writes share halt's barrier through egress. */
-async function writeWithBarrier(required: { execution: Execution; execute(): Promise<Outcome<unknown>> }): Promise<Outcome<unknown>> {
+async function writeWithBarrier<T>(required: { execution: Execution; execute(): Promise<Outcome<T>> }): Promise<Outcome<T>> {
     const { execution } = required;
     const locks = execution.dependencies.accountLocks;
     if (execution.dispatchPermit && toolPolicy({ effects: execution.contribution.effects }) === 'spend') return required.execute();
@@ -1722,7 +1865,10 @@ async function haltStop(required: { dependencies: Dependencies; context: CallCon
             contribution: { name: 'campaign.stop-only.v1', description: 'Typed backend stop', effects: ['halt_stop'], inputSchema: {}, parse: () => ({ ok: true, value: request }) } };
         if (!await bindingCurrent(execution)) return localFailure({ message: 'Stop account binding unavailable' });
         return await capabilityCall({ ...execution, capabilityId: 'campaign.halt-stop.v1' });
-    } catch { return localFailure({ message: 'Stop result unknown; reconcile before retrying' }); }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'server.plugin.campaign.stop', error }, { classOnly: true });
+        return localFailure({ message: 'Stop result unknown; reconcile before retrying' });
+    }
 }
 /** Pause one remote campaign through the plugin's campaign.cut.v1 control. Only the spend-reducing
  * "pause" action exists here; the owning OM tool shows the exact card first and every egress still
@@ -1746,7 +1892,10 @@ async function pauseCampaign(required: { dependencies: Dependencies; context: Ca
             contribution: { name: 'campaign.cut.v1', description: 'Typed campaign pause', effects: ['write'], inputSchema: {}, parse: () => ({ ok: true, value: args }) } };
         if (!await bindingCurrent(execution)) return localFailure({ code: 'forbidden', message: 'Pause account binding unavailable' });
         return await capabilityCall({ ...execution, capabilityId: 'campaign.cut.v1' });
-    } catch { return localFailure({ message: 'Pause result unknown; read the campaign status before trying again' }); }
+    } catch (error) {
+        observeFailureCause({ observer: required.dependencies.observer, context: required.context, operation: 'server.plugin.campaign.pause', error }, { classOnly: true });
+        return localFailure({ message: 'Pause result unknown; read the campaign status before trying again' });
+    }
 }
 /** Invoke the fixed tool factory with call-local dependencies and the reviewed input.
  * @complexity One factory/invocation; existing binding/egress fences own all external I/O.
@@ -1756,7 +1905,7 @@ async function executePlugin(required: Execution): Promise<Outcome<unknown>> {
         return required.dependencies.egressLane.runReport({ key: egressKey(required), attempt: required.egress, work: () => executeCapability(required) });
     }
     if (required.contribution.capability) return executeCapability(required);
-    const dependencies = pluginDependencies<PluginConfiguration | PluginConnectionConfiguration>(required);
+    const dependencies = await pluginDependencies<PluginConfiguration | PluginConnectionConfiguration>(required);
     if (!dependencies.ok) return dependencies;
     const input = required.input;
     return pluginEgressOutcome({ execution: required, work: () => exported<(required: PluginCapabilityDependencies<PluginConfiguration | PluginConnectionConfiguration>) => ReturnType<PluginToolsFactory>>({ module: required.module, name: 'createTools' })(dependencies.value).invoke({
@@ -1769,18 +1918,24 @@ async function executePlugin(required: Execution): Promise<Outcome<unknown>> {
  * @complexity O(n) bounded evidence selection (<=528 entries); plugin owns its finite I/O sequence.
  */
 async function deployment(required: Execution): Promise<Outcome<unknown>> {
-    const dependencies = pluginDependencies(required);
+    const dependencies = await pluginDependencies(required);
     if (!dependencies.ok) return dependencies;
     if (!required.checkpoint) return localFailure({ message: 'Campaign checkpoint unavailable' });
     const input: CampaignDeploymentRequired = { context: required.context, operationId: required.input.operationId, plan: required.input.arguments.plan,
         connectionId: required.input.connectionId, accountId: dependencies.value.configuration.accountId, dependencies: dependencies.value, assets: campaignAssets(required),
-        checkpoint: required.checkpoint, saved: { references: savedDeploymentReferences({ evidence: required.evidence ?? [] }),
+        exclusionMembers: campaignExclusionMembers(required), checkpoint: required.checkpoint, saved: { references: savedDeploymentReferences({ evidence: required.evidence ?? [] }),
             record: required.evidence?.filter(entry => entry.record).at(-1)?.record ?? null } };
     const result = await exported<(input: CampaignDeploymentRequired, optional?: CallOptions) => Promise<Outcome<unknown>>>({
         module: required.module, name: required.evidence !== undefined ? 'readCampaignDeployment' : 'deployCampaignPaused' })(input, { signal: required.signal });
     if (required.egressFailure === zeroHandoffCampaignHalt && required.campaignHandoff?.writeStarted === false) return zeroHandoffCampaignHalt;
     return result.ok ? parseBoundary({ schema: campaignDeploymentReceiptSchema, input: result.value }) : result;
 }
+function campaignExclusionMembers({ context, pluginId, dependencies, savedAudienceExclusion: selection }: Execution): CampaignDeploymentRequired['exclusionMembers'] {
+    const audience = dependencies.audience?.();
+    if (!selection || !audience) return undefined;
+    return { send: ({ add }, options) => audience.sendCampaignExclusion({ context, pluginId, selection, add }, options) };
+}
+
 /** Bind image reads to the authenticated campaign scope; bytes stay outside reviewed JSON. */
 function campaignAssets(required: Execution): CampaignDeploymentRequired['assets'] {
     const media = required.dependencies.media;
@@ -1789,21 +1944,6 @@ function campaignAssets(required: Execution): CampaignDeploymentRequired['assets
 /** Recover an ID whose acknowledgement checkpoint failed but whose receipt was saved.
  * Receipt references supplement the latest valid checkpoint; duplicate vendor IDs occur once.
  * @complexity O(n*b+r) time, O(n+b+r) space; <=528 bounded entries, <=1000 merged references, no I/O. */
-export function savedDeploymentReferences(required: { evidence: Record<string, unknown>[] }): Record<string, string> {
-    let checkpoint: Record<string, string> = {};
-    for (const entry of required.evidence) {
-        const parsed = deploymentReferencesSchema.safeParse(entry.references);
-        if (parsed.success) checkpoint = parsed.data;
-    }
-    const receipt = deploymentReferencesSchema.safeParse(latestDeploymentReceipt(required)?.references);
-    const references = new Map(Object.entries(checkpoint));
-    for (const [step, id] of Object.entries(receipt.success ? receipt.data : {})) {
-        references.delete(step);
-        references.set(step, id);
-    }
-    const byVendorId = new Map([...references].map(([step, id]) => [id, [step, id]] as const));
-    return Object.fromEntries(byVendorId.values());
-}
 function hash(required: { value: unknown }): string { return createHash('sha256').update(JSON.stringify(required.value)).digest('hex'); }
 
 /** Inline lease in the ONE jobs outbox; duplicate/expired work never sends again. Outcomes append,
@@ -1826,94 +1966,25 @@ export function bindAgentPluginJobs(required: { unit: UnitOfWork; clock: ClockPo
         const fence = { id: job.id, tenantId: job.tenantId, token: job.leaseToken!, now: required.clock.now({}) };
         if (!await repo.outbox.beginDispatch(fence) || required.clock.now({}) >= job.leaseExpiresAt!) return localFailure({ code: 'conflict', message: 'Plugin claim expired' });
         let result: Outcome<unknown>;
-        try { result = await input.execute({ jobId: job.id }); } catch { result = localFailure({ message: 'Plugin result unknown; reconcile' }); }
+        try { result = await input.execute({ jobId: job.id }); }
+        catch (error) {
+            observeFailureCause({ observer: required.observer, context: input.context, operation: 'server.plugin.job.execute', error }, { classOnly: true });
+            result = localFailure({ message: 'Plugin result unknown; reconcile' });
+        }
         const checked = result.ok ? parseBoundary({ schema: boundedJsonSchema, input: result.value }) : result;
         const completion = jobCompletion({ result: checked });
         const finished = await repo.outbox.complete({ ...fence, now: required.clock.now({}) }, completion);
         if (!finished) return localFailure({ code: 'conflict', message: 'Plugin completion lost its lease; reconcile' });
         return checked;
     }
-    /** Scoped immutable intent plus bounded append history for read-only recovery. No claim/replay. */
-    async function history(input: { context: CallContext; operationId: string }): Promise<Outcome<{ jobId: string; state: string; payload: unknown; evidence: Record<string, unknown>[] }>> {
-        return database.transaction({ work: async ({ session }) => {
-            const found = await session.query({ text: "SELECT id,payload,state FROM job WHERE tenant_id=$1 AND idempotency_key=$2 AND operation='agent-plugin.invoke'", values: [jobTenant(input), pluginOperationKey(input)] });
-            if (!found.rows[0]) return localFailure({ code: 'forbidden', message: 'Campaign job unavailable in scope' });
-            const row = found.rows[0], jobId = String(row.id);
-            const journal = await jobEvidence({ session, jobId, tenantId: jobTenant(input) });
-            if (!journal.ok) return journal;
-            return { ok: true, value: { jobId, state: String(row.state), payload: boundedJsonSchema.parse(JSON.parse(String(row.payload))), evidence: journal.value } };
-        } });
-    }
-    /** One scoped lookup for at most 100 draft keys, then bounded journal reads for matching jobs.
-     * Only stored evidence is used. Reading each journal in turn avoids buffering an entire page's attempts. */
-    async function campaignDeployments(input: { context: CallContext; drafts: readonly { campaignId: string; draftOperationId: string }[] }, optional?: CallOptions): Promise<Outcome<CampaignDeploymentSummary[]>> {
-        const page = parseBoundary({ schema: campaignPageKeysSchema, input: input.drafts });
-        if (!page.ok) return page;
-        if (optional?.signal?.aborted) return localFailure({ code: 'cancelled', message: 'Campaign list cancelled' });
-        if (!page.value.length) return { ok: true, value: [] };
-        const tenantId = jobTenant(input);
-        return database.transaction({ work: async ({ session }) => {
-            const rows = await session.query({ text: `WITH page AS (
-                SELECT json_extract(value, '$.campaignId') AS campaign_id, json_extract(value, '$.draftOperationId') AS draft_operation_id FROM json_each($1)
-            ), ranked AS (
-                SELECT j.id, j.payload, j.state, j.idempotency_key, p.campaign_id,
-                    row_number() OVER (PARTITION BY p.campaign_id ORDER BY j.created_at DESC, j.id DESC) AS rank
-                FROM job j JOIN page p
-                    ON json_extract(j.payload, '$.payload.input.arguments.request.arguments.input.campaignId') = p.campaign_id
-                    AND json_extract(j.payload, '$.payload.input.arguments.request.arguments.campaign.operationId') = p.draft_operation_id
-                WHERE j.tenant_id=$2 AND j.operation='agent-plugin.invoke'
-                    AND json_extract(j.payload, '$.payload.pluginId')='om-campaigns'
-                    AND json_extract(j.payload, '$.payload.input.arguments.intent')='deploy-paused'
-            ) SELECT id, payload, state, idempotency_key, campaign_id FROM ranked WHERE rank=1 LIMIT 100`, values: [JSON.stringify(page.value), tenantId] });
-            const summaries: CampaignDeploymentSummary[] = [];
-            for (const row of rows.rows) {
-                const job = campaignJobPayloadSchema.parse(boundedJsonSchema.parse(JSON.parse(String(row.payload))));
-                const { request } = job.payload.input.arguments;
-                const operationId = request.envelope.operationId;
-                if (row.idempotency_key !== pluginOperationKey({ operationId }))
-                    return localFailure({ code: 'conflict', message: 'Saved deployment operation mismatch' });
-                const journal = await jobEvidence({ session, tenantId, jobId: String(row.id) });
-                if (!journal.ok) return journal;
-                const { references, status } = savedCampaignEvidence({ request, evidence: journal.value });
-                const unresolved = row.state === 'denied' ? 'denied' : 'unknown';
-                summaries.push({ campaignId: String(row.campaign_id), operationId, status: status ?? unresolved, references });
-            }
-            return { ok: true, value: summaries };
-        } });
-    }
-    /** Remote campaign IDs named by saved deployment receipts (acknowledged or lost) for one ad
-     * account (halt) or one saved campaign (hand pause). Reads only the existing immutable job
-     * journal: no vendor call, new table or authority.
-     * @complexity <=100 deployment jobs and <=528 evidence entries each, sequential.
-     */
-    async function campaignStopTargets(input: { context: CallContext; accountId?: string; campaignId?: string }, optional?: CallOptions): Promise<Outcome<readonly CampaignStopTarget[]>> {
-        if (!stopTargetKey.safeParse({ accountId: input.accountId, campaignId: input.campaignId }).success) return localFailure({ code: 'invalid_input', message: 'Invalid stop account or campaign' });
-        if (optional?.signal?.aborted) return localFailure({ code: 'cancelled', message: 'Stop target read cancelled' });
-        const tenantId = jobTenant(input);
-        return database.transaction({ work: async ({ session }) => {
-            const rows = await session.query({ text: `SELECT id, payload FROM job
-                WHERE tenant_id=$1 AND operation='agent-plugin.invoke'
-                    AND json_extract(payload, '$.payload.pluginId')='om-campaigns'
-                    AND json_extract(payload, '$.payload.input.arguments.intent')='deploy-paused'
-                    AND ($2 IS NULL OR json_extract(payload, '$.payload.input.arguments.request.arguments.input.campaignId')=$2)
-                ORDER BY created_at DESC, id DESC LIMIT 100`, values: [tenantId, input.campaignId ?? null] });
-            const targets = new Map<string, CampaignStopTarget>();
-            for (const row of rows.rows) {
-                const found = await jobStopTargets({ session, tenantId, jobId: String(row.id), payload: JSON.parse(String(row.payload)), accountId: input.accountId });
-                if (!found.ok) return found;
-                for (const target of found.value) targets.set(target.connectionId + ':' + target.accountId + ':' + target.campaignId, target);
-            }
-            return { ok: true, value: [...targets.values()] };
-        } });
-    }
-    const activation = bindCampaignActivationJobs({ ...required, audit: bindCatalogAudit(required), parent: history, validateParent: activationParent });
+    const activation = bindCampaignActivationJobs({ ...required, audit: bindCatalogAudit(required), parent: input => history({ ...input, database }), validateParent: activationParent });
     return { activation, dispatch: (input: Parameters<typeof dispatch>[0]) => pluginJobBoundary({ ...required, context: input.context, execute: () => dispatch(input) }),
         checkpoint: (input: { context: CallContext; jobId: string; event: string; evidence: Record<string, unknown> }) => pluginJobBoundary({ ...required, context: input.context, execute: () => appendJobEvidence({ database, clock: required.clock, ...input }) }),
-        history: (input: Parameters<typeof history>[0]) => pluginJobBoundary({ ...required, context: input.context, execute: () => history(input) }),
-        campaignDeployments: (input: Parameters<typeof campaignDeployments>[0], optional?: CallOptions) =>
-            pluginJobBoundary({ ...required, context: input.context, execute: () => campaignDeployments(input, optional) }),
-        campaignStopTargets: (input: Parameters<typeof campaignStopTargets>[0], optional?: CallOptions) =>
-            pluginJobBoundary({ ...required, context: input.context, execute: () => campaignStopTargets(input, optional) }) };
+        history: (input: Omit<Parameters<typeof history>[0], 'database'>) => pluginJobBoundary({ ...required, context: input.context, execute: () => history({ ...input, database }) }),
+        campaignDeployments: (input: Omit<Parameters<typeof campaignDeployments>[0], 'database'>, optional?: CallOptions) =>
+            pluginJobBoundary({ ...required, context: input.context, execute: () => campaignDeployments({ ...input, database }, optional) }),
+        campaignStopTargets: (input: Omit<Parameters<typeof campaignStopTargets>[0], 'database'>, optional?: CallOptions) =>
+            pluginJobBoundary({ ...required, context: input.context, execute: () => campaignStopTargets({ ...input, database }, optional) }) };
 }
 /** The child may claim only an acknowledged paused destination from its scoped parent. */
 async function activationParent(input: { session: SqlSession; context: CallContext; job: JobRequest; intent: ActivationIntent }): Promise<boolean> {
@@ -1931,52 +2002,6 @@ async function activationParent(input: { session: SqlSession; context: CallConte
     return receipt?.status === 'acknowledged' && receipt.state === 'paused' && receipt.entityIds.length === selection.entityIds.length
         && selection.entityIds.every(id => receipt.entityIds.includes(id));
 }
-// Four launch targets can each contribute 128 records. Keep room for reconciliation observations.
-const campaignJournalLimit = 528;
-/** Bounded per-job journal shared by reconciliation and the list projection. */
-async function jobEvidence(required: { session: SqlSession; jobId: string; tenantId: string }): Promise<Outcome<Record<string, unknown>[]>> {
-    const rows = await required.session.query({ text: "SELECT evidence_id FROM job_attempt WHERE job_id=$1 AND tenant_id=$2 AND event_type NOT IN ('inline_claim','inline_release') AND evidence_id IS NOT NULL ORDER BY sequence LIMIT $3", values: [required.jobId, required.tenantId, campaignJournalLimit + 1] });
-    if (rows.rows.length > campaignJournalLimit) return localFailure({ code: 'limit_exceeded', message: 'Campaign history exceeds recovery bound' });
-    return { ok: true, value: rows.rows.map(row => z.record(z.string(), boundedJsonSchema).parse(JSON.parse(String(row.evidence_id)))) };
-}
-/** Check the durable outbox, including reconciliation-only outcomes and nested deployments.
-     * O(n+b), <=1000 rows and <=64 KiB each; oversized/unresolved linkage refuses cleanup.
-     * Generation/conversion jobs currently lack a durable plugin pin: they conservatively block
-     * cleanup rather than being mistaken for zero activity. No second activity registry is kept.
-     */
-export async function countAddonJobs(required: { unit: UnitOfWork; observer: ObserverPort; context: CallContext; kind: AddonKind; id: string }): Promise<Outcome<number>> {
-    return pluginJobBoundary({ ...required, execute: () => required.unit.transaction({ work: async ({ session }) => {
-            const rows = await session.query({ text: "SELECT operation,CASE WHEN length(CAST(payload AS BLOB)) <= 65536 THEN payload ELSE NULL END AS payload FROM job WHERE tenant_id=$1 AND state IN ('pending','leased','dispatching','retry','reconcile') ORDER BY id LIMIT 1001", values: [jobTenant(required)] });
-            if (rows.rows.length > 1000) return localFailure({ code: 'limit_exceeded', message: 'Plugin activity exceeds cleanup bound' });
-            let count = 0;
-            for (const row of rows.rows) {
-                const active = jobUsesAddon({ ...required, operation: z.string().parse(row.operation), raw: row.payload });
-                if (!active.ok) return active;
-                if (active.value) count++;
-            }
-            return { ok: true, value: count };
-    } }) });
-}
-
-/** Parse every relevant intent before interpreting identity; an unresolved reference denies. */
-function jobUsesAddon(required: { kind: AddonKind; id: string; operation: string; raw: unknown }): Outcome<boolean> {
-    if (['forms.accept', 'alerts.evaluate', 'alerts.email', 'alerts.weekly_report', 'alerts.new_lead'].includes(required.operation)) return { ok: true, value: false };
-    const raw = z.string().max(65536).parse(required.raw);
-    const job = z.object({ handler: idSchema, payload: z.record(z.string(), boundedJsonSchema) }).parse(JSON.parse(raw));
-    if (job.handler !== required.operation) throw new Error('Job handler mismatch');
-    if (required.operation !== 'agent-plugin.invoke' && required.operation !== 'agent-plugin.halt-stop') {
-        return localFailure({ code: 'unavailable', message: 'Outstanding external work has unresolved plugin linkage; finish or reconcile it before cleanup' });
-    }
-    const pluginId = idSchema.parse(job.payload.pluginId);
-    if (required.kind !== 'agent-plugin') return { ok: true, value: true };
-    if (pluginId !== 'om-campaigns') return { ok: true, value: pluginId === required.id };
-    const deployment = z.object({ input: z.object({ arguments: z.object({ request: effectRequestSchema.passthrough() }) }) }).parse(job.payload);
-    const calls = deployment.input.arguments.request.pausedCampaignCalls;
-    if (!calls?.length) throw new Error('Unresolved campaign constituents');
-    const names = calls.map(call => z.object({ tool: z.string().regex(/^vendor_[a-z0-9_]+_campaign_deploy_paused$/) }).parse(call.arguments).tool);
-    return { ok: true, value: names.includes('vendor_' + required.id.replaceAll('-', '_') + '_campaign_deploy_paused') };
-}
-
 /** An absent/invalid acknowledgement cannot turn a durable claim into observed success. */
 export const zeroHandoffCampaignHalt: Extract<Outcome<never>, { ok: false }> = Object.freeze({ ok: false, error: Object.freeze({ code: 'forbidden', message: 'Campaign account halted before any write was sent', retryable: false }) });
 export function jobCompletion(required: { result: Outcome<unknown> }): { state: 'reconcile' | 'failed' | 'succeeded' | 'denied' } {
@@ -1985,13 +2010,4 @@ export function jobCompletion(required: { result: Outcome<unknown> }): { state: 
     if (z.object({ status: z.literal('unknown') }).safeParse(required.result.value).success) return { state: 'reconcile' };
     if (z.object({ status: z.literal('failed') }).safeParse(required.result.value).success) return { state: 'failed' };
     return { state: 'succeeded' };
-}
-/** Storage exceptions are explicit failures; diagnostics contain only outcome and trace identity. */
-async function pluginJobBoundary<T>(required: { context: CallContext; observer: ObserverPort; execute(): Promise<Outcome<T>> }): Promise<Outcome<T>> {
-    let result: Outcome<T>;
-    try { result = await required.execute(); }
-    catch { result = localFailure({ message: 'Plugin outbox unavailable; reconcile any submitted operation' }); }
-    try { required.observer.observe({ operation: 'server.agent-plugin.jobs', outcome: result.ok ? 'ok' : result.error.code,
-        correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); } catch { /* Diagnostics do not grant retries. */ }
-    return result;
 }

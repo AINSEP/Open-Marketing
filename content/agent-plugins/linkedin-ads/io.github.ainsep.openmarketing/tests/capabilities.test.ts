@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CallContext, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { metricBatchSchema, pluginConfigurationSchema } from "@open-marketing/contracts";
 import { createCapabilities, createTools, metricMapping } from "../src/index.js";
+import { leadPage } from "./fixtures.js";
 
 const scope = { ownerId: "owner", workspaceId: "workspace" };
 const context: CallContext = { scope, principal: { kind: "owner", ownerId: "owner" }, correlationId: "correlation", traceId: "trace", runId: "run" };
@@ -262,4 +263,23 @@ describe("LinkedIn fixed tools with the server configuration envelope", () => {
     expect(await createTools(test.dependencies).invoke({ context, connection: { ...connection, connectionId: "other" }, name: "list_campaigns", operationId: "list", input: { kind: "list_campaigns" }, moneyExposure: null, requiredLimit: null })).toMatchObject({ ok: false, error: { code: "forbidden" } });
     expect(test.accessCount()).toBe(0); expect(test.requests).toHaveLength(0); expect(test.metadataRequests).toHaveLength(0);
   });
+});
+
+it("lists scoped lead form metadata through the canonical read without fetching account currency", async () => {
+  const form = leadPage.elements[0];
+  const test = fixture({ pages: [{ ...leadPage, elements: [{ ...form, content: { answers: "fixture-private" } }],
+    paging: { ...leadPage.paging, count: 100 } }] });
+  const result = await test.capabilities["lead.forms-list.v1"]({ context, connection, input: {} });
+  expect(result).toEqual({ ok: true, value: { complete: true, forms: [{ formId: form.id, formName: form.name,
+    pageId: "123", pageName: "LinkedIn account 123", status: "PUBLISHED" }] } });
+  expect(test.metadataRequests).toEqual([]);
+  expect(test.requests).toMatchObject([{ url: "https://api.linkedin.com/rest/leadForms?q=owner&owner=(sponsoredAccount:urn%3Ali%3AsponsoredAccount%3A123)&start=0&count=100",
+    init: { method: "GET", redirect: "error" } }]);
+});
+
+it("refuses lead forms owned by another account", async () => {
+  const test = fixture({ pages: [{ elements: [{ ...leadPage.elements[0], owner: { sponsoredAccount: "urn:li:sponsoredAccount:456" } }],
+    paging: { start: 0, count: 100 } }] });
+  expect(await test.capabilities["lead.forms-list.v1"]({ context, connection, input: {} }))
+    .toMatchObject({ ok: false, error: { code: "forbidden" } });
 });

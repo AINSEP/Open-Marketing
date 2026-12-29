@@ -64,7 +64,7 @@ export function createBoundOAuthClient(required: {
         if (!secureEqualsForOwnerBinding({ a: entry.state, b: input.callback.state }) || entry.request.returnUri !== input.callback.redirectUri) return failure({ code: "forbidden" });
         const exchanged = await entry.exchange({ context: entry.context, request: entry.request, reference: entry.reference, callback: input.callback }, options);
         if (!exchanged.ok && exchanged.error.code === "expired") {
-          await required.pending?.take({ state: entry.state, ownerKey: scopeKey(entry.reference) }).catch(() => undefined);
+          await required.pending?.take({ state: entry.state, ownerKey: scopeKey(entry.reference) }).catch(() => { /* The callback already expired. Verifier expiry still bounds this best-effort cleanup. */ return undefined; });
           return exchanged;
         }
         if (input.callback.error !== undefined) return failure({ code: "unauthenticated" });

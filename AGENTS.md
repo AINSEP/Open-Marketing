@@ -18,5 +18,11 @@ Four inert applications: studio (React/Vite), desktop (Electron host port), serv
 Features import only public `@open-marketing/<name>` packages; caller-owned ports adapt cross-feature needs. Only safety/measure may import policy pure gates. Contracts stay pure. Vendor implementation and configuration live in `content/agent-plugins`. Parked source is linted and stays outside runtime/workspaces.
 
 Run `corepack pnpm om:check` and package-scoped test/build/typecheck. No inherited application commands, old UI, vendor spend, or live migrations. Imports/factories do not start services.
+
+## Save every bug fix in JPL (owner rule, 2026-12-24)
+JPL is the private bug database shared by all our apps. When you fix a bug, save it in JPL in the same session, before you call it done: `root_cause` (why it happened, not the symptom), `fix` (what changed, with the commit or PR) and `verified_how`. Add `five_whys` when the cause was not obvious, the bug came back, or other apps could have it. If the bug has no row yet, add one. Test failures that are not product defects are not bug rows.
+Command: `jpl update bug#N --status fixed --root-cause "…" --fix "…" --verified-how "…"` (`jpl columns bug` lists the fields). JPL is private: never copy its contents into this repo.
+
+## Working rules
 Preserve dirty/untracked work. Never edit another active job's files. Shared contracts/manifests/lockfile/composition have one integrator. Report NEEDS for collisions.
 Commit only OM work when instructed; no co-author trailers. j00 is not authorized to commit or push.

@@ -1,23 +1,25 @@
 {
   "name": "@open-marketing-plugin/charts-echarts",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsrs -p tsconfig.json --noEmit",
     "test": "vitest run tests",
     "build:artifact": "node scripts/build-artifact.mjs"
   },
-  "dependencies": { "echarts": "6.1.0" },
+  "dependencies": {
+    "echarts": "6.1.0"
+  },
   "devDependencies": {
-    "@jini-ai/core": "0.7.46",
-    "@jini-ai/ui": "0.7.46",
-    "@types/node": "24.10.1",
+    "@jini-ai/core": "0.7.64",
+    "@jini-ai/ui": "0.7.64",
+    "@types/node": "24.19.5",
     "zod": "4.6.7",
-    "esbuild": "0.28.1",
-    "jsdom": "27.2.0",
-    "typescript": "5.9.3",
+    "esbuild": "0.28.2",
+    "jsdom": "27.4.0",
+    "tsrs": "7.1.0-rc.2",
     "vitest": "4.1.12"
   }
 }

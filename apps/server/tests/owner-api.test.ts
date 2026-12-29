@@ -13,7 +13,7 @@ import { createMemoryJiniDependencies, createMemoryJiniMedia, createMemoryMediaR
 import { createAssistantRuns, type AssistantDatabase } from '../src/runs.js';
 import { createConversations } from '../src/conversations.js';
 import { createAuditService, createMemoryAuditRepo, createMemoryAuditRedactor } from '@open-marketing/audit';
-import { chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachmentBytes } from '@open-marketing/contracts';
+import { chatDocumentMaxBytes, chatImageMaxBytes, chatImagesMaxBytes, chatMaxAttachmentBytes, chatMaxAttachments, chatMaxImages } from '@open-marketing/contracts';
 import type { AssistantContext, ChatAttachmentRef, RunGrantMetadata } from '@open-marketing/contracts';
 import type { OwnerServices } from '../src/inbound/owner.js';
 import Database from 'better-sqlite3';
@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { bindAddonFederationSessions } from '../src/composition/addon-federation.js';
 import { createNodeFederationEffects } from '../src/composition/addon-federation-node.js';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { CallContext, Outcome, ObserverEvent } from '@open-marketing/contracts';
 import { createSqlCampaignRepo, type CampaignSqlPort } from '@open-marketing/campaigns';
 import { createSqlSafetyRepo, createMemoryConfirmationExchange, digestArguments, type EffectRequest } from '@open-marketing/safety';
@@ -36,6 +36,8 @@ import { bindServerDatabase } from '../src/composition/database.js';
 import { bindCatalogMedia, createCatalogMediaEffects } from '../src/composition/catalog.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
 import { handleOwnerRequest, readStudioSnapshot } from '../src/inbound/owner.js';
+import { bindActivityTools } from '../src/storage/activity-tools.js';
+import { auditDefinitions } from '../src/om-tools/activity.js';
 import { handleOmRequest } from '../src/inbound/om.js';
 import { runOmCli } from '../src/cli/index.js';
 import type { CliRuntime } from '../src/cli/index.js';
@@ -112,6 +114,7 @@ it('two plugins share external ID 123 across migration and scoped owner lookup',
         f.native.prepare("INSERT INTO om_credential_connection (owner_id,workspace_id,connection_id,plugin_id,status,version,aad_digest) VALUES (?,?,?,?,'revoked',1,?)")
             .run(ownerId, workspaceId, 'first', 'first-plugin', 'a'.repeat(64));
         f.native.exec(await fs.readFile(new URL('../migrations/0007_workspace_account_identity.sql', import.meta.url), 'utf8'));
+        f.native.exec(await fs.readFile(new URL('../../../features/workspaces/migrations/0002_binding_login_account.sql', import.meta.url), 'utf8'));
         const repo = createSqlWorkspaceRepo({ db: f.db.workspace });
         const services = { campaigns: f.campaigns, safety: f.safety, confirmations: f.confirmations, accountBindings: repo };
         const definitions = value({ result: await buildOmToolDefinitions({ context: f.context, services }) });
@@ -215,6 +218,44 @@ it('projects only saved deployment evidence onto neutral campaign rows', async (
             { id: partial.campaignId, title: campaign.name, status: 'partial', detail: 'leads', objective: 'leads', schedule: campaign.schedule, dailySpendCap: budget, channelIds: ['fixture-plugin'], deploymentOperationId: 'partial-launch', ...preview },
             { id: draft.campaignId, title: campaign.name, status: 'draft', detail: 'leads', objective: 'leads', schedule: campaign.schedule, dailySpendCap: budget, channelIds: ['fixture-plugin'], ...preview },
         ]);
+    } finally { await f.close(); }
+});
+
+it('shows the workspace audit and leads together with the newest activity first', async () => {
+    const f = await ownerFixture({});
+    let time = 100;
+    const audit = createAuditService({ repo: createMemoryAuditRepo({ ...f, clock: { now: () => time } }), redactor: createMemoryAuditRedactor({}) });
+    const argumentsDigest = 'a'.repeat(64);
+    const entry = { operationId: 'private-operation', references: ['private-reference'], argumentsDigest };
+    try {
+        value({ result: await audit.record({ context: f.context, entry: { ...entry, kind: 'intent' } }) });
+        time = 125;
+        value({ result: await audit.record({ context: f.context, entry: { ...entry, kind: 'approval', approval: {
+            approver: f.approver, response: { choice: 'allow', operationId: entry.operationId, argumentsDigest, cardId: 'private-card' },
+        } } }) });
+        time = 300;
+        const outcome = value({ result: await audit.record({ context: f.context, entry: { ...entry, kind: 'outcome' } }) });
+        value({ result: await audit.record({ context: f.otherContext, entry: { ...entry, kind: 'intent' } }) });
+        const formSubjects = { list: async () => ({ ok: true as const, value: [{ submissionId: 'test-lead', publicationId: 'test-form', subjectId: 'private-subject', acceptedAt: 200 }] }) };
+        f.native.exec(await fs.readFile(new URL('../migrations/0003_tool_operations.sql', import.meta.url), 'utf8'));
+        const insert = f.native.prepare("INSERT INTO server_tool_operations (owner_id, workspace_id, operation_id, status, retention_order, payload) VALUES (?, ?, ?, 'replay', 1, ?)");
+        insert.run(f.context.scope.ownerId, f.otherContext.scope.workspaceId, entry.operationId, JSON.stringify({ call: { name: 'private-tool' } }));
+        insert.run(f.context.scope.ownerId, f.context.scope.workspaceId, entry.operationId, JSON.stringify({ call: { name: 'om_media_restore', input: 'private-input' } }));
+        const readActivityTools = vi.fn(bindActivityTools({ unit: f.db.unit }));
+        Object.assign(f.services, { audit, formSubjects, readActivityTools });
+        const response = await f.get({ path: '/api/studio/snapshot' });
+        expect(response.status).toBe(200);
+        const activity = routes.snapshot.schema.parse((await response.json()).value).rows.activity;
+        expect(activity?.map(({ id, title }) => [id, title])).toEqual([
+            [`audit:${outcome.entryId}`, 'Media restore'], ['test-lead', 'Sandbox lead accepted'],
+        ]);
+        expect(readActivityTools).toHaveBeenCalledExactlyOnceWith({ context: f.context, operationIds: [entry.operationId] });
+        expect(JSON.stringify(activity)).not.toContain('private-');
+        expect(JSON.stringify(activity)).not.toContain(argumentsDigest);
+        const [tool] = auditDefinitions({ services: { audit } });
+        expect(await tool.invoke({ context: f.context, input: { limit: 3 } })).toMatchObject({
+            ok: true, value: { items: [{ title: 'Action planned' }, { title: 'Action approved' }, { title: 'Result recorded' }] },
+        });
     } finally { await f.close(); }
 });
 
@@ -373,7 +414,7 @@ it('real boot serves studio HTTP configuration, keeps read-only allowance free o
     const handles: Database.Database[] = [];
     const events: ObserverEvent[] = [];
     const io = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)), studioRoot, ready() {} });
-    const input = { env: { OM_STATE_ROOT: stateRoot }, io: { ...io, openSqlite(required: { path: string }) { const native = io.openSqlite(required); handles.push(native); return native; } },
+    const input = { env: { OM_STATE_ROOT: stateRoot }, io: { ...io, openSqlite(required: { path: string }) { const native = io.openSqlite(required); if (basename(required.path) === 'om.sqlite') handles.push(native); return native; } },
         ids: { next: () => randomUUID() }, clock: { now: () => 1000 }, observer: { observe: (event: ObserverEvent) => { events.push(event); } } };
     let server = value({ result: await bootServer(input) });
     try {
@@ -486,7 +527,7 @@ it.each([
 /** Existing real SQLite/Jini acceptance plus canonical memory media; no process/model effects. */
 async function attachmentRunFixture() {
     const f = await ownerFixture({});
-    for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql']) f.native.exec(await fs.readFile(new URL('../migrations/' + file, import.meta.url), 'utf8'));
+    for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql', '0020_chat_history.sql', '0022_run_receipts.sql']) f.native.exec(await fs.readFile(new URL('../migrations/' + file, import.meta.url), 'utf8'));
     const kernel = f.db.kernel as unknown as KyselyKernel<AssistantDatabase>;
     const eventReads = bindAssistantEventReads({ kernel });
     const conversations = createConversations({ eventReads, kernel, ids: f.ids, observer: f.observer,
@@ -525,7 +566,7 @@ it('finds the single accepted turn in scoped history while the run receipt is de
     f.launch.mockImplementation(async input => {
         entered.resolve(input);
         await release.promise;
-        return { ok: true, value: { ...input, status: 'pending' } };
+        return { ok: true, value: { runId: input.runId, conversationId: input.conversationId, status: 'pending' } };
     });
     const posting = f.post({ path: '/api/runs', body: { prompt: 'Look', attachments: [f.ref] } });
     try {
@@ -759,6 +800,24 @@ it('uploads fresh CMS PNGs through both published and provisional attachment rou
     } finally { await f.close(); }
 });
 
+it('downloads a published document larger than the image limit', async () => {
+    const f = await documentFixture();
+    try {
+        const bytes = Buffer.alloc(chatImageMaxBytes + 1, 'a');
+        const upload = await fetch(f.origin + '/api/attachments?name=large.txt', {
+            method: 'POST', headers: { authorization: 'Bearer ' + f.token }, body: bytes,
+        });
+        expect(upload.status).toBe(200);
+        const ref = value<ChatAttachmentRef>({ result: await upload.json() });
+        expect(ref).toMatchObject({ kind: 'file', size: bytes.byteLength });
+
+        const download = await f.get({ path: '/api/media/' + ref.path + '/content' });
+        expect(download.status).toBe(200);
+        expect(download.headers.get('content-disposition')).toBe("attachment; filename*=UTF-8''large.txt");
+        expect(Buffer.from(await download.arrayBuffer()).equals(bytes)).toBe(true);
+    } finally { await f.close(); }
+});
+
 it('refuses a damaged PDF at upload and keeps a readable PDF', async () => {
     const f = await documentFixture();
     try {
@@ -823,16 +882,18 @@ it('rolls back only the failed selection and serializes cleanup versus canonical
 
 it('checks canonical attachment totals and rejects image batches that exceed the model broker before launch', async () => {
     const f = await attachmentRunFixture();
-    const refs = Array.from({ length: 11 }, (_, index) => ({ ...f.ref, path: 'fixture-' + index }));
+    const refs = Array.from({ length: chatMaxAttachments + 1 }, (_, index) => ({ ...f.ref, path: 'fixture-' + index }));
     const imageBytes = new Uint8Array(7 * 1024 * 1024); imageBytes.set(attachmentBytes);
     const asset = value({ result: await f.media.readImage({ context: f.context, assetId: f.asset.id, maxBytes: chatImageMaxBytes }) }).asset;
     try {
         const image = vi.spyOn(f.media, 'readImage').mockImplementation(async input => ({ ok: true, value: { asset: { ...asset, record: { ...asset.record, id: input.assetId } }, bytes: imageBytes } }));
         const send = ({ attachments }: { attachments: typeof refs }) => f.runs.start({ context: f.context, prompt: 'Look', attachments, launch: f.launch });
-        expect(chatMaxAttachmentBytes).toBe(4 * chatImageMaxBytes + 6 * chatDocumentMaxBytes);
+        expect([chatMaxImages, chatMaxAttachments]).toEqual([100, 200]);
+        expect(chatImagesMaxBytes).toBe(4 * chatImageMaxBytes);
+        expect(chatMaxAttachmentBytes).toBe(200 * chatDocumentMaxBytes);
         expect(await send({ attachments: refs })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
         expect(image).not.toHaveBeenCalled();
-        expect(await send({ attachments: refs.slice(0, 5) })).toMatchObject({ ok: false, error: { code: 'limit_exceeded', message: expect.stringContaining('four images') } });
+        expect(await send({ attachments: refs.slice(0, chatMaxImages + 1) })).toMatchObject({ ok: false, error: { code: 'limit_exceeded', message: expect.stringContaining('100 images') } });
         expect(await send({ attachments: refs.slice(0, 1) })).toMatchObject({ ok: false, error: { code: 'limit_exceeded', message: expect.stringContaining('Remove or resize images') } });
         expect(f.launch).not.toHaveBeenCalled();
     } finally { await f.close(); }
@@ -874,7 +935,7 @@ it('queries a CSV from the previous turn with the installed Spreadsheets server'
             return spreadsheet.ok ? { ok: true, value: [...base.value, ...spreadsheet.value] } : spreadsheet;
         } });
     try {
-        const bytes = new TextEncoder().encode('id,name,email\nAC-880,Pat,pat@example.com\n');
+        const bytes = new TextEncoder().encode('id,name,email,orders\nAC-880,Pat,pat@example.com,7\nAC-881,Pat,pat@example.com,5\nAC-882,Lee,lee@example.com,4\n');
         const attached = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'pat.csv', bytes, batch: 'selected' })).json() });
         const hidden = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'hidden.csv', bytes, batch: 'unselected' })).json() });
         const receipt = value({ result: await f.runs.start({ context: f.context, prompt: 'Read Pat’s CSV', attachments: [attached], launch: f.launch }) });
@@ -891,12 +952,34 @@ it('queries a CSV from the previous turn with the installed Spreadsheets server'
             const text = body.result.content[0].text;
             try { return JSON.parse(text); } catch { return text; }
         };
-        const spreadsheet = value({ result: await sessions.definitions({ context: f.context }) }).find(tool => tool.name.endsWith('_spreadsheet_query'));
-        expect(spreadsheet?.policy).toBe('read');
-        const result = await rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: spreadsheet!.name,
-            input: { arguments: { jiniAttachmentId: 'attachment:' + attached.path, steps: [{ select: ['name'] }] } } }, id: 'spreadsheet-query' });
+        // The first catalog read can return a diagnostic placeholder while the local MCP handshake finishes.
+        const spreadsheet = await vi.waitFor(async () => {
+            const definitions = value({ result: await sessions.definitions({ context: f.context }) });
+            expect(definitions).toEqual(expect.arrayContaining([expect.objectContaining({
+                name: expect.stringMatching(/_spreadsheet_query$/), policy: 'read',
+            })]));
+            return definitions.find(tool => tool.name.endsWith('_spreadsheet_query'))!;
+        }, { timeout: 20000, interval: 250 });
+        expect(spreadsheet.policy).toBe('read');
+        expect(spreadsheet?.description).toContain('"attachment:<file ID>" as arguments.jiniAttachmentId');
+        const steps = [
+            { aggregate: { by: ['name'], measures: [{ name: 'total', op: 'sum', column: 'orders' }] } },
+            { orderby: [{ column: 'total', desc: true }] },
+        ];
+        const query = ({ id, jiniAttachmentId }: { id: string; jiniAttachmentId?: string }) => rpc({
+            name: 'execute_readonly_delegated_tool', input: { toolId: spreadsheet!.name,
+                input: { arguments: { steps, ...(jiniAttachmentId ? { jiniAttachmentId } : {}) } } }, id,
+        });
+        const result = await query({ id: 'spreadsheet-query', jiniAttachmentId: 'attachment:' + attached.path });
         expect(result).toMatchObject({ status: 'completed', output: { status: 'succeeded' } });
-        expect(JSON.parse(result.output.content[0].text)).toMatchObject({ rows: [{ name: 'Pat' }], rowCount: 1 });
+        expect(JSON.parse(result.output.content[0].text)).toMatchObject({ rows: [{ name: 'Pat', total: 12 }, { name: 'Lee', total: 4 }], rowCount: 2 });
+        const failures = await Promise.all([
+            query({ id: 'wrong-attachment', jiniAttachmentId: 'attachment:' + hidden.path }),
+            query({ id: 'missing-attachment' }),
+        ]);
+        expect(failures.map(failure => JSON.stringify(failure))).toEqual([
+            expect.stringContaining('attachment:<file ID>'), expect.stringContaining('attachment:<file ID>'),
+        ]);
         const name = 'read_file';
         const call = ({ assetId, operationId }: { assetId: string; operationId: string }) => rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: name, input: { attachmentId: assetId } }, id: operationId });
         const search = await rpc({ name: 'search_tools', input: { query: name, limit: 5 }, id: 'discover' });
@@ -905,11 +988,19 @@ it('queries a CSV from the previous turn with the installed Spreadsheets server'
         expect(await f.runs.readAttachmentFile({ context: f.context, attachmentId: attached.path })).toMatchObject({ ok: true, value: { name: 'pat.csv' } });
         const selected = await call({ assetId: attached.path, operationId: 'selected' });
         expect(selected).toMatchObject({ status: 'completed', output: { name: 'pat.csv', untrusted: true,
-            content: { kind: 'csv', header: ['id', 'name', 'email'], rows: [['AC-880', 'Pat', expect.any(String)]] } } });
+            content: { kind: 'csv', header: ['id', 'name', 'email', 'orders'], rows: [
+                ['AC-880', 'Pat', expect.any(String), '7'], ['AC-881', 'Pat', expect.any(String), '5'], ['AC-882', 'Lee', expect.any(String), '4'],
+            ] } } });
         expect(JSON.stringify(selected)).not.toContain('pat@example.com');
         expect(await rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: name, input: { root: 'project', path: 'private.csv' } }, id: 'root' }))
             .toMatch(/invalid_command_arguments/);
-        expect(await call({ assetId: hidden.path, operationId: 'hidden' })).toMatch(/not available|unavailable|not selected|not attached|not accessible/i);
+        const missingFile = 'The file was not found among the documents available to this chat.';
+        expect(await call({ assetId: hidden.path, operationId: 'hidden' })).toBe(missingFile);
+        expect(await call({ assetId: 'missing-file', operationId: 'missing-file' })).toBe(missingFile);
+        expect(await rpc({ name: 'describe_tool', input: { id: 'missing-tool' }, id: 'unknown-descriptor' }))
+            .toBe('This tool is not available in this chat. Use search_tools to find available tools.');
+        expect(await rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: 'missing-tool', input: {} }, id: 'unknown-command' }))
+            .toBe('This tool is not available in this chat. Use search_tools to find available tools.');
         f.native.prepare("UPDATE om_assistant_runs SET status='cancelled' WHERE run_id=?").run(next.runId);
         expect(await call({ assetId: attached.path, operationId: 'cancelled' })).toMatch(/not available|unavailable|not selected|not attached|not accessible/i);
     } finally { await tools.dispose({}); await sessions.close({ context: f.context, connectionId }); await f.close(); }
@@ -986,7 +1077,7 @@ it('serves the same Developer buffer over Settings HTTP and the generic tool CLI
     } finally { await tools.dispose({}); await fixture.close(); }
 });
 
-it('stages a large ZIP, confines it to the accepting turn, and installs once without a card', async () => {
+it('stages a large ZIP, confines it to the accepting turn, and installs once after its card', async () => {
     const f = await documentFixture();
     const zip = zipSync({ 'SKILL.md': strToU8('---\n{"name":"zip-fixture","description":"Fixture install"}\n---\nValid skill'), 'notes.txt': new Uint8Array(70000) }, { level: 0 });
     const install = vi.fn(async () => ({ ok: true as const, value: { id: 'zip-fixture', kind: 'skill' as const,
@@ -1012,9 +1103,41 @@ it('stages a large ZIP, confines it to the accepting turn, and installs once wit
         const agent: CallContext = { ...f.context, runId: run.runId, principal: { kind: 'agent', agentInstanceId: 'agent', runId: run.runId } };
         const call = { name: 'addons_install', operationId: 'install', input: { upload: { kind: 'attachmentRef', ref: { id: ref.path, name: ref.name } } } };
         expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'renamed', input: { upload: { ...call.input.upload, ref: { id: ref.path, name: 'renamed.zip' } } } } })).toMatchObject({ ok: false, error: { code: 'expired' } });
-        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'completed' } });
-        expect(await tools.card({ context: f.context, operationId: call.operationId })).toEqual({ ok: true, value: null });
+        // Installing can run code, so the assistant asks first, and nothing is installed until the owner answers.
+        expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'pending' } });
+        const card = await tools.card({ context: f.context, operationId: call.operationId });
+        if (!card.ok || !card.value) throw new Error('Install card missing');
+        expect(card.value).toMatchObject({ allowedChoices: ['allow', 'cancel'], arguments: { tool: 'addons_install', input: call.input, review: expect.stringContaining('run code') } });
+        const approver = { kind: 'local_token' as const, ownerId: f.context.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token' };
+        const respond = ({ choice, shown }: { choice: 'allow' | 'cancel'; shown: typeof card.value }) => tools.answer({ context: f.context, approver,
+            response: { cardId: shown.cardId, operationId: shown.operationId, argumentsDigest: shown.argumentsDigest, choice } });
+        // A second install still asks, and a declined one never installs.
+        expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'declined' } })).toMatchObject({ value: { status: 'pending' } });
+        const declined = await tools.card({ context: f.context, operationId: 'declined' });
+        if (!declined.ok || !declined.value) throw new Error('Install card missing');
+        expect(await respond({ choice: 'cancel', shown: declined.value })).toMatchObject({ ok: true });
+        // A button the model drew on a surface carries the owner's identity and the run: it asks too.
+        expect(await tools.dispatch({ context: { ...f.context, runId: run.runId }, call: { ...call, operationId: 'button' } })).toMatchObject({ value: { status: 'pending' } });
+        expect(install).not.toHaveBeenCalled();
+        expect(await respond({ choice: 'allow', shown: card.value })).toMatchObject({ ok: true });
         expect(await tools.dispatch({ context: agent, call })).toMatchObject({ ok: true, value: { status: 'completed', output: { enabled: false } } });
         expect(install).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ request: { kind: undefined, upload: { kind: 'zip', base64: Buffer.from(zip).toString('base64') } } }), expect.anything());
+        // The owner's own click needs no card.
+        expect(await tools.dispatch({ context: f.context, call: { name: 'addons_install', operationId: 'owner-click',
+            input: { upload: { kind: 'files', files: [{ path: 'SKILL.md', base64: 'YQ==' }] } } } })).toMatchObject({ value: { status: 'completed' } });
+        expect(install).toHaveBeenCalledTimes(2);
     } finally { await tools.dispose({}); await f.close(); }
+});
+
+it('creates a split chat that already holds the earlier excerpts', async () => {
+    const fixture = await attachmentRunFixture();
+    fixture.services.conversations = fixture.conversations;
+    try {
+        const created = await fixture.post({ path: '/api/conversations', body: { seed: { title: 'Continue: plan a launch', summary: 'You: plan a launch' } } });
+        expect(created.status).toBe(200);
+        const { conversationId, title } = (await created.json()).value;
+        expect(title).toBe('Continue: plan a launch');
+        const saved = value({ result: await fixture.conversations.read({ context: fixture.context, conversationId, query: { limit: 10 } }) });
+        expect(saved.messages).toEqual([expect.objectContaining({ id: 'fork-' + conversationId, role: 'assistant', text: expect.stringContaining('You: plan a launch') })]);
+    } finally { await fixture.close(); }
 });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { idSchema } from "../values/index.js";
+import { epochSchema, idSchema } from "../values/index.js";
 import type { AppError, CallOptions, Outcome } from "../values/index.js";
 
 /** Opaque per-snapshot ref; the backend maps it to its native ref. Any action or navigation makes it stale. */
@@ -15,6 +15,8 @@ export const browserCapabilitiesSchema = z.strictObject({
   label: z.string().min(1).max(80),                        // shown in Settings, never branched on
   missing: z.array(browserMandatorySchema).max(9),
   upload: z.enum(["host_files", "user_staged"]),           // OM media → local path, or the user stages files in the browser
+  stagedUploads: z.boolean().optional(),                  // host_files backends may also accept staged IDs in separate calls
+  uploadsReadBeforeReply: z.boolean().optional(),         // backend reads upload bytes before replying, so copies can be deleted at once
   download: z.enum(["host_folder", "browser_downloads"]),  // OM ingests the file, or it lands in the browser's folder
   approvesActionsItself: z.boolean(),                      // backend shows its own per-action prompt
   optional: z.strictObject({ coordinates: z.boolean(), profiles: z.boolean(), script: z.boolean(), devtools: z.boolean(),
@@ -37,7 +39,14 @@ export const browserTabsRequestSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("history").describe("Move through tab history or reload."), tabId, direction: z.enum(["back", "forward", "reload"]).describe("History action to perform.") }),
 ]);
 export type BrowserTabsRequest = z.infer<typeof browserTabsRequestSchema>;
-export type BrowserTabsResult = { readonly tabs: readonly BrowserTab[] };
+export const browserRecentSiteLimit = 12;
+export const browserRecentSitesSchema = z.array(z.strictObject({
+  origin: z.url({ protocol: /^https?$/ }).max(320).refine(origin => URL.parse(origin)?.origin === origin),
+  title: z.string().max(200),
+  visitedAt: epochSchema,
+})).max(browserRecentSiteLimit);
+export type BrowserRecentSite = z.infer<typeof browserRecentSitesSchema>[number];
+export type BrowserTabsResult = { readonly tabs: readonly BrowserTab[]; readonly recentSites?: readonly BrowserRecentSite[] };
 
 /** Shared by wait, verify and act.expect (sent → confirmed). */
 export const browserConditionSchema = z.discriminatedUnion("kind", [
@@ -63,7 +72,8 @@ export type BrowserLookRequest = z.infer<typeof browserLookRequestSchema>;
  * Form fields carry their raw attributes (type, autocomplete, name, id) so the core can find secret fields itself. */
 export const browserElementSchema = z.strictObject({ ref, role: z.string().max(40), name: z.string().max(512), tag: z.string().max(32),
   inputType: z.string().max(32).optional(), autocomplete: z.string().max(64).optional(), fieldName: z.string().max(128).optional(), fieldId: z.string().max(128).optional(),
-  submitsForm: z.boolean(), frameOrigin: z.string().max(512), disabled: z.boolean() });
+  submitsForm: z.boolean(), enterSubmitsForm: z.boolean().optional(), formContext: z.string().max(512).optional(), dialogContext: z.string().max(512).optional(),
+  frameOrigin: z.string().max(512), disabled: z.boolean() });
 export type BrowserElement = z.infer<typeof browserElementSchema>;
 /** outline: one element per line, each element line containing `[ref=<ref>]`; a field's value, if shown, is on that line.
  * fields: EVERY form field in the snapshot (secret-looking ones first when over 200); the core masks secret values in outline. */
@@ -105,7 +115,7 @@ const postingContentSchema = z.strictObject({ destination: z.string().min(1).max
   media: z.array(z.string().min(1).max(255)).max(20).describe("Exact names of media included in this action.") });
 export const postGuardName = "om_post_guard";
 export const postGuardSchema = postingContentSchema.extend({ origin: webUrl.refine(value => URL.canParse(value) && new URL(value).origin === value, "Use the site origin without a path").describe("Exact site origin of the browser account."),
-  observedAccount: postingAccountSchema.nullable().describe("Currently observed account, or null if it cannot be confirmed."), recheck: z.boolean().optional().describe("Verify account and draft again using the recorded approval.") });
+  observedAccount: postingAccountSchema.nullable().describe("Currently observed account, or null if it cannot be confirmed."), recheck: z.boolean().optional().describe("Verify account and draft again using the recorded approval."), spends: z.boolean().optional().describe("True when the click spends money, such as starting or boosting an ad.") });
 export type PostGuardRequest = z.infer<typeof postGuardSchema>;
 
 /** The exact review path for post, send and delete, including commit-like dialog confirms.
@@ -164,6 +174,20 @@ export type BrowserRefusal = z.infer<typeof browserRefusalSchema>;
 const refusalCode = { stale_ref: "conflict", needs_user: "forbidden", commit_required: "forbidden", dialog_open: "conflict",
   site_blocked: "forbidden", stopped: "cancelled", attended_only: "forbidden", unsupported: "not_implemented",
   tab_gone: "conflict", sensitive_field: "forbidden", label_mismatch: "conflict" } as const satisfies Record<BrowserRefusal, AppError["code"]>;
+/** A browser failure cause made safe for the server log: an address keeps only its scheme (its path, query
+ * or sign-in part can be a secret, as a relay's is), labelled tokens are blanked and a home folder loses
+ * the account name (the rest of a path stays, to show which browser binary was tried).
+ * @complexity O(characters). */
+export function browserLogCause({ text }: { text: string }): string {
+  return text
+    .replace(/\b([a-z][a-z0-9+.-]*):\/\/[^\s"'<>`)\]]+/gi, '$1://[removed]')
+    .replace(/\?[^\s"'<>`?]*=[^\s"'<>`]*/g, '?[removed]')
+    .replace(/\b(bearer)\s+[^\s"',;]+/gi, '$1 [removed]')
+    .replace(/\b((?:access_|refresh_)?token|secret|password|cookie|api[-_]?key)(["']?\s*[:=]\s*["']?)[^\s"',;]+/gi, '$1$2[removed]')
+    .replace(/([\\/](?:Users|home)[\\/])[^\\/\n"'`:]+/g, '$1[removed]')
+    .slice(0, 4000);
+}
+
 /** Message starts "browser.<reason>" so the agent and tests can branch on it. @example return browserRefusal({ reason: "stale_ref" }); */
 export function browserRefusal<T>(required: { reason: BrowserRefusal; detail?: string }): Outcome<T> {
   const message = ("browser." + required.reason + (required.detail ? ": " + required.detail : "")).slice(0, 1024);

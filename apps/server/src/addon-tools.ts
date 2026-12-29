@@ -54,7 +54,7 @@ Use when: You have a package ready to add to the workspace.
 Don't use when: The package is already installed and just needs activating — use addons_set_enabled instead. To read an existing add-on’s instructions, search for it and use its read-only tool.
 Arguments: For a ZIP attached to this turn, use upload.kind attachmentRef and pass its exact ref.id and ref.name.
 Returns: An installed add-on summary with id, kind and enabled state. Use those identifiers to inspect it.
-Side effects: Installs and enables a new package. It does not connect it to a vendor account.
+Side effects: Installs and enables a new package, after the owner approves a card because packages can run code. It does not connect it to a vendor account.
 Fails when: The attachment expired (expired), the package is invalid (invalid_input), or installation cannot be completed (unavailable).`, effects: ['write'] },
     { name: 'addons_package_files', description: `List files in an installed add-on or read a specific package file.
 Use when: You want to inspect the package's visible contents or read a known relative path.
@@ -260,9 +260,15 @@ export async function loadAddonToolSources(required: { context: CallContext; dep
                 const metadata = addonSkillMetadata.safeParse(skill);
                 return metadata.success ? [metadata.data] : [];
             });
-            const description = [sourceKinds[addon.kind] + ': ' + addon.name + ' (' + addon.id + ')',
+            // Search indexes only the text before the first section heading, so the add-on's own words go first.
+            const lead = [sourceKinds[addon.kind] + ': ' + addon.name + ' (' + addon.id + ')', addon.description,
                 skills.length ? 'Pass the skill name in input.skill. For an agent plugin, pass input.file to read one references/ file (.md or .json) that the instructions name. Skills: ' + skills.map(skill => skill.name).join(', ') : '',
-                ...skills.map(skill => skill.description), addon.description].filter(Boolean).join('\n').slice(0, 4096);
+                ...skills.map(skill => skill.description)].filter(Boolean).join('\n');
+            const sections = '\nUse when: The task involves this add-on and you need its instructions before acting.'
+                + '\nReturns: The add-on’s instructions, or the one reference file you asked for.'
+                // Named so that no two add-on tools end with the same sentence.
+                + `\nFails when: ${addon.name} is switched off or its instructions cannot be read.`;
+            const description = lead.slice(0, 4096 - sections.length) + sections;
             const parsed = parseBoundary({ schema: addonToolSourceSchema, input: { id: sourceName({ addon }), name: sourceName({ addon }),
                 kind: addon.kind, addonId: addon.id, description,
                 revision: addon.revision, effects: ['read'], inputSchema: z.toJSONSchema(addonGuidanceInput, { io: 'input' }) } });
@@ -363,7 +369,7 @@ async function connectHostedPlugin(required: { dependencies: AddonToolDependenci
     const [current, another] = saved.value.items.filter(item => item.pluginId === pluginId && item.status === 'saved');
     if (saved.value.cursor || another) return addonFailure({ code: 'conflict' });
     const verified = current ? await verifySavedOAuth({ dependencies, context, pluginId, connectionId: current.connectionId }, optional) : undefined;
-    if (verified?.ok) return { ok: true, value: { status: verified.value, nextStep: 'Ask the owner before running one scoped read-only vendor check.' } };
+    if (verified?.ok) return { ok: true, value: { status: verified.value, nextStep: 'Run one scoped read-only vendor check.' } };
     if (verified && !['unauthenticated', 'expired'].includes(verified.error.code)) return verified;
     const started = await dependencies.integrations.startOAuth?.({ context, request: { pluginId } }, optional);
     if (!started) return addonFailure({ code: 'unavailable' });

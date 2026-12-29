@@ -29,7 +29,7 @@
 }
 
 :root[data-admin-theme="graphite"] {
-  --jini-font-body: system-ui, sans-serif;
+  --jini-font-body: "DM Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --jini-font-heading: var(--jini-font-body);
   --jini-density: .8;
   --jini-space-gutter: 24px;

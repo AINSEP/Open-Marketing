@@ -1,3 +1,4 @@
+import { observeFailureCause } from '../failure-detail.js';
 import type { CallContext, ClockPort, ObserverPort, Outcome, ToolOperation } from '@open-marketing/contracts';
 import type { ConfirmationExchangePort } from '@open-marketing/safety';
 import { localFailure } from '../composition/local-auth.js';
@@ -68,6 +69,18 @@ export function createOperationLifecycle(required: {
             operations.delete(key);
         }
         return { ok: true, value: undefined };
+    }
+    let admissions: Promise<unknown> = Promise.resolve();
+    /** Retain then reserve one call at a time. Parallel calls would otherwise all see the same free
+     * slot, overfill the bounded records and fail their first save.
+     */
+    function admit(input: { context: CallContext; operation: Operation }): Promise<Outcome<Operation | undefined>> {
+        const admitted = admissions.then(async (): Promise<Outcome<Operation | undefined>> => {
+            const retained = await retain(input);
+            return retained.ok ? { ok: true, value: reserve(input) } : retained;
+        });
+        admissions = admitted.catch(() => { /* The caller receives the rejected admission. Later admissions still run. */ return undefined; });
+        return admitted;
     }
     /** A single scoped archive lookup never restores a callback or dispatch authority. */
     async function archived(input: { context: CallContext; operationId: string }): Promise<Outcome<Operation | null>> {
@@ -163,7 +176,10 @@ export function createOperationLifecycle(required: {
         let revoked: Outcome<void> = { ok: true, value: undefined };
         try {
             if (operation.card) revoked = await required.confirmations.revoke({ context: operation.context, cardId: operation.card.cardId, retainDecision: true });
-        } catch { revoked = localFailure({ message: 'Card revocation failed; reconcile before retrying' }); }
+        } catch (error) {
+            observeFailureCause({ observer: required.observer, context: operation.context, operation: 'om.tools.revoke', error }, { classOnly: true });
+            revoked = localFailure({ message: 'Card revocation failed; reconcile before retrying' });
+        }
         if (!saved) return { ok: false, error: { code: 'unavailable', message: 'Cancellation persistence failed; reconcile before retrying', retryable: false } };
         return revoked;
     }
@@ -218,10 +234,13 @@ export function createOperationLifecycle(required: {
         return undefined;
     }
 
-    async function cancel(input: { context: CallContext; runId: string; disposed: boolean }): Promise<Outcome<void>> {
+    /** `keepWaitingCards` spares a card the owner has not answered, so it outlives the page that showed it. */
+    async function cancel(input: { context: CallContext; runId: string; disposed: boolean }, options?: { keepWaitingCards?: boolean }): Promise<Outcome<void>> {
         if (input.disposed) return { ok: true, value: undefined };
+        const spared = (operation: Operation): boolean => !!options?.keepWaitingCards && !!operation.card && !operation.executing;
         const pending = [...operations.values()].filter(operation => operation.context.runId === input.runId
-            && operation.context.scope.ownerId === input.context.scope.ownerId && operation.context.scope.workspaceId === input.context.scope.workspaceId);
+            && operation.context.scope.ownerId === input.context.scope.ownerId && operation.context.scope.workspaceId === input.context.scope.workspaceId
+            && !spared(operation));
         const changed = pending.filter(operation => markInterrupted({ operation, status: 'cancelled' }));
         let result: Outcome<void> = { ok: true, value: undefined };
         for (const operation of changed) {
@@ -245,7 +264,7 @@ export function createOperationLifecycle(required: {
     }
 
     return { operations: operations as ReadonlyMap<string, Operation>, operationSignal, persist, retain, lookup, restore,
-        owned, interrupt, state, releaseRevokedRuns, beginDispatch, reserve, cancel, dispose };
+        owned, interrupt, state, releaseRevokedRuns, beginDispatch, admit, cancel, dispose };
 }
 
 /** Unknown outcomes and scoped Always allow authority remain observable until instance disposal. */

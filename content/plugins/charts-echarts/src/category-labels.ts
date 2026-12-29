@@ -28,6 +28,15 @@ function commonStart({ first, last }: { first: string; last: string }): number {
   return index;
 }
 
+const tokenKinds = [/\p{N}/u, /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]/u];
+
+/** A tick may drop whole words, never part of a word or a number: "Dec 10" must not read "…0". */
+function tokenStart({ value, index }: { value: string; index: number }): number {
+  let start = index;
+  while (start > 0 && start < value.length && tokenKinds.some(kind => kind.test(value[start - 1]!) && kind.test(value[start]!))) start--;
+  return start;
+}
+
 export function categoryLabels({ categories, width }: { categories: string[]; width: number }) {
   const visibleCharacters = Math.max(4, Math.floor(width / 7) - 1);
   const byStart = new Map<string, string[]>();
@@ -44,8 +53,10 @@ export function categoryLabels({ categories, width }: { categories: string[]; wi
     group.forEach((value, index) => {
       const before = commonStart({ first: value, last: group[index - 1] ?? '' });
       const after = commonStart({ first: value, last: group[index + 1] ?? '' });
-      const ending = value.slice(Math.max(before, after)).trimStart();
-      if (ending) shortened.set(value, '…' + ending);
+      const start = tokenStart({ value, index: Math.max(before, after) });
+      const ending = value.slice(start).trimStart();
+      // A label that fits whole stays whole.
+      if (value.length > visibleCharacters + 2 && start && ending) shortened.set(value, '…' + ending);
     });
   }
   return ({ value }: { value: string }) => shortened.get(value) ?? value;

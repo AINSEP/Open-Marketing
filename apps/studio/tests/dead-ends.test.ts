@@ -31,12 +31,12 @@ it('opens the connector catalog from both routes and links to ad and social acco
     const user = userEvent.setup();
     render(createElement(Shell, { ...host.props, doc: document }));
     await user.click(await screen.findByRole('link', { name: 'Connectors' }));
-    await screen.findByRole('searchbox', { name: 'Search connectors' });
+    await screen.findByRole('button', { name: 'Add connector' });
     // The click rewrites the path (/connect), not the fragment.
     expect(currentRoute()).toBe('#/connect');
     window.location.hash = 'connections';
     await waitFor(() => expect(document.querySelector('main')?.getAttribute('data-agent-page')).toBe('connections'));
-    expect(screen.getByRole('searchbox', { name: 'Search connectors' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Add connector' })).toBeDefined();
     await user.click(screen.getByRole('link', { name: 'Connect an ad or social account' }));
     await screen.findByRole('heading', { name: 'Agent Plugins', level: 1 });
     expect(screen.getByRole('main', { name: 'Workspace canvas' }).querySelector('[data-planned-sketch]')).toBeNull();
@@ -51,6 +51,8 @@ it('renders no stale server-integration copy on any Studio route', async () => {
     for (const route of Object.keys(ROUTES) as StudioNavigationTarget[]) {
       window.location.hash = route;
       await waitFor(() => expect(document.querySelector('main')?.getAttribute('data-agent-page')).toBe(addonDestinations[route] ?? route));
+      // Read the page itself, not the placeholder shown while it loads.
+      await waitFor(() => expect(screen.queryByText('Opening your workspace…')).toBeNull());
       if (staleCopy.test(document.querySelector('main')?.textContent ?? '')) stale.push(route);
     }
     expect(stale).toEqual([]);
@@ -61,4 +63,8 @@ it('keeps no server-integration placeholder copy in Studio sources', () => {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '../src');
   const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter(file => /\.tsx?$/.test(file) && !file.endsWith('-i18n.ts'));
   expect(files.filter(file => staleCopy.test(readFileSync(resolve(root, file), 'utf8')))).toEqual([]);
+});
+
+it('does not mark the working Campaigns page as Soon', () => {
+  expect(SOON_TARGETS.has('campaigns')).toBe(false);
 });

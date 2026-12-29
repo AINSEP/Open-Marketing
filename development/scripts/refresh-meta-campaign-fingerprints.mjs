@@ -34,13 +34,18 @@ function refreshManifest({ path, indent }) {
   const format = ({ entries }) => JSON.stringify(entries, null, 2).replaceAll('\n', `\n${indent}`);
   const previous = format({ entries: capabilities });
   if (!text.includes(previous)) throw new Error(`${path} has unexpected capabilities formatting`);
-  return { url, text, updated: text.replace(previous, format({ entries: next })) };
+  return { path, url, text, updated: text.replace(previous, format({ entries: next })) };
 }
 
 const manifests = [
   refreshManifest({ path: 'plugin.json', indent: '      ' }),
   refreshManifest({ path: `${namespace}/capabilities.json`, indent: '  ' }),
 ];
-for (const { url, text, updated } of manifests) {
-  if (updated !== text) writeFileSync(url, updated);
+const check = process.argv.includes('--check');
+for (const { path, url, text, updated } of manifests) {
+  if (updated === text) continue;
+  if (check) {
+    console.error(`content/agent-plugins/meta-ads/${path}: stale campaign fingerprint; run node development/scripts/refresh-meta-campaign-fingerprints.mjs`);
+    process.exitCode = 1;
+  } else writeFileSync(url, updated);
 }

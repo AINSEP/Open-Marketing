@@ -29,7 +29,7 @@
 }
 
 :root[data-admin-theme="daybreak"] {
-  --jini-font-body: system-ui, sans-serif;
+  --jini-font-body: "DM Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --jini-font-heading: var(--jini-font-body);
   --jini-density: 1.25;
   --jini-space-gutter: 48px;

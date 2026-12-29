@@ -124,12 +124,13 @@ it('names each job and its state in owner words, never the handler or raw state'
     om_jobs_list: () => ({ cursor: null, items: [
       { jobId: 'job-1', operationId: 'op-1', handler: 'alerts.evaluate', state: 'pending', attempts: 0, availableAt: 1, createdAt: 1 },
       { jobId: 'job-2', operationId: 'op-2', handler: 'media.share.publish', state: 'dispatching', attempts: 1, availableAt: 1, createdAt: 1 },
-      { jobId: 'job-3', operationId: 'op-3', handler: 'audience.sync', state: 'reconcile', attempts: 1, availableAt: 1, createdAt: 1 }] }),
+      { jobId: 'job-3', operationId: 'op-3', handler: 'audience.sync', state: 'reconcile', attempts: 1, availableAt: 1, createdAt: 1 },
+      { jobId: 'job-4', operationId: 'op-4', handler: 'alerts.new_lead', state: 'succeeded', attempts: 1, availableAt: 1, createdAt: 1 }] }),
   } });
   render(createElement(JobControls, { api: f.api, runtime: f.runtime }));
   await screen.findByText('Alert check');
   const rows = screen.getAllByRole('listitem').map(row => row.textContent);
-  expect(rows).toStrictEqual(['Alert check Waiting to startCancel job', 'Media sharing In progress', 'Background task Confirming the outcome']);
+  expect(rows).toStrictEqual(['Alert check Waiting to startCancel job', 'Media sharing In progress', 'Background task Confirming the outcome', 'New lead Finished']);
   expect(rows.join(' ')).not.toMatch(/alerts\.|media\.share|audience\.|dispatch|reconcile|pending/);
 });
 

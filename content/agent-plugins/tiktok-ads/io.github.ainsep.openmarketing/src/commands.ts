@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { definePluginTools, parseBoundary } from "@open-marketing/contracts";
+import { accountDiscoveryTool, definePluginTools, parseBoundary } from "@open-marketing/contracts";
 import type { AppError, Outcome } from "@open-marketing/contracts";
 
 /** TikTok v1.3 IDs stay decimal strings; no numeric precision loss. */
@@ -114,6 +114,7 @@ Arguments: Get the entity ID and level from the matching TikTok list for this ad
 Returns: A receipt with observedState and status. Check for disabled or verify an unknown outcome before retrying.
 Side effects: Sends a disable request and reads the operational state. It does not delete the entity.
 Fails when: The chosen entity arguments fail validation (invalid_input), or the bound account is outside scope (forbidden).` },
+  accountDiscoveryTool({ platform: "TikTok Ads" }, { argumentsText: "Give the advertiser ID from TikTok Ads Manager as accountId; a pasted token cannot list advertisers." }),
 ] });
 /** Output-mode schema bytes preserve existing capability fingerprints. */
 export const tiktokSchemaFingerprints = Object.fromEntries(Object.entries(variants).map(([kind, schema]) => [kind, createHash("sha256").update(JSON.stringify(z.toJSONSchema(schema))).digest("hex")])) as Record<keyof typeof variants, string>;
@@ -211,7 +212,7 @@ export const tiktokPageSchema = z.object({ page: z.number().int().min(1).max(100
 export const tiktokSpendSchema = z.string().regex(/^(0|[1-9][0-9]{0,15})(\.[0-9]{1,3})?$/);
 /** Narrow account-total wire shape; no conversion metrics or CAC interpretation. */
 export const tiktokReportDataSchema = z.object({ list: z.array(z.object({ dimensions: z.object({ advertiser_id: vendorIdSchema }), metrics: z.object({ spend: tiktokSpendSchema }) })).max(1), page_info: tiktokPageSchema });
-const advertiserDataSchema = z.object({ list: z.array(z.object({ advertiser_id: vendorIdSchema, advertiser_name: z.string().max(256).optional(), currency: z.string().regex(/^[A-Z]{3}$/), timezone: z.string().min(1).max(100) })).max(1) });
+const advertiserDataSchema = z.object({ list: z.array(z.object({ advertiser_id: vendorIdSchema, advertiser_name: z.string().max(256).optional(), name: z.string().max(256).optional(), currency: z.string().regex(/^[A-Z]{3}$/), timezone: z.string().min(1).max(100) })).max(1) });
 const campaignConfiguration = z.object({ objective_type: name, budget_mode: name, budget: z.number().nonnegative().max(1000000000), secondary_status: name }).partial().shape;
 const groupConfiguration = z.object({ budget_mode: name, budget: z.number().nonnegative().max(1000000000), promotion_type: name, placement_type: name, placements: z.array(name).max(20), location_ids: ids, optimization_goal: name, billing_event: name, bid_type: name, pacing: name, schedule_type: name, schedule_start_time: name, schedule_end_time: name, secondary_status: name }).partial().shape;
 const creativeConfiguration = z.object({ ad_format: name, identity_type: name, identity_id: mediaId, video_id: mediaId, image_ids: z.array(mediaId).max(20), ad_text: z.string().max(100), call_to_action: name, landing_page_url: tiktokUrlSchema, secondary_status: name }).partial().shape;

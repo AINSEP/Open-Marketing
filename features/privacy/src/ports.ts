@@ -35,6 +35,9 @@ export interface PrivacyRepoPort {
   create(required: { context: CallContext; request: ErasureRequest }, optional?: CallOptions): Promise<Outcome<ErasureRequest>>;
   get(required: { context: CallContext; requestId: string }, optional?: CallOptions): Promise<Outcome<ErasureRequest | null>>;
   save(required: { context: CallContext; request: ErasureRequest; expectedPhase?: ErasurePhase }, optional?: CallOptions): Promise<Outcome<ErasureRequest>>;
+  /** IDs of requests not yet complete in this scope, a page of at most `limit` (1-100) rows in request ID
+   * order. A page may be short or empty and still carry `next`. */
+  listUnfinished(required: { context: CallContext; limit: number; afterRequestId?: string }, optional?: CallOptions): Promise<Outcome<{ readonly requestIds: readonly string[]; readonly next?: string }>>;
 }
 /** Shared dispatch barrier blocks processing before any erasure phase; missing authority denies.
  * @example block.block({ context, requestId, subjectId }) */

@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { CallContext, Outcome } from "@open-marketing/contracts";
 import type { CreativeJobPort, CreativeRepoPort } from "./ports.js";
 import { failure, sameEvidence, validContext } from "./rules.js";
@@ -23,7 +24,7 @@ export function createTransactionalCreativeJob(required: { transaction: Creative
         const current = await ports.repo.get({ context: input.context, generationId: input.intent.generationId });
         if (current.ok && !sameEvidence({ left: current.value.request, right: input.intent.request })) return failure({ code: "conflict", message: "Operation already binds different arguments" });
         if (!current.ok) {
-          if (current.error.code !== "unavailable") return current;
+          if (current.error.reason !== "not_found") return current;
           const saved = await ports.repo.save({ context: input.context, status: input.intent, expectedRevision: -1 });
           if (!saved.ok) return saved;
         }
@@ -37,5 +38,5 @@ export function createTransactionalCreativeJob(required: { transaction: Creative
  */
 async function transactionBoundary<T>(required: { transaction: CreativeJobTransaction; context: CallContext; run: (required: { repo: CreativeRepoPort; enqueue: CreativeTransactionalEnqueue }) => Promise<Outcome<T>> }): Promise<Outcome<T>> {
   try { return await required.transaction({ context: required.context, run: required.run }); }
-  catch { return failure({ code: "unavailable", message: "Creative intent/outbox transaction unavailable", retryable: true }); }
+  catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Creative intent/outbox transaction unavailable", retryable: true }), error }); }
 }

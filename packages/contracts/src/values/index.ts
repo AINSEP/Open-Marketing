@@ -1,3 +1,4 @@
+import { errorCodeOf } from "@jini-ai/core/primitives";
 import { z } from "zod";
 /** Pure shared values; schemas reject unknown authority-bearing fields. */
 export const idSchema = z.string().min(1).max(256);
@@ -49,9 +50,27 @@ export function validTimezone({ value }: { value: string }): boolean {
 }
 export const scopeSchema = z.strictObject({ ownerId: idSchema, workspaceId: idSchema });
 export const principalSchema = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("owner"), ownerId: idSchema }), z.strictObject({ kind: z.literal("agent"), agentInstanceId: idSchema, runId: idSchema }), z.strictObject({ kind: z.literal("service"), serviceId: idSchema })]);
-export const appErrorSchema = z.strictObject({ code: z.enum(["not_implemented", "invalid_input", "unauthenticated", "forbidden", "unavailable", "conflict", "cancelled", "expired", "protocol_mismatch", "limit_exceeded"]), message: z.string().max(1024), retryable: z.boolean(), retryAfterSeconds: epochSchema.optional(), incidentId: idSchema.regex(/^[A-Za-z0-9._:-]+$/).optional(), reason: z.enum(["frontend_attachment_stale", "not_found", "already_deleted", "no_connection"]).optional() });
+/** A bounded diagnosis that can travel with a typed error without carrying its message or input. */
+const failureCauseSchema = z.enum(["Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError", "AggregateError",
+ "AbortError", "TimeoutError", "ZodError", "SqliteError", "EACCES", "EPERM", "ENOENT", "EIO", "ENOSPC",
+ "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "SQLITE_BUSY", "SQLITE_LOCKED", "SQLITE_CONSTRAINT"]);
+export function failureCause({ error }: { error: unknown }): z.infer<typeof failureCauseSchema> {
+ try {
+  const code = failureCauseSchema.safeParse(errorCodeOf({ error }));
+  if (code.success) return code.data;
+  const type = failureCauseSchema.safeParse(error instanceof Error ? error.name : null);
+  return type.success ? type.data : "Error";
+ } catch { return "Error"; /* A foreign exception can have getters that throw. */ }
+}
+
+export const appErrorSchema = z.strictObject({ code: z.enum(["not_implemented", "invalid_input", "unauthenticated", "forbidden", "unavailable", "conflict", "cancelled", "expired", "protocol_mismatch", "limit_exceeded"]), message: z.string().max(1024), retryable: z.boolean(), retryAfterSeconds: epochSchema.optional(), incidentId: idSchema.regex(/^[A-Za-z0-9._:-]+$/).optional(), cause: failureCauseSchema.optional(), reason: z.enum(["frontend_attachment_stale", "not_found", "already_deleted", "no_connection", "platform_refused"]).optional() });
 export type AppError = z.infer<typeof appErrorSchema>;
 export type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: AppError };
+
+/** Keep the existing boundary result and add the safe cause only when the port threw. */
+export function failedWithCause<T>({ outcome, error }: { outcome: Outcome<T>; error: unknown }): Outcome<T> {
+ return outcome.ok ? outcome : { ok: false, error: { ...outcome.error, cause: failureCause({ error }) } };
+}
 export type Scope = z.infer<typeof scopeSchema>;
 export type Principal = z.infer<typeof principalSchema>;
 export type Money = z.infer<typeof moneySchema>;
@@ -68,7 +87,11 @@ export interface IdPort { next(required: Record<string, never>): string }
 export interface ObserverEvent { readonly operation: string; readonly outcome: string; readonly correlationId: string; readonly traceId: string; readonly runId?: string;
  readonly operationId?: OperationId; readonly argumentsDigest?: string; readonly initiator?: Principal['kind'];
  /** Upstream HTTP status and redacted diagnostic from the server model broker. */
- readonly status?: number; readonly vendorMessage?: string }
+ readonly status?: number; readonly vendorMessage?: string;
+ /** Transport diagnostics use route templates and checked trace IDs. */
+ readonly http?: { readonly route: string; readonly slots?: readonly {
+   readonly route: string; readonly traceId: string; readonly phase: 'admission' | 'handler' | 'response';
+ }[] } }
 export interface ObserverPort { observe(required: ObserverEvent): void }
 export const pageQuerySchema = z.strictObject({ limit: z.number().int().min(1).max(100).describe('Maximum records to return in this page.'), cursor: idSchema.optional().describe('Continuation cursor returned by the previous page. Omit for the first page.') });
 export type PageQuery = z.infer<typeof pageQuerySchema>;
@@ -110,19 +133,22 @@ export function canonicalizeArguments(required: { arguments: unknown }): Outcome
  } catch { return { ok: false, error: { code: "invalid_input", message: "Arguments exceed JSON bounds", retryable: false } }; }
 }
 
-const exactJsonInput = z.strictObject({ text: z.string().max(1048576) });
-const exactJsonOptions = z.strictObject({ numericTextKeys: z.array(idSchema).max(100).optional() });
-/** Parse <=1 MiB of JSON, recovering unsafe integer tokens and selected numeric fields as text.
+const exactJsonBytes = 1048576;
+const largestExactJsonBytes = 32 * exactJsonBytes;
+const exactJsonInput = z.strictObject({ text: z.string().max(largestExactJsonBytes) });
+const exactJsonOptions = z.strictObject({ numericTextKeys: z.array(idSchema).max(100).optional(),
+ maxBytes: z.number().int().positive().max(largestExactJsonBytes).optional() });
+/** Parse <=1 MiB of JSON (maxBytes raises this to at most 32 MiB), recovering unsafe integer tokens and selected numeric fields as text.
  * Safe ordinary numbers retain their shape. Missing source evidence fails with protocol_mismatch;
  * callers must still schema-validate the returned data. No effects, O(b) time/space in bounded bytes.
  * @example parseExactIntegerJson({ text: '{"id":9007199254740993,"cost":1.25}' }, { numericTextKeys: ["cost"] })
  */
-export function parseExactIntegerJson(required: { text: string }, optional?: { numericTextKeys?: readonly string[] }): Outcome<unknown> {
+export function parseExactIntegerJson(required: { text: string }, optional?: { numericTextKeys?: readonly string[]; maxBytes?: number }): Outcome<unknown> {
   const input = parseBoundary({ schema: exactJsonInput, input: required });
   if (!input.ok) return input;
   const options = parseBoundary({ schema: exactJsonOptions, input: optional ?? {} });
   if (!options.ok) return options;
-  if (new TextEncoder().encode(input.value.text).byteLength > 1048576) return { ok: false, error: { code: "limit_exceeded", message: "JSON exceeds 1 MiB", retryable: false } };
+  if (new TextEncoder().encode(input.value.text).byteLength > (options.value.maxBytes ?? exactJsonBytes)) return { ok: false, error: { code: "limit_exceeded", message: "JSON exceeds its size limit", retryable: false } };
   const keys = new Set(options.value.numericTextKeys);
   try {
     // Native JSON reviver ABI: source is supplied before floating-point precision is lost.
@@ -181,6 +207,8 @@ export function parseCampaignKey({ value }: { value: unknown }): Outcome<Campaig
   } catch { /* Invalid encodings are ordinary boundary failures. */ }
   return { ok: false, error: { code: "invalid_input", message: "Invalid campaign key", retryable: false } };
 }
+/** Field names whose values are credentials. Studio hides tool details that carry one. */
+export const secretFieldName = /^(authorization|password|secret|client[_-]?secret|access[_-]?token|refresh[_-]?token|api[_-]?key|bearer|credentials?)$/i;
 /** Descriptive server-derived actor reference; parsing grants no trust. Never contains a token secret. */
 export const approverRefSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("jini_user"), userId: idSchema }),

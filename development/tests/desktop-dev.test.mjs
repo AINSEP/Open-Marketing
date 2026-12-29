@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 
 /** Exercise the real desktop launcher with stale workspace output and no running services. */
-it('loads changed workspace source in desktop dev and dist in ordinary launch', () => {
+it('compiles the server from source only when asked, and runs the build in dev and ordinary launches', () => {
  const root = mkdtempSync(join(tmpdir(), 'om-desktop-dev-'));
  const repo = resolve(import.meta.dirname, '../..');
  try {
@@ -17,7 +17,8 @@ it('loads changed workspace source in desktop dev and dist in ordinary launch', 
    '--import', join(root, 'vite-ready.mjs'), 'development/scripts/desktop.mjs', '--no-build', '--browser', '--no-open', ...flags,
   ], { cwd: root, env: { OM_STATE_ROOT: state, OM_PORT: '0', PATH: process.env.PATH }, encoding: 'utf8', timeout: 6000 });
   expect(launch({ flags: [] })).toBe('dist\n');
-  expect(launch({ flags: ['--dev'] })).toBe('source\n');
+  expect(launch({ flags: ['--dev'] })).toBe('dist\n');
+  expect(launch({ flags: ['--dev', '--server-source'] })).toBe('source\n');
  } finally { rmSync(root, { recursive: true, force: true }); }
 }, 15000);
 
@@ -51,7 +52,7 @@ function writeFixture({ root }) {
 
 const commit = '1234567890abcdef1234567890abcdef12345678';
 
-it.each(['missing', 'download failed', 'dirty'])('avoids pnpm and tsc when the cloud build is unusable (%s)', scenario => {
+it.each(['missing', 'download failed', 'dirty'])('avoids pnpm and a compiler when the cloud build is unusable (%s)', scenario => {
  const root = mkdtempSync(join(tmpdir(), 'om-desktop-cloud-'));
  try {
   const launcher = resolve(import.meta.dirname, '../scripts/desktop.mjs');
@@ -65,12 +66,13 @@ it.each(['missing', 'download failed', 'dirty'])('avoids pnpm and tsc when the c
    exit 0`,
    gh: `case "$2" in
     list) if [ "$OM_CLOUD_SCENARIO" = missing ]; then echo '[]'; else
-     echo '[{"workflowName":"desktop-build","databaseId":42,"status":"completed"}]'
+     echo '[{"workflowName":"tests","databaseId":42,"status":"completed"}]'
     fi ;;
     download) echo 'artifact unavailable' >&2; exit 1 ;;
    esac`,
    pnpm: trapBuild,
    tsc: trapBuild,
+   tsrs: trapBuild,
   };
   for (const [command, script] of Object.entries(commands)) {
    writeFileSync(join(root, command), '#!/bin/sh\n' + script, { mode: 0o700 });
@@ -79,9 +81,33 @@ it.each(['missing', 'download failed', 'dirty'])('avoids pnpm and tsc when the c
    cwd: root, env: { ...process.env, PATH: root + ':' + process.env.PATH, OM_CLOUD_SCENARIO: scenario, OM_BUILD_SPAWNED: buildSpawned },
    encoding: 'utf8', timeout: 6000,
   });
-  expect(existsSync(buildSpawned), 'pnpm or tsc was spawned').toBe(false);
+  expect(existsSync(buildSpawned), 'pnpm or a compiler was spawned').toBe(false);
   expect(result.status).toBe(1);
   expect(result.stdout).toBe('');
   expect(result.stderr.trim()).toMatch(new RegExp(`^[^\\n]*${commit}[^\\n]*gh run download[^\\n]*--no-build[^\\n]*$`));
+ } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+it('starts dev from the last build when the edited source has no cloud build', () => {
+ const root = mkdtempSync(join(tmpdir(), 'om-desktop-stale-'));
+ try {
+  const files = {
+   git: `#!/bin/sh\ncase "$1" in rev-parse) echo '${commit}' ;; status) echo ' M apps/server/src/serve.ts' ;; esac`,
+   'apps/server/dist/composition/serve.js': 'console.log("dist");',
+   'apps/studio/node_modules/.bin/vite': '#!/usr/bin/env node\nsetTimeout(() => {}, 10000);',
+   'vite-ready.mjs': 'globalThis.fetch = async () => ({ ok: true });',
+  };
+  for (const [file, contents] of Object.entries(files)) {
+   mkdirSync(dirname(join(root, file)), { recursive: true });
+   writeFileSync(join(root, file), contents, { mode: 0o700 });
+  }
+  const launcher = resolve(import.meta.dirname, '../scripts/desktop.mjs');
+  const result = spawnSync(process.execPath, ['--import', join(root, 'vite-ready.mjs'), launcher, '--dev', '--browser', '--no-open'], {
+   cwd: root, env: { ...process.env, PATH: root + ':' + process.env.PATH, OM_STATE_ROOT: join(root, 'state') },
+   encoding: 'utf8', timeout: 6000,
+  });
+  expect(result.stdout).toBe('dist\n');
+  expect(result.stderr).toContain('server edits do not show');
+  expect(result.status).toBe(0);
  } finally { rmSync(root, { recursive: true, force: true }); }
 });

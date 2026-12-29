@@ -1,0 +1,15 @@
+{
+  "name": "om-policy-mutation-tools",
+  "private": true,
+  "packageManager": "pnpm@10.24.0",
+  "devDependencies": {
+    "@stryker-mutator/core": "10.2.0",
+    "@stryker-mutator/vitest-runner": "10.2.0",
+    "vitest": "4.1.12"
+  },
+  "pnpm": {
+    "overrides": {
+      "vitest>vite": "7.3.8"
+    }
+  }
+}

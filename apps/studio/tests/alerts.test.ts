@@ -59,7 +59,7 @@ it('acknowledges with one owner click and reloads the first page without an assi
   const button = await screen.findByRole('button', { name: 'Acknowledge' }); const row = button.closest('article');
   const { driver } = screenDriver({ root: container, runtime: f.runtime });
   expect(button.getAttribute('data-agent-element')).toBe('alert-acknowledge-notice-1');
-  await expect(driver.click({ handle: 'alert-acknowledge-notice-1' })).rejects.toThrow('OM catalog'); expect(f.acknowledgeAlert).not.toHaveBeenCalled();
+  await expect(driver.click({ handle: 'alert-acknowledge-notice-1' })).rejects.toThrow('This control cannot be clicked by the assistant. Use the tool catalog for business actions.'); expect(f.acknowledgeAlert).not.toHaveBeenCalled();
   await user.click(button);
   await screen.findByText('Acknowledged', { exact: true });
   expect(container.querySelector('[data-agent-element="alert-row-notice-1"]')).toBe(row);
@@ -110,4 +110,16 @@ it('shows the workspace-wide unattributed count, and Unavailable for older weekl
   render(createElement(AlertsFeed, { api: f.api, runtime: f.runtime }));
   expect(await screen.findByText('Unattributed enquiries (workspace-wide): 2')).toBeDefined();
   expect(screen.getByText('Unattributed enquiries (workspace-wide): Unavailable')).toBeDefined();
+});
+
+it('says where a new lead came from in plain words and links to that lead', async () => {
+  const f = fixture();
+  f.tool.mockResolvedValue({ ok: true, value: { status: 'completed', output: { items: [{ noticeId: 'notice-lead', createdAt: 1000,
+    candidate: { kind: 'new_lead', leadId: 'lead-7', source: { kind: 'call', ref: 'opaque' }, replyDraft: 'Thanks for calling.' }, acknowledgement: null }],
+    cursor: null } } });
+  render(createElement(AlertsFeed, { api: f.api, runtime: f.runtime }));
+  await screen.findByRole('article', { name: 'New lead' });
+  expect(screen.getByText('Phone enquiry', { exact: false })).toBeDefined();
+  expect(screen.queryByText('call', { exact: true })).toBeNull();
+  expect(screen.getByRole('link', { name: 'Open lead' }).getAttribute('href')).toBe('#activity?tab=leads&lead=lead-7');
 });

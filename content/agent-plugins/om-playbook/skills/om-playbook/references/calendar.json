@@ -1,19 +1,33 @@
 {
   "id": "calendar",
   "title": "Calendar",
-  "summary": "Events, reminders and scheduled posts in one workspace calendar.",
+  "summary": "Workspace events. Scheduled posts and drafts are kept in their own lists.",
   "status": "available",
-  "explanation": "Open Calendar for workspace events and reminders. List events with om_calendar_list_events and read the current event with om_calendar_get_event before updating or deleting it. Use om_calendar_create_event for a reminder, with a local start time and the IANA zone from workspace context or an ISO time with an offset. Resolve relative dates using the workspace local date. For organic posts, use om_posts_schedule with a connected publisher, the exact account and content, scheduledAt in UTC epoch milliseconds, and the IANA time zone. Organic post schedules and calendar events are separate records. Explain when the requested destination or format has no admitted publisher. Keep the content as a preview and say that nothing was scheduled or published. Use om_posts_list to check schedules and use om_posts_reschedule or om_posts_cancel with the current schedule ID and revision while queued.",
+  "explanation": "Open Calendar for dated workspace events. List events with om_calendar_list_events and read the current event with om_calendar_get_event before updating or deleting it. Use om_calendar_free_busy to read busy and free intervals in a window with explicit time offsets. Use om_calendar_find_time with the same window and a duration in minutes to find open slots. The om_calendar_get_source_visibility and om_calendar_set_source_visibility tools manage display preferences and return SOURCE_PREFERENCES_UNAVAILABLE when the workspace has no preferences store. The om_calendar_get_kind_visibility and om_calendar_set_kind_visibility tools do the same for item kinds (KIND_PREFERENCES_UNAVAILABLE), and om_calendar_control_page changes the open Calendar page (CALENDAR_PAGE_UNAVAILABLE); Open Marketing supports neither yet, so say so instead of retrying. Set reminders with om_scheduler_create (read om_scheduler_context first), not as calendar events. Use om_calendar_create_event for a dated event, with a local start time and the IANA zone from workspace context or an ISO time with an offset. Resolve relative dates using the workspace local date. For a video going to X, use the browser workflow in the x-video reference. For organic posts with an in-app publisher, use om_posts_schedule with a connected publisher, the exact account and content, scheduledAt in UTC epoch milliseconds, and the IANA time zone. When no publisher is connected, or the post is not ready, save it with om_posts_draft_save; a draft never posts. To queue a draft later, pass its text, media and draftId to om_posts_schedule. Organic post schedules and calendar events are separate records. The Calendar page shows neither drafts nor scheduled posts: list them with om_posts_list and om_posts_draft_list. Explain when the requested destination or format has no admitted publisher. Keep the content as a preview and say that nothing was scheduled or published. Use om_posts_list to check schedules and use om_posts_reschedule or om_posts_cancel with the current schedule ID and revision while queued. Resolve the destination and review the saved image before confirming a post.",
   "tools": [
     "om_calendar_list_events",
     "om_calendar_get_event",
     "om_calendar_create_event",
     "om_calendar_update_event",
     "om_calendar_delete_event",
+    "om_calendar_free_busy",
+    "om_calendar_find_time",
+    "om_calendar_get_source_visibility",
+    "om_calendar_set_source_visibility",
+    "om_calendar_get_kind_visibility",
+    "om_calendar_set_kind_visibility",
+    "om_calendar_control_page",
+    "om_scheduler_context",
+    "om_scheduler_create",
     "om_posts_schedule",
     "om_posts_list",
     "om_posts_reschedule",
-    "om_posts_cancel"
+    "om_posts_cancel",
+    "om_posts_draft_save",
+    "om_posts_draft_list",
+    "om_posts_draft_delete",
+    "om_posts_image_destination_get",
+    "om_posts_image_review"
   ],
-  "approval": "Deleting a calendar event opens an exact owner approval card. A due organic post opens its own exact approval card and waits for the owner before publishing. Decline an open post card to stop publishing."
+  "approval": "Deleting a calendar event opens an exact owner approval card. A scheduled text post is approved once and publishes by itself at its time: the owner's own scheduling is that approval, and scheduling by the assistant opens one card. It asks again with a new card at the due time, instead of publishing, when it is more than one hour past its time, or it holds no approval for the current account, destination, text and media. Moving an approved post to another time keeps its approval. A queued still-image review shows the image and caption but does not publish them. A saved picture publishes by itself only when om_posts_schedule used imageMode publish with a connected publisher that offers organic.publish-image.v1, after the owner answered its card. With no such publisher, say the picture will not be sent by itself and keep a preview or draft. To publish an image, check which input the connected post tool accepts. Never send the local preview URL. If the required public HTTPS URL is missing, keep a draft and say nothing was published. Otherwise ask the owner to answer the post tool’s approval card and check the published status. Decline an open post card to stop publishing."
 }

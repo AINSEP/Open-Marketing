@@ -87,6 +87,20 @@ it('removes a saved posting account from its channel in Browser settings', async
   }) }));
 });
 
+it('reads the page again on Try again after a failed state read', async () => {
+  const { runtime } = testRuntime();
+  const browserState = vi.fn<NonNullable<StudioApiPort['browserState']>>()
+    .mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'Fixture', retryable: true } })
+    .mockResolvedValue({ ok: true, value: { settings: { backendPluginId: null, sites: {}, stopped: false }, tabs: [] } });
+  render(createElement(BrowserPage, { runtime, api: { ...createSampleStudioApi({ runtime }), browserState } }));
+  const retry = await screen.findByRole('button', { name: 'Try again' });
+  expect(screen.queryByRole('button', { name: 'Stop all browser actions' })).toBeNull();
+  fireEvent.click(retry);
+  expect(await screen.findByText('No tabs open.')).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(browserState).toHaveBeenCalledTimes(2);
+});
+
 it('shows the effective backend while backend discovery is still pending', async () => {
   const { runtime } = testRuntime();
   const sample = createSampleStudioApi({ runtime });
@@ -97,7 +111,7 @@ it('shows the effective backend while backend discovery is still pending', async
     browserBackend: async () => ({ ok: false, error: { code: 'unavailable', message: 'Fixture form unavailable', retryable: true } }),
   };
   render(createElement(BrowserPage, { api, runtime }));
-  const picker = await screen.findByRole('combobox', { name: 'Backend' });
+  const picker = await screen.findByRole('combobox', { name: 'Browser' });
   expect(picker.textContent).toContain('fixture-default');
   expect(screen.queryByText('Loading browser…')).toBeNull();
   await act(async () => discovery.resolve({ ok: true, value: { items: [{ pluginId: 'fixture-default', label: 'Fixture browser' }] } }));
@@ -586,8 +600,8 @@ it('discovers actual results controls while retaining the business catalog requi
   await waitFor(() => expect(root.querySelector('[data-agent-element="measure-on-account"]')).toBeTruthy());
   const elements = await binding.driver.findElements({});
   expect(JSON.stringify(elements)).toContain('measure-on-account');
-  await expect(binding.driver.click({ handle: 'measure-on-connection' })).rejects.toThrow('OM catalog');
-  await expect(binding.driver.fill({ handle: 'measure-on-account', text: 'fixture-account' })).rejects.toThrow('OM catalog');
+  await expect(binding.driver.click({ handle: 'measure-on-connection' })).rejects.toThrow('This control cannot be clicked by the assistant. Use the tool catalog for business actions.');
+  await expect(binding.driver.fill({ handle: 'measure-on-account', text: 'fixture-account' })).rejects.toThrow('Use the tool catalog for this business action');
  } finally { binding.dispose(); view.unmount(); root.remove(); }
 });
 
@@ -605,7 +619,7 @@ it('chooses Browser rules and backends through listboxes and saves through the o
   const rule = await screen.findByRole<HTMLButtonElement>('combobox', { name: 'Rule' });
   await waitFor(() => expect(rule.disabled).toBe(false));
   const { driver } = screenDriver({ root: container, runtime });
-  await expect(driver.click({ handle: 'browser-site-mode' })).rejects.toThrow('OM catalog');
+  await expect(driver.click({ handle: 'browser-site-mode' })).rejects.toThrow('This control cannot be clicked by the assistant. Use the tool catalog for business actions.');
   expect(browserCommand).not.toHaveBeenCalled();
   fireEvent.click(rule);
   fireEvent.click(await screen.findByRole('option', { name: 'Blocked' }));
@@ -613,7 +627,7 @@ it('chooses Browser rules and backends through listboxes and saves through the o
   fireEvent.click(screen.getByRole('button', { name: 'Add rule' }));
   expect(browserCommand).toHaveBeenCalledWith(expect.objectContaining({ command: { kind: 'sites', body: { url: 'https://fixture.example', mode: 'block' } } }));
 
-  const backend = screen.getByRole<HTMLButtonElement>('combobox', { name: 'Backend' });
+  const backend = screen.getByRole<HTMLButtonElement>('combobox', { name: 'Browser' });
   await waitFor(() => expect(backend.disabled).toBe(false));
   fireEvent.click(backend);
   fireEvent.click(await screen.findByRole('option', { name: 'Fixture browser' }));

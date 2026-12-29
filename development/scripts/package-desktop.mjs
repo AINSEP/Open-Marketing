@@ -25,11 +25,14 @@ function findPackageDir({ from, name, stopAt }) {
 }
 
 /** Preserve installed production and peer resolutions, including pnpm's Zod 3 peers.
- * Missing optional packages are skipped; missing required edges throw before builder runs.
+ * Skip absent optional packages and the host's optional Electron peer. Missing required edges throw before builder runs.
  */
 function dependencyEdges({ source }) {
  const pkg = manifest({ directory: source });
- const names = new Set([...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.peerDependencies ?? {}), ...Object.keys(pkg.optionalDependencies ?? {})]);
+ const peers = { ...pkg.peerDependencies };
+ // Electron ships as the desktop shell, and the Node sidecar uses the browser slide capture adapter.
+ if (pkg.peerDependenciesMeta?.electron?.optional === true) delete peers.electron;
+ const names = new Set([...Object.keys(pkg.dependencies ?? {}), ...Object.keys(peers), ...Object.keys(pkg.optionalDependencies ?? {})]);
  const edges = [];
  for (const name of names) {
   const resolved = findPackageDir({ from: source, name });
@@ -112,12 +115,14 @@ function runtimeInputs({ repoRoot }) {
  for (const plugin of plugins) {
   if (existsSync(join(repoRoot, plugin, 'package.json'))) required.push(`${plugin}/io.github.ainsep.openmarketing/dist/index.mjs`);
  }
- const charts = globSync('content/plugins/*/0.1.0/jini.plugin.json', { cwd: repoRoot }).map(path => dirname(path));
- for (const chart of charts) {
+ const builtCharts = globSync('content/plugins/*/0.1.2/jini.plugin.json', { cwd: repoRoot }).map(path => dirname(path));
+ for (const chart of builtCharts) {
   const chartManifest = JSON.parse(readFileSync(join(repoRoot, chart, 'jini.plugin.json'), 'utf8'));
   required.push(...Object.keys(chartManifest.integrity).map(path => `${chart}/${path}`));
  }
- for (const path of required) requirePath({ path: join(repoRoot, path) });
+ // A declared chart plugin ships its declaration; its files come with the server's registry dependencies.
+ const charts = [...builtCharts, ...globSync('content/plugins/*/package-source.json', { cwd: repoRoot }).map(path => dirname(path))];
+ for (const path of [...required, 'content/connector-servers']) requirePath({ path: join(repoRoot, path) });
  return { plugins, charts };
 }
 
@@ -152,6 +157,7 @@ function stageRuntime({ repoRoot, staging, nodeDirectory, inputs }) {
   stageTransitiveDependencies({ source, outDir });
  }
  cpSync(join(repoRoot, 'apps/studio/dist'), join(om, 'apps/studio/dist'), { recursive: true, dereference: true });
+ cpSync(join(repoRoot, 'content/connector-servers'), join(om, 'content/connector-servers'), { recursive: true, dereference: true });
  for (const path of globSync(['features/*/migrations/*.sql', 'apps/server/migrations/*.sql'], { cwd: repoRoot })) {
   mkdirSync(dirname(join(om, path)), { recursive: true });
   cpSync(join(repoRoot, path), join(om, path));

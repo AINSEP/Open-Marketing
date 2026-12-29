@@ -179,6 +179,15 @@ test("a Google HTTP rejection remains the transport's typed unavailable failure"
   assert.equal(fixture.calls.filter(call => call.url.endsWith("googleAds:mutate")).length, 1); assert.equal(fixture.calls.length, 4);
 });
 
+test("a Google server error or request timeout after the mutate send stays unknown", async () => {
+  for (const status of [408, 500, 503]) {
+    const fixture = hostedFixture({ responses: [Response.json({ results: [campaignMember] }), Response.json({ results: [] }), Response.json({ error: { status: "INTERNAL" } }, { status })] });
+    const result = await fixture.invoke({ name: "add_negative_keyword", input: { target: campaign, text: "free jobs" } });
+    assert.deepEqual(negativeKeywordReceiptSchema.parse(value({ outcome: result })), { status: "unknown", target: campaign, text: "free jobs", matchType: "EXACT" });
+    assert.equal(fixture.calls.filter(call => call.url.endsWith("googleAds:mutate")).length, 1); assert.equal(fixture.calls.length, 4);
+  }
+});
+
 test("unsafe keyword text, match-type options and connection smuggling reject at parse before I/O", async () => {
   const unsafe = ["", "   ", "x".repeat(81), "one two three four five six seven eight nine ten eleven",
     ...["'", '"', "\\", "\n", "\r", "\t", "\u0000", "\u0085", "[", "]", "+", "!", "@", "%", "^", "*", "=", "<", ">", ";", ",", "{", "}", "|", "~"].map(character => "free" + character + "jobs")];

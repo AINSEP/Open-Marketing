@@ -4,6 +4,7 @@
  * https://developers.facebook.com/docs/graph-api/reference/debug_token/
  */
 import { z } from "zod";
+import { readFetchResponseText } from "@jini-ai/platform/fetch-with-timeout";
 import type { CallOptions, Outcome, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { failure } from "./boundary.js";
 
@@ -54,7 +55,7 @@ export function createOAuthExchange(required: Pick<PluginCapabilityDependencies,
 }
 
 /** Foreign fetch ABI stays in the injected host; never expose its error or a rejected response body.
- * @complexity One host-bounded GET and JSON parse, O(response bytes) time/space, no retry.
+ * @complexity One GET and JSON parse, O(response bytes) time/space, b<=1MiB, no retry.
  */
 async function getJson(required: { fetch: typeof fetch; endpoint: string; params: Record<string, string> }, optional?: CallOptions): Promise<unknown> {
     optional?.signal?.throwIfAborted();
@@ -62,7 +63,9 @@ async function getJson(required: { fetch: typeof fetch; endpoint: string; params
     url.search = new URLSearchParams(required.params).toString();
     const response = await required.fetch(url, { method: 'GET', redirect: 'error', signal: optional?.signal });
     if (!response.ok) { await response.body?.cancel(); throw malformed({}); }
-    return response.json();
+    // Cap the reply before parsing; invalid UTF-8 and an oversized body are rejected, never partly read.
+    const { text } = await readFetchResponseText({ response, maxResponseBytes: 1048576, strictUtf8: true, result: 'details', signal: optional?.signal });
+    return JSON.parse(text) as unknown;
 }
 
 /** Validate identity, actual grants and every reported positive expiry; zero means no time limit.

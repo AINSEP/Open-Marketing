@@ -25,9 +25,9 @@
     },
     {"do": "navigate", "route": "/docs"},
     {"do": "click", "target": {"css": "button.jini-office-file-title:has-text('Lumen Beauty launch brief draft')"}},
-    {"do": "visible", "target": {"css": ".jini-office-docs-title:has-text('Lumen Beauty launch brief draft')"}},
+    {"do": "visible", "target": {"css": ".om-office__tabs [role=tab][aria-selected=true]:has-text('Lumen Beauty launch brief draft')"}},
     {"do": "reload"},
-    {"do": "visible", "target": {"css": ".jini-office-docs-title:has-text('Lumen Beauty launch brief draft')"}},
+    {"do": "visible", "target": {"css": ".om-office__tabs [role=tab][aria-selected=true]:has-text('Lumen Beauty launch brief draft')"}},
     {"do": "visible", "target": {"css": ".jini-office-docs-word-processor:has-text('Launch the Glow Drops to 25-34 year olds')"}},
     {"do": "visible", "target": {"css": ".jini-office-docs-word-processor strong:has-text('USD 8,000 for creators.')"}}
   ],

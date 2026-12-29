@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BrowserLookRequest, CallContext } from "@open-marketing/contracts";
 import { agentContext, composeUrl, context, cronContext, message, setup, value } from "./fixtures.js";
 
@@ -43,6 +43,24 @@ describe("browser service: reads", () => {
     expect(saved).toHaveLength(1);
     expect(seen[0]?.op === "screenshot" && seen[0].mask.some(ref => ref.endsWith(".password"))).toBe(true);
   });
+  it("ends a stalled look and aborts the backend call", async () => {
+    const { service, driver, openTab } = setup();
+    const tabId = await openTab();
+    const signalSeen = Promise.withResolvers<AbortSignal>();
+    const read = Promise.withResolvers<Awaited<ReturnType<typeof driver.look>>>();
+    vi.spyOn(driver, "look").mockImplementation(async (_input, options) => {
+      signalSeen.resolve(options!.signal!);
+      return read.promise;
+    });
+    vi.useFakeTimers();
+    try {
+      const pending = service.look({ context: agentContext, request: { op: "snapshot", tabId, includeText: false } });
+      const signal = await signalSeen.promise;
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(message(await pending)).toContain("Try a fresh snapshot");
+      expect(signal.aborted).toBe(true);
+    } finally { read.resolve({ ok: false, error: { code: "cancelled", message: "Stopped", retryable: false } }); vi.useRealTimers(); }
+  });
   it("needs a selected backend and a known tab", async () => {
     const none = setup({ settings: { backendPluginId: null } });
     expect(message(await none.service.tabs({ context: agentContext, request: { op: "list" } }))).toMatch(/^browser\.no_backend/);
@@ -52,15 +70,21 @@ describe("browser service: reads", () => {
 });
 
 describe("browser service: cron rule", () => {
-  it("lets crons open, navigate and read, and refuses changes as attended_only", async () => {
-    const { service, openTab, ref } = setup();
+  it("lets crons open, navigate, read and click, and sends nothing without a card", async () => {
+    const { service, openTab, ref, driver } = setup();
     const tabId = await openTab({ ctx: cronContext });
     expect((await service.look({ context: cronContext, request: { op: "snapshot", tabId, includeText: true } })).ok).toBe(true);
     expect((await service.tabs({ context: cronContext, request: { op: "navigate", tabId, url: "https://social.example/done" } })).ok).toBe(true);
     expect(message(await service.tabs({ context: cronContext, request: { op: "close", tabId } }))).toMatch(/^browser\.attended_only/);
     await service.tabs({ context: agentContext, request: { op: "navigate", tabId, url: composeUrl } });
+    expect(message(await service.act({ context: cronContext, operationId: "post", tabId, action: click({ ref: await ref({ tabId, name: "Post" }) }) }))).toMatch(/^browser\.commit_required/);
+    expect(message(await service.act({ context: cronContext, operationId: "remove", tabId, action: click({ ref: await ref({ tabId, name: "Remove draft" }) }) }))).toMatch(/^browser\.commit_required/);
+    expect(message(await service.act({ context: cronContext, operationId: "pay", tabId, action: click({ ref: await ref({ tabId, name: "Pay now" }) }) }))).toMatch(/^browser\.needs_user/);
+    expect(message(await service.act({ context: cronContext, operationId: "script", tabId, action: { kind: "script", source: "1" } }))).toMatch(/^browser\.attended_only/);
+    expect(driver.calls.filter(call => call.startsWith("act:"))).toEqual([]);
+    expect((await service.act({ context: cronContext, operationId: "op", tabId, action: click({ ref: await ref({ tabId, name: "Next" }) }) })).ok).toBe(true);
+    expect(driver.calls.filter(call => call.startsWith("act:"))).toHaveLength(1);
     const next = await ref({ tabId, name: "Next" });
-    expect(message(await service.act({ context: cronContext, operationId: "op", tabId, action: click({ ref: next }) }))).toMatch(/^browser\.attended_only/);
     expect(message(await service.commit({ context: cronContext, operationId: "op", request: { tabId, action: click({ ref: next }), kind: "submit", label: "Next", summary: "s" } }))).toMatch(/^browser\.attended_only/);
     expect(message(await service.handoff({ context: cronContext, request: { op: "request", tabId, reason: "sign_in" } }))).toMatch(/^browser\.attended_only/);
   });
@@ -76,6 +100,21 @@ describe("browser service: act guard", () => {
     expect(driver.calls.filter(call => call.startsWith("act:"))).toEqual([]);
     expect(message(await service.act({ context: agentContext, operationId: "d", tabId, action: { kind: "press", key: "Enter" } }))).toMatch(/^browser\.commit_required/);
     expect((await service.act({ context: agentContext, operationId: "e", tabId, action: { kind: "script", source: "1" } })).ok).toBe(true);
+  });
+  it("sends every way of activating a commit control to commit", async () => {
+    const { service, openTab, ref, driver } = setup();
+    const tabId = await openTab();
+    const actions = [
+      async () => ({ kind: "download" as const, ref: await ref({ tabId, name: "Remove draft" }), pdf: false }),
+      async () => ({ kind: "press" as const, ref: await ref({ tabId, name: "Remove draft" }), key: "Space" }),
+      async () => ({ kind: "press" as const, key: "Space" }),
+      async () => ({ kind: "check" as const, ref: await ref({ tabId, name: "Remove draft" }), checked: true }),
+      async () => ({ kind: "fill_form" as const, fields: [{ ref: await ref({ tabId, name: "Message" }), text: "x" }, { ref: await ref({ tabId, name: "Remove draft" }), checked: true }] }),
+    ];
+    for (const action of actions)
+      expect(message(await service.act({ context: agentContext, operationId: "a", tabId, action: await action() }))).toMatch(/^browser\.commit_required/);
+    expect(driver.calls.filter(call => call.startsWith("act:"))).toEqual([]);
+    expect((await service.act({ context: agentContext, operationId: "t", tabId, action: { kind: "press", ref: await ref({ tabId, name: "Message" }), key: "Space" } })).ok).toBe(true);
   });
   it("audits intent and outcome with references only, and confirms only when expect holds", async () => {
     const { service, openTab, ref, records } = setup();
@@ -125,12 +164,95 @@ describe("browser service: act guard", () => {
     const tabId = await host.openTab();
     const file = await host.ref({ tabId, name: "Attach" });
     expect((await host.service.act({ context: agentContext, operationId: "u", tabId, action: { kind: "upload", ref: file, files: [{ mediaId: "m1" }] } })).ok).toBe(true);
+    expect(host.released).toEqual([]);
     const fileAgain = await host.ref({ tabId, name: "Attach" });
     expect(message(await host.service.act({ context: agentContext, operationId: "u2", tabId, action: { kind: "upload", ref: fileAgain, files: [{ stagedId: "s1" }] } }))).toMatch(/^browser\.unsupported/);
     const staged = setup({ capabilities: { upload: "user_staged" } });
     const stagedTab = await staged.openTab();
     const stagedFile = await staged.ref({ tabId: stagedTab, name: "Attach" });
     expect(message(await staged.service.act({ context: agentContext, operationId: "u3", tabId: stagedTab, action: { kind: "upload", ref: stagedFile, files: [{ mediaId: "m1" }] } }))).toMatch(/^browser\.needs_user/);
+  });
+  it("releases Media copies after reply only when the driver reads bytes before replying", async () => {
+    const eager = setup({ capabilities: { uploadsReadBeforeReply: true } });
+    const tabId = await eager.openTab();
+    const file = await eager.ref({ tabId, name: "Attach" });
+    const sent = value(await eager.service.act({ context: agentContext, operationId: "u-sent", tabId, action: { kind: "upload", ref: file, files: [{ mediaId: "m1" }] } }));
+    expect(sent.status).toBe("sent");
+    expect(eager.released).toEqual(["m1"]);
+
+    const confirmedFile = await eager.ref({ tabId, name: "Attach" });
+    const confirmed = value(await eager.service.act({ context: agentContext, operationId: "u-confirmed", tabId,
+      action: { kind: "upload", ref: confirmedFile, files: [{ mediaId: "m2" }] }, expect: { kind: "text_present", text: "Write a post." } }));
+    expect(confirmed.status).toBe("confirmed");
+    expect(eager.released).toEqual(["m1", "m2"]);
+
+    const unknownFile = await eager.ref({ tabId, name: "Attach" });
+    eager.driver.failNext({ reason: "unknown_receipt" });
+    const unknown = value(await eager.service.act({ context: agentContext, operationId: "u-unknown", tabId, action: { kind: "upload", ref: unknownFile, files: [{ mediaId: "m3" }] } }));
+    expect(unknown.status).toBe("unknown");
+    expect(eager.released).toEqual(["m1", "m2"]);
+
+    const deferred = setup();
+    const deferredTab = await deferred.openTab();
+    const staleRef = await deferred.ref({ tabId: deferredTab, name: "Attach" });
+    expect(value(await deferred.service.act({ context: agentContext, operationId: "u-keep", tabId: deferredTab, action: { kind: "upload", ref: staleRef, files: [{ mediaId: "m4" }] } })).status).toBe("sent");
+    expect(deferred.released).toEqual([]);
+    expect(message(await deferred.service.act({ context: agentContext, operationId: "u-stale", tabId: deferredTab, action: { kind: "upload", ref: staleRef, files: [{ mediaId: "m5" }] } }))).toMatch(/^browser\.stale_ref/);
+    expect(deferred.released).toEqual(["m5"]);
+  });
+  it("releases a Media copy when audit refuses the upload", async () => {
+    const host = setup({ capabilities: { stagedUploads: true } });
+    const tabId = await host.openTab();
+    const ref = await host.ref({ tabId, name: "Attach" });
+    const act = vi.spyOn(host.driver, "act");
+    host.failures.intent = true;
+    const base = { context: agentContext, operationId: "upload", tabId };
+    const mixed = await host.service.act({ ...base, action: { kind: "upload", ref, files: [{ mediaId: "m1" }, { stagedId: "s1" }] } });
+    expect(message(mixed)).toContain("Upload Media files and sidebar files in separate calls.");
+    expect(host.released).toEqual([]);
+    const media = await host.service.act({ ...base, action: { kind: "upload", ref, files: [{ mediaId: "m1" }] } });
+    expect(message(media)).toBe("audit down");
+    expect(host.released).toEqual(["m1"]);
+    expect(act).not.toHaveBeenCalled();
+  });
+  it("releases a completed upload even when the driver disconnects after replying", async () => {
+    const host = setup({ capabilities: { uploadsReadBeforeReply: true } });
+    const tabId = await host.openTab();
+    const ref = await host.ref({ tabId, name: "Attach" });
+    const act = host.driver.act.bind(host.driver);
+    vi.spyOn(host.driver, "act").mockImplementationOnce(async (input, options) => {
+      const receipt = await act(input, options);
+      vi.spyOn(host.driver, "capabilities").mockImplementation(() => { throw new Error("Disconnected"); });
+      return receipt;
+    });
+    const result = await host.service.act({ context: agentContext, operationId: "upload", tabId,
+      action: { kind: "upload", ref, files: [{ mediaId: "copy" }] } });
+    expect(value(result).status).toBe("sent");
+    expect(host.released).toEqual(["copy"]);
+  });
+  it("releases staged media when audit throws before dispatch or after the driver has read it", async () => {
+    const host = setup({ capabilities: { uploadsReadBeforeReply: true } });
+    const tabId = await host.openTab();
+    const audit = vi.spyOn(host.audit, "record");
+    const act = vi.spyOn(host.driver, "act");
+    const upload = async ({ mediaId }: { mediaId: string }) => host.service.act({
+      context: agentContext, operationId: mediaId, tabId,
+      action: { kind: "upload", ref: await host.ref({ tabId, name: "Attach" }), files: [{ mediaId }] },
+    });
+
+    audit.mockRejectedValueOnce(new Error("intent write failed"));
+    await expect(upload({ mediaId: "before" })).rejects.toThrow("intent write failed");
+    expect(act).not.toHaveBeenCalled();
+    expect(host.released).toEqual(["before"]);
+
+    audit.mockResolvedValueOnce({ ok: true, value: undefined }).mockRejectedValueOnce(new Error("outcome write failed"));
+    await expect(upload({ mediaId: "after" })).rejects.toThrow("outcome write failed");
+    expect(act).toHaveBeenCalledTimes(1);
+    expect(host.released).toEqual(["before", "after"]);
+
+    act.mockRejectedValueOnce(new Error("driver reply missing"));
+    await expect(upload({ mediaId: "unknown" })).rejects.toThrow("driver reply missing");
+    expect(host.released).toEqual(["before", "after"]);
   });
   it("refuses kinds the backend does not declare", async () => {
     const { service, openTab, ref } = setup({ capabilities: { missing: ["hover"] } });

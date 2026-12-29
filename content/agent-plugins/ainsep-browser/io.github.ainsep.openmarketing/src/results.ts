@@ -104,7 +104,7 @@ export function toElement(required: { read: z.infer<typeof elementResultSchema>[
   const { read, known } = required;
   const inputType = read.manual ? "password" : read.inputType;
   return { ...known, role: read.role, name: read.label, tag: read.tag, disabled: read.disabled,
-    submitsForm: inputType === "submit" || inputType === "image", ...(inputType ? { inputType } : {}) };
+    submitsForm: inputType === "submit" || inputType === "image" || (read.tag === "button" && /^submit$/i.test(read.label)), ...(inputType ? { inputType } : {}) };
 }
 
 /** dispatched true/false → sent; queued/unknown or a missing flag → unknown (never retried blindly). AINSEP never confirms. */

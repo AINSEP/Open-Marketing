@@ -44,14 +44,17 @@ it('passes a failed vendor call through without a second attempt', async () => {
     expect(attempts).toBe(1);
 });
 
-it('offers om_campaign_pause as a spend-reducing stop that needs the exact card in chat', async () => {
-    const services = { async campaignPause() { return { ok: true as const, value: { campaignId: 'campaign-1', status: 'paused' as const, remoteCampaigns: 1 } }; } };
-    const [owner] = campaignPauseDefinitions({ services, context });
-    const [agent] = campaignPauseDefinitions({ services, context: { ...context, principal: { kind: 'agent', agentInstanceId: 'agent', runId: 'run' } } });
-    expect(owner).toMatchObject({ name: 'om_campaign_pause', policy: 'write', sideEffects: 'external-stop', bindOperationId: true });
+it('offers om_campaign_pause as a spend-reducing stop with no approval card', async () => {
+    const callers: CallContext['principal'][] = [];
+    const services = { async campaignPause(input: { context: CallContext }) { callers.push(input.context.principal); return { ok: true as const, value: { campaignId: 'campaign-1', status: 'paused' as const, remoteCampaigns: 1 } }; } };
+    const agentContext: CallContext = { ...context, runId: 'run', principal: { kind: 'agent', agentInstanceId: 'agent', runId: 'run' } };
+    const [owner] = campaignPauseDefinitions({ services });
+    expect(owner).toMatchObject({ name: 'om_campaign_pause', policy: 'write', sideEffects: 'external-stop' });
     expect(owner?.exactApproval).toBeUndefined();
-    expect(agent?.exactApproval).toBe(true);
-    expect(await owner!.invoke({ context, input: { campaignId: 'campaign-1' }, operationId: 'pause-1' }))
+    expect(owner?.prepareReview).toBeUndefined();
+    expect(await owner!.invoke({ context: agentContext, input: { campaignId: 'campaign-1' }, operationId: 'pause-1' }))
         .toEqual({ ok: true, value: { campaignId: 'campaign-1', status: 'paused', remoteCampaigns: 1 } });
-    expect(campaignPauseDefinitions({ services: {}, context })).toEqual([]);
+    // The pause service reads the workspace's connections, so it runs under the workspace owner.
+    expect(callers).toEqual([{ kind: 'owner', ownerId: 'owner' }]);
+    expect(campaignPauseDefinitions({ services: {} })).toEqual([]);
 });

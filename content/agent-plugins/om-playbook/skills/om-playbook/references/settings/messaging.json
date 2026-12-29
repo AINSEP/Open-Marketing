@@ -1,0 +1,9 @@
+{
+  "id": "messaging",
+  "title": "Messaging",
+  "summary": "Who sends your email, SMS and WhatsApp messages, and how people opt out.",
+  "status": "available",
+  "explanation": "Messaging, under Audience in the menu, shows the email sender, the consent and opt-out rules, and connected SMS and WhatsApp senders with the opt-out address to add in the messaging service. Manage sender connections under Agent Plugins. Open Marketing checks saved permission before SMS or WhatsApp sends and blocks people who opted out.",
+  "tools": ["page.navigate"],
+  "approval": "The page changes nothing that needs a card by itself. Every send still shows its own approval."
+}

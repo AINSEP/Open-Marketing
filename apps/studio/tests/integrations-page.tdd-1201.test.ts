@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { addonCall } from './support/addon-calls.js';
+import { addonCall, completedTool } from './support/addon-calls.js';
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { renderWithStudioUi as render } from './support/render.js';
@@ -67,7 +67,7 @@ it('I2 preserves the saved connection on refusal and disables disconnect after t
   const page = screenDriver({ root: container, runtime: host.runtime });
   expect(await page.driver.describeState?.({ handle: 'connection-row-' + connectionId })).toMatchObject({ text: expect.stringContaining('Saved') });
   await page.driver.scrollTo({ handle: 'connection-row-' + connectionId }); expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: action.closest('li') }));
-  await expect(page.driver.click({ handle: 'connection-row-' + connectionId })).rejects.toThrow('OM catalog'); expect(row.getByText('Saved')).toBeDefined();
+  await expect(page.driver.click({ handle: 'connection-row-' + connectionId })).rejects.toThrow('This control cannot be clicked by the assistant. Use the tool catalog for business actions.'); expect(row.getByText('Saved')).toBeDefined();
   await user.click(action);
   expect((await screen.findByRole('alert')).textContent).toBe('Disconnect response unavailable. Refresh before another submission.');
   expect(row.getByText('Saved').textContent).toBe('Saved');
@@ -135,6 +135,23 @@ it('keeps the token form private without advertising a stale catalog action', as
   expect(container.textContent).not.toContain('new-fixture-token');
 });
 
+it('keeps Save token off while the field is empty or only spaces', async () => {
+  const { api, host } = await fixture();
+  render(createElement(AgentPluginsPage, { api, runtime: host.runtime }));
+  const user = userEvent.setup();
+  const row = await openConnection(user);
+  const save = await row.findByRole<HTMLButtonElement>('button', { name: 'Save token' });
+  const token = row.getByLabelText('Access token');
+  await waitFor(() => expect(token.matches(':disabled')).toBe(false));
+  expect(save.disabled).toBe(true);
+  await user.type(token, '   ');
+  expect(save.disabled).toBe(true);
+  await user.type(token, 'fixture-token');
+  expect(save.disabled).toBe(false);
+  await user.clear(token);
+  expect(save.disabled).toBe(true);
+});
+
 it.each(['list', 'integrations'] as const)('shows the integration load error from %s', async endpoint => {
   const { api, addons, host } = await fixture();
   const message = 'Fixture storage could not read ' + endpoint + '.';
@@ -186,6 +203,35 @@ it('I4 makes the conversion assistant action available only when the owner can o
   view.rerender(createElement(AgentPluginsPage, { ...props, onOpenChat: () => { opened.open = true; } }));
   await user.click(action);
   expect(opened.open).toBe(true);
+});
+
+it('reads lead conversion settings only in Advanced and saves the switch through the settings tool', async () => {
+  const { api, host } = await fixture();
+  const settingsCalls: string[] = [];
+  const tool: NonNullable<StudioApiPort['tool']> = async input => {
+    const { call } = input;
+    if (call.name === 'om_lead_conversions_get') {
+      settingsCalls.push(call.name);
+      return completedTool({ output: { enabled: false, hasAccountAccess: false } });
+    }
+    if (call.name === 'om_lead_conversions_set') {
+      settingsCalls.push(call.name);
+      expect(call.input).toEqual({ enabled: true });
+      return completedTool({ output: { enabled: true, hasAccountAccess: false } });
+    }
+    return api.tool!(input);
+  };
+  render(createElement(AgentPluginsPage, { api: { ...api, tool }, runtime: host.runtime }));
+  await screen.findByRole('button', { name: connectName });
+  expect(settingsCalls).toEqual([]);
+  const user = userEvent.setup();
+  const panel = await openAdvanced(user);
+  await panel.findByText('Connect an ad account and grant conversion access before leads can be shared.');
+  const toggle = panel.getByRole<HTMLInputElement>('switch', { name: 'Share qualified and won lead conversions' });
+  expect(toggle.checked).toBe(false);
+  await user.click(toggle);
+  await waitFor(() => expect(toggle.checked).toBe(true));
+  expect(settingsCalls).toEqual(['om_lead_conversions_get', 'om_lead_conversions_set']);
 });
 
 it('I5 exposes safe help and withholds form controls for an unsupported credential declaration', async () => {

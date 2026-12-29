@@ -1,6 +1,13 @@
 import { agentSubHandle } from '@jini-ai/core/agent-handles';
 import { addonNavigationTargetSchema, marketplaceNavigationTargetSchema, navigationTargetSchema, plannedNavigationTargetSchema } from "@open-marketing/contracts";
 import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarget, PlannedNavigationTarget, StudioContribution, StudioNavigationTarget } from "@open-marketing/contracts";
+const accountSetupRoute = '#/addons/agent-plugins?tab=installed&account=';
+export const accountSetupLinks = {
+  all: { handle: 'overview-connect-account', href: accountSetupRoute + 'all' },
+  ad: { handle: 'overview-connect-ad-account', href: accountSetupRoute + 'ad' },
+  social: { handle: 'overview-connect-social-account', href: accountSetupRoute + 'social' },
+} as const;
+
 /**
  * Icons: Lucide Static 1.61.0, ISC (Feather-derived icons retain MIT; notices below).
  * Sources relative to ADS-memory/.local-artifacts/codex-runs/2026-10-24-icons/sets/
@@ -19,13 +26,16 @@ import type { AddonNavigationTarget, MarketplaceNavigationTarget, NavigationTarg
  * Browser: lucide-static-1.61.0/package/icons/globe.svg
  * Slides: lucide-static-1.61.0/package/icons/presentation.svg
  * Marketplace creators, sponsorships, freelancers, plugins: lucide 0.525.0 (ISC) users, radio, briefcase, store
- * Planned pages: lucide-static-1.61.0/package/icons/link-2.svg (Connect), calendar-days.svg, contact.svg (Audience), inbox.svg, workflow.svg (Automations), file-chart-column.svg (Reports)
+ * Planned pages: lucide-static-1.61.0/package/icons/link-2.svg (Connect), calendar-days.svg, inbox.svg, file-chart-column.svg (Reports)
+ * Automations: Lucide rocket (ISC)
+ * VidCut: lucide-static-1.61.0/package/icons/scissors.svg
  * Rail toggle: lucide-static-1.61.0/package/icons/panel-left-close.svg
  * History: lucide-static-1.61.0/package/icons/arrow-left.svg, arrow-right.svg
  * Top bar settings gear: lucide-static-1.61.0/package/icons/settings.svg
  * Assistant FAB: lucide-static-1.61.0/package/icons/bot.svg
  * Group chevron: lucide-static-1.61.0/package/icons/chevron-down.svg
- * Forms, Brand and Messaging use simple Studio-authored icons. All constants are trusted markup.
+ * Observability: lucide-static-1.61.0/package/icons/gauge.svg
+ * Forms, Brand, Messaging and Audience (bullseye with an arrow) use simple Studio-authored icons. All constants are trusted markup.
  */
 /*
 ISC License
@@ -102,11 +112,13 @@ export const NAV_ICONS = {
   "notes": "<path d=\"M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z\"/><path d=\"M15 3v4a2 2 0 0 0 2 2h4M7 13h10M7 17h6\"/>",
   "docs": "<path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z\"/><path d=\"M14 2v6h6M8 13h8M8 17h8\"/>",
   "slides": "<path d=\"M2 3h20\" />\n  <path d=\"M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3\" />\n  <path d=\"m7 21 5-5 5 5\" />",
+  "vidCut": "<circle cx=\"6\" cy=\"6\" r=\"3\" />\n  <path d=\"M8.12 8.12 12 12\" />\n  <path d=\"M20 4 8.12 15.88\" />\n  <circle cx=\"6\" cy=\"18\" r=\"3\" />\n  <path d=\"M14.8 14.8 20 20\" />",
   "calendar": "<path d=\"M8 2v4\" />\n  <path d=\"M16 2v4\" />\n  <rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\" />\n  <path d=\"M3 10h18\" />\n  <path d=\"M8 14h.01\" />\n  <path d=\"M12 14h.01\" />\n  <path d=\"M16 14h.01\" />\n  <path d=\"M8 18h.01\" />\n  <path d=\"M12 18h.01\" />\n  <path d=\"M16 18h.01\" />",
-  "audience": "<path d=\"M16 2v2\" />\n  <path d=\"M7 22v-2a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2\" />\n  <path d=\"M8 2v2\" />\n  <circle cx=\"12\" cy=\"11\" r=\"3\" />\n  <rect x=\"3\" y=\"4\" width=\"18\" height=\"18\" rx=\"2\" />",
+  "audience": "<path d=\"M13 4.23A9 9 0 1 0 19.77 11\" />\n  <path d=\"M12 8.61A4.5 4.5 0 1 0 15.39 12\" />\n  <path d=\"m11 13 5.5-5.5\" />\n  <path d=\"M16.5 7.5v-3l3-3v3h3l-3 3z\" />",
   "inbox": "<polyline points=\"22 12 16 12 14 15 10 15 8 12 2 12\" />\n  <path d=\"M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\" />",
-  "automations": "<rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M7 11v4a2 2 0 0 0 2 2h4\" />\n  <rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\" />",
+  "automations": "<path d=\"M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z\" />\n  <path d=\"m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z\" />\n  <path d=\"M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0\" />\n  <path d=\"M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5\" />",
   "reports": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" />\n  <path d=\"M14 2v5a1 1 0 0 0 1 1h5\" />\n  <path d=\"M8 18v-2\" />\n  <path d=\"M12 18v-4\" />\n  <path d=\"M16 18v-6\" />",
+  "observability": "<path d=\"m12 14 4-4\" />\n  <path d=\"M3.34 19a10 10 0 1 1 17.32 0\" />",
   "rail": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />\n  <path d=\"m16 15-3-3 3-3\" />",
   "gear": "<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" />\n  <circle cx=\"12\" cy=\"12\" r=\"3\" />",
   "back": "<path d=\"m12 19-7-7 7-7\" />\n  <path d=\"M19 12H5\" />",
@@ -122,7 +134,7 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/ai-agents": { label: "AI Agents", description: "Choose which AI does the work and see your installed add-ons.", icon: NAV_ICONS.assistant },
   playground: { label: "Playground", description: "Explore your marketing data with charts and tables.", icon: NAV_ICONS.playground },
   creative: { label: "Creative", description: "Turn a brief into creative worth testing.", icon: NAV_ICONS.creative },
-  "media-library": { label: "Media", description: "Your images, videos and their details.", icon: NAV_ICONS.media },
+  "media-library": { label: "Media", description: "Your pictures, videos and files.", icon: NAV_ICONS.media },
   campaigns: { label: "Campaigns", description: "Draft first. Review every spend call before it runs.", icon: NAV_ICONS.campaigns },
   measure: { label: "Measure", description: "Understand results with clearly attributed evidence.", icon: NAV_ICONS.measure },
   connections: { label: "Connectors", description: "Find apps to connect and manage the ones you use.", icon: NAV_ICONS.connections },
@@ -133,7 +145,8 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/settings/brand": { label: "Brand", description: "Set your business name, logo, colours and how you want to sound.", icon: NAV_ICONS.brand },
   "/settings/messaging": { label: "Messaging", description: "See who sends your messages and how people can opt out.", icon: NAV_ICONS.messaging },
   appearance: { label: "Appearance", description: "Theme, light or dark, and accent for this device.", icon: NAV_ICONS.appearance },
-  browser: { label: "Browser", description: "What the assistant can do in a web browser, and a stop button.", icon: NAV_ICONS.browser },
+  observability: { label: "Observability", description: "See how long pages and requests take on this computer, and whether recording is on.", icon: NAV_ICONS.observability },
+  browser: { label: "Browser", description: "Control what the assistant does in a web browser, or stop it.", icon: NAV_ICONS.browser },
   "/addons/plugins": { label: "Plugins", description: "Upload and manage your workspace plugins.", icon: NAV_ICONS.plugins },
   "/addons/agent-plugins": { label: "Agent Plugins", description: "Manage assistant capabilities and their skills.", icon: NAV_ICONS.agentPlugins },
   "/addons/skills": { label: "Skills", description: "Upload and manage instructions for the assistant.", icon: NAV_ICONS.skills },
@@ -143,6 +156,7 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/marketplace/freelancers": { label: "Freelancers", description: "Editors, designers, writers and voice-over artists.", icon: NAV_ICONS.freelancers },
   "/marketplace/plugins": { label: "Plugins", description: "Plugins and agent plugins, free to download.", icon: NAV_ICONS.store },
   "/connect": { label: "Connectors", description: "Find apps to connect and manage the ones you use.", icon: NAV_ICONS.connect },
+  "/vidcut": { label: "VidCut", description: "Turn raw video into a clean cut, without the pauses and mistakes.", icon: NAV_ICONS.vidCut },
   "/calendar": { label: "Calendar", description: "See which posts and launches go out when, across channels.", icon: NAV_ICONS.calendar },
   "/audience": { label: "Audience", description: "Your contacts, leads and customers.", icon: NAV_ICONS.audience },
   "/inbox": { label: "Inbox", description: "Comments, messages and replies in one place.", icon: NAV_ICONS.inbox },
@@ -177,14 +191,14 @@ export const NAV_TOP = ["workspaces", "/ai-agents", "/chat", "playground"] as co
 
 /** Literal sidebar destinations in display order. */
 export const NAV_GROUPS: readonly { label: string; targets: readonly StudioNavigationTarget[] }[] = [
-  { label: "CREATE", targets: ["creative", "media-library", "campaigns", "/calendar"] },
-  { label: "AUDIENCE", targets: ["/audience", "/inbox"] },
+  { label: "CREATE", targets: ["creative", "media-library", "/vidcut", "campaigns", "/calendar", "/settings/brand"] },
+  { label: "AUDIENCE", targets: ["/audience", "/inbox", "/settings/forms", "/settings/messaging"] },
   { label: "OFFICE", targets: ["/docs", "/slides", "/spreadsheets", "/pdf", "/notes"] },
   { label: "INSIGHTS", targets: ["measure", "/reports", "activity"] },
   { label: "AUTOMATE", targets: ["/automations", "browser"] },
   { label: "MARKETPLACE", targets: ["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins"] },
   { label: "ADD-ONS", targets: [] },
-  { label: "SYSTEM", targets: ["settings", "appearance", "/settings/forms", "/settings/brand", "/settings/messaging"] },
+  { label: "SYSTEM", targets: ["settings", "appearance", "observability"] },
 ];
 
 /** Bind server-contributed add-on links without changing the permitted routes. */
@@ -203,5 +217,5 @@ export const navGroupToggleHandles = NAV_GROUPS.map(({ label }) => navGroupToggl
 /** Pages that are not open yet or not finished: grayed in the sidebar with a Soon tag, still clickable.
  * The owner decides when a page leaves this list (12-20: unfinished pages must not look done). */
 export const SOON_TARGETS: ReadonlySet<StudioNavigationTarget> = new Set(["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins", ...plannedNavigationTargetSchema.options.filter(target => target !== "/connect"),
-  "creative", "campaigns", "measure", "activity", "browser"]);
+  "creative", "measure", "activity", "browser"]);
 

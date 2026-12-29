@@ -13,8 +13,7 @@ import { currentRoute } from '../src/shared/ui/route-location.js';
 afterEach(cleanup);
 
 const pages = [
-  { target: '/inbox', label: 'Inbox', group: 'AUDIENCE', description: 'Comments, messages and replies in one place.' },
-  { target: '/automations', label: 'Automations', group: 'AUTOMATE', description: 'Saved routines, like a report of last week’s numbers sent to you every Monday.' },
+  { target: '/vidcut', label: 'VidCut', group: 'CREATE', description: 'Turn raw video into a clean cut, without the pauses and mistakes.' },
 ] as const;
 
 // `/connect` stays a navigation target but opens the Add-ons page that connects accounts (dead-ends.test.ts).
@@ -42,17 +41,38 @@ it('opens every planned page with its sentence, a layout sketch and an inert Soo
       expect(currentRoute()).toBe('#' + target);
       const main = screen.getByRole('main', { name: 'Workspace canvas' });
       expect(within(main).getByText(description)).toBeDefined();
-      expect(within(main).getByRole('note').textContent).toBe('Soon This page is not open yet.');
+      expect((await within(main).findByRole('note')).textContent).toBe('Soon This page is not open yet.');
       expect(main.querySelector('[data-planned-sketch="' + target + '"]')).not.toBeNull();
       expect(main.querySelector('[data-planned-sketch] :is(button, a, input)')).toBeNull();
     }
   } finally { host.dispose(); }
 });
 
-it('opens Audience and Reports as real pages, not Soon sketches', () => {
-  for (const target of ['/audience', '/reports'] as const) {
+it('opens Audience, Inbox, Reports and Automations as real pages', () => {
+  for (const target of ['/audience', '/inbox', '/reports', '/automations'] as const) {
     expect(plannedNavigationTargetSchema.safeParse(target).success).toBe(false);
     expect(studioNavigationTargetSchema.parse(target)).toBe(target);
     expect(SOON_TARGETS.has(target)).toBe(false);
   }
+});
+
+it('opens the Inbox from the sidebar and drafts a read-only browser request for each tab', async () => {
+  const host = testStudio({ hashRoutes: true });
+  try {
+    const user = userEvent.setup();
+    expect(NAV_GROUPS.find(entry => entry.label === 'AUDIENCE')?.targets).toContain('/inbox');
+    expect(ROUTES['/inbox']).toMatchObject({ label: 'Inbox', description: 'Comments, messages and replies in one place.' });
+    render(createElement(Shell, host.props));
+    await user.click(await screen.findByRole('link', { name: 'Inbox' }));
+    const canvas = screen.getByRole('main', { name: 'Workspace canvas' });
+    expect(within(canvas).getByRole('heading', { level: 1, name: 'Inbox' })).toBeDefined();
+    expect(await within(canvas).findByRole('tab', { name: 'Comments', selected: true })).toBeDefined();
+    expect(within(canvas).queryByRole('note')).toBeNull();
+    await user.click(within(canvas).getByRole('button', { name: 'Check my comments' }));
+    expect(await screen.findByDisplayValue(/recent comments/)).toBeDefined();
+    await user.click(within(canvas).getByRole('tab', { name: 'Messages' }));
+    expect(currentRoute()).toBe('#/inbox?tab=messages');
+    await user.click(within(canvas).getByRole('button', { name: 'Check my messages' }));
+    expect(await screen.findByDisplayValue(/recent messages/)).toBeDefined();
+  } finally { host.dispose(); }
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { chatImageMaxBytes } from "@open-marketing/contracts";
+import { chatImageMaxBytes, chatMaxImages } from "@open-marketing/contracts";
 import type { AssistantSettingsStatus, RunEvent, NavigationResult } from "@open-marketing/contracts";
 import { createChatSession, redactChatText } from "../src/features/chat-run/index.js";
 import { createHttpStudioApi, createSampleStudioApi } from "../src/shared/api/index.js";
@@ -15,6 +15,65 @@ function setup(required: { override?: Partial<StudioApiPort>; frontend?: { front
   const session = createChatSession({ api, runtime: host.runtime, ...required.frontend, async navigate(input) { return { status: "failed", actionId: input.action.actionId, error: { code: "unavailable", message: "No browser", retryable: false } }; } });
   return { host, session, acknowledgements };
 }
+
+it.each(['creating the fork', 'refreshing history'] as const)('keeps the newer chat selection while %s', async phase => {
+  const fork = { conversationId: 'fork', title: 'Split chat', createdAt: 1000, updatedAt: 1000 };
+  const receipt = { ok: true, value: fork } as const;
+  const release = Promise.withResolvers<void>();
+  const waiting = Promise.withResolvers<void>();
+  const read = vi.fn<NonNullable<StudioApiPort['conversation']>>(async ({ conversationId }) => ({ ok: true,
+    value: { conversation: { ...fork, conversationId }, messages: [{ id: 'saved', role: 'assistant', text: conversationId }], cursor: null } }));
+  const { session } = setup({ override: {
+    conversation: read,
+    async forkConversation() {
+      if (phase === 'creating the fork') { waiting.resolve(); await release.promise; }
+      return receipt;
+    },
+    async conversations() {
+      if (phase === 'refreshing history') { waiting.resolve(); await release.promise; }
+      return { ok: true, value: { items: [fork], cursor: null } };
+    },
+  } });
+  try {
+    await session.selectConversation({ conversationId: 'original' });
+    const splitting = session.forkConversation({ title: fork.title, summary: 'First reply' });
+    await waiting.promise;
+    await session.selectConversation({ conversationId: 'chosen' });
+    release.resolve();
+    await splitting;
+    expect(session.getSnapshot()).toMatchObject({ conversationId: 'chosen', messages: [{ id: 'saved', role: 'assistant', text: 'chosen' }] });
+    expect(session.getSnapshot().conversations).toContainEqual(fork);
+    expect(read.mock.calls.map(([input]) => input.conversationId)).toEqual(['original', 'chosen']);
+  } finally { release.resolve(); session.dispose(); }
+});
+
+it('creates one saved chat when Split is pressed twice before the fork opens', async () => {
+  const fork = { conversationId: 'fork', title: 'Split chat', createdAt: 1000, updatedAt: 1000 };
+  const receipt = { ok: true, value: fork } as const;
+  const release = Promise.withResolvers<void>();
+  const opening = Promise.withResolvers<void>();
+  const create = vi.fn<NonNullable<StudioApiPort['forkConversation']>>(async () => receipt);
+  const { session } = setup({ override: {
+    forkConversation: create,
+    async conversation({ conversationId }) {
+      if (conversationId === fork.conversationId) { opening.resolve(); await release.promise; }
+      return { ok: true, value: { conversation: { ...fork, conversationId }, messages: [], cursor: null } };
+    },
+  } });
+  try {
+    await session.selectConversation({ conversationId: 'original' });
+    const input = { title: fork.title, summary: 'First reply' };
+    const first = session.forkConversation(input);
+    await opening.promise;
+    const second = session.forkConversation(input);
+    release.resolve();
+    await Promise.all([first, second]);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(session.getSnapshot().conversationId).toBe(fork.conversationId);
+    await session.forkConversation(input);
+    expect(create).toHaveBeenCalledTimes(2);
+  } finally { release.resolve(); session.dispose(); }
+});
 it("masks a wrapped Base64 token without masking a readable campaign ID", () => {
   const token = "/9aZQ2mX7+pL4vB8nR1tY6wC3hJ5dF0gS2eU7iO4k/8=";
   const campaign = "campaign-40d6a98b-918c-4a31-b157-ead6774a9eb9";
@@ -32,6 +91,14 @@ it("an event stream ending early does not masquerade as a completed response", a
   const { session } = setup({ override: { async *events() { yield { ok: true, value: event({ sequence: 1 }) }; } } });
   await session.send({ text: "a brief" }); expect(session.getSnapshot().status).toBe("unavailable");
   expect(session.getSnapshot().notice).toBe("Stream ended without a completion event. Outcomes are unconfirmed."); session.dispose();
+});
+it("drops one run's failure reason when another run is reattached", async () => {
+  const { session } = setup({ override: { async *events() { yield { ok: true, value: event({ sequence: 1, kind: "error", payload: { code: "unavailable", category: "RATE_LIMITED" } }) }; } } });
+  await session.send({ text: "a brief" });
+  expect(session.getSnapshot().turnOutcome).toEqual({ kind: "failed", service: "RATE_LIMITED" });
+  await session.transport.reattachRun("run-2", { onEvent() {}, onDone() {}, onError() {} } as never);
+  expect(session.getSnapshot().turnOutcome?.service).toBeUndefined();
+  session.dispose();
 });
 it("records an empty completed turn so the dock can explain it", async () => {
   const { session } = setup({ override: { async *events() { yield { ok: true, value: event({ sequence: 1, kind: "ended", payload: { type: "status", text: "done" } }) }; } } });
@@ -134,8 +201,8 @@ it('invalid image refs and partial-invalid batches fail before a send or local t
     for (const attachments of [[{ ...ref, name: 'bad/filename' }], [{ ...ref, size: chatImageMaxBytes + 1 }], [ref, { ...ref, path: '' }]]) {
       await expect(session.transport.startRun({ history: [{ id: 'question', role: 'user', content: 'Look' }], attachments, signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone() {} })).rejects.toThrow('Invalid attachment.');
     }
-    await expect(session.transport.startRun({ history: [{ id: 'question', role: 'user', content: 'Look' }], attachments: Array(5).fill(ref), signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone() {} }))
-      .rejects.toThrow('Send at most four images per turn.');
+    await expect(session.transport.startRun({ history: [{ id: 'question', role: 'user', content: 'Look' }], attachments: Array(chatMaxImages + 1).fill(ref), signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone() {} }))
+      .rejects.toThrow('Send at most 100 images per turn.');
     expect(start).not.toHaveBeenCalled(); expect(session.getSnapshot().messages).toEqual([]);
   } finally { session.dispose(); }
 });
@@ -349,4 +416,31 @@ it('clears the stale history-load notice once the conversation list loads', asyn
   ready = true; await f.session.refreshHistory();
   expect(f.session.getSnapshot().notice).toBe('');
   f.session.dispose();
+});
+
+it.each([
+  { context: { replyLength: "detailed" }, expected: "detailed" },
+  { context: { replyLength: "enormous" }, expected: undefined },
+])("sends the chosen reply length with the start request, not in the message ($context.replyLength)", async ({ context, expected }) => {
+  const sent: Parameters<StudioApiPort["start"]>[0][] = [];
+  const { session } = setup({ override: { async start(input) { sent.push(input); return { ok: true, value: { runId: "run-1", status: "pending", expiresAt: 11000 } }; } } });
+  await session.transport.startRun({ history: [{ id: "question", role: "user", content: "Show my results." }], context, signal: new AbortController().signal }, { onEvent() {}, onError() {}, onDone() {} });
+  expect(sent[0]?.replyLength).toBe(expected);
+  expect(sent[0]?.message.text).toBe("Show my results.");
+  session.dispose();
+});
+
+it("opens the new chat it splits off, and stays put when that chat cannot be made", async () => {
+  const summary = { conversationId: "split-1", title: "Continue: a brief", createdAt: 1, updatedAt: 1 };
+  const seeds: { title: string; summary: string }[] = [];
+  const { session } = setup({ override: {
+    async forkConversation(seed) { seeds.push(seed); return seeds.length === 1 ? { ok: true, value: summary } : { ok: false, error: { code: "unavailable", message: "Down", retryable: true } }; },
+    async conversation() { return { ok: true, value: { conversation: summary, messages: [], cursor: null } }; },
+  } });
+  await session.forkConversation({ title: summary.title, summary: "You: a brief" });
+  expect(session.getSnapshot().conversationId).toBe("split-1");
+  await session.forkConversation({ title: summary.title, summary: "You: a brief" });
+  expect(session.getSnapshot().notice).toBe("The assistant could not switch chats. Your current chat is still open.");
+  expect(session.getSnapshot().conversationId).toBe("split-1");
+  session.dispose();
 });

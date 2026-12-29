@@ -1,10 +1,11 @@
+export { weekAt } from "./src/ad-spend-cap.js";
 export { createSafetyService } from "./src/service.js";
 export { safetySettingsContribution } from "./src/studio-contribution.js";
 export type { CampaignConstituent, EffectRequest, FrozenDispatchRequest, DispatchPermit, HaltReceipt, FrozenGenerationRequest, PlatformLimitEvidence, ActivationLimitEvidence, SafetySnapshot, SafetyService } from "./src/types.js";
 export type { SafetyCalendarPort, SafetyRepoPort, SpendPolicyPort, ConfirmationExchangePort, VerifiedEffectResolverPort, PlatformLimitEvidencePort, AccountDispatchLockPort, SafetyAuditPort } from "./src/ports.js";
 export { createMemorySafetyRepo, createMemorySpendPolicy, createMemoryConfirmationExchange, createMemoryVerifiedEffectResolver, createMemoryPlatformLimitEvidence, createMemoryAccountDispatchLock, createMemorySafetyAudit } from "./src/memory.js";
 export type { DispatchAdmission, GenerationReservation, GenerationSettlement, GenerationAuthorization } from "./src/types.js";
-export type { AdSpendCap, AdSpendCapSettings, AdSpendCapView, CutMandate } from "./src/types.js";
+export type { AdSpendCap, AdSpendCapSettings, AdSpendCapRemoval, AdSpendCapView, CutMandate } from "./src/types.js";
 export { digestArguments } from "./src/rules.js";
 export { effectRequestSchema } from "./src/rules.js";
 export { currentConfirmationCard, mayAnswer } from "./src/confirmation.js";

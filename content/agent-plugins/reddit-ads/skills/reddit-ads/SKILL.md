@@ -8,6 +8,8 @@ Use the OM server catalog and its single tool policy. Never request tokens in ch
 `list_accounts` and `list_campaigns` currently return NEEDS before credentials/network because current v3 wire evidence is incomplete. Do not invent results or use alternative endpoints.
 Report windows are UTC-midnight boundaries, at most 31 days. Results label the requested window; they are provider reports, not neutral reconciled measurement totals. Spend is integer microcurrency; null and empty results do not mean zero.
 Request another explicit page using `nextPageToken`; never follow a vendor URL. `incomplete:true` means more data remains, including when an otherwise empty page is returned.
+Before the first read, ask for the Reddit ad account ID, check it with `accounts_discover` and link it with `om_account_bind`.
+
 Use the OM Playbook connection flow with an approved adsread token. On expired/unauthenticated results reconnect with a fresh adsread token. No automatic refresh or browser OAuth is provided.
 There are no launch, activation, budget, halt, conversion or destructive tools. Future spend always requires the server's exact card for every call.
 

@@ -148,7 +148,7 @@ export function createTokenPaste(required: Pick<Dependencies, 'readCredentialCar
     };
 }
 
-/** Enumerate disabled as well as enabled installed plugins; incomplete discovery fails closed. */
+/** Enumerate disabled as well as enabled installed plugins; an incomplete plugin list fails closed. */
 async function installedTokenCards(required: { dependencies: Parameters<typeof createTokenPaste>[0]; context: CallContext; signal?: AbortSignal }): Promise<CredentialCard[]> {
     const cards: CredentialCard[] = [];
     let cursor: string | undefined;
@@ -191,10 +191,12 @@ function tokenPasteFailure(required: { code: 'forbidden' | 'invalid_input' | 'un
     return { ok: false, error: { code: required.code, message: 'Secure token save unavailable. Ask for the connection card.', retryable: false } };
 }
 
-/** Invalid installed declarations cannot silently turn a candidate token into ordinary chat. */
+/** A plugin whose cards cannot be read is skipped, so one bad manifest never blocks every long message.
+ * A token meant for it ends as no-match, and the chat still refuses text that looks like a secret.
+ */
 async function readTokenCards(required: { dependencies: Parameters<typeof createTokenPaste>[0]; context: CallContext; pluginId: string }): Promise<CredentialCard[]> {
     const manifest = await required.dependencies.readCredentialCards({ context: required.context, pluginId: required.pluginId });
-    if (!manifest.ok) throw new Error('Cards unavailable');
+    if (!manifest.ok) return [];
     return manifest.value.credentialCards.filter(card => card.saveKind === 'api-key' && card.tokenPattern);
 }
 

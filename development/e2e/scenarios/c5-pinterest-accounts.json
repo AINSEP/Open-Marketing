@@ -1,0 +1,138 @@
+{
+  "id": "88-pinterest",
+  "why": "After signing in to Pinterest Ads the assistant can find the accounts to link, then name their campaigns.",
+  "guards": "Scripted model, synthetic owner credentials and fixture-only provider reads. Nothing is changed or spent, and there is no card.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "pinterest-ads",
+        "connectionId": "fixture-pinterest-ads",
+        "plaintext": "c1-fake-pinterest-token"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Which Pinterest ad account did I connect, and which campaigns does it have?"
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_pinterest_ads_accounts_discover",
+            "input": {
+              "connectionId": "fixture-pinterest-ads",
+              "accountId": null,
+              "arguments": {}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_pinterest_ads_accounts_discover",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_ad_choices",
+            "input": {
+              "pluginId": "pinterest-ads",
+              "connectionId": "fixture-pinterest-ads",
+              "accountId": "123",
+              "kind": "campaign"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_ad_choices",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "vendor_pinterest_ads_ad_choices_list_v1",
+            "input": {
+              "connectionId": "fixture-pinterest-ads",
+              "accountId": "123",
+              "arguments": {
+                "kind": "campaign"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_pinterest_ads_ad_choices_list_v1",
+      "text": [
+        "That is the connected account and its campaigns."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "vendor_pinterest_ads_accounts_discover",
+        "result": {
+          "status": "completed",
+          "output": {
+            "accounts": [
+              {
+                "accountId": "123",
+                "label": "Fixture account"
+              }
+            ],
+            "hasMore": false
+          }
+        }
+      },
+      {
+        "name": "om_ad_choices",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "id": "456",
+                "label": "Fixture campaign"
+              }
+            ],
+            "hasMore": false
+          }
+        }
+      },
+      {
+        "name": "vendor_pinterest_ads_ad_choices_list_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "id": "456",
+                "label": "Fixture campaign"
+              }
+            ],
+            "hasMore": false
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "noPost": true
+  }
+}

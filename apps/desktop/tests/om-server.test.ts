@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChildSupervisorPort } from "../src/ports.js";
+import { createRedactedLines } from "../src/line-redaction.js";
 import { createServerSupervisor, DEFAULT_BOOT_TIMEOUT_MS, redactStderrTail, type ServerEffects } from "../src/om-server.js";
 
 const success = { ok: true, value: undefined };
@@ -157,6 +158,16 @@ it.each([
  expect(adapter.isPresent()).toBe(false);
 });
 
+it("shows recovery instructions when the server refuses a newer database", async () => {
+ const adapter = fake();
+ const starting = adapter.supervisor.start({ child: "server" });
+ adapter.setAbsent();
+ adapter.child.exit({ code: 78 });
+ const result = await starting;
+ expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining("Update the app") } });
+ expect(result).toMatchObject({ error: { message: expect.stringContaining("database-backups") } });
+});
+
 it("bounds a newline-free stdout buffer", async () => {
  const adapter = fake();
  const starting = adapter.supervisor.start({ child: "server" });
@@ -289,6 +300,17 @@ it("group signal failure is reported rather than claiming cleanup succeeded", as
  expect(adapter.isPresent()).toBe(true);
 });
 
+it("keeps the boot error when the cleanup after it also fails", async () => {
+ const adapter = fake();
+ const log = vi.fn();
+ const supervisor = createServerSupervisor({ ...adapter.effects, log,
+  nodeExecutable: "/node", serverEntry: "/server.mjs", stateRoot: "/state",
+  signalGroup: () => { throw Object.assign(new Error("denied"), { code: "EPERM" }); },
+ }, { bootTimeoutMs: 20 });
+ expect(await supervisor.start({ child: "server" })).toMatchObject({ ok: false, error: { message: "OM server did not report readiness within the boot deadline" } });
+ expect(log).toHaveBeenCalledWith({ message: "Unable to inspect or terminate the owned OM process group" });
+});
+
 describe("default boot deadline", () => {
  it("waits longer than a slow real-workspace boot (~55 s on an Intel Mac) before giving up", async () => {
   const { effects } = fake({ autoReady: true });
@@ -298,5 +320,42 @@ describe("default boot deadline", () => {
   expect(delays[0]).toBe(DEFAULT_BOOT_TIMEOUT_MS);
   expect(DEFAULT_BOOT_TIMEOUT_MS).toBeGreaterThanOrEqual(180_000);
   await supervisor.stop({ child: "server" });
+ });
+});
+
+it("redacts server log lines whole, even when a secret is split across chunks", () => {
+ const written: string[] = [];
+ const lines = createRedactedLines({ redact: redactStderrTail, emit: ({ line }) => written.push(line) }, { maxChars: 80 });
+ for (const chunk of ["request failed api_k", "ey=sk-fix", "ture-123\nsign in at http://127.0.0.1:43120/bootstrap?tok", "en=abc123\nAuthorization: Bear", "er abc456\n"]) lines.push({ chunk });
+ lines.push({ chunk: `${"word ".repeat(15)}tok` });
+ lines.push({ chunk: `en=leftover-secret ${"more ".repeat(10)}\nlast line` });
+ lines.flush();
+ expect(written.join("\n")).not.toMatch(/sk-fix|abc123|abc456|leftover/);
+ expect(written[0]).toBe("request failed api_key=[redacted]");
+ expect(written[3]).toMatch(/\[line truncated\]$/);
+ expect(written[3]!.length).toBeLessThanOrEqual(100);
+ expect(written[4]).toBe("last line");
+});
+
+/** Windows ends a process tree by force, so a server must be asked to stop before it is forced. */
+describe("stopping the server on Windows", () => {
+ function windows(input: { answers: boolean }) {
+  const adapter = fake({ platform: "win32", autoReady: true });
+  const send = vi.fn(() => { if (input.answers) queueMicrotask(() => { adapter.setAbsent(); adapter.child.exit({ code: 0 }); }); });
+  Object.assign(adapter.child, { connected: true, send });
+  return { ...adapter, sent: () => send.mock.calls.map(call => (call as unknown[])[0]) };
+ }
+ it("asks over the channel and forces nothing when the server stops", async () => {
+  const adapter = windows({ answers: true });
+  await adapter.supervisor.start({ child: "server" });
+  expect(await adapter.supervisor.stop({ child: "server" })).toEqual(success);
+  expect(adapter.sent()).toEqual([{ om: "stop" }]);
+  expect(adapter.signals.filter(signal => signal !== 0)).toEqual([]);
+ });
+ it("forces a server that does not answer", async () => {
+  const adapter = windows({ answers: false });
+  await adapter.supervisor.start({ child: "server" });
+  expect(await adapter.supervisor.stop({ child: "server" })).toEqual(success);
+  expect(adapter.signals).toContain("SIGTERM");
  });
 });

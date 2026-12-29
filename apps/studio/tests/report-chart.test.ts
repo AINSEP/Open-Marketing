@@ -41,6 +41,11 @@ it.each(['bar', 'combo'])('mounts the provider for a %s spec and shows exactly o
     expect(totals).toEqual(['Total$416.16772']);
 });
 
+it('omits the shared chart outline inside saved reports', () => {
+    const css = readFileSync('src/pages/reports/ui/reports.css', 'utf8');
+    expect(css).toMatch(/\.reports-page \.report-card \.om-report\s*\{\s*border:\s*0\s*\}/);
+});
+
 const accepted = ['schemaVersion', 'kind', 'provider', 'title', 'description', 'data', 'categoryKey', 'series', 'axes', 'format'];
 /** Keep a strict provider fixture that rejects host-only totals and unknown keys. */
 function strictMount(input: { element: HTMLElement; spec: Record<string, unknown> }) {
@@ -116,7 +121,7 @@ it('keeps the finished assistant row when a new reply streams', () => {
     expect(next[0]).toBe(first[0]);
 });
 
-it('keeps the provider error visible when the chart falls back to its table', async () => {
+it('says in plain words that the chart failed, and keeps the detail for the assistant', async () => {
     const message = 'Row 1, column "spend" must contain a number.';
     const mount = () => { throw new Error(message); };
     const loaded = await loadStudioChartProviders({ descriptors: [descriptor], importModule: async () => ({ mount }),
@@ -124,7 +129,8 @@ it('keeps the provider error visible when the chart falls back to its table', as
     if (!loaded.ok) throw new Error(loaded.error.code);
     const entry = reportRegistry({ providers: loaded.value, siteProvider: 'echarts' }).list().find(item => item.id === CHART_SPEC_COMPONENT_ID)!;
     const view = render(createElement(entry.Component, { spec: demoSpec }));
-    await waitFor(() => expect(view.container.querySelector('[data-chart-failure]')?.textContent).toBe(message));
+    await waitFor(() => expect(view.container.querySelector('[data-chart-failure]')?.textContent).toBe('This chart could not be drawn.'));
+    expect(view.container.querySelector('[data-chart-failure]')?.getAttribute('data-chart-failure')).toBe(message);
 });
 
 it('shows an empty-period message without mounting axes, then draws when rows arrive', async () => {
@@ -144,16 +150,16 @@ it('shows an empty-period message without mounting axes, then draws when rows ar
 it('explains why the preferred renderer refused the chart and identifies the renderer that drew it', async () => {
     const recharts = { ...descriptor, id: 'plugin.recharts', pluginId: 'openmarketing/charts-recharts',
         kinds: ['bar', 'line', 'pie'], javascript: descriptor.javascript.replace('provider.js', 'recharts.js') };
-    const loaded = await loadStudioChartProviders({ descriptors: [recharts, descriptor],
-        importModule: ({ url }) => url === recharts.javascript ? import('../../../content/plugins/charts-recharts/0.1.0/client/provider.js') : Promise.resolve({ mount: strictMount }),
+    const loaded = await loadStudioChartProviders({ descriptors: [recharts, { ...descriptor, kinds: ['bar', 'combo', 'pie'] }],
+        importModule: ({ url }) => url === recharts.javascript ? import('../../server/node_modules/@jini-ai/provider-plugins/plugins/charts-recharts/0.7.64/client/provider.js') : Promise.resolve({ mount: strictMount }),
         dependencies: { signal: new AbortController().signal, loadStylesheet: async () => () => {} } });
     if (!loaded.ok) throw new Error(loaded.error.code);
     const entry = reportRegistry({ providers: loaded.value, siteProvider: recharts.id }).list().find(item => item.id === CHART_SPEC_COMPONENT_ID)!;
-    const spec = { ...demoSpec, provider: recharts.id, kind: 'bar', series: [{ key: 'spend', label: 'Search' }, { key: 'clicks', label: 'Social' }],
+    const spec = { ...demoSpec, provider: recharts.id, kind: 'pie', series: [{ key: 'spend', label: 'Search' }, { key: 'clicks', label: 'Social' }],
         data: [{ week: '2026-11-16', spend: -98.15, clicks: 213 }] };
     const first = render(createElement(entry.Component, { spec }));
     await waitFor(() => expect(first.container.querySelector('[data-om-chart-provider]')?.getAttribute('data-om-chart-provider')).toBe('echarts'));
-    expect(first.getByRole('status').textContent).toBe('plugin.recharts does not support this bar chart with 2 series, axis settings, and number formatting. Rendered with echarts.');
+    expect(first.getByRole('status').textContent).toBe('plugin.recharts does not support this pie chart with 2 series, axis settings, and number formatting. Rendered with echarts.');
     first.unmount();
 
     const next = render(createElement(entry.Component, { spec }));
@@ -173,4 +179,16 @@ it('presents the requested weekly breakdown table without a renderer refusal', a
     expect(view.queryByRole('status')).toBeNull();
     expect(view.container.querySelector('[data-chart-failure]')).toBeNull();
     expect(mount).not.toHaveBeenCalled();
+});
+
+it('formats table cells and totals from declared column meanings', async () => {
+    const loaded = await loadStudioChartProviders({ descriptors: [descriptor], importModule: async () => ({ mount: vi.fn(strictMount) }),
+        dependencies: { signal: new AbortController().signal, loadStylesheet: async () => () => {} } });
+    if (!loaded.ok) throw new Error(loaded.error.code);
+    const entry = reportRegistry({ providers: loaded.value, siteProvider: 'echarts' }).list().find(item => item.id === CHART_SPEC_COMPONENT_ID)!;
+    const spec = { kind: 'table', title: 'Declared', categoryKey: 'name', series: [{ key: 'spend', label: 'Spend' }], format: { locale: 'en-US' },
+        columns: { spend: { meaning: { kind: 'currency' as const, code: 'EUR' } } }, data: [{ name: 'A', spend: 10 }, { name: 'B', spend: 2.5 }] };
+    const view = render(createElement(entry.Component, { spec }));
+    await waitFor(() => expect(view.container.querySelector('tfoot')?.textContent).toContain('€12.50'));
+    expect([...view.container.querySelectorAll('tbody tr')].map(row => row.lastElementChild?.textContent)).toEqual(['€10.00', '€2.50']);
 });

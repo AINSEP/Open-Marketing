@@ -1,0 +1,65 @@
+/** The rows behind the Jobs, Start-up and Pages tabs. The shared tabs read these from their own tables,
+ * which only the store's signal sink writes; spans do not fill them. Names are fixed labels, never owner data. */
+import { randomUUID } from 'node:crypto';
+import type { ObservabilitySignalSink } from '@jini-ai/core/contracts/observability-module';
+import type { BrowserSpan } from '@open-marketing/contracts';
+
+type Signal = Parameters<ObservabilitySignalSink['record']>[0];
+/** This server runs as one background process. */
+const role = 'daemon';
+
+function emit({ sink, signal }: { sink?: ObservabilitySignalSink | undefined; signal: Signal }): void {
+    try { sink?.record(signal); }
+    catch { /* A failing sink must not fail the work it records. */ }
+}
+
+/** The code of a failed result, which OM's job handlers carry as `error.code`. */
+function errorCodeOf({ result }: { result: unknown }): string | null {
+    const code = (result as { error?: { code?: unknown } } | null | undefined)?.error?.code;
+    return typeof code === 'string' ? code : null;
+}
+
+export type JobRun = { kind: string; jobId?: string | undefined; waitMs?: number | undefined; attempt?: number | undefined };
+
+/** One row per try: written as running, then replaced by how it ended. A scheduled routine has no
+ * claim, so each of its runs is its own job. */
+export function jobSignals({ sink, run }: { sink?: ObservabilitySignalSink | undefined; run: JobRun }) {
+    const jobId = run.jobId ?? randomUUID();
+    const startedAt = Date.now();
+    const shared = { kind: 'job_run' as const, jobId, name: run.kind, queue: null, attempt: run.attempt ?? 1,
+        maxAttempts: null, enqueuedAt: startedAt - (run.waitMs ?? 0), startedAt };
+    let trace: { traceId?: string } = {};
+    return {
+        started(optional: { traceId?: string | undefined } = {}): void {
+            trace = optional.traceId ? { traceId: optional.traceId } : {};
+            emit({ sink, signal: { ...shared, ...trace, at: startedAt, state: 'running', endedAt: null, errorCode: null } });
+        },
+        ended({ failed }: { failed: boolean }, optional: { result?: unknown } = {}): void {
+            const endedAt = Date.now();
+            emit({ sink, signal: { ...shared, ...trace, at: endedAt, endedAt, state: failed ? 'failed' : 'succeeded',
+                errorCode: failed ? errorCodeOf({ result: optional.result }) : null } });
+        },
+    };
+}
+
+export type StartupStep = { name: string; startedAt: number; endedAt: number; failed?: boolean | undefined };
+
+export function startupSignal({ sink, step }: { sink?: ObservabilitySignalSink | undefined; step: StartupStep }): void {
+    emit({ sink, signal: { kind: 'startup_step', step: step.name.startsWith('add-on') ? 'add-on' : 'server',
+        name: step.name, role, startedAt: step.startedAt, durationMs: Math.max(0, step.endedAt - step.startedAt),
+        outcome: step.failed ? 'failed' : 'ready', errorCode: null } });
+}
+
+/** A page that opened. Only a page's first load measures paints; an in-app open leaves them unknown. */
+export function paintSignal({ sink, span }: { sink?: ObservabilitySignalSink | undefined; span: BrowserSpan }): void {
+    if (span.name !== 'page.open' || span.outcome !== 'ok') return;
+    const { ttfbMs, fcpMs, lcpMs, inpMs, cls } = span.vitals ?? {};
+    emit({ sink, signal: { kind: 'page_paint', at: span.startedAt + Math.round(span.durationMs), page: span.label,
+        firstContentMs: fcpMs ?? null, largestContentMs: lcpMs ?? null,
+        navigation: fcpMs === undefined && ttfbMs === undefined ? 'in_app' : 'first_load',
+        ...definedValues({ values: { firstByteMs: ttfbMs, interactionDelayMs: inpMs, layoutShift: cls } }) } });
+}
+
+function definedValues({ values }: { values: Record<string, number | undefined> }): Record<string, number> {
+    return Object.fromEntries(Object.entries(values).flatMap(([key, value]) => value === undefined ? [] : [[key, value]]));
+}

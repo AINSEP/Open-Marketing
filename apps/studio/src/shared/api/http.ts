@@ -1,15 +1,25 @@
-import { conversationMoveSchema } from '@open-marketing/contracts';
+import { readOnlyTools } from './read-tools.js';
+import { diagnosticExportCredentialPath, diagnosticExportCredentialReceiptSchema, diagnosticExportPath, diagnosticExportViewSchema } from '@open-marketing/contracts';
+import { createObservabilityClient } from '@jini-ai/observability/client';
+import { diagnosticRetentionPath, diagnosticRetentionViewSchema } from '@open-marketing/contracts';
+import { databaseBackupPath, databaseBackupViewSchema } from '@open-marketing/contracts';
+import { audienceEmailsSchema, connectorGrantListSchema, connectorGrantRevokedSchema, connectorGrantsPath, chatDocumentMaxBytes, conversationMoveSchema } from '@open-marketing/contracts';
+import { observabilitySummaryPath, observabilitySummarySchema, observabilityTracesPath, observabilityWindowSchema, traceDetailSchema } from '@open-marketing/contracts';
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { localAccessLockSchema, localAccessPath, localAccessSetTool, localAccessStatusSchema, memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
-import { tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema } from '@open-marketing/contracts';
+import { productUsageSettingsSchema, usageSharingPath } from '@open-marketing/contracts';
+import { budgetAlertSettingsSchema, budgetAlertLinkSchema, tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema, syncProblemListSchema } from '@open-marketing/contracts';
 /** Cookie-authenticated owner transport. Server state is validated before reaching presentation. */
 import { z } from 'zod';
+import { readFetchResponseText, ResponseLimitExceededError } from '@jini-ai/platform/fetch-with-timeout';
 import { addonPackageFilesSchema, addonPackageFilesQuerySchema, addonListRequestSchema, addonListSchema, integrationListSchema, integrationSummarySchema, connectIntegrationTokenSchema, pageQuerySchema } from '@open-marketing/contracts';
 import { chatAttachmentSchema, assistantRunRequestSchema, assistantRunRequestError, assistantSettingsSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, approvalResponseSchema, epochSchema, idSchema, runEventSchema, parseBoundary , mediaItemSchema, mediaPageSchema } from '@open-marketing/contracts';
-import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema, calendarPageSchema, officePageSchema, officeReplySchema } from '@open-marketing/contracts';
+import { addonAttachmentRefSchema, addonFolderJsonMaxBytes, uploadRequestMaxMs, addonUploadSchema, chatUploadKind, browserBackendFormSchema, browserBackendListSchema, browserOwnerStateSchema, calendarPageSchema, officePageSchema, officePayloadMaxBytes, schedulerPageSchema, officeReplySchema } from '@open-marketing/contracts';
 import type { AppError, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { BrowserCommand, RunEventDelivery, StudioApiPort, StudioRuntime, StudioStartResult, StudioTrace } from './types.js';
 import { withRefreshHint } from './write-error.js';
+import { timeoutReason } from './timeout.js';
+import { createSharedReads, type SharedReads } from './shared-reads.js';
 import { createStudioToolOperations } from './tool-operation.js';
 import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot } from './validation.js';
 
@@ -21,6 +31,7 @@ interface Dependencies {
     readonly observer: ObserverPort;
     readonly toolOperations?: StudioApiPort['toolOperations'];
 }
+type Connected = Dependencies & { readonly sharedReads: SharedReads };
 const envelope = z.discriminatedUnion('ok', [z.strictObject({ ok: z.literal(true), value: z.unknown() }),
     z.strictObject({ ok: z.literal(false), error: appErrorSchema })]);
 const recordedSchema = z.strictObject({ status: z.literal('recorded') });
@@ -29,6 +40,11 @@ const campaignPage = z.strictObject({ items: campaignSummarySchema.array().max(1
 
 function failure(required: { code: AppError['code']; message: string }): Extract<Outcome<never>, { ok: false }> {
     return { ok: false, error: { ...required, retryable: false } };
+}
+/** A reply the app cannot read says so in plain words; what was wrong with it goes to the log. */
+function unreadable({ detail }: { detail: string }) {
+    console.warn('The server reply could not be read.', detail);
+    return failure({ code: 'protocol_mismatch', message: 'The server sent a reply the app could not read.' });
 }
 function unavailable(): Outcome<never> {
     return failure({ code: 'unavailable', message: 'Agent operations are unavailable in this local sandbox' });
@@ -48,33 +64,58 @@ function baseOrigin(required: { baseUrl: string }): Outcome<string> {
 }
 
 /** What one request may take; a call that moves whole files states its own numbers. */
-interface RequestLimits { readonly timeoutMs: number; readonly maxBytes: number }
+/** `unansweredExpires` marks a read that got no answer as `expired`, apart from the server's `unavailable` refusal. */
+interface RequestLimits { readonly timeoutMs: number; readonly maxBytes: number; readonly unansweredExpires?: boolean }
 const defaultLimits: RequestLimits = { timeoutMs: 15000, maxBytes: 262144 };
+// A full card can be 32 KiB. Seven fit in a 256 KiB owner response with the page envelope.
+const approvalQueuePageSize = 7;
+const approvalQueueSchema = z.object({ cursor: idSchema.nullable(), items: z.array(
+    z.object(confirmationCardSchema.pick({ cardId: true, reviewTitle: true, expiresAt: true, decision: true }).shape),
+).max(approvalQueuePageSize) });
+
+/** A call that sends a file gets a minute plus the time its bytes need on a 1 Mbit/s uplink. */
+function uploadLimits({ bytes }: { bytes: number }): RequestLimits {
+    return { timeoutMs: Math.min(uploadRequestMaxMs, 60_000 + Math.ceil(bytes / (128 * 1024) * 1000)), maxBytes: defaultLimits.maxBytes };
+}
 
 /** Enforce the byte limit while streaming, including malformed UTF-8/JSON; always release the reader.
  * @complexity O(b) time/space, b <= maxBytes. Deadline stays active during consumption.
  */
 async function readJson(required: { response: Response; maxBytes: number }): Promise<Outcome<unknown>> {
-    const reader = required.response.body?.getReader();
-    if (!reader) return failure({ code: 'protocol_mismatch', message: 'Missing server response' });
-    const decoder = new TextDecoder('utf-8', { fatal: true });
-    let bytes = 0;
-    let text = '';
+    if (!required.response.body) return unreadable({ detail: 'Missing server response' });
     try {
-        while (true) {
-            const chunk = await reader.read();
-            if (chunk.done) break;
-            bytes += chunk.value.byteLength;
-            if (bytes > required.maxBytes) return failure({ code: 'limit_exceeded', message: 'Server response exceeds ' + String(required.maxBytes / 1024) + ' KiB' });
-            text += decoder.decode(chunk.value, { stream: true });
-        }
-        return { ok: true, value: JSON.parse(text + decoder.decode()) as unknown };
-    } catch { return failure({ code: 'protocol_mismatch', message: 'Malformed or interrupted server response' }); }
-    finally {
-        try { await reader.cancel(); }
-        catch { /* An already-errored stream is closed; preserve the typed receive failure. */ }
-        finally { reader.releaseLock(); }
+        const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: required.maxBytes, strictUtf8: true, result: 'details' });
+        return { ok: true, value: JSON.parse(text) as unknown };
+    } catch (error) {
+        if (error instanceof ResponseLimitExceededError) return responseLimit(required);
+        return unreadable({ detail: 'Malformed or interrupted server response' });
     }
+}
+
+/** A restored attachment needs its original bytes, including invalid UTF-8 or a BOM.
+ * Jini's capped fetch reader returns decoded text. Keep the server's document limit here until
+ * Jini exports a browser-compatible capped byte reader.
+ */
+async function readMediaContent({ response }: { response: Response }): Promise<Outcome<ArrayBuffer>> {
+    if (!response.body) return { ok: true, value: new ArrayBuffer(0) };
+    let bytes = 0;
+    const bounded = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+            bytes += chunk.byteLength;
+            if (bytes > chatDocumentMaxBytes) throw new ResponseLimitExceededError({ limitBytes: chatDocumentMaxBytes });
+            controller.enqueue(chunk);
+        },
+    }));
+    try {
+        return { ok: true, value: await new Response(bounded).arrayBuffer() };
+    } catch (error) {
+        if (error instanceof ResponseLimitExceededError) return responseLimit({ maxBytes: chatDocumentMaxBytes });
+        throw error;
+    }
+}
+
+function responseLimit({ maxBytes }: { maxBytes: number }): Outcome<never> {
+    return failure({ code: 'limit_exceeded', message: 'Server response exceeds ' + String(maxBytes / 1024) + ' KiB' });
 }
 
 /** Reads a successful non-JSON body, such as saved file bytes. Failures still arrive as envelopes. */
@@ -84,15 +125,15 @@ type ReadBody<T> = (required: { response: Response }) => Promise<Outcome<T>>;
 async function receive<T>(required: { response: Response; maxBytes: number; parse: (required: { input: unknown }) => Outcome<T>; read?: ReadBody<T> }): Promise<Outcome<T>> {
     if (required.response.status >= 300 && required.response.status < 400) {
         await required.response.body?.cancel();
-        return failure({ code: 'protocol_mismatch', message: 'Server redirects are not permitted' });
+        return unreadable({ detail: 'Server redirects are not permitted' });
     }
     if (required.read && required.response.ok) return required.read({ response: required.response });
     const body = await readJson(required);
     if (!body.ok) return body;
     const parsed = parseBoundary({ schema: envelope, input: body.value });
-    if (!parsed.ok) return failure({ code: 'protocol_mismatch', message: 'Malformed server response envelope' });
+    if (!parsed.ok) return unreadable({ detail: 'Malformed server response envelope' });
     if (!parsed.value.ok) return parsed.value;
-    if (!required.response.ok) return failure({ code: 'protocol_mismatch', message: 'HTTP status contradicts successful response' });
+    if (!required.response.ok) return unreadable({ detail: 'HTTP status contradicts successful response' });
     return required.parse({ input: parsed.value.value });
 }
 
@@ -102,12 +143,15 @@ const unknownWrite = 'Write response unavailable; outcome unknown.';
 const noResponse = 'Server response unavailable';
 const brokenResponse = 'Server response interrupted';
 
-function interruptedRequest(required: { method: RequestMethod; aborted: boolean; ownerAborted: boolean; received: boolean }) {
+function interruptedRequest(required: { method: RequestMethod; aborted: boolean; ownerAborted: boolean; received: boolean; unansweredExpires?: boolean }) {
     if (required.method === 'READ_POST' && required.aborted && !required.ownerAborted) {
         return failure({ code: 'expired', message: 'Loading saved results timed out. Select Load to try again.' });
     }
     const readMessage = required.received ? brokenResponse : noResponse;
     const write = required.method === 'POST' || required.method === 'DELETE';
+    if (required.unansweredExpires && !write && !required.ownerAborted) {
+        return { ok: false as const, error: { code: 'expired' as const, message: readMessage, retryable: true } };
+    }
     return failure({ code: required.ownerAborted ? 'cancelled' : 'unavailable', message: write ? withRefreshHint({ message: unknownWrite }) : readMessage });
 }
 
@@ -119,7 +163,7 @@ function unclearWriteError({ code, status }: { code: AppError['code']; status: n
 /** A failed acknowledgement can follow a committed write. Classify it before formatting diagnostics
  * so assistant run reconciliation does not depend on the text shown to the owner.
  */
-function transportResult<T>(required: { result: Outcome<T>; method: RequestMethod; status: number; aborted: boolean; ownerAborted: boolean; runStart: boolean }): StudioStartResult<T> {
+function transportResult<T>(required: { result: Outcome<T>; method: RequestMethod; status: number; aborted: boolean; ownerAborted: boolean; runStart: boolean; unansweredExpires?: boolean }): StudioStartResult<T> {
     const { result, method, status, runStart } = required;
     const acceptance = runStart ? { acceptanceUnknown: true as const } : {};
     if (required.aborted) return { ...interruptedRequest({ ...required, received: true }), ...acceptance };
@@ -150,9 +194,9 @@ function beginRequest({ runtime, timeoutMs, signal, trace }: { runtime: StudioRu
     const correlationId = trace?.correlationId ?? runtime.ids.next({});
     const traceId = trace?.traceId ?? runtime.ids.next({});
     const controller = runtime.abort();
-    const abort = (): void => controller.abort();
+    const abort = (): void => controller.abort(signal?.reason);
     signal?.addEventListener('abort', abort, { once: true });
-    const timer = runtime.timers.schedule({ delayMs: timeoutMs, callback: abort });
+    const timer = runtime.timers.schedule({ delayMs: timeoutMs, callback: () => controller.abort(timeoutReason()) });
     return { correlationId, traceId, signal: controller.signal, finish() {
         runtime.timers.cancel({ handle: timer });
         signal?.removeEventListener('abort', abort);
@@ -165,7 +209,7 @@ function beginRequest({ runtime, timeoutMs, signal, trace }: { runtime: StudioRu
  * @complexity One HTTP call, O(b) bounded response; timeout 15s unless the call states its own, no retained request state.
  */
 async function request<T>(required: {
-    dependencies: Dependencies; origin: Outcome<string>; path: string; method: RequestMethod; body?: unknown; rawBody?: Blob;
+    dependencies: Connected; origin: Outcome<string>; path: string; method: RequestMethod; body?: unknown; rawBody?: Blob;
     signal?: AbortSignal; trace?: StudioTrace; limits?: RequestLimits; parse: (required: { input: unknown }) => Outcome<T>; read?: ReadBody<T>;
 }): Promise<StudioStartResult<T>> {
     if (!required.origin.ok) return required.origin;
@@ -173,7 +217,8 @@ async function request<T>(required: {
     const { timeoutMs, maxBytes } = required.limits ?? defaultLimits;
     const { correlationId, traceId, signal, finish } = beginRequest({ runtime: required.dependencies.runtime, timeoutMs, signal: required.signal, trace: required.trace });
     const method = required.method === 'READ_POST' ? 'POST' : required.method;
-    const interruption = () => ({ method: required.method, aborted: signal.aborted, ownerAborted: required.signal?.aborted ?? false });
+    const interruption = () => ({ method: required.method, aborted: signal.aborted, ownerAborted: required.signal?.aborted ?? false,
+        unansweredExpires: required.limits?.unansweredExpires });
     const runStart = required.path === '/api/runs';
     let outcome = 'unavailable';
     let startDispatched = false;
@@ -197,40 +242,39 @@ async function request<T>(required: {
         return { ...result, ...(startDispatched && { acceptanceUnknown: true as const }) };
     } finally {
         finish();
+        // A list asked for before this write may not show it.
+        if (changesLists(required)) required.dependencies.sharedReads.clear();
         try { required.dependencies.observer.observe({ operation: 'studio.http.' + method.toLowerCase(), outcome, correlationId, traceId }); }
         catch { /* Diagnostics cannot replace the operation result. */ }
     }
 }
 
-/** Slide pictures and exported files travel in the reply, and Chrome draws an export slide by slide. */
-const officeLimits: RequestLimits = { timeoutMs: 300_000, maxBytes: 64 * 1024 * 1024 };
-/** Opening Office checks the installed plugins first, which a busy computer can take far longer than 15 s to do. */
-const officeOpenLimits: RequestLimits = { timeoutMs: 60_000, maxBytes: defaultLimits.maxBytes };
-/** A read with no answer is not a refusal: its own code keeps it apart from the server's `unavailable`, which for a
- * plugin page means not installed, and marks that the next try may well succeed. */
-function worthRetrying<T>(result: Outcome<T>): Outcome<T> {
-    const unanswered = !result.ok && (result.error.message === noResponse || result.error.message === brokenResponse);
-    return unanswered ? { ok: false, error: { ...result.error, code: 'expired', retryable: true } } : result;
+/** Writes that can add, remove or connect something in the shared lists. Reads sent as POST and usage events cannot. */
+function changesLists({ method, path }: { method: RequestMethod; path: string }): boolean {
+    return method !== 'GET' && method !== 'READ_POST' && /^\/api\/(?:addons|tools|connectors)\//.test(path);
 }
+
+/** Slide pictures and exported files travel in the reply, and Chrome draws an export slide by slide. */
+const officeLimits: RequestLimits = { timeoutMs: 300_000, maxBytes: officePayloadMaxBytes };
+/** Opening a plugin page checks the installed plugins first, which a busy computer can take far longer than 15 s to do. */
+const pluginPageLimits: RequestLimits = { timeoutMs: 60_000, maxBytes: defaultLimits.maxBytes, unansweredExpires: true };
 /** Inert owner transport; poll cursors for incremental text, activity and terminal evidence.
  * No sample fallback and no automatic write retries.
  * @example createHttpStudioApi({ baseUrl: location.origin, fetch, runtime, observer });
  * @complexity O(1) construction; each snapshot/answer has one bounded request, no retries.
  */
-/** Read-only tools: an interrupted call is a timed-out read, never an unknown write. */
-const readOnlyTools = new Set(['om_measure_results', 'om_chart_providers_list', 'om_reports_list', 'om_reports_get', 'om_reports_export_csv',
-    'om_contacts_list', 'om_audience_segments_list', 'om_audience_segment_members']);
-
-export function createHttpStudioApi(required: Dependencies): StudioApiPort {
+export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
+    const sharedReads = createSharedReads({ abort: dependencies.runtime.abort });
+    const required: Connected = { ...dependencies, sharedReads };
     const origin = baseOrigin(required);
     const toolOperations = required.toolOperations ?? createStudioToolOperations();
     const action = <T>(input: { name: string; input: unknown; schema: z.ZodType<T>; target?: string; signal?: AbortSignal; trace?: StudioTrace }) =>
         toolOperations.run({ ...input, api, runtime: required.runtime });
     const readSettings: NonNullable<StudioApiPort['settings']> = input => request({ dependencies: required, origin,
-        path: '/api/assistant/settings' + (input.refresh ? '?refresh=true' : ''), method: 'GET', signal: input.signal, trace: input.trace,
+        path: '/api/assistant/settings' + settingsQuery(input), method: 'GET', signal: input.signal, trace: input.trace,
         parse: value => parseBoundary({ schema: assistantSettingsStatusSchema, input: value.input }) });
     const api: StudioApiPort = {
-        toolOperations,
+        toolOperations, sharedReads,
         localAccess: {
             read: ({ signal }) => request({ dependencies: required, origin, path: localAccessPath, method: 'GET', signal,
                 parse: value => parseBoundary({ schema: localAccessStatusSchema, input: value.input }) }),
@@ -238,17 +282,45 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 parse: value => parseBoundary({ schema: localAccessLockSchema, input: value.input }) }),
             requestOpen: () => action({ name: localAccessSetTool, input: { localAccess: 'open' }, schema: localAccessStatusSchema }),
         },
+        diagnosticRetention: {
+            read: ({ signal }) => request({ dependencies: required, origin, path: diagnosticRetentionPath, method: 'GET', signal,
+                parse: value => parseBoundary({ schema: diagnosticRetentionViewSchema, input: value.input }) }),
+            write: body => request({ dependencies: required, origin, path: diagnosticRetentionPath, method: 'POST', body,
+                parse: value => parseBoundary({ schema: diagnosticRetentionViewSchema, input: value.input }) }),
+        },
+        databaseBackup: {
+            read: ({ signal }) => request({ dependencies: required, origin, path: databaseBackupPath, method: 'GET', signal,
+                parse: value => parseBoundary({ schema: databaseBackupViewSchema, input: value.input }) }),
+            write: body => request({ dependencies: required, origin, path: databaseBackupPath, method: 'POST', body,
+                parse: value => parseBoundary({ schema: databaseBackupViewSchema, input: value.input }) }),
+        },
+        diagnosticExport: {
+            read: ({ signal }) => request({ dependencies: required, origin, path: diagnosticExportPath, method: 'GET', signal,
+                parse: value => parseBoundary({ schema: diagnosticExportViewSchema, input: value.input }) }),
+            write: body => request({ dependencies: required, origin, path: diagnosticExportPath, method: 'POST', body,
+                parse: value => parseBoundary({ schema: diagnosticExportViewSchema, input: value.input }) }),
+            storeCredential: body => request({ dependencies: required, origin, path: diagnosticExportCredentialPath, method: 'POST', body,
+                parse: value => parseBoundary({ schema: diagnosticExportCredentialReceiptSchema, input: value.input }) }),
+        },
+        usageSharing: {
+            read: ({ signal }) => request({ dependencies: required, origin, path: usageSharingPath, method: 'GET', signal,
+                parse: value => parseBoundary({ schema: productUsageSettingsSchema, input: value.input }) }),
+            write: ({ enabled }) => action({ name: 'om_usage_sharing_set', input: { enabled }, schema: productUsageSettingsSchema }),
+        },
         browserState: input => request({ dependencies: required, origin, path: '/api/browser/state', method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: browserOwnerStateSchema, input: value.input }) }),
         calendarPage: input => request({ dependencies: required, origin, path: '/api/addons/v1/calendar-page', method: 'GET', signal: input.signal,
-            parse: value => parseBoundary({ schema: calendarPageSchema, input: value.input }) }),
-        officePage: async input => worthRetrying(await request({ dependencies: required, origin, path: '/api/addons/v1/office-page', method: 'GET',
-            signal: input.signal, limits: officeOpenLimits, parse: value => parseBoundary({ schema: officePageSchema, input: value.input }) })),
-        // A read sent as POST because a draft slide to preview is too long for a URL.
+            limits: pluginPageLimits, parse: value => parseBoundary({ schema: calendarPageSchema, input: value.input }) }),
+        schedulerPage: input => request({ dependencies: required, origin, path: '/api/addons/v1/scheduler-page', method: 'GET', signal: input.signal,
+            limits: pluginPageLimits, parse: value => parseBoundary({ schema: schedulerPageSchema, input: value.input }) }),
+        officePage: input => request({ dependencies: required, origin, path: '/api/addons/v1/office-page', method: 'GET',
+            signal: input.signal, limits: pluginPageLimits, parse: value => parseBoundary({ schema: officePageSchema, input: value.input }) }),
+        // Previews use POST for their drafts. Spreadsheet parts also stage or commit a write.
         async officeCommand({ name, input, signal }) {
-            const result = await request({ dependencies: required, origin, path: '/api/addons/v1/office-command', method: 'READ_POST',
+            const method = name === 'sheet.patch_part' ? 'POST' : 'READ_POST';
+            const result = await request({ dependencies: required, origin, path: '/api/addons/v1/office-command', method,
                 body: { name, input }, signal, limits: officeLimits, parse: value => parseBoundary({ schema: officeReplySchema, input: value.input }) });
-            if (result.ok || result.error.code !== 'expired') return result;
+            if (result.ok || result.error.code !== 'expired' || method === 'POST') return result;
             return failure({ code: 'expired', message: 'The slides did not answer within five minutes (' + name + '). Try again.' });
         },
         browserBackends: input => request({ dependencies: required, origin, path: '/api/browser/backends', method: 'GET', signal: input.signal,
@@ -256,6 +328,8 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         browserBackend: input => request({ dependencies: required, origin, path: '/api/browser/backend?pluginId=' + encodeURIComponent(input.pluginId), method: 'GET', signal: input.signal,
             parse: value => parseBoundary({ schema: browserBackendFormSchema, input: value.input }) }),
         browserCommand: input => action({ ...input, ...browserAction({ command: input.command }) }),
+        audienceEmails: ({ subjectIds, signal }) => request({ dependencies: required, origin, path: '/api/audience/emails', method: 'READ_POST',
+            body: { subjectIds }, signal, parse: value => parseBoundary({ schema: audienceEmailsSchema, input: value.input }) }),
         setLeadStage: ({ request: stage, ...options }) => {
             const parsed = parseBoundary({ schema: leadStageRequestSchema, input: stage });
             return parsed.ok ? action({ ...options, name: 'om_leads_set_stage', input: parsed.value,
@@ -284,14 +358,39 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             const method = readOnlyTools.has(call.value.name) ? 'READ_POST' : 'POST';
             return request({ ...common, path: '/api/tools/call', method, body });
         },
+        // A direct read: a failed status check must not become an unconfirmed operation to review.
+        syncProblems: input => api.tool!({ call: { name: 'om_measure_results', input: {}, operationId: required.runtime.ids.next({}) }, signal: input.signal })
+            .then(syncProblemsOutput),
         operation: input => addonRead({ dependencies: required, origin, path: '/api/tools/operations/' + encodeURIComponent(input.operationId), schema: toolOperationSchema,
             querySchema: z.strictObject({}), query: {}, signal: input.signal, trace: input.trace }).then(result => {
                 if (!result.ok) return result;
                 return result.value.operationId === input.operationId && isSafeUiValue({ value: result.value, maxCharacters: 262144 }) ? result
                     : failure({ code: 'protocol_mismatch', message: 'Operation identity or display data rejected' });
             }),
+        connectorGrants: {
+            list: input => request({ dependencies: required, origin, path: connectorGrantsPath, method: 'GET', signal: input.signal,
+                parse: value => parseBoundary({ schema: connectorGrantListSchema, input: value.input }) }),
+            revoke: ({ operationId, signal }) => request({ dependencies: required, origin, path: connectorGrantsPath, method: 'POST',
+                body: { operationId }, signal, parse: value => parseBoundary({ schema: connectorGrantRevokedSchema, input: value.input }) }),
+        },
+        approvalQueue: input => addonRead({ dependencies: required, origin, path: '/api/safety/approvals', schema: approvalQueueSchema,
+            querySchema: pageQuerySchema, query: { limit: approvalQueuePageSize, cursor: input.cursor }, signal: input.signal }),
         approvalCard: input => request({ dependencies: required, origin, path: '/api/safety/approvals/' + encodeURIComponent(input.cardId), method: 'GET', signal: input.signal, trace: input.trace,
             parse: value => parseBoundary({ schema: confirmationCardSchema, input: value.input }) }),
+        budgetAlerts: {
+            read: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/budget-alerts', schema: budgetAlertSettingsSchema, querySchema: z.strictObject({}), query: {}, signal: input.signal }),
+            setSwitch: input => action({ name: 'om_budget_alerts_set', input: input.request, schema: budgetAlertSettingsSchema, signal: input.signal }),
+            setLink: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/budget-alerts/link', schema: budgetAlertSettingsSchema, inputSchema: budgetAlertLinkSchema }),
+        },
+        diagnostics: origin.ok ? createObservabilityClient({ baseUrl: new URL('/api/observability/data', origin.value).href,
+            // Pinned to GET: this client only reads, and the write parity gate relies on that.
+            fetch: (url, init) => dependencies.fetch(url, { ...init, method: 'GET', credentials: 'same-origin', redirect: 'error',
+                signal: AbortSignal.timeout(defaultLimits.timeoutMs) }),
+        }) : undefined,
+        observability: {
+            summary: input => addonRead({ dependencies: required, origin, path: observabilitySummaryPath, schema: observabilitySummarySchema, querySchema: z.strictObject({ window: observabilityWindowSchema }), query: { window: input.window }, signal: input.signal }),
+            trace: input => addonRead({ dependencies: required, origin, path: observabilityTracesPath + '/' + encodeURIComponent(input.traceId), schema: traceDetailSchema, querySchema: z.strictObject({}), query: {}, signal: input.signal }),
+        },
         acknowledgeAlert: ({ noticeId, ...options }) => action({ ...options, name: 'om_alerts_acknowledge', input: { noticeId }, schema: acknowledgedSchema }),
         async acknowledgeSurface(input) {
             const result = parseBoundary({ schema: surfaceAcknowledgementSchema, input: input.result });
@@ -307,8 +406,8 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             oauthStatus: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations/oauth/status', schema: pluginOAuthStatusSchema, querySchema: oauthStatusQuerySchema, ...input }),
             setPluginSecret: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/integrations/plugin-secret', schema: pluginSecretStatusSchema, inputSchema: pluginSecretSaveSchema }),
             pluginSecretStatus: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations/plugin-secret', schema: pluginSecretStatusSchema, querySchema: pluginSecretQuerySchema, query: { pluginId: input.pluginId }, signal: input.signal, trace: input.trace }),
-            list: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/packages', schema: addonListSchema, querySchema: addonListRequestSchema, ...input }),
-            integrations: input => addonRead({ dependencies: required, origin, path: '/api/addons/v1/integrations', schema: integrationListSchema, querySchema: pageQuerySchema, ...input }),
+            list: input => addonRead({ share: true, dependencies: required, origin, path: '/api/addons/v1/packages', schema: addonListSchema, querySchema: addonListRequestSchema, ...input }),
+            integrations: input => addonRead({ share: true, dependencies: required, origin, path: '/api/addons/v1/integrations', schema: integrationListSchema, querySchema: pageQuerySchema, ...input }),
             connect: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/integrations/token', schema: integrationSummarySchema, inputSchema: connectIntegrationTokenSchema }),
         },
         snapshot: input => request({ dependencies: required, origin, path: '/api/studio/snapshot', method: 'GET', signal: input.signal, trace: input.trace, parse: parseStudioSnapshot }),
@@ -327,14 +426,14 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 method: 'POST', body: response.value, signal: input.signal, trace: input.trace, parse: value => parseBoundary({ schema: recordedSchema, input: value.input }) });
         },
         media: {
-            upload: ({ signal, ...body }) => request({ dependencies: required, origin, path: '/api/media/upload', method: 'POST', body, signal,
+            upload: ({ signal, ...body }) => request({ dependencies: required, origin, path: '/api/media/upload', method: 'POST', body, signal, limits: uploadLimits({ bytes: body.dataBase64.length }),
                 parse: value => parseBoundary({ schema: mediaItemSchema, input: value.input }) }),
             list: input => request({ dependencies: required, origin, method: 'GET', signal: input.signal, parse: value => parseBoundary({ schema: mediaPageSchema, input: value.input }),
                 path: '/api/media?limit=100&status=' + input.status + (input.cursor ? '&cursor=' + encodeURIComponent(input.cursor) : '') }),
             contentUrl: input => '/api/media/' + encodeURIComponent(input.id) + '/content',
             content: ({ id, signal }) => request({ dependencies: required, origin, method: 'GET', signal, path: '/api/media/' + encodeURIComponent(id) + '/content',
                 parse: () => failure({ code: 'protocol_mismatch', message: 'Expected file bytes' }),
-                read: async ({ response }) => ({ ok: true, value: await response.arrayBuffer() }) }),
+                read: readMediaContent }),
             saveDetails: input => action({ ...input, name: 'om_media_update_details', input: { assetId: input.id, details: input.details }, schema: mediaItemSchema.refine(item => item.id === input.id) }),
             restore: input => action({ ...input, name: 'om_media_restore', input: { assetId: input.id }, schema: mediaItemSchema.refine(item => item.id === input.id && item.status === 'active') }),
             purge: input => action({ ...input, name: 'om_media_purge', input: { assetId: input.id }, schema: mediaPurgedSchema }),
@@ -348,7 +447,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 const batch = input.batchId === undefined ? '' : '&batch=' + encodeURIComponent(input.batchId);
                 const path = '/api/attachments?name=' + encodeURIComponent(file.data.name) + batch + (uploadKind === 'document' ? '&kind=document' : '');
                 return request({ dependencies: required, origin, path,
-                    method: 'POST', rawBody: input.file, signal: input.signal, trace: input.trace,
+                    method: 'POST', rawBody: input.file, signal: input.signal, trace: input.trace, limits: uploadLimits({ bytes: input.file.size }),
                     parse: value => parseBoundary({ schema: chatAttachmentSchema.refine(ref => ref.kind === kind), input: value.input }) });
             },
             async uploadFolder(input) {
@@ -358,7 +457,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 const rawBody = new Blob([JSON.stringify(parsed.data)]);
                 if (rawBody.size > addonFolderJsonMaxBytes) return failure({ code: 'limit_exceeded', message: 'Folder exceeds the upload limit.' });
                 return request({ dependencies: required, origin, path: '/api/attachments?name=' + encodeURIComponent(identity.data) + '&kind=files', method: 'POST',
-                    rawBody, signal: input.signal, parse: ({ input: value }) => {
+                    rawBody, signal: input.signal, limits: uploadLimits({ bytes: rawBody.size }), parse: ({ input: value }) => {
                         const ref = z.object({ path: idSchema, name: addonAttachmentRefSchema.shape.name, kind: z.enum(['file', 'files']) }).safeParse(value);
                         return ref.success ? { ok: true, value: { id: ref.data.path, name: ref.data.name } } : failure({ code: 'protocol_mismatch', message: 'Invalid package attachment.' });
                     } });
@@ -368,7 +467,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
                 parse: value => parseBoundary({ schema: z.strictObject({ rolledBack: z.literal(true) }), input: value.input }) }),
         },
         async start(input) {
-            const parsed = assistantRunRequestSchema.safeParse({ prompt: input.message.text, attachments: input.attachments, conversationId: input.conversationId, frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, watch: input.watch, screen: input.screen });
+            const parsed = assistantRunRequestSchema.safeParse({ prompt: input.message.text, typed: input.typed, attachments: input.attachments, conversationId: input.conversationId, frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, watch: input.watch, screen: input.screen, replyLength: input.replyLength });
             if (!parsed.success) return failure({ code: 'invalid_input', message: assistantRunRequestError({ error: parsed.error }) });
             const trace = { correlationId: 'om-chat-send-' + input.message.id, traceId: input.trace?.traceId ?? required.runtime.ids.next({}) };
             return request({ dependencies: required, origin, path: '/api/runs', method: 'POST', body: parsed.data, signal: input.signal, trace,
@@ -382,6 +481,7 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
         cancel: ({ runId, reason, ...options }) => reason === 'owner'
             ? action({ ...options, name: 'om_runs_cancel', target: runId, input: { runId }, schema: cancellationSchema.refine(receipt => receipt.runId === runId) })
             : Promise.resolve(failure({ code: 'expired', message: 'Run observation expired' })),
+        forkConversation: seed => action({ name: 'om_conversations_create', input: { seed }, schema: conversationSchema.shape.conversation }),
         renameConversation: input => action({ ...input, name: 'om_conversation_rename', input: { conversationId: input.conversationId, title: input.title },
             schema: conversationSchema.shape.conversation.refine(summary => summary.conversationId === input.conversationId) }),
         deleteConversation: input => action({ ...input, name: 'om_conversations_delete', input: { conversationId: input.conversationId }, schema: z.strictObject({ deleted: z.literal(true) }) }),
@@ -401,10 +501,10 @@ export function createHttpStudioApi(required: Dependencies): StudioApiPort {
             return action({ name: 'om_workspace_language_set', input: parsed.value, signal, trace, schema: workspaceLanguageSchema });
         },
         settings: readSettings,
-        async setSettings({ settings, ifUnset, ...options }) {
+        async setSettings({ settings, ifUnset, behaviorOnly, ...options }) {
             const parsed = parseBoundary({ schema: assistantSettingsSchema, input: settings });
             if (!parsed.ok) return parsed;
-            const write = Object.fromEntries(Object.entries({ ...parsed.value, ifUnset }).filter(([, value]) => value !== undefined));
+            const write = Object.fromEntries(Object.entries({ ...parsed.value, ifUnset, behaviorOnly }).filter(([, value]) => value !== undefined));
             const saved = await action({ ...options, name: 'om_assistant_settings_set', target: ifUnset ? 'default' : undefined,
                 input: write, schema: assistantSettingsStatusSchema });
             return saved.ok && !saved.value.runtimes ? readSettings(options) : saved;
@@ -424,6 +524,11 @@ function browserAction({ command }: { command: BrowserCommand }): { name: 'om_br
     }
 }
 
+/** `prefer` asks the server to probe a CLI the picker is waiting on. */
+function settingsQuery({ refresh, prefer }: { refresh?: boolean; prefer?: string }): string {
+ const query = new URLSearchParams({ ...(refresh ? { refresh: 'true' } : {}), ...(prefer ? { prefer } : {}) }).toString();
+ return query && '?' + query;
+}
 const runReceiptSchema = z.strictObject({ runId: idSchema, status: z.enum(['requested', 'pending']), expiresAt: epochSchema,
  conversationId: idSchema.optional(), mode: z.enum(['sandbox', 'model', 'cli']).optional() });
 const cancellationSchema = z.strictObject({ runId: idSchema, status: z.enum(['requested', 'cancelled']) });
@@ -443,7 +548,7 @@ function checkedRunPage(required: { input: unknown; runId: string; after: number
  if (expected && last !== expected) return failure({ code: 'protocol_mismatch', message: 'Run page lacks terminal evidence' });
  return parsed;
 }
-type PollInput = { dependencies: Dependencies; origin: Outcome<string>; runId: string; after: number; signal: AbortSignal; trace?: StudioTrace };
+type PollInput = { dependencies: Connected; origin: Outcome<string>; runId: string; after: number; signal: AbortSignal; trace?: StudioTrace };
 /** One cursor stream, bounded by the run deadline/session cancellation; <=8,192 unique events.
  * Poll interval 1s, no retry of failed pages; every request retains the transport's 15s deadline.
  */
@@ -480,16 +585,19 @@ async function waitForRunPage(required: PollInput): Promise<Outcome<void>> {
  return { ok: true, value: undefined };
 }
 
-/** Add-on reads validate query and response using I-0; one bounded request, no retry. */
-async function addonRead<T>(required: { dependencies: Dependencies; origin: Outcome<string>; path: string; schema: z.ZodType<T>; querySchema: z.ZodType; query: unknown; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<T>> {
+/** Validate once and use the same request address for concurrent readers. */
+async function addonRead<T>(required: { dependencies: Connected; origin: Outcome<string>; path: string; schema: z.ZodType<T>; querySchema: z.ZodType; query: unknown; signal?: AbortSignal; trace?: StudioTrace; share?: true }): Promise<Outcome<T>> {
     const query = parseBoundary({ schema: required.querySchema, input: required.query });
     if (!query.ok) return query;
     const search = new URLSearchParams();
     for (const [key, value] of Object.entries(query.value as Record<string, unknown>)) if (value !== undefined) search.set(key, String(value));
-    return request({ ...required, path: required.path + '?' + search, method: 'GET', parse: input => parseBoundary({ schema: required.schema, input: input.input }) });
+    const path = required.path + '?' + search;
+    const run = ({ signal }: { signal?: AbortSignal }) => request({ ...required, path, signal, method: 'GET',
+        parse: input => parseBoundary({ schema: required.schema, input: input.input }) });
+    return required.share ? required.dependencies.sharedReads.read({ key: path, signal: required.signal, run }) : run(required);
 }
 /** Owner mutations are validated before dispatch; plaintext is never copied into diagnostics. */
-async function addonWrite<T>(required: { dependencies: Dependencies; origin: Outcome<string>; path: string; schema: z.ZodType<T>; inputSchema: z.ZodType; request: unknown; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<T>> {
+async function addonWrite<T>(required: { dependencies: Connected; origin: Outcome<string>; path: string; schema: z.ZodType<T>; inputSchema: z.ZodType; request: unknown; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<T>> {
     const body = parseBoundary({ schema: required.inputSchema, input: required.request });
     if (!body.ok) return failure({ code: 'invalid_input', message: 'Invalid add-on request' });
     return request({ dependencies: required.dependencies, origin: required.origin, path: required.path, method: 'POST',
@@ -525,9 +633,15 @@ function parseToolReceipt({ input }: { input: unknown }) {
     return result.ok ? result : failure({ code: 'protocol_mismatch', message: 'Invalid tool response' });
 }
 
+function syncProblemsOutput(reply: Outcome<unknown>) {
+    if (!reply.ok) return reply;
+    const result = toolResultSchema.safeParse(reply.value);
+    return parseBoundary({ schema: syncProblemListSchema, input: result.success && result.data.status === 'completed' ? result.data.output : undefined });
+}
+
 function requestConnectorTool({ name, input, common }: {
     name: string; input: unknown;
-    common: { dependencies: Dependencies; origin: Outcome<string>; signal?: AbortSignal; trace?: StudioTrace; parse: typeof parseToolReceipt };
+    common: { dependencies: Connected; origin: Outcome<string>; signal?: AbortSignal; trace?: StudioTrace; parse: typeof parseToolReceipt };
 }) {
     switch (name) {
         case 'om_connectors_list': return request({ ...common, path: '/api/connectors/installed', method: 'GET' });

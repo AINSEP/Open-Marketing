@@ -22,7 +22,8 @@ const refreshed = { status: "delivered", receiptId: receipt, diagnostics: proces
 function fault({ code, message }: { code: "conflict" | "invalid_input" | "forbidden" | "unavailable"; message: string }) {
   return { ok: false as const, error: { code, message, retryable: false } };
 }
-const boundaryFailure = fault({ code: "unavailable", message: "Measurement boundary failed" });
+const thrown = fault({ code: "unavailable", message: "Measurement boundary failed" });
+const boundaryFailure = { ...thrown, error: { ...thrown.error, cause: "Error" } };
 const invalidBoundary = fault({ code: "invalid_input", message: "Boundary validation failed" });
 
 function deliverMatches(args: Parameters<ConversionDeliveryPort["deliver"]>[0]) {

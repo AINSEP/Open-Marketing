@@ -123,3 +123,10 @@ it.each([200, 400])('the multipart upload also defers at status %i and sends onl
   expect(f.deferred).toContain(now + 300000);
   if (status === 400) expect(f.deferred).toContain(now + 900000);
 });
+it.each([{ status: 401, code: 1, expected: 'unauthenticated' }, { status: 400, code: 190, expected: 'unauthenticated' },
+  { status: 403, code: 1, expected: 'forbidden' }, { status: 400, code: 200, expected: 'forbidden' }, { status: 400, code: 100, expected: 'invalid_input' }])(
+  'names a refused read (HTTP $status, code $code) as $expected and leaves writes unchanged', async ({ status, code, expected }) => {
+    const reply = () => Response.json({ error: { code, message: 'refused' } }, { status });
+    expect(await graphResponse({ response: reply(), token: 'synthetic-secret' }, { read: true })).toMatchObject({ ok: false, error: { code: expected } });
+    expect(await graphResponse({ response: reply(), token: 'synthetic-secret' })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+  });

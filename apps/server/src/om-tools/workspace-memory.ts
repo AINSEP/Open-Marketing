@@ -34,16 +34,24 @@ Fails when: The topic or fact is invalid.`,
             } }),
             search: { keywords: ['remember business fact', 'Open Marketing assistant memory', 'save workspace fact'],
                 queries: ['Remember this date for later.', 'Save this in Open Marketing memory.'] } },
-        serviceDefinition({ name: 'om_memory_list', policy: 'read',
+        { ...serviceDefinition({ name: 'om_memory_list', policy: 'read',
             capability: `List saved business fact topics in this Open Marketing workspace.
 Use when: You need to find the ID of a remembered fact.
-Returns: Up to 100 saved topics in this workspace.
+Arguments: Pass the cursor from the previous page to continue.
+Returns: Up to 100 saved topics in this workspace and a cursor when more topics remain.
 Fails when: The workspace note store cannot be read.`,
-            schema: z.strictObject({}), async invoke({ context: { scope } }) {
+            schema: z.strictObject({ cursor: z.string().max(16).regex(/^[1-9][0-9]*$/)
+                .refine(value => Number.isSafeInteger(Number(value))).optional().describe('Continuation from the previous page.') }),
+            async invoke({ context: { scope }, value }) {
                 const entries = await notes.listActiveEntries({ dataDir: workspaceRoot({ stateRoot, scope }) });
-                return { ok: true, value: { items: entries.slice(0, 100) } };
+                const start = Number(value.cursor ?? 0);
+                const items = entries.slice(start, start + 100);
+                const next = start + items.length;
+                return { ok: true, value: { items, cursor: next < entries.length ? String(next) : null } };
             } }),
-        serviceDefinition({ name: 'om_memory_get', policy: 'read',
+            search: { keywords: ['list remembered facts', 'browse workspace memory', 'saved business notes'],
+                queries: ['Show me everything you remember about my business.'] } },
+        { ...serviceDefinition({ name: 'om_memory_get', policy: 'read',
             capability: `Read a saved business fact by its note ID.
 Use when: You have the note ID of a fact to recall. Find IDs with om_memory_list.
 Returns: The saved note, or found: false if the note is missing.
@@ -52,5 +60,7 @@ Fails when: The note ID is invalid or the workspace note store cannot be read.`,
                 const note = await notes.readEntry({ dataDir: workspaceRoot({ stateRoot, scope }), id: value.id });
                 return { ok: true, value: note ?? { found: false } };
             } }),
+            search: { keywords: ['read remembered fact', 'look up saved memory', 'specific workspace memory'],
+                queries: ['What did I ask you to remember about our refund policy?'] } },
     ];
 }

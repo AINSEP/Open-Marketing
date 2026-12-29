@@ -28,7 +28,7 @@ export function createMetaAdsAdapter(required: Omit<Dependencies, "timeoutMs">, 
   return { async invoke(input, options) {
     const bounded = boundedJson({ input, maxBytes: 65536 });
     if (!bounded.ok) return bounded;
-    const parsed = parse({ schema: invocationSchema, input: bounded.value });
+    const parsed = parse({ schema: invocationSchema, input: bounded.value, explain: true });
     if (!parsed.ok) return parsed;
     const prepared = await prepare({ dependencies, request: parsed.value }, options);
     if (!prepared.ok) {

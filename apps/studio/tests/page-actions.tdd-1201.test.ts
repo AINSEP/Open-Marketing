@@ -14,7 +14,7 @@ afterEach(cleanup);
 
 const noRun = 'No live run is bound to this page';
 const unavailable = 'Control is unavailable to the page driver';
-const catalog = 'Use the OM catalog for this business action';
+const catalog = 'Use the tool catalog for this business action';
 const foreign = { ok: false, reason: 'Frontend frame belongs to another run/session' };
 const publicPage = '<section data-agent-page="preferences">'
   + '<label for="draft">Local draft</label><input id="draft" value="original" data-agent-element="draft" data-agent-role="field" data-agent-label="Local draft">'
@@ -111,7 +111,8 @@ it('saves only the three Watch preferences through page.fill in a live bound doc
 it('admits only exact bound chat controls and keeps the operator draft private', async () => {
   const f = page();
   f.root.insertAdjacentHTML('beforeend', '<aside id="om-chat"><section class="jini-chat-pane">'
-    + '<div class="jini-chat-pane__header"><button class="jini-conv-trigger" aria-expanded="false">Chat history</button></div>'
+    + '<div class="jini-chat-pane__header" data-jini-chat-header style="display:contents"><div style="display:contents"><div class="jini-chat-pane__header">'
+    + '<button class="jini-conv-trigger" aria-expanded="false">Chat history</button></div></div></div>'
     + '<div class="jini-chat-pane__body"><div class="jini-chat-pane__controls">'
     + '<textarea data-agent-element="chat-composer-draft">Operator draft</textarea>'
     + '<button data-agent-element="chat-composer-send">Send</button><button data-agent-element="chat-composer-attach">Attach files</button>'
@@ -492,4 +493,25 @@ it('delivers a bound MCP form to the host surface observer without forwarding it
     source.frame({ input: surface });
     expect({ host: f.controls, downstream }).toEqual({ host: [form, surface], downstream: [surface] });
   } finally { f.close(); }
+});
+
+it('opens only the published dashboard account setup links', async () => {
+  const f = page();
+  const setup = document.createElement('div');
+  setup.className = 'overview';
+  setup.innerHTML = '<a href="#/addons/agent-plugins?tab=installed&account=all" data-agent-element="overview-connect-account" data-agent-role="link">Connect an account</a>'
+    + '<button data-agent-element="start-sign-in">Sign in</button>';
+  f.root.append(setup);
+  const link = setup.querySelector('a')!;
+  const clicked: string[] = [];
+  link.addEventListener('click', event => { event.preventDefault(); clicked.push(link.getAttribute('href')!); });
+  try {
+    await f.driver.click({ handle: 'overview-connect-account' });
+    expect(clicked).toEqual(['#/addons/agent-plugins?tab=installed&account=all']);
+    expect(await f.driver.findElements({})).toEqual(expect.arrayContaining([expect.objectContaining({ handle: 'start-sign-in', label: 'Sign in' })]));
+    await expect(f.driver.click({ handle: 'start-sign-in' })).rejects.toThrow('This control cannot be clicked by the assistant. Use the tool catalog for business actions.');
+    link.setAttribute('href', '/signin');
+    await expect(f.driver.click({ handle: 'overview-connect-account' })).rejects.toThrow('This control cannot be clicked by the assistant.');
+    expect(clicked).toHaveLength(1);
+  } finally { f.dispose(); }
 });

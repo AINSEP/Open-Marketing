@@ -22,6 +22,8 @@ export interface OutboxJob extends EnqueueRequest {
     readonly createdAt: number;
     readonly leaseToken: string | null;
     readonly leaseExpiresAt: number | null;
+    /** The trace that queued this job, when one was active. Diagnostics only. */
+    readonly traceparent?: string;
 }
 export interface LeaseFence {
     readonly id: string;
@@ -91,6 +93,7 @@ export interface RetryPolicy {
 export interface OutboxEvent {
     readonly operation: "enqueue" | "claim" | "authorization" | "dispatch" | "complete" | "recovery";
     readonly outcome: string;
+    readonly cause?: import("@open-marketing/contracts").AppError["cause"];
 }
 export interface OutboxPorts {
     readonly store: OutboxStore;

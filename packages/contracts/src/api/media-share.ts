@@ -4,8 +4,8 @@ import { idSchema, epochSchema } from '../values/index.js';
 export const mediaShareExpirySchema = z.union([z.literal(7), z.literal(30), z.literal(90)]);
 export const mediaShareInputSchema = z.strictObject({ mediaId: idSchema.describe("Media ID from the library."), provider: idSchema.optional().describe("Connected sharing provider ID to use."), expiry: mediaShareExpirySchema.optional().describe("Optional lifetime of the public link in days.") });
 export const mediaShareUrlSchema = z.url().max(2048).refine(value => {
-    const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password;
+    const url = URL.parse(value);
+    return url?.protocol === 'https:' && !url.username && !url.password;
 });
 export const mediaShareLinkSchema = z.strictObject({ provider: idSchema, url: mediaShareUrlSchema, expiresAt: epochSchema.optional() });
 export const mediaShareRecordSchema = mediaShareLinkSchema.partial({ url: true }).extend({ createdAt: epochSchema });

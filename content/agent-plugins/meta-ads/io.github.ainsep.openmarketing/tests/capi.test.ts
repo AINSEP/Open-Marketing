@@ -189,11 +189,24 @@ describe("typed Meta CAPI backend", () => {
     expect(f.calls).toHaveLength(0);
     expect(f.state.credentialCalls).toBe(0);
   });
-  it.each(["qualified", "won", "custom", "constructor"])("refuses unsupported %s even when granted", async definitionId => {
+  it.each(["qualified", "won", "custom", "constructor"])("refuses %s without a supported definition and stable event ID even when granted", async definitionId => {
     const f = capiFixture();
     expect(await f.backend.deliver({ ...conversion, grant: { ...conversion.grant, definitionIds: [definitionId] }, event: { ...conversion.event, definitionId } })).toMatchObject({ ok: false, error: { code: "invalid_input", message: expect.stringContaining("Meta conversion not sent:") } });
     expect(f.calls).toHaveLength(0);
     expect(f.state.credentialCalls).toBe(0);
+  });
+  it.each([
+    { stage: "qualified", names: {}, eventName: "QualifiedLead" },
+    { stage: "won", names: { won: "ClosedLead" }, eventName: "ClosedLead" },
+  ])("maps verified $stage outcomes and preserves the stage event ID", async ({ stage, names, eventName }) => {
+    const f = capiFixture({ configuration: { ...configuration, settings: {
+      ...configuration.settings, conversionConfiguration: { datasetId: "987", leadEventNames: names },
+    } } });
+    const eventId = "lead:" + stage;
+    expect((await f.backend.deliver({ ...conversion, grant: { ...conversion.grant, definitionIds: [stage] },
+      event: { ...conversion.event, definitionId: stage, eventId } })).ok).toBe(true);
+    expect(f.calls).toHaveLength(1);
+    expect(f.calls[0].payload.data[0]).toMatchObject({ event_name: eventName, event_id: eventId });
   });
   it("maps trial and currency minor units without adding consent/test metadata", async () => {
     const f = capiFixture();

@@ -1,14 +1,17 @@
+import { lazy, Suspense } from 'react';
 import { createPortal } from 'react-dom';
-import { ChatSurfacesProvider, type ChatSurfaces } from '@jini-ai/chat/react';
+import { ChatSurfacesProvider, type ChatSurfaces, type McpUiHostProps } from '@jini-ai/chat/react';
 import { ChatFab } from '@jini-ai/admin/shell/components/ChatFab/ChatFab';
 import { getAgentModelContext } from '@jini-ai/agentic/dom';
 import { useT } from '@jini-ai/ui';
+import { mediaContentUrlPattern } from '@open-marketing/contracts';
 import { buildA2uiCatalogFromRegistry } from '@jini-ai/ui/a2ui';
 import { DEFAULT_INTERACTIVE_UI_REGISTRY } from '@jini-ai/ui/interactive-ui';
-import { McpUiHost } from '@jini-ai/ui/mcp-ui';
 import '@jini-ai/ui/settings-dialog.css';
 import '@jini-ai/chat/react/styles/chat-settings.css';
 import '@jini-ai/admin/themes/default/chat.css';
+import '@jini-ai/chat/react/styles/conversation-list.css';
+import '@jini-ai/chat/react/styles/todo-card.css';
 import '@jini-ai/admin/shell/components/AssistantDock/dock.css';
 import './chat.css';
 import { fixedFabPosition, useOMChatPane, usePluginOMChatPane, useQuietTitle } from './OMChatPane.hooks.js';
@@ -17,14 +20,23 @@ import { waitingForApproval } from './dock-chrome.hooks.js';
 import { StudioChatSurface } from './assistant-dock.js';
 
 /** Only same-origin content from this workspace's Media library can load in chat. */
-const mediaContentUrl = /^\/api\/media\/[A-Za-z0-9._~%-]{1,200}\/content$/;
+
+// Keep the embedded app runtime out of startup until a card needs it.
+const LazyMcpUiHost = lazy(async () => {
+  const { McpUiHost } = await import('@jini-ai/ui/mcp-ui');
+  return { default: McpUiHost };
+});
+
+function DeferredMcpUiHost(props: McpUiHostProps) {
+  return <Suspense fallback={null}><LazyMcpUiHost {...props} /></Suspense>;
+}
 
 export const chatSurfaces = {
-  mcpUi: { Host: McpUiHost },
+  mcpUi: { Host: DeferredMcpUiHost },
   interactiveUi: { defaultRegistry: DEFAULT_INTERACTIVE_UI_REGISTRY },
   a2ui: {
     catalogFromRegistry: buildA2uiCatalogFromRegistry,
-    allowImageUrl({ url }) { return mediaContentUrl.test(url); },
+    allowImageUrl({ url }) { return mediaContentUrlPattern.test(url); },
   },
   page: { getModelContext: getAgentModelContext },
 } satisfies ChatSurfaces;
@@ -48,7 +60,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
   const t = useT();
   return <>
     {!props.fullPage && <AssistantToggle slot={props.toggleSlot} fab={chat.fab} />}
-    <aside id="om-chat" className={props.fullPage ? "chat-page om-jini-chat admin-chat-dock" : "chat-panel om-jini-chat admin-chat-dock"} hidden={!props.open} inert={!props.open} data-awaiting-approval={waitingForApproval(chat) || undefined} aria-label={t('Assistant')}
+    <aside id="om-chat" className={props.fullPage ? "chat-page om-jini-chat admin-chat-dock" : "chat-panel om-jini-chat admin-chat-dock"} data-shell-region={props.fullPage ? undefined : "chat-dock"} hidden={!props.open} inert={!props.open} data-awaiting-approval={waitingForApproval(chat) || undefined} aria-label={t('Assistant')}
       tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.keysCapture} onClickCapture={chat.click}>
       {(props.open || chat.hasOpened) && <StudioChatSurface props={props} chat={chat} />}
     </aside>

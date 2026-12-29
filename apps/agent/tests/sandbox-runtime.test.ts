@@ -45,6 +45,20 @@ function fixture(_required: Record<string, never>) {
         advance(input: { now: number }) { now = input.now; } };
 }
 
+// Root: a failed run dropped its cause, leaving only a bare 'unavailable' (bug 5852).
+it('logs why a run failed without logging the prompt', async () => {
+    const { promise: seen, resolve } = Promise.withResolvers<string>();
+    const client: SandboxContextClient = {
+        async load() { return { ok: false, error: { code: 'expired', message: 'The context grant expired', retryable: false } }; },
+        async publish() { return { ok: true, value: undefined }; },
+    };
+    const runtime = createSandboxRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'event' }, contextClient: client },
+        { observer: { observe(event) { resolve(event.operation + ' ' + event.outcome + ' ' + event.vendorMessage); } } });
+    value({ result: await runtime.startRun(run({})) });
+    expect(await seen).toBe('agent.sandbox.run expired The context grant expired');
+    await runtime.dispose({});
+});
+
 /** ONE control suite runs against the in-memory dispatcher and the real Node HTTP adapter. */
 for (const transport of ['memory', 'http'] as const) describe('sandbox control / ' + transport, () => {
     it('reports actual readiness, admits a scoped run and returns ordered polling events', async () => {
@@ -208,4 +222,28 @@ it('keeps the completed sandbox trace terminal when the final publication loses 
         ]);
         expect(attempted).toHaveBeenCalledTimes(3);
     } finally { await runtime.dispose({}); }
+});
+
+it('keeps a sandbox failure terminal while its publication is in flight', async () => {
+    const publishing = Promise.withResolvers<void>();
+    const acknowledged = Promise.withResolvers<void>();
+    let id = 0;
+    const runtime = createSandboxRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'event-' + ++id }, contextClient: {
+        async load() { return { ok: false, error: { code: 'unavailable', message: 'Context unavailable', retryable: false } }; },
+        async publish({ event }) {
+            if (event.kind === 'error') {
+                publishing.resolve();
+                await acknowledged.promise;
+            }
+            return { ok: true, value: undefined };
+        },
+    } });
+    try {
+        const { runId } = value({ result: await runtime.startRun(run({})) });
+        await publishing.promise;
+        expect(await runtime.cancelRun({ protocolVersion: 1, runId, reason: 'owner' }))
+            .toMatchObject({ ok: false, error: { code: 'conflict' } });
+        const events = value({ result: await runtime.events({ runId, after: 0, limit: 100 }) });
+        expect(events.map(({ kind }) => kind)).toEqual(['started', 'error']);
+    } finally { acknowledged.resolve(); await runtime.dispose({}); }
 });

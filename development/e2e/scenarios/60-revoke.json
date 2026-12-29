@@ -1,7 +1,7 @@
 {
   "id": "60-revoke",
   "why": "Revoke the existing fixture conversion grant and read it back.",
-  "guards": "Require one exact owner approval. Assert persisted authority without delivering conversions.",
+  "guards": "Verify the grant is revoked without a card or conversion delivery.",
   "surfaces": [
     "web"
   ],
@@ -27,22 +27,7 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Revoke the existing fixture conversion grant and read it back. Do it in the background.",
-      "decisions": [
-        {
-          "choice": "allow",
-          "exact": true,
-          "card": {
-            "classification": "write",
-            "arguments": {
-              "tool": "om_measure_revoke_grant",
-              "input": {
-                "grantId": "c3-fixture-grant"
-              }
-            }
-          }
-        }
-      ]
+      "text": "Revoke the existing fixture conversion grant and read it back. Do it in the background."
     }
   ],
   "modelTurns": [
@@ -128,7 +113,7 @@
         }
       }
     ],
-    "cards": 1,
+    "cards": 0,
     "noPost": true,
     "db": [
       {

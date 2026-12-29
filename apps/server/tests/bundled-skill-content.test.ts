@@ -1,9 +1,11 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { effectCategorySchema } from '@open-marketing/contracts';
 import { parseAgentPluginManifest } from '@jini-ai/agent-plugins/lifecycle';
 import { expect, it } from 'vitest';
 import { hostOverlaySchema, projectHostManifest } from '../src/composition/agent-plugin-overlay.js';
 import { parseCredentialCardManifest } from '../src/integration-credential-cards.js';
+import { oauthMetadataSchema } from '../src/integration-oauth-contracts.js';
 
 const bundledRoot = new URL('../../../content/agent-plugins/', import.meta.url);
 const topicPlugins = ['seo', 'email-lifecycle'];
@@ -32,6 +34,21 @@ it('keeps a campaign-level match from being reported as proof about one ad', () 
   expect(results).toContain('If the requested ad-to-lead link is unverified, leave the stage unchanged and say which link is missing.');
 });
 
+it('ships instructions for reusing report reads and keeping replies readable', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const reporting = skill.slice(skill.indexOf('## Chart historical marketing results'), skill.indexOf('## Analyse an attached spreadsheet'));
+  expect(reporting).toContain('Read each account and date window once for the turn');
+  expect(reporting).toContain('reuse those rows for every requested metric');
+  expect(reporting).toContain('refresh finished or the evidence you need changed');
+  expect(reporting).toContain('Keep raw IDs, tool schemas, and request payloads out of the reply');
+});
+
+it('keeps the app’s post, send, spend and delete approval cards', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  expect(skill).toContain('Use Open Marketing’s own tools for sends, spend and deletes.');
+  expect(skill).toContain('Open Marketing post, send, spend and delete tools keep their exact approval cards');
+});
+
 const bundledDirectories = readdirSync(bundledRoot, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name);
 const localPlugins = bundledDirectories.filter(name => existsSync(new URL(name + '/plugin.json', bundledRoot)));
 const registryPlugins = bundledDirectories.filter(name => existsSync(new URL(name + '/package-source.json', bundledRoot)));
@@ -53,6 +70,31 @@ it.each([...localPlugins, ...registryPlugins])('validates the bundled %s manifes
     ? JSON.stringify(projectHostManifest({ manifest, overlay: hostOverlaySchema.parse(JSON.parse(readFileSync(overlay, 'utf8'))) }))
     : raw;
   expect(parseCredentialCardManifest({ raw: projected, pluginId: name }).ok).toBe(true);
+});
+
+function effectNames({ value }: { value: unknown }): unknown[] {
+  if (Array.isArray(value)) return value.flatMap(item => effectNames({ value: item }));
+  if (value === null || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, item]) => {
+    if (key === 'effects') return [item];
+    if (key === 'riskHints' || key === 'toolEffects') return Object.values(item);
+    return effectNames({ value: item });
+  });
+}
+
+it.each([...localPlugins, ...registryPlugins])('uses known effects in the bundled %s manifest', name => {
+  const manifest = JSON.parse(readBundledManifest({ name }));
+  const overlay = new URL('../../../content/agent-plugin-overlays/' + name + '.json', import.meta.url);
+  const declarations = existsSync(overlay) ? [manifest, JSON.parse(readFileSync(overlay, 'utf8'))] : [manifest];
+  for (const effects of effectNames({ value: declarations })) expect(effectCategorySchema.array().safeParse(effects).success, JSON.stringify(effects)).toBe(true);
+});
+
+it('declares browser sign-in in a host overlay only when it is usable', () => {
+  const root = new URL('../../../content/agent-plugin-overlays/', import.meta.url);
+  for (const file of readdirSync(root).filter(name => name.endsWith('.json'))) {
+    const { oauth } = hostOverlaySchema.parse(JSON.parse(readFileSync(new URL(file, root), 'utf8')));
+    if (oauth !== undefined) expect(oauthMetadataSchema.safeParse(oauth).success, file).toBe(true);
+  }
 });
 
 it.each(registryPlugins)('resolves the registry source and any packaged stdio entry for %s', name => {
@@ -164,4 +206,113 @@ it('teaches reproducible CSV analysis through the bundled Playbook', () => {
   expect(skill).toMatch(/call `om_sheet_inspect` for the column names and types, then `om_sheet_query`/);
   expect(skill).toMatch(/show the recipe or SQL in the answer/);
   expect(skill).toMatch(/If a script is needed, say so in the answer and explain the method/);
+});
+
+it('offers the locally saved campaigns when there is no ad data, before asking for a report', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const vague = skill.slice(skill.indexOf('## When a request is vague'), skill.indexOf('## Anything that posts, sends or spends'));
+  expect(vague).toContain('do not start by asking for an exported report. Call `om_campaigns_list` once and offer the campaigns');
+});
+
+it('lets a named tool or a searched signature be called without extra discovery calls', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const lead = skill.slice(0, skill.indexOf('## Find an MCP connector'));
+  expect(lead).toContain('that name is the `toolId`: call it without searching or describing first');
+  expect(lead).toContain('Use `describe_tool` only when the signature leaves an input unclear');
+  expect(lead).not.toContain('Use `describe_tool` for exact input schemas');
+  expect(lead).not.toContain('search `om-playbook`');
+});
+
+it('turns a web address into an unconfirmed brand kit draft', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const brand = skill.slice(skill.indexOf('## Briefs and copy use the brand kit'), skill.indexOf('## Finish on the result'));
+  expect(brand).toContain('`om_web_fetch_page`');
+  expect(brand).toContain('save with `om_brand_save_draft`');
+  expect(brand).toContain('If the owner asks to confirm the saved kit, use `om_brand_confirm`');
+});
+
+it('builds swipe and competitor gap notes from supplied and public ads', () => {
+  const skill = read({ path: 'om-playbook/skills/creative-test-plan/SKILL.md' });
+  const notes = skill.slice(skill.indexOf('## Swipe notes and competitor gaps'), skill.indexOf('## Method'));
+  expect(notes).toContain('look up competitors’ public ads');
+  expect(notes).not.toMatch(/do not scrape|go looking for competitor/);
+  expect(notes).toContain('`om_memory_save`');
+});
+
+it('keeps a Google negative keyword proposal with its query evidence for review', () => {
+  const skill = read({ path: 'google-ads/skills/google-ads/SKILL.md' });
+  expect(skill).toContain('save it with `om_memory_save`: campaign, ad group, date range');
+  expect(skill).toContain('marked as proposed and not');
+});
+
+it('allows requested posts and sends through the owner browser only after the Open Marketing card', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const section = skill.slice(skill.indexOf('## Anything that posts, sends or spends'), skill.indexOf('### Post or schedule a video'));
+  expect(section).toMatch(/post, schedule or send[\s\S]*user’s own browser tools[\s\S]*`om_post_guard`[\s\S]*approval card/);
+  expect(section).toContain('Check the signed-in account against the intended posting account');
+});
+
+it.each(['om-playbook/skills/om-playbook/SKILL.md', 'om-playbook/skills/content-repurposing/SKILL.md', 'om-playbook/skills/om-playbook/references/creative.json',
+  'om-playbook/skills/om-playbook/references/browser.json', 'om-playbook/skills/om-playbook/references/x-video.json'])('never tells the assistant to post from the owner browser without a card (%s)', path => {
+  expect(read({ path })).not.toMatch(/without an Open Marketing approval card/);
+});
+
+it('routes social image publication from the preview to the connected post tool and its card', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const creative = JSON.parse(read({ path: 'om-playbook/skills/om-playbook/references/creative.json' }));
+  expect(skill).toContain('The post tool opens the exact approval card.');
+  expect(skill).toContain('Never ask them to type “Approve” or share a browser tab to grant approval.');
+  expect(creative.explanation).toContain('answer the approval card opened by that tool');
+});
+
+it('shows a saved Media image in chat before asking for the post approval', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  const publish = skill.slice(skill.indexOf('### Publish a social image'), skill.indexOf('## Answer a rival’s ad'));
+  expect(publish).toMatch(/media_import_file[\s\S]*displayUrl[\s\S]*assistant_render_ui[\s\S]*approval card/);
+  expect(publish).toContain('When the owner only asks for a preview');
+});
+
+it('keeps a local preview URL out of publishing inputs and preserves a draft without a public source', () => {
+  const root = 'om-playbook/skills/om-playbook/';
+  const skill = read({ path: root + 'SKILL.md' });
+  const publish = skill.slice(skill.indexOf('### Publish a social image'), skill.indexOf('## Answer a rival’s ad'));
+  const creative = JSON.parse(read({ path: root + 'references/creative.json' }));
+  for (const guidance of [publish, creative.explanation]) {
+    expect(guidance).toMatch(/displayUrl[\s\S]*imageUrl[\s\S]*public HTTPS URL[\s\S]*same image/);
+    expect(guidance).toContain('Never send the local preview URL');
+    expect(guidance).toMatch(/om_posts_draft_save[\s\S]*text[\s\S]*mediaAssetIds[\s\S]*nothing was published/);
+    expect(guidance).toMatch(/approval card[\s\S]*published status/);
+  }
+});
+
+it('allows another route that does the same job, never one that avoids a card', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  expect(skill).toContain('use another route that does the same job and say which one you used');
+  expect(skill).toContain('Never use a route that avoids an approval card.');
+  expect(skill).not.toMatch(/stop searching|substituting a different action|as a substitute/);
+});
+
+it('reads every matching ad account and asks which only before a change', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  expect(skill).toContain('read or refresh each one and label the results by account');
+  expect(skill).toContain('ask one question naming the matching accounts before making changes');
+});
+
+it('holds every change, appearance included, until the owner picks the ad account', () => {
+  const skill = read({ path: 'om-playbook/skills/om-playbook/SKILL.md' });
+  expect(skill).toContain('Until the owner picks, make no change of any kind, including appearance or other settings asked for in the same message.');
+});
+
+it('writes a long article draft without waiting for the outline to be agreed', () => {
+  expect(read({ path: 'om-playbook/skills/article-draft-and-refresh/SKILL.md' })).not.toContain('Agree it before a long draft');
+});
+
+it('tells the assistant that an approved scheduled text post publishes by itself unless it must ask again', () => {
+    const { approval } = JSON.parse(read({ path: 'om-playbook/skills/om-playbook/references/calendar.json' })) as { approval: string };
+    expect(approval).toContain('approved once and publishes by itself at its time');
+    expect(approval).toContain('more than one hour past its time');
+    expect(approval).toContain('no approval for the current account, destination, text and media');
+    expect(approval).toContain('Moving an approved post to another time keeps its approval.');
+    expect(approval).not.toContain('publishing plugin changed');
+    expect(approval).not.toContain('A due text post opens its own exact approval card');
 });

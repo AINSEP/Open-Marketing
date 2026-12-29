@@ -2,13 +2,22 @@
   "id": "chat",
   "title": "Chat",
   "summary": "Talk with your assistant and keep past conversations.",
-  "explanation": "Open Chat to talk with your assistant. List past chats with om_conversations_list and open one with om_conversations_get. Start a new chat with om_conversations_create and rename it with om_conversation_rename. The model picker in the composer chooses which AI answers. Plugins shown after \"Using\" are loaded for that chat only.",
+  "explanation": "Open Chat to talk with your assistant. List past chats with om_conversations_list and open one with om_conversations_get. Start a new chat with om_conversations_create and rename it with om_conversation_rename. The model picker in the composer chooses which AI answers. Plugins shown after \"Using\" are loaded for that chat only. Search by action and describe the matching command before using the read-only or write gateway. Use the guide for unfamiliar workflows. Read a small excerpt from an attachment, and use spreadsheet aggregation for totals. Search public sources and fetch a result to verify it before citing it. Cancel the current run when the owner asks to stop.",
   "tools": [
     "om_conversations_list",
     "om_conversations_get",
     "om_conversations_create",
     "om_conversation_rename",
-    "om_conversations_delete"
+    "om_conversations_delete",
+    "search_tools",
+    "describe_tool",
+    "execute_delegated_tool",
+    "execute_readonly_delegated_tool",
+    "read_file",
+    "site_guide",
+    "om_web_fetch_page",
+    "om_web_search",
+    "om_runs_cancel"
   ],
   "approval": "Reading chats needs no approval. Deleting a conversation shows a card."
 }

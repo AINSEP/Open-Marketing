@@ -1,6 +1,6 @@
 import type { PrivacyRepoPort } from "./ports.js";
 import type { ErasureRequest } from "./types.js";
-import { checkCreate, checkTransition, failure, parseRequest, sameRecord, scopeKey, validateInput } from "./validation.js";
+import { checkCreate, checkTransition, failure, parseRequest, sameRecord, scopeKey, unfinishedPage, validateInput, validateList } from "./validation.js";
 
 /** Isolated lifecycle storage; clones every input/output, preserving digests and completed progress.
  * @example const repo = createMemoryPrivacyRepo({}); await repo.get({ context, requestId });
@@ -40,6 +40,15 @@ export function createMemoryPrivacyRepo(_required: Record<string, never>): Priva
       if (denied) return denied;
       requests.set(key, parsed.value);
       return { ok: true, value: structuredClone(parsed.value) };
+    },
+    async listUnfinished(input, options) {
+      const invalid = validateList({ ...input, options });
+      if (invalid) return invalid;
+      const after = input.afterRequestId ?? "";
+      const scoped = [...requests.values()].filter(item => item.requestId > after
+        && scopeKey({ scope: item.scope, id: "" }) === scopeKey({ scope: input.context.scope, id: "" }));
+      const rows = scoped.sort((left, right) => left.requestId < right.requestId ? -1 : 1).slice(0, input.limit);
+      return { ok: true, value: unfinishedPage({ rows, limit: input.limit }) };
     },
   };
 }

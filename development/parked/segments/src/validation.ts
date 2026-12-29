@@ -5,20 +5,22 @@ const TYPES = ["string", "number", "boolean", "timestamp"];
 function record({ value, allowed }: {
     value: unknown;
     allowed: readonly string[];
-}): asserts value is Record<string, unknown> {
+}): Record<string, unknown> {
     if (!value || typeof value !== "object" || Array.isArray(value))
         throw new SegmentCompileError({ code: "INVALID_INPUT", message: "Expected a record" });
     if (Object.keys(value).some((key) => !allowed.includes(key)))
         throw new SegmentCompileError({ code: "INVALID_INPUT", message: "Unknown field" });
+    return value as Record<string, unknown>;
 }
 /** Bound user labels and text values without coercion. @complexity O(1) time/space.  */
 function text({ value }: {
     value: unknown;
-}): asserts value is string {
+}): string {
     if (typeof value !== "string" || value.length === 0)
         throw new SegmentCompileError({ code: "INVALID_INPUT", message: "Expected a nonempty string" });
     if (value.length > 4096)
         throw new SegmentCompileError({ code: "LIMIT_EXCEEDED", message: "String exceeds 4096 characters" });
+    return value;
 }
 /** Quote only simple application-owned SQL identifiers, never expressions or qualified paths. @complexity O(n) time/space.  */
 export function quoteIdentifier({ value }: {
@@ -44,12 +46,13 @@ export function attributeMapping({ name, schema }: {
 /** Validate exact millisecond ISO UTC timestamps, rejecting rollover dates. @complexity O(n) time, O(1) space.  */
 function timestamp({ value }: {
     value: unknown;
-}): asserts value is string {
+}): string {
     if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value))
         throw new SegmentCompileError({ code: "TYPE_MISMATCH", message: "Expected an ISO UTC timestamp with milliseconds" });
     const parsed = new Date(value);
     if (!Number.isFinite(parsed.getTime()) || parsed.toISOString() !== value)
         throw new SegmentCompileError({ code: "TYPE_MISMATCH", message: "Invalid timestamp" });
+    return value;
 }
 /** Validate mapped scalar type before binding; null has separate explicit operators. @complexity O(value length) time, O(1) space.  */
 function scalarType({ value, type }: {
@@ -82,8 +85,8 @@ function comparison({ operator, type }: {
 /** Validate a leaf with explicit SQL-null semantics. @complexity O(list length) time, O(1) space.  */
 function attribute(node: Record<string, unknown>, schema: SegmentSchema): void {
     record({ value: node, allowed: ["kind", "attribute", "operator", "value"] });
-    text({ value: node.attribute });
-    const mapping = attributeMapping({ name: node.attribute, schema: schema });
+    const name = text({ value: node.attribute });
+    const mapping = attributeMapping({ name, schema });
     if (node.operator === "exists") {
         if ("value" in node)
             throw new SegmentCompileError({ code: "INVALID_INPUT", message: "Exists does not accept a value" });
@@ -117,25 +120,25 @@ function event(node: Record<string, unknown>, schema: SegmentSchema): void {
     if (!schema.events)
         throw new SegmentCompileError({ code: "INVALID_SCHEMA", message: "Events mapping is required" });
     text({ value: node.eventName });
-    record({ value: node.window, allowed: ["from", "to"] });
-    timestamp({ value: node.window.from });
-    timestamp({ value: node.window.to });
-    if (node.window.from >= node.window.to)
+    const window = record({ value: node.window, allowed: ["from", "to"] });
+    const from = timestamp({ value: window.from });
+    const to = timestamp({ value: window.to });
+    if (from >= to)
         throw new SegmentCompileError({ code: "INVALID_INPUT", message: "Event window must have from before to" });
     if (node.count !== undefined)
         validateCount({ count: node.count });
 }
 /** Validate count comparisons without fractional, negative or unsafe integer counts. @complexity O(1) time/space.  */
-function validateCount({ count }: {
+function validateCount({ count: value }: {
     count: unknown;
 }): void {
-    record({ value: count, allowed: ["operator", "value"] });
+    const count = record({ value, allowed: ["operator", "value"] });
     comparison({ operator: count.operator, type: "number" });
     if (typeof count.value !== "number" || !Number.isSafeInteger(count.value) || count.value < 0)
         throw new SegmentCompileError({ code: "TYPE_MISMATCH", message: "Count must be a nonnegative safe integer" });
 }
 /** Validate a bounded tree before SQL generation; cycles terminate at the depth limit. @complexity O(nodes + values) time, O(depth) stack.  */
-function condition({ node, schema, state, depth }: {
+function condition({ node: candidate, schema, state, depth }: {
     node: unknown;
     schema: SegmentSchema;
     state: {
@@ -146,7 +149,7 @@ function condition({ node, schema, state, depth }: {
     state.nodes += 1;
     if (depth > 16 || state.nodes > 1000)
         throw new SegmentCompileError({ code: "LIMIT_EXCEEDED", message: "Condition tree exceeds depth/node limit" });
-    record({ value: node, allowed: ["kind", "conditions", "condition", "attribute", "operator", "value", "eventName", "window", "count"] });
+    const node = record({ value: candidate, allowed: ["kind", "conditions", "condition", "attribute", "operator", "value", "eventName", "window", "count"] });
     switch (node.kind) {
         case "and":
         case "or":

@@ -1,25 +1,40 @@
+import { observeFailureCause } from './failure-detail.js';
 import { z } from 'zod';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 /** Owner-scoped Jini history; OM settings contain identifiers, never provider credentials. */
-import { deriveConversationTitle } from '@jini-ai/chat';
+import { buildForkSeed, deriveConversationTitle } from '@jini-ai/chat';
 import type { ChatHistoryStore, ChatStore, ChatOwnerScope, ChatConversation } from '@jini-ai/chat/store';
-import { a2uiSurfacePayloadSchema, assistantContextSchema, assistantSettingsSchema, conversationListSchema, conversationSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
-import type { A2uiSurfacePayload, ClockPort, AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, ConversationDisposition, ConversationMove, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
+import { a2uiSurfacePayloadSchema, assistantCliSelectionSchema, assistantContextSchema, assistantSettingsSchema, chatFailureSchema, conversationListSchema, conversationSchema, idSchema, modelProviderSchema, parseBoundary } from '@open-marketing/contracts';
+import type { A2uiSurfacePayload, ClockPort, ChatToolStep, AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, ConversationDisposition, ConversationMove, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import type { Integrations } from './integrations.js';
 import { readModelProviders, readProvider, selectedModel } from './model-providers.js';
+import { helperFailureForChat, type AssistantHelperState } from './assistant-helper-status.js';
 import { readCliRuntimes, selectedCli, type CliInventoryReader, type CliCatalog } from './cli-runtimes.js';
 import { discoverAgentPlugins, type AgentPluginDiscovery } from './agent-plugin-discovery.js';
 import type { AssistantEventReads } from './assistant-event-reads.js';
-import { createLiveChartSurfaces } from './chart-surfaces.js';
+import { restoredDisplays } from './chart-surfaces.js';
 import { prepareUiSurface } from './ui-tools.js';
 import { readUsage } from './model-usage.js';
 import { readOwnerLanguage } from './owner-language.js';
 import { localFailure } from './composition/local-auth.js';
 import { conversationScope, conversationTransitions, moveStoredConversation } from './conversation-disposition.js';
+import { fitContext } from './context-history.js';
 
 type ConversationStore = ChatHistoryStore & Pick<ChatStore, 'pageConversations' | 'pageMessages'>;
 type RunConfiguration = Pick<AssistantContext, 'settings' | 'protocol' | 'cliLaunch'>;
+
+/** Marks the saved reply event that records why its run failed. */
+export const savedFailureLabel = 'om_run_failed';
+function savedFailure({ message }: { message: { events?: readonly unknown[] } }) {
+ const saved = z.object({ kind: z.literal('status'), label: z.literal(savedFailureLabel), detail: z.string() });
+ const event = message.events?.map(value => saved.safeParse(value).data).find(Boolean);
+ if (!event) return {};
+ let value: unknown;
+ try { value = JSON.parse(event.detail); } catch { return {}; }
+ const failure = helperFailureForChat({ failure: chatFailureSchema.safeParse(value).data });
+ return failure ? { failure } : {};
+}
 
 /** Scoped history and assistant preferences shared by the owner routes and tool catalog. */
 export interface Conversations {
@@ -28,29 +43,32 @@ export interface Conversations {
  rename(required: { context: CallContext; conversationId: string; title: string }): Promise<Outcome<ConversationSummary>>;
  delete(required: { context: CallContext; conversationId: string }): Promise<Outcome<{ deleted: true }>>;
  move?(required: ConversationMove & { context: CallContext }): Promise<Outcome<{ moved: true }>>;
- create(required: { context: CallContext }): Promise<Outcome<ConversationSummary>>;
+ create(required: { context: CallContext; seed?: { title: string; summary: string } }): Promise<Outcome<ConversationSummary>>;
  list(required: { context: CallContext; query: PageQuery & { query?: string; disposition?: ConversationDisposition } }): Promise<Outcome<ConversationList>>;
  read(required: { context: CallContext; conversationId: string; query: PageQuery }): Promise<Outcome<Conversation>>;
  cliLaunches?(required: { context: CallContext }): Promise<Outcome<import('@open-marketing/contracts').CliLaunchAudit[]>>;
- settings(required: { context: CallContext; refresh?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
- setSettings(required: { context: CallContext; settings: AssistantSettings; ifUnset?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
+ /** `prefer` names a CLI the picker is waiting on, so discovery takes it next. */
+ settings(required: { context: CallContext; refresh?: boolean; prefer?: string }): Promise<Outcome<AssistantSettingsStatus>>;
+ setSettings(required: { context: CallContext; settings: AssistantSettings; behaviorOnly?: boolean; ifUnset?: boolean }): Promise<Outcome<AssistantSettingsStatus>>;
  runConfiguration(required: { context: CallContext }): Promise<Outcome<RunConfiguration>>;
- modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }, options?: { configuration: RunConfiguration }): Promise<Outcome<AssistantContext>>;
+ modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }, options?: { configuration?: RunConfiguration; attachmentCount?: number }): Promise<Outcome<AssistantContext>>;
 }
 interface Dependencies {
+ /** Host budget for saved history sent with a turn; the contract default when unset. */
+ historyBytes?: number;
+ helperState?(): AssistantHelperState | undefined;
  closeLiveChat?(required: { context: CallContext; conversationId: string }): Promise<Outcome<void>>;
  storedCharts?: Pick<AssistantEventReads, 'chartOperations'> & { clock: ClockPort; ids: IdPort };
- eventReads: Pick<AssistantEventReads, 'usageEvidence' | 'approvalCardRefs'>; cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
-/** Restore the newest charts that fit the browser's response limit, and name the runs whose charts did not.
- * @complexity O(saved chart operations), at most 100 restored charts. */
+ eventReads: Pick<AssistantEventReads, 'usageEvidence' | 'approvalCardRefs' | 'toolSteps'>; cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
+/** Restore the newest displays (charts, cards, tables) that fit the browser's response limit, and name the
+ * runs whose displays did not.
+ * @complexity O(saved render operations), at most 100 restored displays. */
 async function conversationSurfaces({ storedCharts, context, conversationId, maxBytes }: {
  storedCharts: Dependencies['storedCharts']; context: CallContext; conversationId: string; maxBytes: number;
 }): Promise<Pick<Conversation, 'surfaces' | 'omittedChartRunIds'>> {
  if (!storedCharts || maxBytes <= 0) return {};
  const operations = await storedCharts.chartOperations({ ...context.scope, conversationId });
- const charts = createLiveChartSurfaces({ limit: operations.length });
- charts.restore({ conversationId, operations });
- const saved = charts.snapshots({ conversationId }).reverse();
+ const saved = restoredDisplays({ conversationId, operations }).reverse();
  const runIds = [...new Set(saved.map(({ origin }) => origin.runId))].slice(0, 100);
  let remaining = maxBytes - Buffer.byteLength(JSON.stringify(runIds));
  if (remaining <= 0) return {};
@@ -66,14 +84,55 @@ async function conversationSurfaces({ storedCharts, context, conversationId, max
  const omittedChartRunIds = runIds.filter(runId => omitted.has(runId));
  return { ...(surfaces.length ? { surfaces: surfaces.reverse() } : {}), ...(omittedChartRunIds.length ? { omittedChartRunIds } : {}) };
 }
+/** Give recent tool steps first claim on the room left in the saved transcript. */
+function withToolSteps<Message extends { role: string; runId?: string }>({ messages, steps, maxBytes }: {
+ messages: Message[]; steps: Map<string, ChatToolStep[]>; maxBytes: number;
+}) {
+ let remaining = maxBytes;
+ const result = messages.slice().reverse().map(message => {
+  const toolSteps = message.role === 'assistant' && message.runId ? steps.get(message.runId) : undefined;
+  if (!toolSteps) return message;
+  const bytes = Buffer.byteLength(JSON.stringify({ toolSteps }));
+  if (bytes > remaining) return message;
+  remaining -= bytes;
+  return { ...message, toolSteps };
+ });
+ return { messages: result.reverse(), remaining };
+}
 function restoredSurface({ storedCharts, origin, components }: { storedCharts: NonNullable<Dependencies['storedCharts']> }
- & ReturnType<ReturnType<typeof createLiveChartSurfaces>['snapshots']>[number]): A2uiSurfacePayload | undefined {
+ & ReturnType<typeof restoredDisplays>[number]): A2uiSurfacePayload | undefined {
  const { surfaceId, invocationId, runId, frontendSessionId } = origin;
  const messages = prepareUiSurface({ clock: storedCharts.clock, ids: storedCharts.ids, surfaceId, input: { components } });
  if (!messages.ok) return;
  return a2uiSurfacePayloadSchema.safeParse({ type: 'a2ui', version: 'v1.0', surfaceId, invocationId, runId, frontendSessionId, messages: messages.value }).data;
 }
 const defaults: AssistantSettings = { mode: 'sandbox', model: 'sandbox', connectionId: null };
+// Retain the 32 most recently selected CLIs for this owner and workspace.
+const cliSelectionLimit = 32;
+const storedCliSelectionSchema = assistantCliSelectionSchema.extend({ provider: idSchema });
+const storedSettingsSchema = assistantSettingsSchema.safeExtend({
+ cliSelections: z.record(idSchema, storedCliSelectionSchema).refine(value => Object.keys(value).length <= cliSelectionLimit).optional(),
+});
+type CliSelections = NonNullable<z.infer<typeof storedSettingsSchema>['cliSelections']>;
+
+function cliSelectionEntry({ settings }: { settings: AssistantSettings }): CliSelections {
+ const { mode, runtimeId, provider, model, effort } = settings;
+ if (mode !== 'cli' || !runtimeId || !provider || model === 'unavailable') return {};
+ return { [runtimeId]: { provider, model, ...(effort ? { effort } : {}) } };
+}
+
+// Merge at write time so two tabs choosing different CLIs preserve both picks.
+// Placing the new entry first keeps it when an older entry must be evicted.
+const mergeCliSelections = `json((
+ SELECT json_group_object(key, json(value)) FROM (
+  SELECT key, value, 0 AS priority, id AS ordinal FROM json_each(excluded.settings_json, '$.cliSelections')
+  UNION ALL
+  SELECT key, value, 1, id FROM json_each(coalesce(om_assistant_settings.settings_json -> '$.cliSelections', $5))
+   WHERE key NOT IN (SELECT key FROM json_each(excluded.settings_json, '$.cliSelections'))
+  ORDER BY priority, ordinal
+  LIMIT ${cliSelectionLimit}
+ )
+))`;
 function modelChoices(required: { declaration?: ModelProvider }) {
  return (required.declaration?.models ?? []).map(model => ({ id: model.id, label: model.label.slice(0, 80), reasoning: model.efforts.map(({ id, label }) => ({ id, label: label.slice(0, 80) })) }));
 }
@@ -102,7 +161,10 @@ async function namedFromHistory(required: { store: ConversationStore; conversati
 export async function conversationBoundary<T>(required: { context: CallContext; observer: ObserverPort; operation: string; work(): Promise<Outcome<T>> }): Promise<Outcome<T>> {
  let result: Outcome<T>;
  try { result = await required.work(); }
- catch { result = localFailure({ message: 'Assistant storage unavailable' }); }
+ catch (error) {
+  observeFailureCause({ ...required, error }, { classOnly: true });
+  return localFailure({ message: 'Assistant storage unavailable' });
+ }
  try { required.observer.observe({ operation: required.operation, outcome: result.ok ? 'ok' : result.error.code,
   correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
  catch { /* Diagnostics cannot alter persisted state. */ }
@@ -110,25 +172,25 @@ export async function conversationBoundary<T>(required: { context: CallContext; 
 }
 /** Inert binding. Every store fixes workspace/owner once; Jini owns pagination and message identity.
  * @example const conversations = createConversations({ stores, db, kernel, eventReads, ids, observer, integrations });
- * @complexity Bounded pages (<=100), model context <=40 messages/128 KiB; no key reads.
+ * @complexity Bounded pages (<=100), model context <=500 messages in the host's byte budget; no key reads.
  */
 export function createConversations(required: Dependencies): Conversations {
  const store = (input: { context: CallContext; disposition?: ConversationDisposition }): ConversationStore => required.stores({ scope: conversationScope(input) });
  const boundary = <T>(input: { context: CallContext; operation: string; work(): Promise<Outcome<T>> }) => conversationBoundary({ ...input, observer: required.observer });
- function settings(input: { context: CallContext; refresh?: boolean }, options: { choices?: ReturnType<typeof readChoices>; discovery?: AgentPluginDiscovery } = {}): Promise<Outcome<AssistantSettingsStatus>> {
+ function settings(input: { context: CallContext; refresh?: boolean; prefer?: string }, options: { choices?: ReturnType<typeof readChoices>; discovery?: AgentPluginDiscovery } = {}): Promise<Outcome<AssistantSettingsStatus>> {
   return boundary({ ...input, operation: 'assistant.settings.read', work: async () => {
    const stored = await readStoredSettings({ ...input, db: required.db });
    if (!stored.ok) return stored;
    const choices = await (options.choices ?? readChoices({ ...input, settings: stored.value.settings }, options));
-   return readiness({ settings: stored.value.settings, ...choices });
+   return readiness({ ...stored.value, ...choices });
   } });
  }
  function settingsDiscovery(input: { context: CallContext }): AgentPluginDiscovery {
   return discoverAgentPlugins({ context: input.context, readers: required.addons }, { metadataOnly: true });
  }
- function readChoices(input: { context: CallContext; refresh?: boolean; settings?: AssistantSettings }, options: { discovery?: AgentPluginDiscovery } = {}) {
+ function readChoices(input: { context: CallContext; refresh?: boolean; settings?: AssistantSettings; prefer?: string }, options: { discovery?: AgentPluginDiscovery } = {}) {
   const discovery = options.discovery ?? settingsDiscovery(input);
-  return assistantChoices({ ...input, discovery, integrations: required.integrations, cliInventory: required.cliInventory });
+  return assistantChoices({ ...input, discovery, integrations: required.integrations, cliInventory: required.cliInventory, helperState: required.helperState });
  }
   /** Best effort: a failed restore never masks the save outcome or the original write error. */
   async function restoreAgentSelection(input: { context: CallContext; discovery: AgentPluginDiscovery; fallback: AssistantSettings }): Promise<void> {
@@ -140,13 +202,18 @@ export function createConversations(required: Dependencies): Conversations {
   async function writeSettings(input: { context: CallContext; discovery: AgentPluginDiscovery; settings: AssistantSettings; stored?: Record<string, string[] | null>; patch?: Record<string, string[] | null>; ifUnset?: boolean; fallback: AssistantSettings }): Promise<void> {
    // Runtime switches and older clients omit permission preferences. Merge explicit changes atomically.
    const onConflict = input.ifUnset ? 'DO NOTHING' : `DO UPDATE SET settings_json=json_patch(excluded.settings_json,json_object(
+    'chatBehavior',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.chatBehavior','{}'),coalesce(excluded.settings_json -> '$.chatBehavior','{}')),'{}')),
     'fullCliAccess',json(coalesce(excluded.settings_json -> '$.fullCliAccess',om_assistant_settings.settings_json -> '$.fullCliAccess','null')),
     'cliCapabilities',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliCapabilities','{}'),coalesce(excluded.settings_json -> '$.cliCapabilities','{}')),'{}')),
     'nativeBrowserExtensions',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.nativeBrowserExtensions','{}'),coalesce(excluded.settings_json -> '$.nativeBrowserExtensions','{}')),'{}')),
-    'cliProviderKeys',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliProviderKeys','{}'),coalesce($4,'{}')),'{}'))))`;
+    'cliProviderKeys',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliProviderKeys','{}'),coalesce($4,'{}')),'{}')),
+    'cliSelections',${mergeCliSelections}))`;
+   const cliSelections = cliSelectionEntry({ settings: input.settings });
+   const legacySelection = cliSelectionEntry({ settings: input.fallback });
    try {
     await required.db.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) ' + onConflict,
-     values: [input.context.scope.ownerId, input.context.scope.workspaceId, JSON.stringify({ ...input.settings, cliProviderKeys: input.stored }), ...(input.ifUnset ? [] : [JSON.stringify(input.patch ?? {})])] });
+     values: [input.context.scope.ownerId, input.context.scope.workspaceId, JSON.stringify({ ...input.settings, cliProviderKeys: input.stored, cliSelections }),
+      ...(input.ifUnset ? [] : [JSON.stringify(input.patch ?? {}), JSON.stringify(legacySelection)])] });
    } catch (error) {
     await restoreAgentSelection(input);
     throw error;
@@ -170,7 +237,9 @@ export function createConversations(required: Dependencies): Conversations {
   },
   usage: input => boundary({ ...input, operation: 'assistant.usage.read', work: async () => ({ ok: true, value: await readUsage({ eventReads: required.eventReads, runId: input.runId, ...input.context.scope }) }) }),
   create: input => boundary({ ...input, operation: 'assistant.conversations.create', work: async () => {
-   const conversation = await store(input).create({ id: required.ids.next({}), title: 'New chat' });
+   const id = required.ids.next({});
+   const conversation = await store(input).create({ id, title: input.seed?.title ?? 'New chat' });
+   if (input.seed) await store(input).appendMessage({ conversationId: id, message: buildForkSeed({ summary: input.seed.summary, conversationId: id }) });
    return { ok: true, value: summary({ conversation }) };
   } }),
   rename: input => boundary({ ...input, operation: 'assistant.conversations.rename', work: async () => {
@@ -222,18 +291,32 @@ export function createConversations(required: Dependencies): Conversations {
    }
    const history = { conversation: summary({ conversation }),
     messages: await Promise.all(page.items.map(async message => ({ id: message.id, role: message.role, text: message.content, attachments: message.attachments, createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt,
-     runId: message.runId, runStatus: message.runStatus,
+     runId: message.runId, runStatus: message.runStatus, ...savedFailure({ message }),
      ...(message.runId && cardsByRun.has(message.runId) ? { approvalCardIds: cardsByRun.get(message.runId) } : {}),
      ...(message.role === 'assistant' && message.runId && message.events?.some(event => event.kind === 'usage') ? { usage: await readUsage({ eventReads: required.eventReads, runId: message.runId, ...input.context.scope }) } : {}) }))), cursor: page.nextCursor ?? null };
-   const charts = input.query.cursor ? {} : await conversationSurfaces({ ...input, storedCharts: required.storedCharts,
+   const steps = await required.eventReads.toolSteps({ ...input.context.scope, conversationId: input.conversationId, runIds });
+   const { messages, remaining } = withToolSteps({ messages: history.messages, steps,
     maxBytes: 256 * 1024 - Buffer.byteLength(JSON.stringify(history)) - 256 });
-   return parseBoundary({ schema: conversationSchema, input: { ...history, ...charts } });
+   const charts = input.query.cursor ? {} : await conversationSurfaces({ ...input, storedCharts: required.storedCharts,
+    maxBytes: remaining });
+   return parseBoundary({ schema: conversationSchema, input: { ...history, messages, ...charts } });
   } }),
   setSettings: input => boundary({ ...input, operation: 'assistant.settings.write', work: async () => {
    const parsed = parseBoundary({ schema: assistantSettingsSchema, input: input.settings });
    if (!parsed.ok) return parsed;
-   if (!canChangeCliPermissions({ principal: input.context.principal, settings: parsed.value }))
+   if (input.context.principal.kind !== 'owner' && changesCliPermissions(parsed.value))
     return localFailure({ code: 'forbidden', message: 'Only the owner can change CLI permissions.' });
+   if (input.behaviorOnly) {
+    const { chatBehavior } = parsed.value;
+    if (!chatBehavior || input.ifUnset) return localFailure({ code: 'invalid_input', message: 'Expected a chat behavior change.' });
+    // Merge against the row at write time, even if the picker in this tab is stale.
+    await required.db.query({ text: `INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json)
+     VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) DO UPDATE SET
+     settings_json=json_patch(om_assistant_settings.settings_json,$4)`,
+     values: [input.context.scope.ownerId, input.context.scope.workspaceId,
+      JSON.stringify({ ...defaults, chatBehavior }), JSON.stringify({ chatBehavior })] });
+    return settings(input);
+   }
    const current = await readStoredSettings({ context: input.context, db: required.db });
    if (!current.ok) return current;
    const discovery = settingsDiscovery(input);
@@ -248,35 +331,58 @@ export function createConversations(required: Dependencies): Conversations {
   } }),
   runConfiguration: input => boundary({ ...input, operation: 'assistant.run.configuration', work: () => runConfiguration({ ...input, deps: required }) }),
   modelContext: (input, options) => boundary({ ...input, operation: 'assistant.context', work: async () => {
-   const configuration = options ? { ok: true as const, value: options.configuration } : await contextConfiguration({ ...input, deps: required });
+   const configuration = options?.configuration ? { ok: true as const, value: options.configuration } : await contextConfiguration({ ...input, deps: required });
    if (!configuration.ok) return configuration;
    const owned = store(input);
    if (!await owned.get({ id: input.conversationId })) return localFailure({ code: 'forbidden', message: 'Conversation unavailable' });
    // Jini's history reader returns the tail when fromPosition is omitted; omit the current queued turn.
    const page = await owned.history?.read({ chatId: input.conversationId }, { limit: 42 });
    if (!page) return localFailure({ message: 'Bounded conversation history unavailable' });
-   const messages = page.messages.filter(message => !['queued', 'running'].includes(message.runStatus ?? ''))
-    .slice(-40).map(message => ({ id: message.id, role: message.role, text: message.content }));
+   const history = page.messages.filter(message => !['queued', 'running'].includes(message.runStatus ?? ''))
+    .map(message => ({ id: message.id, role: message.role, text: message.content }));
    const locale = await readOwnerLanguage({ db: required.db, scope: input.context.scope });
    if (!locale.ok) return locale;
-   return parseBoundary({ schema: assistantContextSchema, input: { ...configuration.value, messages, locale: locale.value } });
+   const fitted = fitContext({ context: { ...configuration.value, locale: locale.value }, history }, { attachmentCount: options?.attachmentCount, historyBytes: required.historyBytes });
+   return parseBoundary({ schema: assistantContextSchema, input: fitted });
   } }),
  };
 }
-type StoredSettings = { exists: boolean; settings: AssistantSettings };
+type StoredSettings = { exists: boolean; settings: AssistantSettings; cliSelections: CliSelections };
 async function readStoredSettings(required: { context: CallContext; db: CampaignSqlPort }): Promise<Outcome<StoredSettings>> {
  const { ownerId, workspaceId } = required.context.scope;
  const rows = await required.db.query({ text: 'SELECT settings_json FROM om_assistant_settings WHERE owner_id=$1 AND workspace_id=$2', values: [ownerId, workspaceId] });
  const value = rows.rows[0]?.settings_json;
- const parsed = parseBoundary({ schema: assistantSettingsSchema, input: value === undefined ? defaults : JSON.parse(String(value)) });
- return parsed.ok ? { ok: true, value: { exists: value !== undefined, settings: parsed.value } } : parsed;
+ const parsed = parseBoundary({ schema: storedSettingsSchema, input: value === undefined ? defaults : JSON.parse(String(value)) });
+ if (!parsed.ok) return parsed;
+ const { cliSelections, ...settings } = parsed.value;
+ return { ok: true, value: { exists: value !== undefined, settings, cliSelections: cliSelections ?? cliSelectionEntry({ settings }) } };
 }
-function canChangeCliPermissions(required: { principal: CallContext['principal']; settings: AssistantSettings }): boolean {
- if (required.principal.kind === 'owner') return true;
- const { fullCliAccess, cliCapabilities, cliProviderKeys } = required.settings;
- return fullCliAccess === undefined && cliCapabilities === undefined && cliProviderKeys === undefined;
+/** Start CLI probing at boot, so the first picker is not the first to ask. The agent begins with no provider
+ * keys, and saved ones would force a second scan behind this one, so those wait for the settings read.
+ */
+export async function warmCliDiscovery({ cliInventory, ...required }: Parameters<typeof readStoredSettings>[0] & { cliInventory: CliInventoryReader }): Promise<void> {
+ const stored = await readStoredSettings(required);
+ if (!stored.ok) return;
+ const { mode, runtimeId, cliProviderKeys } = stored.value.settings;
+ if (Object.values(cliProviderKeys ?? {}).some(providers => providers?.length)) return;
+ await cliInventory(mode === 'cli' && runtimeId ? { preferredRuntimeId: runtimeId } : {});
 }
-async function assistantChoices(required: { context: CallContext; discovery: AgentPluginDiscovery; integrations: Pick<Integrations, 'list'>; cliInventory?: CliInventoryReader; refresh?: boolean; settings?: AssistantSettings }) {
+/** Load the saved setting at startup without discovering CLI runtimes or checking integrations. */
+export async function compactChatHistoryOnStartup(required: Parameters<typeof readStoredSettings>[0]): Promise<Outcome<boolean>> {
+ const settings = await readStoredSettings(required);
+ return settings.ok ? { ok: true, value: settings.value.settings.chatBehavior?.compactHistory !== false } : settings;
+}
+
+/** The owner table needs the saved preference without checking model or runtime availability. */
+export async function readAudienceEmailVisibility(required: Parameters<typeof readStoredSettings>[0]): Promise<Outcome<boolean>> {
+ const stored = await readStoredSettings(required);
+ return stored.ok ? { ok: true, value: stored.value.settings.chatBehavior?.showContactEmails === true } : stored;
+}
+
+export function changesCliPermissions({ fullCliAccess, cliCapabilities, cliProviderKeys }: AssistantSettings): boolean {
+ return fullCliAccess !== undefined || cliCapabilities !== undefined || cliProviderKeys !== undefined;
+}
+async function assistantChoices(required: { context: CallContext; discovery: AgentPluginDiscovery; integrations: Pick<Integrations, 'list'>; cliInventory?: CliInventoryReader; refresh?: boolean; settings?: AssistantSettings; prefer?: string; helperState?: Dependencies['helperState'] }) {
  const [providers, listed, cli] = await Promise.all([
   readModelProviders(required),
   required.integrations.list({ context: required.context, query: { limit: 100 } }),
@@ -325,18 +431,25 @@ function modelRuntimes({ providers, listed }: Pick<AssistantChoices, 'providers'
  }) : [];
 }
 /** Choices come from current declarations; readiness freezes identity once without decrypting keys. */
-function readiness(required: AssistantChoices & { settings: AssistantSettings }): Outcome<AssistantSettingsStatus> {
+function readiness(required: AssistantChoices & Pick<StoredSettings, 'settings' | 'cliSelections'>): Outcome<AssistantSettingsStatus> {
  const { providers, listed, cli } = required;
  const available = providers.ok ? providers.value : [];
  const selection = selectedModel({ settings: required.settings, providers: available });
  const items = listed.ok ? listed.value.items : [];
- const runtimes = modelRuntimes({ providers, listed });
- const configured = { settings: required.settings, models: modelChoices({ declaration: selection.ok ? selection.value.declaration : undefined }), runtimes: [...runtimes, ...cli.runtimes] };
+ const runtimes = [...modelRuntimes({ providers, listed }), ...cli.runtimes.map(runtime => withSavedCliSelection({ runtime, cliSelections: required.cliSelections }))];
+ const configured = { settings: required.settings, models: modelChoices({ declaration: selection.ok ? selection.value.declaration : available.find(provider => provider.id === required.settings.provider)?.declaration }), runtimes };
  if (required.settings.mode === 'cli') return cliReadiness({ configured, catalog: cli });
  if (required.settings.mode === 'sandbox') return { ok: true, value: { ...configured, ready: true, status: 'sandbox' } };
- if (!selection.ok) return selection.error.code === 'invalid_input' ? selection : { ok: true, value: { ...configured, ready: false, status: 'unavailable' } };
+ // A saved model or effort the provider has since dropped must still load, so the user can pick another.
+ if (!selection.ok) return { ok: true, value: { ...configured, ready: false, status: 'unavailable' } };
  if (!listed.ok || listed.value.cursor !== null) return { ok: true, value: { ...configured, ready: false, status: 'unavailable' } };
  return { ok: true, value: { ...configured, ...connectionReadiness({ settings: configured.settings, provider: selection.value.provider, items }) } };
+}
+function withSavedCliSelection({ runtime, cliSelections }: { runtime: CliCatalog['runtimes'][number]; cliSelections: CliSelections }) {
+ const saved = runtime.runtimeId ? cliSelections[runtime.runtimeId] : undefined;
+ if (!saved || saved.provider !== runtime.provider) return runtime;
+ const { provider: _provider, ...savedSelection } = saved;
+ return { ...runtime, savedSelection };
 }
 /** CLI readiness uses declared membership and the exact saved choice, independently of API keys. */
 function cliReadiness(required: { configured: Pick<AssistantSettingsStatus, 'settings' | 'models' | 'runtimes'>; catalog: CliCatalog }): Outcome<AssistantSettingsStatus> {
@@ -370,7 +483,8 @@ async function runConfiguration(required: { context: CallContext; deps: Dependen
  const settings = stored.value.settings;
  if (settings.mode === 'sandbox') return { ok: true, value: { settings } };
  if (settings.mode === 'model') return modelRunConfiguration({ ...required, settings });
- const catalog = await readCliRuntimes({ context, addons: deps.addons, inventory: deps.cliInventory, settings });
+ const catalog = await readCliRuntimes({ context, addons: deps.addons, inventory: deps.cliInventory, settings, helperState: deps.helperState });
+ if (catalog.helperIssue) return { ok: false, error: catalog.helperIssue };
  const selected = selectedCli({ settings, catalog, requireReady: true });
  return selected.ok ? { ok: true, value: { settings, cliLaunch: selected.value.launch } }
   : runtimeNotReady({ pending: selected.error.retryable });
@@ -407,7 +521,7 @@ async function runProviders(required: { context: CallContext; addons?: Dependenc
 async function contextConfiguration(required: { context: CallContext; settings: AssistantSettings; deps: Dependencies }): Promise<Outcome<RunConfiguration>> {
  const { settings, deps } = required;
  const [cli, protocol] = await Promise.all([
-  contextCli({ ...required, addons: deps.addons, inventory: deps.cliInventory }),
+  contextCli({ ...required, addons: deps.addons, inventory: deps.cliInventory, helperState: deps.helperState }),
   contextProtocol({ ...required, addons: deps.addons }),
  ]);
  if (!cli.ok) return cli;
@@ -428,7 +542,7 @@ async function contextProtocol(required: { context: CallContext; settings: Assis
 }
 
 /** Re-read activation/inventory before durable acceptance, then freeze policy with the conversation. */
-async function contextCli(required: { context: CallContext; settings: AssistantSettings; addons?: Dependencies['addons']; inventory?: CliInventoryReader }): Promise<Outcome<import('@open-marketing/contracts').CliLaunch | undefined>> {
+async function contextCli(required: { context: CallContext; settings: AssistantSettings; addons?: Dependencies['addons']; inventory?: CliInventoryReader; helperState?: Dependencies['helperState'] }): Promise<Outcome<import('@open-marketing/contracts').CliLaunch | undefined>> {
  if (required.settings.mode !== 'cli') return { ok: true, value: undefined };
  const catalog = await readCliRuntimes(required);
  const selected = selectedCli({ settings: required.settings, catalog, requireReady: true });

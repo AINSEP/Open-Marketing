@@ -137,7 +137,7 @@ it('uses the Jini skill confirmation to stage and install via the existing add-o
     expect(screen.getByPlaceholderText('Ask the assistant to do something…')).toHaveProperty('value', '');
     fireEvent.click(await screen.findByRole('button', { name: 'Send selected skills' }));
     await waitFor(() => expect(start).toHaveBeenCalledWith(expect.objectContaining({
-      message: expect.objectContaining({ text: expect.stringContaining('enabled skill with ID fixture-skill') }),
+      message: expect.objectContaining({ text: expect.stringContaining('Use the skill “Fixture skill”.') }),
     })));
   } finally { cleanup(); host.dispose(); }
 });

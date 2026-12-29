@@ -21,9 +21,11 @@ it('inserts a held voice transcript into the dock draft without sending', async 
     render(createElement(OMChatPane, { ...host.props, runtime: { ...host.props.runtime, voiceInput },
       sample: true, available: true, open: true, toggle() {} }));
     const mic = await screen.findByRole('button', { name: 'Hold to talk' });
-    await act(async () => { fireEvent.pointerDown(mic); });
+    // Jini holds only for a primary pointer, which jsdom events are not unless they say so.
+    const pointer = { pointerId: 1, isPrimary: true, button: 0 };
+    await act(async () => { fireEvent.pointerDown(mic, pointer); });
     expect(mic.getAttribute('aria-pressed')).toBe('true');
-    await act(async () => { fireEvent.pointerUp(mic); });
+    await act(async () => { fireEvent.pointerUp(mic, pointer); });
     expect(screen.getByRole('textbox')).toHaveProperty('value', 'spoken words');
     expect(capture.start).toHaveBeenCalledOnce();
     expect(capture.stopAndTranscribe).toHaveBeenCalledOnce();

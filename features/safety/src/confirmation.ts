@@ -1,3 +1,4 @@
+import { moneySchema, failedWithCause } from "@open-marketing/contracts";
 import type { ApprovalCardClass, ApproverContext, ApproverRef, Scope, CallContext, ConfirmationCard, ClockPort, IdPort, Outcome, ApprovalResponse } from "@open-marketing/contracts";
 import { approverContextSchema, approverRefSchema, scopeSchema, epochSchema, approvalReviewCopySchema, confirmationCardSchema, approvalResponseSchema, callContextSchema, idSchema, mayAnswerCard, pageQuerySchema, parseBoundary } from "@open-marketing/contracts";
 import { z } from "zod";
@@ -17,6 +18,7 @@ export const cardRevokeSchema = cardReadSchema.omit({ includeDecision: true }).e
 /** Shared bounded owner pagination boundary. */
 export const cardListSchema = z.strictObject({ context: callContextSchema, query: pageQuerySchema });
 export type MemoryConfirmationExchange = ConfirmationExchangePort & { reset(required: Record<string, never>): void };
+const paidCallSchema = z.object({ input: z.object({ maxCost: moneySchema }) });
 const answerAuthoritySchema = z.strictObject({ card: z.strictObject({ scope: scopeSchema }), approver: z.strictObject({ context: callContextSchema, reference: approverRefSchema }) });
 /** Check trusted owner authority, not merely reference kind. Parsing alone never authenticates.
  * @param required Card scope and server-authenticated caller/reference.
@@ -41,7 +43,7 @@ export function currentConfirmationCard({ card, request, answer }: Pick<StoredCa
  return { ...card, allowedChoices: card.allowedChoices.filter(choice => allowed.includes(choice)), ...(decision ? { decision } : {}) };
 }
 /** Validate exact reviewed values before either adapter creates a card. @complexity O(n log n), n <=64KiB. */
-export function makeCard(required: { context: CallContext; request: EffectRequest; policyRevision?: number; classification?: ConfirmationCard["classification"]; clock: ClockPort; ids: IdPort; ttlMs?: number }): Outcome<StoredCard> {
+export function makeCard(required: { context: CallContext; request: EffectRequest; policyRevision?: number; classification?: ConfirmationCard["classification"]; clock: ClockPort; ids: IdPort; ttlMs?: number; irreversible?: boolean }): Outcome<StoredCard> {
  if (!validContext(required) || !effectRequestSchema.safeParse(required.request).success) return failure({ code: "invalid_input", message: "Invalid approval request" });
  const digest = digestArguments({ arguments: required.request.arguments });
  if (!digest.ok || digest.value !== required.request.envelope.argumentsDigest) return failure({ message: "Reviewed values differ from argument digest" });
@@ -52,7 +54,7 @@ export function makeCard(required: { context: CallContext; request: EffectReques
  const expiresAt = Math.min(now + (required.ttlMs ?? lifetime), endsAt);
  if (expiresAt <= now) return failure({ code: "expired", message: "Approval window has ended" });
  const review = approvalReviewCopySchema.safeParse(required.request.arguments);
- const card: ConfirmationCard = { ...review.data, cardId: required.ids.next({}), operationId: required.request.envelope.operationId, argumentsDigest: digest.value, arguments: structuredClone(required.request.arguments) as ConfirmationCard["arguments"], allowedChoices: choices({ classification, request: required.request }), expiresAt, classification };
+ const card: ConfirmationCard = { ...review.data, cardId: required.ids.next({}), operationId: required.request.envelope.operationId, argumentsDigest: digest.value, arguments: structuredClone(required.request.arguments) as ConfirmationCard["arguments"], allowedChoices: choices({ classification, request: required.request }), expiresAt, classification, ...(required.irreversible ? { irreversible: true } : {}) };
  return success({ value: { context: structuredClone(required.context), request: structuredClone(required.request), card, revision: required.policyRevision ?? 0, answer: null } });
 }
 
@@ -87,13 +89,19 @@ export function validateAnswer(required: { stored?: StoredCard; context: CallCon
  if (stored.answer !== null) return failure({ code: "conflict", message: "Card response is immutable" });
  return success({ value: undefined });
 }
+/** A paid call, such as a text message, names the most it may charge as `maxCost`. */
+function paidCallCeiling({ stored }: { stored: StoredCard }) {
+ const parsed = paidCallSchema.safeParse(stored.request.arguments);
+ return parsed.success ? parsed.data.input.maxCost : undefined;
+}
 /** Cost for test approval, in USD cents. Unknown spend stays with the owner. */
 export function testApprovalCost(stored: StoredCard): number | undefined {
  const kind = answerCardClass({ stored });
  const quote = stored.request.generation?.quote;
+ const ceiling = paidCallCeiling({ stored });
  const financial = stored.card.classification === "spend" || stored.card.classification === "generation" || quote !== undefined;
- if (!financial) return kind === "post" || kind === "send" || kind === "delete" ? 0 : undefined;
- const money = quote ? (quote.status === "known" ? quote.upperBound : null) : stored.request.envelope.moneyExposure?.amount;
+ if (!financial && ceiling === undefined) return kind === "post" || kind === "send" || kind === "delete" ? 0 : undefined;
+ const money = quote ? (quote.status === "known" ? quote.upperBound : null) : stored.request.envelope.moneyExposure?.amount ?? ceiling;
  return money?.currency === "USD" && Number.isSafeInteger(money.minorUnits) && money.minorUnits >= 0 ? money.minorUnits : undefined;
 }
 
@@ -210,7 +218,7 @@ export function createMemoryConfirmationExchange(required: { clock: ClockPort; i
     if (!recorded.ok) return recorded;
     stored!.answer = answer.value;
     return success({ value: undefined });
-   } catch { return failure({ code: "unavailable", message: "Approval audit unavailable" }); }
+   } catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Approval audit unavailable" }), error }); }
    finally { answering.delete(response.cardId); }
   },
   async verify(input) {
@@ -222,8 +230,9 @@ export function createMemoryConfirmationExchange(required: { clock: ClockPort; i
    if (!validContext(input)) return failure({ message: "Revocation requires scoped authority" });
    const stored = cards.get(input.cardId);
    if (!stored || scopeKey({ context: stored.context }) !== scopeKey(input)) return success({ value: undefined });
+   // With retainDecision, an unanswered card that already expired stays readable so the chat can say so. It cannot be answered.
    if (input.retainDecision && stored.answer) stored.card = { ...stored.card, expiresAt: 0 };
-   else cards.delete(input.cardId);
+   else if (!input.retainDecision || stored.card.expiresAt > required.clock.now({})) cards.delete(input.cardId);
    return success({ value: undefined });
   },
   reset() { cards.clear(); },

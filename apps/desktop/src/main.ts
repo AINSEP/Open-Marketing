@@ -1,10 +1,11 @@
+import type { AppError } from "@open-marketing/contracts";
 /** Electron executable entry; all Node/Electron effects enter the sole composition root here. */
-import { app, BrowserWindow, dialog, Menu, screen, session, shell } from "electron";
+import { app, BrowserWindow, dialog, Menu, Notification, screen, session, shell } from "electron";
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { performance } from "node:perf_hooks";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claimSingleInstanceLock } from "@jini-ai/desktop-host";
 import { createElectronShellPort } from "@jini-ai/desktop-host/electron";
@@ -20,19 +21,28 @@ import { spellCheckLabels } from "./spellcheck-labels.js";
 import { createDesktopUpdates } from "./updates.js";
 import { localPortCandidates, localPortFirst, localPortRangeLabel, pickLocalPort } from "./local-port.js";
 import { showBootFailure } from "./boot-failure.js";
+import { shellFailureCause } from "./failure-cause.js";
+import { browserPartition } from "./browser-host.js";
 import { createDesktopLog } from "./desktop-log.js";
+import { claimOrReport, namedQuit } from "./exit-reasons.js";
+import type { ReminderEffects } from "./reminder-notifications.js";
 import { activateAction, quitsWhenLastWindowCloses } from "./lifecycle.js";
+import { markRun } from "./run-marker.js";
+import { announceStarting, type StartingWindow } from "./starting-window.js";
 import { boundsKey, createBoundsStore, rememberWindowBounds, startupBounds } from "./window-bounds.js";
 
 // Keep the origin stable: localStorage preferences are scoped to session AND origin.
 // 43120 first; if taken, the next free slot in the range (each slot is a stable origin).
 let localServerPort: number = localPortFirst;
+const studioPartition = "persist:om-desktop";
 
 let desktop: ReturnType<typeof createDesktopApp> | undefined;
 let quitting: Promise<void> | undefined;
 let finished = false;
+let studioStarted = false;
 let primaryWindow: BrowserWindow | undefined;
 let updates: ReturnType<typeof createDesktopUpdates> | undefined;
+let browserSignIn: Promise<void> | undefined;
 
 const pickFolder: NonNullable<ElectronEffects['pickFolder']> = ({ window }) => createElectronShellPort({
  shell: { openExternal: ({ url }) => shell.openExternal(url), openPath: ({ path }) => shell.openPath(path) },
@@ -42,7 +52,7 @@ const pickFolder: NonNullable<ElectronEffects['pickFolder']> = ({ window }) => c
 }).openFolderDialog({});
 
 /** Local-only log under the app's logs path; created on first use because getPath("logs") needs no ready event. */
-const log = createDesktopLog({
+const logTarget = {
  directory: app.getPath("logs"),
  now: () => new Date(),
  files: {
@@ -52,16 +62,18 @@ const log = createDesktopLog({
   rename: ({ from, to }) => { renameSync(from, to); },
   remove: ({ path }) => { rmSync(path, { force: true }); },
  },
-});
+} satisfies Parameters<typeof createDesktopLog>[0];
+const log = createDesktopLog(logTarget);
+const serverLog = createDesktopLog(logTarget, { name: "server" });
 
 const openLogFolder = () => { void shell.openPath(app.getPath("logs")); };
 
 /** Plain-language failure window with Open log folder and Quit; the message is logged first. */
-function showError(required: { message: string }): void {
+function showError(required: AppError): void {
  showBootFailure(required, {
   log: ({ message }) => log.error({ message }),
   openLogFolder,
-  quit: requestQuit,
+  quit: () => quitFor({ reason: "Quit in the start failure window" })(),
   createWindow: options => {
    const window = new BrowserWindow({ ...options, show: false, resizable: false, minimizable: false, maximizable: false,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false } });
@@ -69,7 +81,7 @@ function showError(required: { message: string }): void {
     loadUrl: ({ url }) => window.loadURL(url),
     onNavigate: ({ listener }) => { window.webContents.on("will-navigate", listener); },
     onClosed: ({ listener }) => { window.on("closed", listener); },
-    show: () => window.show(),
+    show: () => { if (!window.isDestroyed()) window.show(); },
    };
   },
  });
@@ -93,17 +105,68 @@ function onStudioWindowCreated({ window }: { window: BrowserWindow }): void {
  registerSpellCheckContextMenu({ labels: spellCheckLabels, webContents: window.webContents, menuBuilder: Menu });
 }
 
+async function openSignInLink(): Promise<void> {
+ const result = await desktop?.signInLink();
+ if (!result) { log.error({ message: "sign-in [unavailable]: The local server is still starting" }); return; }
+ if (!result.ok) {
+  const { code, message, cause } = result.error;
+  log.error({ message: `sign-in [${code}]: ${message}${cause ? ` (${cause})` : ""}` });
+  return;
+ }
+ try { await shell.openExternal(result.value); }
+ catch (error) {
+  log.error({ message: `sign-in [unavailable]: The default browser could not open the sign-in link (${shellFailureCause({ error })})` });
+ }
+}
+
+/** One sign-in link at a time, so repeated clicks open one browser tab. */
+function openSignInOnce(): void {
+ if (browserSignIn) return;
+ browserSignIn = openSignInLink().finally(() => { browserSignIn = undefined; });
+}
+
 function openSettings(): void {
  if (!primaryWindow || primaryWindow.isDestroyed()) return;
  focusPrimaryWindow();
  // Studio routes by hash; this only changes the page the already-loaded Studio shows.
- void primaryWindow.webContents.executeJavaScript('location.hash = "settings"', true).catch(() => {});
+ void primaryWindow.webContents.executeJavaScript('location.hash = "settings"', true)
+  .catch((error: unknown) => { console.log(`[om-desktop] could not open Settings: ${error instanceof Error ? error.message : 'unknown error'}`); });
 }
+
+function openReminder(): void {
+ if (!primaryWindow || primaryWindow.isDestroyed()) return;
+ void primaryWindow.webContents.executeJavaScript('location.hash = "activity?tab=alerts"', true)
+  .catch((error: unknown) => { log.error({ message: `could not open the reminder: ${shellFailureCause({ error })}` }); });
+}
+
+const reminderEffects: ReminderEffects = {
+ notifications: {
+  isSupported: () => Notification.isSupported(),
+  create: required => {
+   const notification = new Notification(required);
+   return {
+    on: ({ event, listener }: { event: "click" | "close" | "failed"; listener: (args: { error: string }) => void }) => {
+     if (event === "failed") notification.on("failed", (_event, error) => listener({ error }));
+     else if (event === "click") notification.on("click", () => listener({ error: "" }));
+     else notification.on("close", () => listener({ error: "" }));
+    },
+    show: () => notification.show(),
+   };
+  },
+ },
+ // macOS keeps the app running after its window closes; a clicked reminder brings it back.
+ resolveWindow: async () => {
+  if (!primaryWindow || primaryWindow.isDestroyed()) await desktop?.reopen();
+  return primaryWindow;
+ },
+ openReminder,
+ log: ({ message }) => log.error({ message }),
+};
 
 /** Native quit waits for bounded owned-child cleanup; cleanup errors are shown explicitly. */
 async function quit(): Promise<void> {
  const result = await desktop?.stop();
- if (result && !result.ok) showError({ message: result.error.message });
+ if (result && !result.ok) showError(result.error);
  finished = true;
  app.quit();
 }
@@ -112,6 +175,8 @@ function requestQuit(): void {
  // Assign the shared promise before destroying windows can reenter through Electron events.
  if (!finished) quitting ??= Promise.resolve().then(quit);
 }
+
+const quitFor = ({ reason }: { reason: string }) => namedQuit({ reason, quit: requestQuit, report: required => log.info(required) });
 
 function focusPrimaryWindow(): void {
  if (!primaryWindow || primaryWindow.isDestroyed()) return;
@@ -154,11 +219,30 @@ const studioDevUrl = !app.isPackaged && process.env.OM_STUDIO_DEV_URL ? process.
 const studioDevServer = () => studioDevUrl ? { OM_STUDIO_DEV_URL: studioDevUrl } : {};
 const serverDevLoader = studioDevUrl && process.env.OM_DEV_SERVER_LOADER;
 
-/** Only source launches forward the opt-in trace configuration to the local server. */
+/** Source launches may opt into a full trace. Every other launch keeps the local metadata log. */
 function localTraceEnvironment() {
  const { OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV } = process.env;
- if (app.isPackaged || !OM_TRACE_PATH) return {};
+ if (app.isPackaged || !OM_TRACE_PATH) {
+  // A full or read-only disk must not stop the app from starting.
+  try {
+   const directory = app.getPath("logs");
+   mkdirSync(directory, { recursive: true, mode: 0o700 });
+   return { OM_TRACE_PATH: join(directory, "trace.sqlite"), OM_TRACE_CAPTURE: "metadata" };
+  } catch {
+   log.error({ message: "The local trace log folder could not be created; starting without it" });
+   return {};
+  }
+ }
  return { OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV: studioDevUrl ? 'development' : NODE_ENV };
+}
+
+function diagnosticStorageEnvironment() {
+ return {
+  OM_DESKTOP_LOGS: app.getPath("logs"),
+  OM_DESKTOP_CRASH_DUMPS: app.getPath("crashDumps"),
+  OM_DESKTOP_SESSION_DATA: app.getPath("sessionData"),
+  OM_DESKTOP_CACHE_PARTITIONS: [studioPartition, browserPartition].map(name => name.slice("persist:".length)).join(","),
+ };
 }
 
 /** Packaged apps take the bundle icon; a source run would otherwise show Electron's default in the Dock. */
@@ -191,14 +275,39 @@ function createUpdates(): NonNullable<typeof updates> {
  } });
 }
 
-/** Crashes of a renderer or any Electron child process are logged, never sent anywhere. */
+/** Crashes of a renderer or any Electron child process are logged and kept in the local trace log. */
 function logProcessCrashes(): void {
- app.on("render-process-gone", (_event, contents, details) => {
-  log.error({ message: `render-process-gone reason=${details.reason} exitCode=${details.exitCode} url=${contents.getURL()}` });
+ app.on("render-process-gone", (_event, _contents, details) => {
+  log.error({ message: `render-process-gone reason=${details.reason} exitCode=${details.exitCode}` });
+  if (details.reason !== "clean-exit") desktop?.reportCrash({ kind: "renderer", reason: details.reason, exitCode: details.exitCode });
  });
  app.on("child-process-gone", (_event, details) => {
-  log.error({ message: `child-process-gone type=${details.type} reason=${details.reason} exitCode=${details.exitCode} name=${details.name ?? ""}` });
+  log.error({ message: `child-process-gone type=${details.type} reason=${details.reason} exitCode=${details.exitCode}` });
+  if (details.reason !== "clean-exit") desktop?.reportCrash({ kind: "child", reason: details.reason, exitCode: details.exitCode, process: details.type });
  });
+}
+
+/** A run that never reaches the quit event is reported at the next start. */
+function recordUncleanRuns(): void {
+ const release = markRun({
+  path: join(app.getPath("userData"), "running-marker"),
+  files: {
+   read: ({ path }) => { try { return readFileSync(path, "utf8"); } catch { return undefined; } },
+   write: ({ path, text }) => { mkdirSync(app.getPath("userData"), { recursive: true }); writeFileSync(path, text, { mode: 0o600 }); },
+   remove: ({ path }) => { rmSync(path, { force: true }); },
+  },
+  now: () => new Date(),
+  report: ({ message }) => log.error({ message }),
+ });
+ app.on("quit", release);
+}
+
+/** False when the local server cannot start. The failure is shown unless the app is already quitting. */
+async function localPortReady(): Promise<boolean> {
+ const available = await checkLocalPort();
+ if (quitting || finished) return false;
+ if (!available.ok) showError(available.error);
+ return available.ok;
 }
 
 /** Resolve configured paths/environment after Electron readiness; no inherited server env. */
@@ -207,7 +316,7 @@ async function start(): Promise<void> {
  // Chromium installs its own SIGTERM/SIGINT/SIGHUP handlers during startup, replacing any set earlier; its
  // quit path left the process alive 15-45s after cleanup finished. Registering after ready puts Node's in place.
  // The graceful quit still runs desktop.stop() (process-group cleanup); the deadline is only the last resort.
- routeQuitSignals({ processLike: { on: ({ signal, listener }) => { process.on(signal, listener); } }, quit: requestQuit, forceExit: () => app.exit(0), deadlineMs: 30_000 });
+ routeQuitSignals({ processLike: { on: ({ signal, listener }) => { process.on(signal, listener); } }, quit: quitFor({ reason: "a stop signal" }), forceExit: () => app.exit(0), deadlineMs: 30_000 });
  log.info({ message: `starting ${app.name} ${app.getVersion()} (${process.platform}-${process.arch}, packaged=${app.isPackaged})` });
  if (quitting || finished) return;
  showSourceRunDockIcon();
@@ -217,16 +326,22 @@ async function start(): Promise<void> {
   checkForUpdates: () => { void updates?.checkNow(); },
   openExternal: ({ url }) => { void shell.openExternal(url); },
   openLogsFolder: openLogFolder,
+  ...(process.env.OM_MODE === "remote" ? {} : { openInBrowser: openSignInOnce }),
  } })));
  const env = app.isPackaged ? { ...process.env, ...packagedEnv({ resourcesPath: process.resourcesPath, home: app.getPath("home") }, { platform: process.platform }) } : process.env;
  const composed = composeDesktop({
   env,
-  partition: "persist:om-desktop",
-  showError,
+  partition: studioPartition,
+  showError: error => {
+   // Closing Studio after a server crash must leave the failure window available.
+   studioStarted = false;
+   showError(error);
+  },
+  onStartupCleanupFailure: error => log.error({ message: `startup cleanup failed [${error.code}]: ${error.message}` }),
   server: {
    platform: process.platform,
    spawn: required => spawn(required.nodeExecutable, serverDevLoader ? ["--import", serverDevLoader, required.serverEntry] : [required.serverEntry],
-    { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), ...studioDevServer(), ...localTraceEnvironment() }, shell: false, detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
+    { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), OM_APP_VERSION: app.getVersion(), ...studioDevServer(), ...localTraceEnvironment(), ...diagnosticStorageEnvironment() }, shell: false, detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
    signalGroup: createSignalGroup({
     platform: process.platform,
     kill: required => { process.kill(required.pid, required.signal); },
@@ -235,6 +350,7 @@ async function start(): Promise<void> {
    schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); },
    now: () => performance.now(),
    log: ({ message }) => log.error({ message }),
+   logServer: ({ line }) => serverLog.info({ message: line }),
   },
   electron: {
    pickFolder,
@@ -248,42 +364,58 @@ async function start(): Promise<void> {
     const window = new BrowserWindow({ ...required, ...bounds });
     primaryWindow = window;
     // The Studio window owns the app on Windows/Linux: closing it quits. On macOS the app stays for the dock.
-    window.once("closed", () => { if (quitsWhenLastWindowCloses({ platform: process.platform })) requestQuit(); });
+    window.once("closed", () => { if (studioStarted && quitsWhenLastWindowCloses({ platform: process.platform })) quitFor({ reason: "the app window was closed" })(); });
     return window;
    },
   },
- }, { studioDevUrl, browser: {
+ }, { studioDevUrl, reminders: reminderEffects, browser: {
   createSession: required => session.fromPartition(required.partition),
   createWindow: required => new BrowserWindow(required),
   fromWebContents: required => BrowserWindow.fromWebContents(required.contents),
-  makeDirectory: async required => { await mkdir(required.path, { recursive: true, mode: 0o700 }); },
+  makeDirectory: ({ path }) => { mkdirSync(path, { recursive: true, mode: 0o700 }); },
   chromeVersion: process.versions.chrome,
  } });
- if (!composed.ok) { showError({ message: composed.error.message }); requestQuit(); return; }
- if (env.OM_MODE !== "remote") {
-  const available = await checkLocalPort();
-  if (!available.ok) { showError({ message: available.error.message }); requestQuit(); return; }
- }
+ if (!composed.ok) { showError(composed.error); return; }
+ if (env.OM_MODE !== "remote" && !await localPortReady()) return;
  if (quitting || finished) return;
  desktop = composed.value;
+ const starting = announceStarting({ systemLocale: app.getLocale() }, { createWindow: createStartingWindow,
+  schedule: required => { const timer = setTimeout(required.callback, required.delayMs); return () => clearTimeout(timer); } });
  const result = await desktop.start();
- if (!result.ok) { showError({ message: result.error.message }); requestQuit(); return; }
+ starting.dismiss();
+ if (quitting || finished) return;
+ if (!result.ok) { showError(result.error); return; }
+ studioStarted = true;
  updates.updater.startInBackground();
+}
+
+/** The "still starting" window: a plain local page with no preload that cannot navigate anywhere. */
+function createStartingWindow(required: { width: number; height: number; title: string }): StartingWindow {
+ const window = new BrowserWindow({ ...required, show: false, resizable: false, maximizable: false, fullscreenable: false,
+  webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false } });
+ window.webContents.on("will-navigate", event => { event.preventDefault(); });
+ return {
+  loadUrl: ({ url }) => window.loadURL(url),
+  show: () => window.show(),
+  destroy: () => { if (!window.isDestroyed()) window.destroy(); },
+ };
 }
 
 /** macOS dock click: focus the window, or reopen it after the user closed it. */
 function onActivate(): void {
  const action = activateAction({ platform: process.platform, hasWindow: !!primaryWindow && !primaryWindow.isDestroyed(), running: desktop !== undefined && !quitting && !finished });
  if (action === "focus") focusPrimaryWindow();
- else if (action === "reopen") void desktop?.reopen().then(result => { if (!result.ok) log.error({ message: `reopen failed: ${result.error.message}` }); });
+ else if (action === "reopen") void desktop?.reopen().then(result => { if (!result.ok) log.error({ message: `reopen failed [${result.error.code}]: ${result.error.message}` }); });
 }
 
 // Electron event wrappers retain the foreign event ABI; lifecycle logic stays above.
-if (claimSingleInstanceLock({ app: {
+const claimLock = () => claimSingleInstanceLock({ app: {
  requestSingleInstanceLock: () => app.requestSingleInstanceLock(),
  quit: () => app.quit(),
  onSecondInstance: ({ listener }) => { app.on("second-instance", listener); },
-}, onSecondInstance: focusPrimaryWindow })) {
+}, onSecondInstance: focusPrimaryWindow });
+
+if (claimOrReport({ claim: claimLock, report: required => log.info(required) })) {
  app.on("before-quit", event => {
   const action = decideBeforeQuit({ phase: finished ? "drained" : quitting ? "draining" : "idle", nothingToDrain: desktop === undefined });
   if (action === "proceed") {
@@ -293,11 +425,12 @@ if (claimSingleInstanceLock({ app: {
    return;
   }
   event.preventDefault();
-  if (action === "drain") requestQuit();
+  if (action === "drain") quitFor({ reason: "a quit request from the menu or the system" })();
  });
  app.on("will-quit", () => updates?.updater.willQuit());
- app.on("window-all-closed", () => { if (quitsWhenLastWindowCloses({ platform: process.platform })) requestQuit(); });
+ app.on("window-all-closed", () => { if (studioStarted && quitsWhenLastWindowCloses({ platform: process.platform })) quitFor({ reason: "every window was closed" })(); });
  app.on("activate", onActivate);
  logProcessCrashes();
+ recordUncleanRuns();
  void start();
 }

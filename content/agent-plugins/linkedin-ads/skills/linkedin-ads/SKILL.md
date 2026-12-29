@@ -5,6 +5,8 @@ description: Inspect LinkedIn ad accounts and prepare non-serving LinkedIn campa
 
 # LinkedIn Ads
 
+Before the first read, find the account with `accounts_discover` and link the chosen one with `om_account_bind`.
+
 Use only the OM server's installed LinkedIn tool catalog. Credentials, vendor configuration and direct vendor HTTP belong to the server-loaded plugin; never request or expose tokens in chat or agent configuration.
 
 1. Inspect accounts, groups, campaigns or creatives with `list_accounts`, `list_campaign_groups`, `list_campaigns`, `list_creatives`. Each accepts optional IDs and bounded pages. Use the returned token for another explicit call; never follow a provider URL.

@@ -25,6 +25,7 @@ import type { ChatDisplay } from '../../shared/ui/chat-display.js';
 import { navigationText, skipUnavailableSettings, statusNotice, useDockDialogs, useDockFab, useRefreshAfterKeys, useWatchControls } from './dock-chrome.hooks.js';
 import type { InstalledAddons } from '../../shared/api/installed-addons.hooks.js';
 import { useDockAddons } from './dock-addons.hooks.js';
+import { useDockBehavior } from './dock-behavior.hooks.js';
 import { useDockReplyPreferences } from './dock-reply.hooks.js';
 import { useOMChatHistory } from './dock-history.hooks.js';
 import { savedMessages, useDockRegistry, type StudioChatBinding } from './dock-transcript.hooks.js';
@@ -43,6 +44,7 @@ export interface OMChatPaneModel {
   readonly composerCapabilities: ComposerCapabilityProjection;
   readonly refreshAddons: () => void;
   readonly reply: ReturnType<typeof useDockReplyPreferences>;
+  readonly behavior: ReturnType<typeof useDockBehavior>;
   readonly chooseAnother: () => void;
   readonly panelRef: RefObject<HTMLElement | null>;
   readonly fab: ReturnType<typeof useDockFab>;
@@ -141,8 +143,8 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     validateAttachmentFiles({ files, t });
     const count = files.length;
     const images = files.filter(file => chatUploadKind({ name: file.name }) === 'media').length;
-    const message = quota.count + count > chatMaxAttachments ? 'Attach at most ten files.'
-      : quota.images + images > chatMaxImages ? 'Attach at most four images.' : null;
+    const message = quota.count + count > chatMaxAttachments ? 'Attach at most 200 files.'
+      : quota.images + images > chatMaxImages ? 'Attach at most 100 images.' : null;
     if (message) {
       // Jini pauses the next-turn queue on upload errors. Report quota here and return no refs.
       setOverLimit({ quota, message });
@@ -202,12 +204,16 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       const panel = panelRef.current;
       if (panel && !panel.contains(panel.ownerDocument.activeElement)) panel.focus();
     }
-    if (wasOpen.current && !required.open) fab.ref.current?.focus();
+    if (wasOpen.current && !required.open) {
+      if (required.session.getSnapshot().settings?.settings.chatBehavior?.stopOnClose === true) draft.handle.current?.stopRun();
+      fab.ref.current?.focus();
+    }
     wasOpen.current = required.open;
-  }, [required.open]);
+  }, [required.open, required.session, draft.handle, fab.ref]);
   const running = ['starting', 'running', 'cancelling'].includes(state.status);
   const busy = state.settingsPending || running;
   const runtime = useOMChatRuntime({ ...required, state, busy: running, resolveName });
+  const behavior = useDockBehavior({ session: required.session, state, sample: required.sample });
   useLayoutEffect(() => { sendGate.current = { blocked: !runtime.ready && !runtime.checking, notice: runtime.notice }; }, [runtime.ready, runtime.checking, runtime.notice]);
   const history = useOMChatHistory({ state, session: required.session, busy, open: required.open, loading: required.available && !required.sample });
   const keyDown = (event: KeyboardEvent<HTMLElement>): void => {
@@ -229,7 +235,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     if (!event.defaultPrevented) tokenPaste.keyDown(event);
   }
   const pane = {
-    transport, initialMessages: savedMessages({ state, sample: required.sample }),
+    transport, initialMessages: savedMessages({ state, sample: required.sample }, { t }),
     initialDraft: draft.text, composerHandle: draft.handle,
     executionMode: runtime.executionMode, apiModeAvailable: runtime.apiModeAvailable, onExecutionModeChange: runtime.changeMode,
     byokRuntime: runtime.byokRuntime, onByokModelChange: runtime.byokChange, onRescanAgents: runtime.rescan, scanningAgents: runtime.scanning, daemonOnline: runtime.daemonOnline,
@@ -243,7 +249,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept,
     } : {}),
   } satisfies ChatPaneProps;
-  return { hasOpened: opened, binding, voice: draft.voice, folderLimit, keys, keysCapture, state, busy, pane, runtime, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
+  return { hasOpened: opened, behavior, binding, voice: draft.voice, folderLimit, keys, keysCapture, state, busy, pane, runtime, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
     chooseAnother: () => panelRef.current?.querySelector<HTMLElement>('.jini-runtime-trigger')?.click(),
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : previewError,
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: localizeChatRunNotice({ message: statusNotice({ state }), t }), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };
@@ -278,12 +284,13 @@ export function usePluginOMChatPane(required: OMChatPaneProps & { charts: NonNul
 /** The toggle in the top bar stays in normal flow, so it has no saved position and no drag. */
 export const fixedFabPosition = () => ({ style: { right: 0, bottom: 0 }, onPointerDown() {}, consumeDragFlag: () => false, isDragging: false });
 
-/** Jini's toggle always sets a hover title that repeats its aria-label; drop it so the top bar stays quiet. */
+/** Jini's toggle always sets a hover title that repeats its aria-label. Closed, the icon says enough; open, it is
+ * a bare X beside page controls, so the title stays to say it closes the assistant. */
 export function useQuietTitle(input: { slot: HTMLElement | null | undefined }): void {
   useEffect(() => {
     const { slot } = input;
     if (!slot) return;
-    const strip = (): void => { slot.querySelector('button[title]')?.removeAttribute('title'); };
+    const strip = (): void => { slot.querySelector('button[title][aria-expanded="false"]')?.removeAttribute('title'); };
     strip();
     const observer = new MutationObserver(strip);
     observer.observe(slot, { attributes: true, attributeFilter: ['title'], childList: true, subtree: true });

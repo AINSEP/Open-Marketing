@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import { z } from "zod";
 import { generationCostQuoteSchema, moneySchema, parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, ClockPort, Outcome } from "@open-marketing/contracts";
@@ -80,7 +81,7 @@ export function createJiniGenerationCapability(required: { runtime: JiniGenerati
 /** Opaque runtime/host failures are mapped at this adapter edge, retaining unknown dispatch outcomes. */
 async function adapterBoundary<T>(required: { run: () => Promise<Outcome<T>> }): Promise<Outcome<T>> {
   try { return await required.run(); }
-  catch { return failure({ code: "unavailable", message: "Generation runtime unavailable; reconcile possible charge", retryable: false }); }
+  catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Generation runtime unavailable; reconcile possible charge", retryable: false }), error }); }
 }
 async function resolveBinding(required: { host: JiniGenerationHost; context: CallContext; request?: GenerationRequest }): Promise<Outcome<JiniGenerationBinding>> {
   if (!validContext(required)) return failure({ code: "forbidden", message: "Invalid creative scope" });

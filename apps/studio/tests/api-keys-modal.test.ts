@@ -6,7 +6,7 @@ import type { AddonSummary, CredentialCard, IntegrationSummary } from '@open-mar
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import { OMChatPane } from '../src/widgets/om-chat/OMChatPane.js';
 import { testStudio } from './support/studio.js';
-import { openChatSettings, renderWithStudioUi as render } from './support/render.js';
+import { renderWithStudioUi as render } from './support/render.js';
 
 afterEach(() => {
   cleanup();
@@ -56,7 +56,6 @@ it('shows a ready API key card without waiting for other plugins', async () => {
   } };
   try {
     render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
-    openChatSettings();
     fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
     const dialog = within(screen.getByRole('dialog', { name: 'API keys' }));
     const began = performance.now();
@@ -86,7 +85,6 @@ it('names catalog credentials on cold open before their status reads finish', as
   } };
   try {
     render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
-    openChatSettings();
     fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
     const dialog = within(screen.getByRole('dialog', { name: 'API keys' }));
     const named = await dialog.findByRole('heading', { level: 3 });
@@ -126,11 +124,10 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
   const api: StudioApiPort = { ...host.props.api, tokenPaste, addons: { ...addons, list, integrations, oauthStatus } };
   try {
     render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
-    expect(screen.queryByRole('button', { name: 'API keys' })).toBeNull();
-    openChatSettings();
+    // One click from the chat header, with no settings dialog in between.
     const trigger = screen.getByRole('button', { name: 'API keys' });
-    const settings = screen.getByRole('dialog', { name: 'Chat settings' });
-    expect(settings.contains(trigger)).toBe(true);
+    expect(screen.queryByRole('dialog', { name: 'Chat settings' })).toBeNull();
+    expect(trigger.closest('.jini-chat-pane__header')).not.toBeNull();
     trigger.focus();
     fireEvent.click(trigger);
     const dialog = screen.getByRole('dialog', { name: 'API keys' });
@@ -149,7 +146,8 @@ it('opens from chat, lists enabled credentials, validates and saves through toke
     expect(modal.getByRole('link', { name: 'Open Plugins' }).getAttribute('href')).toBe('#/addons/agent-plugins');
 
     const input = modal.getByLabelText<HTMLInputElement>('Access key');
-    const save = modal.getByRole('button', { name: 'Save' });
+    const save = modal.getByRole<HTMLButtonElement>('button', { name: 'Save' });
+    expect(save.disabled).toBe(true);
     expect(input.type).toBe('password');
     const reveal = modal.getByRole('button', { name: 'Show Access key' });
     expect(reveal.parentElement).toBe(input.parentElement);
@@ -220,7 +218,6 @@ it('saves declared plugin fields and uses the existing browser sign-in flow', { 
     list: async () => ({ ok: true, value: { items: plugins, cursor: null } }) } };
   try {
     render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
-    openChatSettings();
     fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
     const modal = within(screen.getByRole('dialog', { name: 'API keys' }));
     const input = await modal.findByLabelText<HTMLInputElement>('Partner access key');
@@ -262,7 +259,6 @@ it('loads later plugin and connection pages before showing which credentials are
   const api = { ...host.props.api, addons: { ...addons, list, integrations, oauthStatus } };
   try {
     render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
-    openChatSettings();
     fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
     const modal = within(screen.getByRole('dialog', { name: 'API keys' }));
     expect(await modal.findByRole('heading', { name: 'Later account' })).toBeTruthy();
@@ -295,7 +291,6 @@ it('saves a replacement for a disconnected patternless key under a fresh connect
   } };
   try {
     render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
-    openChatSettings();
     fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
     const modal = within(screen.getByRole('dialog', { name: 'API keys' }));
     const input = await modal.findByLabelText<HTMLInputElement>('Access key');
@@ -329,7 +324,6 @@ it('treats a paste receipt for another credential target as unconfirmed', { time
   } };
   try {
     render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
-    openChatSettings();
     fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
     const dialog = screen.getByRole('dialog', { name: 'API keys' });
     const modal = within(dialog);
@@ -357,7 +351,7 @@ it('closes dashboard API setup without opening chat settings', async () => {
   } finally { host.dispose(); }
 });
 
-it('shows a coded failure for a named plugin while its sibling status is still loading', async () => {
+it('shows a plain failure for a named plugin while its sibling status is still loading', async () => {
   const host = testStudio();
   stubNativeDialog();
   const addons = host.props.api.addons!;
@@ -381,13 +375,16 @@ it('shows a coded failure for a named plugin while its sibling status is still l
     await dialog.findByText('Credential status could not be loaded.');
     const failedRow = dialog.getByRole('heading', { name: 'Failed account' }).closest('li')!;
     expect(within(failedRow).getByText('Credential status could not be loaded.')).toBeTruthy();
-    expect(within(failedRow).getByText('forbidden')).toBeTruthy();
+    expect(within(failedRow).queryByText('forbidden')).toBeNull();
     expect(failedRow.hasAttribute('aria-busy')).toBe(false);
     expect(failedRow.textContent).not.toContain('Internal fixture details');
     expect(dialog.getByRole('heading', { name: 'Later account' }).closest('li')?.getAttribute('aria-busy')).toBe('true');
 
     await act(async () => slow.resolve());
-    expect((await dialog.findByLabelText('Access key')).closest('li')?.textContent).toContain('Later account');
+    const key = await dialog.findByLabelText('Access key');
+    expect(key.closest('li')?.textContent).toContain('Later account');
+    // Save waits only for something typed, never for the sibling that failed.
+    fireEvent.change(key, { target: { value: 'fixture-key' } });
     expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Save' }).matches(':disabled')).toBe(false);
     expect(dialog.getByRole('heading', { name: 'Failed account' }).closest('li')).toBe(failedRow);
     expect(dialog.queryByText('API keys could not be loaded.')).toBeNull();
@@ -426,7 +423,6 @@ it('aborts an outstanding status when closing and keeps its late failure out of 
   } };
   try {
     render(createElement(OMChatPane, { ...host.props, api, sample: true, available: true, open: true, toggle: vi.fn() }));
-    openChatSettings();
     fireEvent.click(screen.getByRole('button', { name: 'API keys' }));
     const dialog = within(screen.getByRole('dialog', { name: 'API keys' }));
     expect((await dialog.findByRole('heading', { name: 'Pending account' })).closest('li')?.getAttribute('aria-busy')).toBe('true');

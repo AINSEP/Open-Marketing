@@ -106,9 +106,9 @@ it('plots long heatmap rows at unique day and channel coordinates', () => {
   instance.destroy({});
 });
 
-it('names a heatmap metric without numeric values before mounting', () => {
+it('reports the shared refusal when a heatmap has no value to draw', () => {
   const input = spec({ overrides: { ...revenueHeatmap, data: [{ day: '2026-12-19', channel: 'Search' }] } });
-  expect(() => mount({ element: element(), theme, spec: input })).toThrow(/revenue/);
+  expect(() => mount({ element: element(), theme, spec: input })).toThrow('a heatmap chart needs at least one number to draw');
   expect(vendor.init).not.toHaveBeenCalled();
 });
 it.each<Partial<ChartSpec>>([
@@ -118,11 +118,58 @@ it.each<Partial<ChartSpec>>([
   { data: [{ date: true, a: 1, b: 2 }] },
   { data: Array.from({ length: 5001 }, () => ({ date: 'x', a: 1 })), series: [{ key: 'a' }] },
   { data: Array.from({ length: 2501 }, () => ({ date: 'x', a: 1, b: 2 })) },
-  { kind: 'funnel' }, { kind: 'funnel', series: [{ key: 'b' }] }, { kind: 'combo', series: [{ key: 'a' }] },
+  { kind: 'funnel', series: [{ key: 'b' }, { key: 'a' }] }, { kind: 'funnel', series: [{ key: 'b' }] }, { kind: 'combo', series: [{ key: 'a' }] },
 ])('rejects unsupported or partially invalid data before vendor effects: %j', overrides => {
   expect(() => mount({ element: element(), theme, spec: spec({ overrides: overrides }) })).toThrow(ChartProviderError);
   expect(vendor.init).not.toHaveBeenCalled();
 });
+it('uses only the first funnel series and leaves declared gaps out of the stages', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'funnel', categoryKey: 'stage', series: [{ key: 'count' }, { key: 'other' }],
+    columns: { count: { missing: 'gap' } },
+    data: [{ stage: 'Visits', count: 10, other: 'unused' }, { stage: 'Trials', count: null }, { stage: 'Sales', count: 0 }],
+  } }) });
+  expect(vendor.setOption.mock.lastCall![0].series).toEqual([expect.objectContaining({
+    type: 'funnel', data: [{ name: 'Visits', value: 10 }, { name: 'Sales', value: 0 }],
+  })]);
+  instance.destroy({});
+});
+
+it('retains a heatmap category with only gaps and applies a declared zero', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'heatmap', series: [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+    columns: { b: { missing: 'zero' } }, data: [{ date: 'Mon', a: 3, c: null }, { date: 'Tue', a: null }],
+  } }) });
+  expect(vendor.setOption.mock.lastCall![0]).toMatchObject({
+    yAxis: { data: ['a', 'b', 'c'] }, series: [{ type: 'heatmap', data: [[0, 0, 3], [0, 1, 0], [1, 1, 0]] }],
+  });
+  instance.destroy({});
+});
+
+it('maps every subsequent combo series to the right axis and formats that axis independently', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'combo', series: [{ key: 'a' }, { key: 'b' }, { key: 'c' }],
+    columns: { b: { meaning: { kind: 'percent', scale: 'fraction' } }, c: { meaning: { kind: 'percent', scale: 'fraction' } } },
+    axes: { y: { label: 'Count', format: { precision: 0 } }, y2: { label: 'Rate', format: { precision: 2 } } },
+    data: [{ date: 'Mon', a: 100, b: 0.1234, c: 0.5 }, { date: 'Tue', a: 90, b: null, c: 0.4 }],
+  } }) });
+  const options = vendor.setOption.mock.lastCall![0];
+  expect(options).toMatchObject({ legend: { show: true }, yAxis: [{ name: 'Count' }, { name: 'Rate' }],
+    series: [{ type: 'bar' }, { type: 'line', yAxisIndex: 1, data: [0.1234, null] }, { type: 'line', yAxisIndex: 1, data: [0.5, 0.4] }] });
+  expect(options.yAxis[1].axisLabel.formatter(0.1234)).toBe('12.34%');
+  expect(options.yAxis[1].minInterval).toBeUndefined();
+  instance.destroy({});
+});
+
+it.each([
+  { kind: 'funnel', series: [{ key: 'a' }], data: [{ date: 'Mon', a: 0 }], reason: 'a funnel chart needs a value above zero in column "a"' },
+  { kind: 'heatmap', series: [{ key: 'a' }], data: [{ date: 'Mon', a: 'bad' }], reason: 'data row 1, column "a" must be a finite number or null' },
+  { kind: 'combo', series: [{ key: 'a' }], data: [{ date: 'Mon', a: 1 }], reason: 'a combo chart needs at least two series: the first is drawn as bars, the second as a line' },
+])('refuses $kind with the Jini reason before vendor effects', ({ reason, ...overrides }) => {
+  expect(() => mount({ element: element(), theme, spec: spec({ overrides }) })).toThrow(reason);
+  expect(vendor.init).not.toHaveBeenCalled();
+});
+
 it('accepts exactly 5,000 plotted values and 16 series', () => {
   const instance = mount({ element: element(), theme, spec: spec({ overrides: { data: Array.from({ length: 2500 }, () => ({ date: 'x', a: 0, b: 2 })) } }) });
   expect(vendor.setOption.mock.lastCall![0].series[1].data).toHaveLength(2500);
@@ -294,6 +341,13 @@ it.each(['line', 'bar'])('represents blank %s cells as gaps while keeping zero a
   instance.destroy({});
 });
 
+it.each(['line', 'pie'])('draws a row with no value as a gap in a %s chart', kind => {
+  const data = [...weeklySpend.data!, { week: '2026-12-22' }];
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: { ...weeklySpend, kind, data } }) });
+  expect(vendor.setOption).toHaveBeenCalled();
+  instance.destroy({});
+});
+
 it.each(['$1,234', '12%'])('names the row and column that contain formatted text %s', text => {
   const data = [weeklySpend.data![0], { week: '2026-12-08', spend: text }];
   expect(() => mount({ element: element(), theme, spec: spec({ overrides: { ...weeklySpend, data } }) }))
@@ -326,6 +380,31 @@ it('uses the distinguishing part of crowded campaign names while retaining the t
   expect(xAxis.data).toEqual(campaigns);
   expect(tooltip.trigger).toBe('axis');
   expect(campaigns.map(xAxis.axisLabel.formatter)).toEqual(['…North', '…South']);
+  instance.destroy({});
+});
+
+it('never cuts a day or a word in half on a narrow axis', () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(700);
+  const days = Array.from({ length: 14 }, (_, index) => 'Dec ' + (index + 1));
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'bar', categoryKey: 'day', series: [{ key: 'spend', label: 'Spend (USD)' }],
+    data: days.map(day => ({ day, spend: 98.15 })),
+  } }) });
+  expect(days.map(vendor.setOption.mock.lastCall![0].xAxis.axisLabel.formatter)).toEqual(days);
+  instance.destroy({});
+});
+
+it.each([
+  { names: ['Product launch week 10', 'Product launch week 11'], ticks: ['…10', '…11'] },
+  { names: ['Retargeting visitors', 'Retargeting viewers'], ticks: ['…visitors', '…viewers'] },
+  { names: ['ProspectingAudience1', 'ProspectingAudience2'], ticks: ['…1', '…2'] },
+])('drops only whole words from crowded labels like $names', ({ names, ticks }) => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(185);
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'bar', categoryKey: 'campaign', series: [{ key: 'spend', label: 'Spend (USD)' }],
+    data: names.map(campaign => ({ campaign, spend: 98.15 })),
+  } }) });
+  expect(names.map(vendor.setOption.mock.lastCall![0].xAxis.axisLabel.formatter)).toEqual(ticks);
   instance.destroy({});
 });
 
@@ -418,5 +497,34 @@ it.each([
   const { yAxis, series } = vendor.setOption.mock.lastCall![0];
   expect(yAxis.axisLabel.formatter(100)).toBe('$100.00');
   expect(series[1].tooltip.valueFormatter(98.15)).toBe('$98.15');
+  instance.destroy({});
+});
+
+it('formats columns from their declared meaning and keeps labels for the rest', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    kind: 'combo', categoryKey: 'day', title: 'Cost in USD', series: [{ key: 'spend' }, { key: 'rate' }],
+    columns: { day: { meaning: { kind: 'date' } }, spend: { meaning: { kind: 'currency', code: 'EUR' } },
+      rate: { meaning: { kind: 'percent', scale: 'fraction' }, missing: 'gap' } },
+    data: [{ day: '2026-12-01T00:00:00Z', spend: 12.5, rate: 0.031 }, { day: '2026-12-02', spend: 20 }],
+  } }) });
+  const option = vendor.setOption.mock.lastCall![0];
+  expect(option.xAxis.data).toEqual(['2026-12-01', '2026-12-02']);
+  expect(option.yAxis[0].axisLabel.formatter(20)).toBe('€20.00');
+  expect(option.yAxis[1].axisLabel.formatter(0.031)).toBe('3.1%');
+  expect(option.series[1].tooltip.valueFormatter(0.031)).toBe('3.1%');
+  expect(option.series[1].data).toEqual([0.031, null]);
+  instance.destroy({});
+});
+
+it('uses plain axis numbers when declared units differ, and one scale for mixed percentages', () => {
+  const instance = mount({ element: element(), theme, spec: spec({ overrides: {
+    columns: { a: { meaning: { kind: 'currency', code: 'USD' } }, b: { meaning: { kind: 'number' } } },
+  } }) });
+  expect(vendor.setOption.mock.lastCall![0].yAxis.axisLabel.formatter(20)).toBe('20');
+  instance.update({ theme, spec: spec({ overrides: { data: [{ date: 'x', a: 25, b: 0.5 }],
+    columns: { a: { meaning: { kind: 'percent', scale: 'whole' } }, b: { meaning: { kind: 'percent', scale: 'fraction' } } } } }) });
+  const option = vendor.setOption.mock.lastCall![0];
+  expect(option.series.map(({ data }: { data: number[] }) => data)).toEqual([[0.25], [0.5]]);
+  expect(option.yAxis.axisLabel.formatter(0.5)).toBe('50%');
   instance.destroy({});
 });

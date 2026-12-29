@@ -1,0 +1,21 @@
+{
+  "id": "90-chatimage",
+  "why": "A picture attached in chat is sent with its message, stays visible on it, and a follow-up continues the same conversation.",
+  "guards": "Use a synthetic PNG and a scripted model, and check the chip stays on the sent message.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "click", "target": {"handle": "chat-dock-toggle"}},
+    {"do": "upload", "target": {"label": "Attach files", "within": "#om-chat"}, "name": "synthetic-photo.png"},
+    {"do": "visible", "target": {"css": "#om-chat [data-testid='composer-attachment-tray'] [data-attachment-kind]"}},
+    {"do": "prompt", "text": "What did I attach?", "reply": "You attached a small picture."},
+    {"do": "visible", "target": {"css": "#om-chat .jini-message-attachment-chip >> nth=0"}},
+    {"do": "prompt", "text": "Give it a short title.", "reply": "Title: Test square."}
+  ],
+  "modelTurns": [
+    {"text": ["You attached a small picture."]},
+    {"promptIncludes": "Give it a short title.", "text": ["Title: Test square."]}
+  ],
+  "expect": {"noPost": true}
+}

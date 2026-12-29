@@ -5,9 +5,9 @@ import { checkedDigest } from './dispatch-operation.js';
 
 /** Add server-resolved targets to the card's digest before any external work. */
 export async function prepareExactReview(input: { operation: Operation; definition: OmToolDefinition; context: CallContext;
-    signal: AbortSignal; persist(input: { operation: Operation }): Promise<boolean> }): Promise<Outcome<void>> {
+    signal: AbortSignal; ownerAssistant?: boolean; persist(input: { operation: Operation }): Promise<boolean> }): Promise<Outcome<void>> {
     const { operation, definition } = input;
-    const prepared = await definition.prepareReview!({ context: input.context, input: operation.call.input, signal: input.signal })
+    const prepared = await definition.prepareReview!({ context: input.context, input: operation.call.input, signal: input.signal, ownerAssistant: input.ownerAssistant })
         .catch(() => localFailure<never>({ code: 'unavailable', message: 'Tool review unavailable' }));
     if (!prepared.ok) {
         if (operation.state.status === 'pending') operation.state = { status: 'failed', operationId: operation.call.operationId, error: prepared.error };

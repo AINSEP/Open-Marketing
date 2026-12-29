@@ -1,10 +1,51 @@
 /** Written-only adapter contract and hostile wire tests. No live server/vendor network. */
 import { describe, expect, it } from 'vitest';
 import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { chatDocumentMaxBytes } from '@open-marketing/contracts';
 import type { ApprovalResponse, Outcome, ObserverEvent, ToolCall } from '@open-marketing/contracts';
 import { createHttpStudioApi, createSampleStudioApi, instrumentStudioApi, parseStudioSnapshot } from '../src/shared/api/index.js';
 import type { StudioSnapshot, StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
+
+it('shares concurrent catalog reads for equivalent queries', async () => {
+    const { runtime } = testRuntime();
+    const requests: URL[] = [];
+    const api = createHttpStudioApi({ runtime, baseUrl: 'http://fixture.test', observer: { observe() {} },
+        async fetch(url) {
+            requests.push(new URL(String(url)));
+            return Response.json({ ok: true, value: { items: [], cursor: null } });
+        } });
+    const addons = api.addons!;
+    const results = await Promise.all([
+        addons.list({ query: { kind: 'agent-plugin', limit: 100 } }),
+        addons.list({ query: { limit: 100, kind: 'agent-plugin' } }),
+        addons.list({ query: { kind: 'agent-plugin', limit: 100, cursor: 'next' } }),
+    ]);
+    expect(results).toEqual(Array(3).fill({ ok: true, value: { items: [], cursor: null } }));
+    expect(requests.map(url => url.searchParams.get('cursor'))).toEqual([null, 'next']);
+});
+
+it('bounds raw attachment reads without requiring Content-Length', async () => {
+    const { runtime } = testRuntime();
+    const chunk = new Uint8Array(1024 * 1024);
+    let bytes = 0;
+    let cancelled = false;
+    const stream = new ReadableStream({
+        pull(controller) {
+            if (bytes > chatDocumentMaxBytes + chunk.byteLength) { controller.close(); return; }
+            controller.enqueue(chunk);
+            bytes += chunk.byteLength;
+        },
+        cancel() { cancelled = true; },
+    });
+    const original = Uint8Array.of(0xef, 0xbb, 0xbf, 0x00, 0xff);
+    const api = createHttpStudioApi({ runtime, baseUrl: 'http://fixture.test', observer: { observe() {} },
+        async fetch(url) { return new Response(String(url).includes('/oversized/') ? stream : original); } });
+    const good = await api.media!.content!({ id: 'bytes' });
+    expect(good).toEqual({ ok: true, value: original.buffer });
+    expect(await api.media!.content!({ id: 'oversized' })).toMatchObject({ ok: false, error: { code: 'limit_exceeded' } });
+    expect(cancelled).toBe(true);
+});
 
 it('sends one catalog stage change, validates its response, and keeps sample leads unavailable', async () => {
     const host = testRuntime();
@@ -263,7 +304,7 @@ it.each([
 it.each([
     { body: JSON.stringify({ ok: false, error: { code: 'unavailable', message: 'Fixture unavailable.', retryable: false, incidentId: 'server-trace' } }),
         code: 'unavailable', message: 'Fixture unavailable.' },
-    { body: 'Fixture proxy unavailable', code: 'protocol_mismatch', message: 'Malformed or interrupted server response' },
+    { body: 'Fixture proxy unavailable', code: 'protocol_mismatch', message: 'The server sent a reply the app could not read.' },
 ])('keeps HTTP incidents on uncertain writes ($code)', async ({ body, code, message }) => {
     const { runtime } = testRuntime();
     const api = createHttpStudioApi({ baseUrl: 'http://fixture.test', runtime, observer: { observe() {} },
@@ -339,6 +380,24 @@ it('stages large picker ZIPs and folder DTOs through the same binary ingress', a
     expect((bodies[1] as Blob).size).toBeGreaterThan(65536);
 });
 
+it('lets a large upload run past 15 s while a small call still stops there', async () => {
+    const host = testRuntime();
+    const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:4321', runtime: host.runtime, observer: { observe() {} },
+        fetch: (_url, init) => new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))) });
+    const owner = new AbortController();
+    const settled: string[] = [];
+    const file = new File([new Uint8Array(8 * 1024 * 1024)], 'fixture.zip');
+    const staged = api.attachments!.upload({ file, signal: owner.signal }).finally(() => { settled.push('attachment'); });
+    const media = api.media!.upload!({ filename: 'fixture.mp4', dataBase64: 'AAAA'.repeat(1024 * 1024), signal: owner.signal }).finally(() => { settled.push('media'); });
+    const small = api.approve({ response: { cardId: 'card', operationId: 'operation', argumentsDigest: 'a'.repeat(64), choice: 'allow' } });
+    host.advance({ ms: 15_000 });
+    expect(await small).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+    expect(settled).toEqual([]);
+    owner.abort();
+    await Promise.all([staged, media]);
+    expect(host.pending()).toBe(0);
+});
+
 it('gives the Office page a minute and marks a server that never answers as worth retrying', async () => {
     const host = testRuntime();
     const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:4321', runtime: host.runtime, observer: { observe() {} },
@@ -350,4 +409,44 @@ it('gives the Office page a minute and marks a server that never answers as wort
     expect(settled).toBe(false);
     host.advance({ ms: 45_000 });
     expect(await reading).toMatchObject({ ok: false, error: { code: 'expired', retryable: true } });
+    const calendar = api.calendarPage!({ signal: new AbortController().signal });
+    host.advance({ ms: 60_000 });
+    expect(await calendar).toMatchObject({ ok: false, error: { code: 'expired', retryable: true } });
+});
+
+it('aborts with a reason that tells a request that timed out from one that was left', async () => {
+    const host = testRuntime();
+    const reasons: string[] = [];
+    const fetchUntilAbort: typeof fetch = (_url, init) => new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => {
+        reasons.push((init.signal!.reason as Error).name);
+        reject(init.signal!.reason);
+    }, { once: true }));
+    const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:4321', runtime: host.runtime, observer: { observe() {} }, fetch: fetchUntilAbort });
+    const timed = api.snapshot({ signal: new AbortController().signal });
+    host.advance({ ms: 15_000 });
+    await timed;
+    const owner = new AbortController();
+    const left = api.snapshot({ signal: owner.signal });
+    owner.abort();
+    await left;
+    expect(reasons).toEqual(['TimeoutError', 'AbortError']);
+});
+
+it('reads approval queue summaries through a bounded owner page', async () => {
+    const { runtime } = testRuntime();
+    const summaries = Array.from({ length: 7 }, (_, index) => ({
+        cardId: 'card-' + index, reviewTitle: 'Review fixture change', expiresAt: 301000,
+    }));
+    const api = createHttpStudioApi({ runtime, baseUrl: 'http://fixture.test', observer: { observe() {} },
+        async fetch(input, init) {
+            const url = new URL(String(input));
+            expect(url.pathname).toBe('/api/safety/approvals');
+            expect(url.searchParams.get('limit')).toBe('7');
+            expect(url.searchParams.get('cursor')).toBe('cursor');
+            expect(init?.method).toBe('GET');
+            return Response.json({ ok: true, value: { items: summaries.map(card => ({
+                ...card, arguments: { input: 'x'.repeat(32000) },
+            })), cursor: 'next' } });
+        } });
+    expect(await api.approvalQueue!({ cursor: 'cursor' })).toEqual({ ok: true, value: { items: summaries, cursor: 'next' } });
 });

@@ -22,6 +22,11 @@ import { bindServerDatabase, provisionWorkspace } from '../src/composition/datab
 import { bindForms, seedSandboxForm } from '../src/composition/forms.js';
 import { bindIdentity, createVisitTokens, localKey, processingAllowed, withWebsiteContext } from '../src/composition/identity.js';
 import { bindPrivacy } from '../src/composition/privacy.js';
+import { privacyJob, resumeErasures } from '../src/composition/privacy-jobs.js';
+import { describeErasure } from '../src/om-tools/erasure-status.js';
+import { appendAlerts } from '../src/alerts/index.js';
+import { bindManualLeads } from '../src/composition/manual-leads.js';
+import type { PrivacyService } from '@open-marketing/privacy';
 import { createFormWorkers } from '../src/composition/workers.js';
 import { createNodeHttpListener } from '../src/inbound/http.js';
 import { handlePublicRequest, OM_CONSENT_POLICY } from '../src/inbound/public.js';
@@ -62,6 +67,7 @@ async function fixture(_input: Record<string, never>) {
     await fs.mkdir(studioRoot);
     await fs.writeFile(join(studioRoot, 'index.html'), '<!doctype html><head></head><body>Fixture</body>');
     let now = 1792000000123;
+    const hooks: { schedules?: () => Promise<{ left: number; waiting: boolean }> } = {};
     const clock: ClockPort = { now: () => now };
     const ids = { next: () => randomUUID() };
     const events: ObserverEvent[] = [];
@@ -128,13 +134,15 @@ async function fixture(_input: Record<string, never>) {
         const measure = createSqlMeasureRepo({ database: measureDb, jobs: { async enqueue() { throw new Error('No conversions'); } } });
         const campaigns = createSqlCampaignRepo({ db: { query: input => database.unit.transaction({ work: ({ session }) => session.query(input) }) } });
         const links = createSqlTrackedLink({ database: measureDb, ids, baseUrl: 'https://sandbox.example.test/l/', allowedOrigins: ['https://sandbox.example.test'] });
-        return { forms, identity, visits, database, campaigns, links, subjectLane, consent: { store: consentStore(), ids: () => randomUUID() },
+        const manualLeads = bindManualLeads({ unit: database.unit, reads: database.reads, subjectLane, clock, ids, observer, digestKey, tokens: visits.tokens });
+        return { forms, identity, visits, database, campaigns, links, subjectLane, manualLeads, consent: { store: consentStore(), ids: () => randomUUID() },
             jobs: createSqlJobRepo({ database: database.unit, clock, ids, retryPolicy: formRetryPolicy }),
-            privacy: bindPrivacy({ unit: database.unit, subjectLane, identity, subjects: forms.subjects, measure, clock, ids, observer }) };
+            privacy: bindPrivacy({ unit: database.unit, subjectLane, identity, subjects: forms.subjects, measure, clock, ids, observer },
+                { schedules: async () => await hooks.schedules?.() ?? { left: 0, waiting: false } }) };
     }
     try { await start(); } catch (error) { if (native?.open) native.close(); await removeStateRoot({ path: directory }); throw error; }
     return {
-        context, clock, events, adapters: () => composed,
+        context, clock, events, hooks, adapters: () => composed,
         get native() { return native; }, get origin() { return origin; },
         headers: { authorization: 'Bearer ' + credentials.token },
         granted: () => jiniChoice({ at: now }),
@@ -185,9 +193,29 @@ async function submit(required: { fixture: Fixture; fields: Record<string, strin
     expect(response.status).toBe(202);
     return receipt.value.receipt;
 }
-function count(required: { fixture: Fixture; table: 'contact_subject' | 'policy_evidence' | 'om_form_subject_receipts' | 'job' | 'om_form_submissions' | 'lead' | 'web_visit' | 'web_event' | 'web_touch' }) {
+function count(required: { fixture: Fixture; table: 'contact_subject' | 'policy_evidence' | 'om_form_subject_receipts' | 'job' | 'om_form_submissions' | 'lead' | 'web_visit' | 'web_event' | 'web_touch' | 'server_alert_redaction' }) {
     return z.object({ n: z.number() }).parse(required.fixture.native.prepare('SELECT COUNT(*) AS n FROM ' + required.table).get()).n;
 }
+
+it('renders the published title as text in the hosted form page', async () => {
+    const f = await fixture({});
+    try {
+        const { forms } = f.adapters();
+        const original = await forms.publications.findBySlug({ context: f.context, slug: 'lead' });
+        if (!original.ok || !original.value) throw new Error('Missing fixture publication');
+        const title = 'Open house & <b>Q&A</b>';
+        const publication = { ...original.value, publicationId: 'titled-publication', version: 2, title };
+        expect(await forms.forms.publish({ context: f.context, publication })).toMatchObject({ ok: true });
+
+        const { html, fields } = await form({ fixture: f });
+        const escaped = 'Open house &amp; &lt;b&gt;Q&amp;A&lt;/b&gt;';
+        expect(html).toContain(`<title>${escaped}</title>`);
+        expect(html).toContain(`<h1>${escaped}</h1>`);
+        expect(html).not.toContain(title);
+        expect(html).not.toContain('Stored only in this local sandbox.');
+        expect(fields.om_publication).toBe(publication.publicationId);
+    } finally { await f.close(); }
+});
 
 it('public lead acceptance is async, exact, linked to a landing, visible in studio and replay-safe after restart', async () => {
     const f = await fixture({});
@@ -668,14 +696,18 @@ it('the actual boot root seeds the public form and starts/stops its acceptance w
         if (!credentials.ok) throw new Error('Credentials unavailable');
         // The worker runs one job per tick and boot also queues alert evaluation, so tick until the form job has completed.
         let observed: Response | undefined; let body: unknown;
+        // Activity also lists recorded audit actions, so look for the lead row itself.
+        const leadRows = () => ((body as { value?: { rows?: { activity?: { title: string }[] } } }).value?.rows?.activity ?? [])
+            .filter(row => row.title === 'Sandbox lead accepted');
         for (let tick = 0; tick < 6; tick++) {
             const complete = new Promise<void>(resolve => { settled = resolve; });
             next!(); await complete;
             observed = await fetch(origin + '/api/studio/snapshot', { headers: { authorization: 'Bearer ' + credentials.value.token } });
             body = await observed.json();
-            if ((body as { value?: { rows?: { activity?: unknown[] } } }).value?.rows?.activity?.length) break;
+            if (leadRows().length) break;
         }
-        expect(body).toMatchObject({ ok: true, value: { rows: { activity: [expect.objectContaining({ title: 'Sandbox lead accepted' })] } } });
+        expect(body).toMatchObject({ ok: true });
+        expect(leadRows()).toHaveLength(1);
         expect(await server.stop({})).toEqual({ ok: true, value: undefined });
         expect(next).toBeUndefined();
     } finally { await server?.stop({}); await removeStateRoot({ path: directory }); }
@@ -701,7 +733,9 @@ it('atomically suppresses a merged family, cancels queued work, fences attempts 
         for (const id of [leased, dispatching]) expect(await jobs.outbox.get({ tenantId: jobTenant({ context: f.context }), id }))
             .toMatchObject({ state: 'reconcile', leaseToken: null, leaseExpiresAt: null });
         expect(await jobs.outbox.get({ tenantId: jobTenant({ context: f.context }), id: queued })).toMatchObject({ state: 'cancelled' });
-        expect(await jobs.claim({ worker: { workerId: 'restarted' } })).toEqual({ ok: true, value: null });
+        // The only work left to claim is the erasure itself, queued with the request.
+        expect(await jobs.claim({ worker: { workerId: 'restarted' } })).toMatchObject({ ok: true,
+            value: { job: { handler: 'privacy.advance', payload: { requestId: request.ok && request.value.requestId } } } });
         expect(await processingAllowed({ policy: f.adapters().identity.policy, context: f.context, subjectId: a.value.subjectId })).toEqual({ ok: true, value: false });
     } finally { await f.close(); }
 });
@@ -841,6 +875,33 @@ it('resolves the captured email and phone to one consented contact', async () =>
         expect(lane.mock.calls[0][0].subjectIds).toEqual(expect.arrayContaining([subjectId, emailOnly.value.subjectId]));
         expect(count({ fixture: f, table: 'contact_subject' })).toBe(2);
         expect(count({ fixture: f, table: 'om_form_subject_receipts' })).toBe(2);
+    } finally { await f.close(); }
+});
+
+it.each([
+    { name: 'a phone-only call-back form', fields: [{ id: 'callback_number', label: 'Callback number', type: 'phone' as const, required: true }],
+        answers: { callback_number: '+12025550123' }, identifier: { kind: 'phone' as const, raw: '+12025550123' } },
+    { name: 'an email field with its own id', fields: [{ id: 'work_email', label: 'Work email', type: 'email' as const, required: true }],
+        answers: { work_email: 'work@example.test' }, identifier: { kind: 'email' as const, raw: 'work@example.test' } },
+])('turns an enquiry from $name into a lead', async ({ fields, answers, identifier }) => {
+    const f = await fixture({});
+    try {
+        const { forms, identity } = f.adapters();
+        const original = await forms.publications.findBySlug({ context: f.context, slug: 'lead' });
+        if (!original.ok || !original.value) throw new Error('Missing fixture publication');
+        const wording = 'Send me sandbox product updates by email.';
+        const publication = { ...original.value, publicationId: 'other-publication', version: 2,
+            fields: [...fields, { id: 'marketing', label: 'Email updates', type: 'checkbox' as const, required: false }],
+            consent: original.value.consent.filter(item => item.fieldId === 'marketing') };
+        expect(publication.consent[0]?.wording).toBe(wording);
+        expect(await forms.forms.publish({ context: f.context, publication })).toMatchObject({ ok: true });
+        const page = await form({ fixture: f });
+        const receipt = await submit({ fixture: f, fields: { ...page.fields, ...answers, marketing: 'on' } as unknown as Record<string, string> });
+        expect(await forms.accept({ context: f.context, ...receipt })).toMatchObject({ ok: true });
+        expect(await identity.contacts.resolve({ context: f.context, identifier })).toMatchObject({ ok: true });
+        expect(count({ fixture: f, table: 'lead' })).toBe(1);
+        // Email consent is recorded only when there is an address it could apply to.
+        expect(count({ fixture: f, table: 'policy_evidence' })).toBe(identifier.kind === 'email' ? 1 : 0);
     } finally { await f.close(); }
 });
 
@@ -984,5 +1045,325 @@ it.each([
         expect(leads).toMatchObject({ ok: true, value: { items: [{ attribution: attributed
             ? { campaign: campaign.key, touchId: 'paid-' + String(total - 1).padStart(3, '0'), touchedAt: f.clock.now({}) - age }
             : { campaign: null, touchId: null, touchedAt: null } }] } });
+    } finally { await f.close(); }
+});
+
+// A caller who never visited a tracked page has no touch, so nothing can link them to a campaign.
+it.each([
+    { kind: 'call', touch: 'before', attributed: true },
+    { kind: 'booking', touch: 'before', attributed: true },
+    { kind: 'call', touch: 'after', attributed: false },
+    { kind: 'call', touch: 'none', attributed: false },
+    { kind: 'manual', touch: 'before', attributed: false },
+] as const)('attributes a hand-added $kind lead only from its own earlier paid touch ($touch)', async ({ kind, touch, attributed }) => {
+    const f = await fixture({});
+    try {
+        const campaign = observedLeadCampaign({ f });
+        const binding = f.adapters();
+        const email = 'caller@example.test';
+        const enquiredAt = f.clock.now({}) - 60_000;
+        const touchedAt = touch === 'after' ? enquiredAt + 1_000 : enquiredAt - 1_000;
+        if (touch !== 'none') {
+            const { visit, token } = binding.visits.issue({ context: f.context });
+            expect(await binding.identity.webRepo.saveVisit({ context: f.context, visit })).toMatchObject({ ok: true });
+            expect(await binding.identity.webRepo.recordTouch({ context: f.context,
+                event: { eventId: 'paid-call', schema: 'om.web.landing', version: 1, source: 'first-party', name: 'landing',
+                    anonymousId: visit.anonymousId, properties: { campaignId: campaign.encoded }, occurredAt: touchedAt, receivedAt: f.clock.now({}), cursor: 0, traceId: f.context.traceId },
+                touch: { touchId: 'paid-call', eventId: 'paid-call', occurredAt: touchedAt, campaignId: campaign.encoded, linkId: null, clickIdentifiers: {} } })).toMatchObject({ ok: true });
+            const contact = await binding.identity.contacts.upsert({ context: f.context, identifiers: [{ kind: 'email', raw: email }] });
+            if (!contact.ok) throw new Error('Contact failed');
+            expect(await binding.identity.webEvents.bindVisitor({ context: f.context, visitToken: token, subjectId: contact.value.subjectId })).toMatchObject({ ok: true });
+        }
+        const row = { name: 'Riley Finch', email, source: 'Front desk', consent: 'unknown' as const, kind,
+            ...(kind === 'manual' ? {} : { enquiredAt: new Date(enquiredAt).toISOString() }) };
+        expect(await binding.manualLeads.add({ context: f.context, sourceId: 'entry-1', row })).toMatchObject({ ok: true, value: {
+            source: { kind }, attribution: attributed ? { campaign: campaign.key, touchId: 'paid-call', touchedAt } : { campaign: null, touchId: null, touchedAt: null } } });
+    } finally { await f.close(); }
+});
+
+it('refuses an enquiry time in the future', async () => {
+    const f = await fixture({});
+    try {
+        const row = { name: 'Riley Finch', email: 'caller@example.test', source: 'Front desk', consent: 'unknown' as const,
+            kind: 'call' as const, enquiredAt: new Date(f.clock.now({}) + 60_000).toISOString() };
+        expect(await f.adapters().manualLeads.add({ context: f.context, sourceId: 'entry-1', row })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    } finally { await f.close(); }
+});
+
+/** The real workers with the erasure handler, over the fixture's current database. */
+function erasureWorkers(required: { f: Fixture; privacy?: Pick<PrivacyService, 'advance'> }) {
+    const { f } = required;
+    const { database, forms, privacy } = f.adapters();
+    return createFormWorkers({ unit: database.unit, context: f.context, clock: f.clock, ids: { next: () => randomUUID() }, forms,
+        observer: { observe() {} }, schedule: () => () => {}, privacy: required.privacy ?? privacy.privacy });
+}
+/** One claimed job, then enough time for a next phase to be due. */
+async function tick(required: { f: Fixture; workers: ReturnType<typeof erasureWorkers>; ms?: number }) {
+    const result = await required.workers.processOne();
+    required.f.advance({ ms: required.ms ?? 1 });
+    return result.kind;
+}
+async function contact(required: { f: Fixture; raw: string; context?: CallContext }) {
+    const made = await required.f.adapters().identity.contacts.upsert({ context: required.context ?? required.f.context,
+        identifiers: [{ kind: 'email', raw: required.raw }] });
+    if (!made.ok) throw new Error('Missing subject');
+    return made.value.subjectId;
+}
+async function erase(required: { f: Fixture; subjectId: string }) {
+    const made = await required.f.adapters().privacy.privacy.requestErasure({ context: required.f.context, subjectId: required.subjectId });
+    if (!made.ok) throw new Error('Missing erasure request');
+    return made.value.requestId;
+}
+const stored = (required: { f: Fixture; requestId: string }) => required.f.native.prepare(
+    "SELECT json_extract(payload,'$.phase') AS phase, json_extract(payload,'$.status') AS status FROM privacy_request WHERE request_id=?").get(required.requestId);
+const emails = (required: { f: Fixture }) => required.f.native.prepare(
+    'SELECT normalized_value FROM contact_identifier WHERE normalized_value IS NOT NULL ORDER BY normalized_value').all();
+const erasureJobs = (required: { f: Fixture }) => required.f.native.prepare(
+    "SELECT state FROM job WHERE operation='privacy.advance' ORDER BY rowid").all();
+
+it('carries a recorded erasure through to completion across a restart, leaving another workspace alone', async () => {
+    const f = await fixture({});
+    try {
+        const other: CallContext = { ...f.context, scope: { ...f.context.scope, workspaceId: 'other-workspace' } };
+        await provisionWorkspace({ database: f.adapters().database.workspace, scope: other.scope });
+        const subjectId = await contact({ f, raw: 'erase@example.test' });
+        await contact({ f, raw: 'keep@example.test', context: other });
+        const requestId = await erase({ f, subjectId });
+        expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
+
+        await tick({ f, workers: erasureWorkers({ f }) });
+        expect(stored({ f, requestId })).toEqual({ phase: 'externalRemoval', status: 'pending' });
+        await f.restart();
+        const workers = erasureWorkers({ f });
+        for (let phase = 0; phase < 3; phase++) await tick({ f, workers });
+
+        expect(stored({ f, requestId })).toEqual({ phase: 'attest', status: 'complete' });
+        expect(emails({ f })).toEqual([{ normalized_value: 'keep@example.test' }]);
+        expect(erasureJobs({ f })).toEqual([{ state: 'succeeded' }]);
+    } finally { await f.close(); }
+});
+
+it('waits longer after a failed phase and finishes once it recovers', async () => {
+    const f = await fixture({});
+    try {
+        const subjectId = await contact({ f, raw: 'retry@example.test' });
+        const requestId = await erase({ f, subjectId });
+        const workers = erasureWorkers({ f });
+        await tick({ f, workers });
+        await tick({ f, workers });
+        f.native.exec("CREATE TRIGGER fail_purge BEFORE UPDATE ON contact_identifier BEGIN SELECT RAISE(ABORT,'fixture failure'); END");
+        await tick({ f, workers });
+        expect(stored({ f, requestId })).toEqual({ phase: 'purgeLocal', status: 'failed' });
+        // Deferred (stored as a retry with the attempt refunded), not failed, and not due again straight away.
+        expect(erasureJobs({ f })).toEqual([{ state: 'retry' }]);
+        expect(f.native.prepare("SELECT attempts FROM job WHERE operation='privacy.advance'").get()).toEqual({ attempts: 0 });
+        expect(await tick({ f, workers, ms: 24 * 60 * 60 * 1000 })).toBe('idle');
+        f.native.exec('DROP TRIGGER fail_purge');
+        await tick({ f, workers });
+        await tick({ f, workers });
+        expect(stored({ f, requestId })).toEqual({ phase: 'attest', status: 'complete' });
+    } finally { await f.close(); }
+});
+
+it('removes the person from chats sixty days later, by the name on their lead and their address', async () => {
+    const f = await fixture({});
+    try {
+        const row = { name: 'Mark Hale', email: 'mark@example.test', source: 'Front desk', consent: 'unknown' as const, kind: 'manual' as const };
+        expect(await f.adapters().manualLeads.add({ context: f.context, sourceId: 'entry-1', row })).toMatchObject({ ok: true });
+        const requestId = await erase({ f, subjectId: await contact({ f, raw: row.email }) });
+        const { textErasure } = f.adapters().privacy;
+        const { ownerId, workspaceId } = f.context.scope;
+        f.native.prepare("INSERT INTO ai_chats (id,scope_id,owner_kind,owner_id,title,created_at,updated_at) VALUES ('chat',?,'user',?,?,1,1)")
+            .run(workspaceId, ownerId, 'Reply to Mark Hale (mark@example.test)');
+        const title = () => (f.native.prepare("SELECT title FROM ai_chats WHERE id='chat'").get() as { title: string }).title;
+        const requested = f.clock.now({});
+        const jobs = erasureWorkers({ f });
+        for (let turn = 0; turn < 12; turn++) await tick({ f, workers: jobs });
+        expect(stored({ f, requestId })).toEqual({ phase: 'attest', status: 'complete' });
+        const later = await textErasure.progress({ context: f.context, requestId });
+        expect(later).toMatchObject({ finishedAt: null });
+        expect(later!.dueAt - requested - 60 * 86_400_000).toBeLessThan(1000);
+        expect(title()).toBe('Reply to Mark Hale (mark@example.test)');
+
+        f.advance({ ms: 61 * 86_400_000 });
+        await f.restart();
+        // The worker's own loop, turned by hand.
+        const loop: { next?: () => void } = {};
+        const { database, forms, privacy } = f.adapters();
+        const workers = createFormWorkers({ unit: database.unit, context: f.context, clock: f.clock, ids: { next: () => randomUUID() }, forms,
+            observer: { observe() {} }, privacy: privacy.privacy, textErasure: privacy.textErasure,
+            schedule: ({ callback }) => { loop.next = callback; return () => {}; } });
+        workers.start({});
+        const finished = async () => (await privacy.textErasure.progress({ context: f.context, requestId }))?.finishedAt ?? null;
+        for (let turn = 0; turn < 40 && await finished() === null; turn++) {
+            const { next } = loop;
+            loop.next = undefined;
+            next?.();
+            await vi.waitFor(() => expect(loop.next).toBeDefined());
+        }
+        await workers.stop({});
+        expect(await finished()).toBe(f.clock.now({}));
+        expect(title()).toBe('Reply to [—] ([—])');
+    } finally { await f.close(); }
+});
+
+const noticeWords = (required: { f: Fixture }) => required.f.native.prepare(
+    "SELECT json_extract(candidate,'$.title') AS title, json_extract(candidate,'$.body') AS body FROM server_alert_notice WHERE dedup_key LIKE 'fixture-%' ORDER BY dedup_key").all();
+async function remindOwner(required: { f: Fixture; dedupKey: string; body: string }) {
+    const { f, dedupKey, body } = required;
+    const added = await appendAlerts({ context: f.context, unit: f.adapters().database.unit, clock: f.clock, ids: { next: () => randomUUID() },
+        candidates: [{ kind: 'reminder', dedupKey, title: 'Call back', body }] });
+    expect(added).toEqual({ ok: true, value: 1 });
+}
+
+it('removes the person from past alerts and completes, leaving other people\'s alerts alone', async () => {
+    const f = await fixture({});
+    try {
+        const { subjectId } = await accepted({ f, email: 'alerted@example.test' });
+        await remindOwner({ f, dedupKey: 'fixture-a', body: 'Write to Alerted@example.test today' });
+        await remindOwner({ f, dedupKey: 'fixture-b', body: 'Write to other@example.test today' });
+        const requestId = await erase({ f, subjectId });
+        const workers = erasureWorkers({ f });
+        for (let turn = 0; turn < 8; turn++) await tick({ f, workers });
+
+        expect(stored({ f, requestId })).toEqual({ phase: 'attest', status: 'complete' });
+        const done = await f.adapters().privacy.privacy.status({ context: f.context, requestId });
+        if (!done.ok) throw new Error('Missing request');
+        expect(describeErasure({ request: done.value }).state).toBe('Erasure is complete. A keyed do-not-process record is kept. '
+            + 'It did not search assistant chats, email and post drafts, saved reports and activity records. '
+            + 'Erasure does not search collections, files attached to chats, or the history an assistant app keeps itself.');
+        expect(noticeWords({ f })).toEqual([{ title: 'Call back', body: 'Write to [—] today' },
+            { title: 'Call back', body: 'Write to other@example.test today' }]);
+        expect(count({ fixture: f, table: 'server_alert_redaction' })).toBe(0);
+        // Every other edit is still refused: no permit, or a permit and a change of anything but the words.
+        const edit = "UPDATE server_alert_notice SET candidate=json_set(candidate,'$.body','changed')";
+        expect(() => f.native.prepare(edit).run()).toThrow('append-only');
+        f.native.exec('INSERT INTO server_alert_redaction SELECT owner_id,workspace_id,notice_id FROM server_alert_notice');
+        for (const change of ['created_at=created_at+1', "dedup_key='moved'", "candidate=json_set(candidate,'$.dedupKey','moved')",
+            "candidate=json_set(candidate,'$.kind','new_lead')"]) {
+            expect(() => f.native.prepare('UPDATE server_alert_notice SET ' + change).run()).toThrow('append-only');
+        }
+        expect(() => f.native.prepare('DELETE FROM server_alert_notice').run()).toThrow('append-only');
+
+        // Sent after the purge: no contact comes back, whatever the form answers the sender.
+        const late = (await form({ fixture: f })).fields;
+        await fetch(f.origin + '/f/lead', { method: 'POST', body: new URLSearchParams({ ...late, email: 'alerted@example.test' }) });
+        for (let turn = 0; turn < 3; turn++) await tick({ f, workers });
+        expect(emails({ f })).toEqual([]);
+        expect(count({ fixture: f, table: 'contact_subject' })).toBe(1);
+    } finally { await f.close(); }
+});
+
+it('finishes a request whose addresses were already purged, by their kept digests', async () => {
+    const f = await fixture({});
+    try {
+        const { subjectId } = await accepted({ f, email: 'stuck@example.test' });
+        let left = 1;
+        f.hooks.schedules = async () => ({ left, waiting: false });
+        const requestId = await erase({ f, subjectId });
+        const workers = erasureWorkers({ f });
+        for (let turn = 0; turn < 8; turn++) await tick({ f, workers });
+        expect(stored({ f, requestId })).toEqual({ phase: 'purgeLocal', status: 'pending' });
+        expect(emails({ f })).toEqual([]);
+        const request = await f.adapters().privacy.privacy.status({ context: f.context, requestId });
+        if (!request.ok) throw new Error('Missing request');
+        expect(describeErasure({ request: request.value }).waiting).toEqual([{ participantId: 'schedules',
+            reason: 'Scheduled reminder history still names this person, or past alerts and reminders could not be checked. '
+                + 'Their name is already removed from their records, so text that only uses their name can no longer be found.' }]);
+        expect(erasureJobs({ f })).toEqual([{ state: 'retry' }]);
+
+        // The name is gone by now, so their address marks the whole reminder as theirs.
+        await remindOwner({ f, dedupKey: 'fixture-a', body: 'Write to Sam Porter at stuck@example.test' });
+        await remindOwner({ f, dedupKey: 'fixture-b', body: 'Write to Sam Field' });
+        left = 0;
+        for (let turn = 0; turn < 8; turn++) await tick({ f, workers, ms: 86_400_000 });
+        expect(stored({ f, requestId })).toEqual({ phase: 'attest', status: 'complete' });
+        expect(noticeWords({ f })).toEqual([{ title: '[—]', body: '[—]' }, { title: 'Call back', body: 'Write to Sam Field' }]);
+    } finally { await f.close(); }
+});
+
+it('queues a request left without a runnable job, at start', async () => {
+    const f = await fixture({});
+    try {
+        const subjectId = await contact({ f, raw: 'old@example.test' });
+        const requestId = await erase({ f, subjectId });
+        const resume = () => resumeErasures({ unit: f.adapters().database.unit, context: f.context, clock: f.clock,
+            ids: { next: () => randomUUID() }, observer: { observe() {} }, running: () => true });
+        // A waiting job is left alone.
+        await resume();
+        expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
+        // Recorded before requests were queued.
+        f.native.exec("DELETE FROM job_attempt WHERE job_id IN (SELECT id FROM job WHERE operation='privacy.advance')");
+        f.native.exec("DELETE FROM job WHERE operation='privacy.advance'");
+        await resume();
+        expect(erasureJobs({ f })).toEqual([{ state: 'pending' }]);
+        // Leased when the process died: that job is never claimed again, so a successor is queued.
+        const claimed = await f.adapters().jobs.claim({ worker: { workerId: 'crashed' } });
+        expect(claimed).toMatchObject({ ok: true, value: { job: { payload: { requestId } } } });
+        await resume();
+        await resume();
+        expect(erasureJobs({ f })).toEqual([{ state: 'leased' }, { state: 'pending' }]);
+        const workers = erasureWorkers({ f });
+        for (let phase = 0; phase < 4; phase++) await tick({ f, workers });
+        expect(stored({ f, requestId })).toEqual({ phase: 'attest', status: 'complete' });
+        expect(privacyJob({ context: f.context, requestId }).idempotencyKey).toMatch(/^privacy\.advance:[0-9a-f]{64}$/);
+    } finally { await f.close(); }
+});
+
+const answersOf = (required: { f: Fixture; submissionId: string }) =>
+    (required.f.native.prepare('SELECT data_json FROM om_form_submissions WHERE id=?').get(required.submissionId) as { data_json: string }).data_json;
+async function accepted(required: { f: Fixture; email: string }) {
+    const receipt = await submit({ fixture: required.f, fields: { ...(await form({ fixture: required.f })).fields, email: required.email } });
+    await required.f.drain();
+    const row = required.f.native.prepare('SELECT subject_id FROM om_form_subject_receipts WHERE submission_id=?').get(receipt.submissionId);
+    return { submissionId: receipt.submissionId, subjectId: (row as { subject_id: string }).subject_id };
+}
+
+it('keeps what the schedules check searches with until it succeeds, then erases it', async () => {
+    const f = await fixture({});
+    try {
+        const first = await accepted({ f, email: 'retry@example.test' });
+        let calls = 0;
+        f.hooks.schedules = async () => {
+            if (++calls === 1) throw new Error('store unavailable');
+            return { left: 0, waiting: false };
+        };
+        const requestId = await erase({ f, subjectId: first.subjectId });
+        const workers = erasureWorkers({ f });
+        for (let turn = 0; turn < 8 && calls === 0; turn++) await tick({ f, workers });
+        expect(calls).toBe(1);
+        expect(stored({ f, requestId })).toEqual({ phase: 'purgeLocal', status: 'pending' });
+        expect(emails({ f })).toEqual([{ normalized_value: 'retry@example.test' }]);
+        expect(answersOf({ f, submissionId: first.submissionId })).not.toBe('{}');
+
+        for (let turn = 0; turn < 8; turn++) await tick({ f, workers, ms: 86_400_000 });
+        expect(calls).toBe(2);
+        expect(stored({ f, requestId })).toMatchObject({ status: 'complete' });
+        expect(emails({ f })).toEqual([]);
+        expect(answersOf({ f, submissionId: first.submissionId })).toBe('{}');
+    } finally { await f.close(); }
+});
+
+it('erases the typed answers of submissions that never became a contact, keeping other people\'s', async () => {
+    const f = await fixture({});
+    try {
+        const first = await accepted({ f, email: 'refused@example.test' });
+        const send = async ({ email }: { email: string }) => (await submit({ fixture: f, fields: { ...(await form({ fixture: f })).fields, email } })).submissionId;
+        const same = await send({ email: 'refused@example.test' });
+        const other = await send({ email: 'someone-else@example.test' });
+
+        const purged = await f.adapters().forms.subjects.purgeSubject({ context: f.context, subjectId: first.subjectId });
+        expect(purged).toMatchObject({ ok: true });
+        expect(answersOf({ f, submissionId: first.submissionId })).toBe('{}');
+        expect(answersOf({ f, submissionId: same })).toBe('{}');
+        expect(answersOf({ f, submissionId: other })).not.toBe('{}');
+
+        // Refused after the erasure step: the job that refuses it clears it.
+        await erase({ f, subjectId: first.subjectId });
+        const late = await send({ email: 'refused@example.test' });
+        const workers = erasureWorkers({ f });
+        for (let turn = 0; turn < 8; turn++) await tick({ f, workers });
+        expect(answersOf({ f, submissionId: late })).toBe('{}');
+        expect(answersOf({ f, submissionId: other })).not.toBe('{}');
     } finally { await f.close(); }
 });

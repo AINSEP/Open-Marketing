@@ -14,7 +14,8 @@ async function attach({ sessions, context }: { sessions: ReturnType<typeof creat
     expect(response.status).toBe(200);
     const iterator = response.stream!.chunks[Symbol.asyncIterator]();
     const read = async () => JSON.parse(new TextDecoder().decode((await iterator.next()).value).slice(6)) as Record<string, unknown>;
-    return { id: (await read()).sessionId, read };
+    const { sessionId: id, changes } = await read();
+    return { id, changes, read };
 }
 
 it('sends hints only to the matching owner workspace and preserves add-on invalidation', async () => {
@@ -27,8 +28,20 @@ it('sends hints only to the matching owner workspace and preserves add-on invali
         const second = await attach({ sessions, context: other });
         sessions.projectionChanged({ context: owner, projection: 'campaigns' });
         sessions.addonsChanged({ context: other });
-        expect(await first.read()).toEqual({ type: 'projection-changed', frontendSessionId: first.id, projection: 'campaigns' });
-        expect(await second.read()).toEqual({ type: 'addons-changed', frontendSessionId: second.id });
+        expect(await first.read()).toEqual({ type: 'projection-changed', frontendSessionId: first.id, projection: 'campaigns', changes: `${first.id}.1` });
+        expect(await second.read()).toEqual({ type: 'addons-changed', frontendSessionId: second.id, changes: `${first.id}.2` });
+    } finally { await sessions.dispose({}); }
+});
+
+it('tells a page that reconnects which change was the last one', async () => {
+    const sessions = createFrontendSessions({ clock: { now: () => 1 }, ids: { next: () => crypto.randomUUID() },
+        randomToken: () => 'fixture', schedule: () => () => {}, disconnected: async () => {},
+        authorize: () => ({ ok: true, value: undefined }) });
+    try {
+        const before = await attach({ sessions, context: owner });
+        expect((await attach({ sessions, context: owner })).changes).toBe(before.changes);
+        sessions.addonsChanged({ context: owner });
+        expect((await attach({ sessions, context: owner })).changes).not.toBe(before.changes);
     } finally { await sessions.dispose({}); }
 });
 
@@ -53,4 +66,16 @@ it('tells an open Media page to reload after a tool saves media, including an ap
     await save({ name: 'media_import_from_url', state: { status: 'completed', operationId: 'i', output: { media: { id: 'asset-2' } } } });
     await save({ name: 'mcp_vendor_job_status', state: { status: 'completed', operationId: 's', output: { saved: 'elsewhere' } } });
     expect(changed.mock.calls.map(([input]) => input.projection)).toEqual(['media', 'media']);
+});
+
+it('sends a language change only after a completed language save', async () => {
+    const changed = vi.fn();
+    const inner = { save: async () => ({ ok: true as const, value: undefined }) } as unknown as ToolOperationStore;
+    const store = withProjectionInvalidation({ store: inner, changed });
+    for (const status of ['pending', 'completed']) {
+        await store.save({ context: owner, operation: {
+            call: { name: 'om_workspace_language_set' }, state: { status },
+        } as unknown as StoredToolOperation });
+    }
+    expect(changed.mock.calls).toEqual([[{ context: owner, projection: 'language' }]]);
 });

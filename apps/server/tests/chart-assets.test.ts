@@ -21,6 +21,7 @@ import type { BootedServer } from '../src/composition/index.js';
 import { createMemoryConfirmationExchange } from '@open-marketing/safety';
 import { chartProviderListSchema, chartProviderPageSchema } from '@open-marketing/contracts';
 import { removeStateRoot } from './state-root.js';
+import { jiniRecharts, writeLegacyRecharts } from './jini-recharts.js';
 
 const context: CallContext = { scope: { ownerId: 'fixture-owner', workspaceId: 'fixture-workspace' },
     principal: { kind: 'owner', ownerId: 'fixture-owner' }, correlationId: 'fixture-correlation', traceId: 'fixture-trace' };
@@ -255,20 +256,8 @@ it('bounds aggregate retained bytes across providers before publishing a replace
     } finally { await f.dispose(); }
 });
 
-it('packages the unchanged standalone bundle with canonical names and complete integrity', async () => {
-    const sourceDir = fileURLToPath(new URL('../../../content/plugins/charts-recharts/0.1.0/', import.meta.url));
-    const files = await snapshotSitePluginPackage({ sourceDir });
-    const manifest = JSON.parse(Buffer.from(files.get('jini.plugin.json')!).toString()) as PluginManifest;
-    expect(manifest.extensions).toEqual({ 'io.github.ainsep.openmarketing': { id: 'openmarketing/charts-recharts' } });
-    expect([...files.keys()].sort()).toEqual(['NOTICE', 'client/provider.js', 'client/styles.css', 'jini.plugin.json', 'server/index.mjs']);
-    expect(() => verifyPluginSnapshotIntegrity({ files, integrity: manifest.integrity })).not.toThrow();
-    expect(files.get('client/provider.js')?.byteLength).toBe(628868);
-    expect(manifest.integrity['client/provider.js']).toBe('sha256-29d351dee2b2c4239f2e1d9891495b9e533fb4fec3767027146fdbc109135f3d');
-    expect(Buffer.from(files.get('server/index.mjs')!).toString()).not.toContain('import');
-});
-
 it.each(['charts-echarts', 'charts-chartjs'])('%s ships a standalone bundle with canonical names and complete integrity', async id => {
-    const sourceDir = fileURLToPath(new URL(`../../../content/plugins/${id}/0.1.0/`, import.meta.url));
+    const sourceDir = fileURLToPath(new URL(`../../../content/plugins/${id}/0.1.2/`, import.meta.url));
     const files = await snapshotSitePluginPackage({ sourceDir });
     const manifest = JSON.parse(Buffer.from(files.get('jini.plugin.json')!).toString()) as PluginManifest;
     expect(manifest.extensions).toEqual({ 'io.github.ainsep.openmarketing': { id: `openmarketing/${id}` } });
@@ -277,9 +266,9 @@ it.each(['charts-echarts', 'charts-chartjs'])('%s ships a standalone bundle with
     expect(Buffer.from(files.get('server/index.mjs')!).toString()).not.toContain('import');
 });
 
-it.each(['charts-chartjs', 'charts-echarts', 'charts-recharts'])('%s retains its manifest integrity after a Windows-style Git checkout', id => {
+it.each(['charts-chartjs', 'charts-echarts'])('%s retains its manifest integrity after a Windows-style Git checkout', id => {
     const read = ({ path }: { path: string }) => execFileSync('git', [
-        '-c', 'core.autocrlf=true', 'cat-file', '--filters', `HEAD:content/plugins/${id}/0.1.0/${path}`,
+        '-c', 'core.autocrlf=true', 'cat-file', '--filters', `HEAD:content/plugins/${id}/0.1.2/${path}`,
     ], { cwd: new URL('../../../', import.meta.url), maxBuffer: 16777216 });
     const manifest = JSON.parse(read({ path: 'jini.plugin.json' }).toString('utf8')) as PluginManifest;
     const files = new Map(Object.keys(manifest.integrity).map(path => [path, read({ path })]));
@@ -301,14 +290,21 @@ it('seeds all three chart plugins enabled, replaces any older shipped build, and
             yamlReader: { read({ yaml }: { yaml: string }) { return JSON.parse(yaml); } }, sessions: { async reload() {}, async close() {} } };
         await fs.mkdir(join(root, 'content/plugins'), { recursive: true });
         for (const id of ['charts-recharts', 'charts-echarts', 'charts-chartjs']) {
-            await fs.cp(new URL('../../../content/plugins/' + id + '/0.1.0/', import.meta.url), join(root, 'content/plugins', id, '0.1.0'), { recursive: true });
+            await fs.cp(new URL('../../../content/plugins/' + id + '/', import.meta.url), join(root, 'content/plugins', id), { recursive: true,
+                filter: source => !source.includes('node_modules') });
         }
         binding = bindServerAddons(dependencies);
         expect(await binding.start()).toEqual({ ok: true, value: undefined });
         const initial = await binding.addons.list({ context, query: { kind: 'plugin', limit: 100 } });
         if (!initial.ok) throw new Error('Expected seeded charts');
         expect(initial.value.items.map(item => item.id).sort()).toEqual(['charts-chartjs', 'charts-echarts', 'charts-recharts']);
-        expect(initial.value.items.every(item => item.enabled && item.version === '0.1.0')).toBe(true);
+        expect(initial.value.items.every(item => item.enabled)).toBe(true);
+        // Recharts is Jini's published plugin; the other two are OM's own builds.
+        expect(Object.fromEntries(initial.value.items.map(item => [item.id, item.version])))
+            .toEqual({ 'charts-chartjs': '0.1.2', 'charts-echarts': '0.1.2', 'charts-recharts': jiniRecharts.version });
+        // Each chart plugin leads with its own manifest description, not the shared inventory sentence.
+        expect(initial.value.items.map(item => item.description.split('\n')[0]).sort())
+            .toEqual(['Draws charts with Apache ECharts.', 'Draws charts with Chart.js.', 'Draws charts with Recharts.']);
         const { providers } = binding.charts.list({});
         expect(providers.map(provider => provider.id).sort()).toEqual(['plugin.chartjs', 'plugin.echarts', 'plugin.recharts']);
         expect(await binding.listChartProviders({ context })).toEqual({ ok: true, value: { providers } });
@@ -334,6 +330,46 @@ it('seeds all three chart plugins enabled, replaces any older shipped build, and
     } finally { await binding?.dispose(); native.close(); await removeStateRoot({ path: root }); }
 });
 
+it.each([true, false])('moves the earlier shipped Recharts copy to Jini’s plugin, keeping the owner’s choice (enabled: %s)', async enabled => {
+    const root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'om-chart-upgrade-')));
+    const native = new Database(':memory:');
+    let binding: ReturnType<typeof bindServerAddons> | undefined;
+    try {
+        native.exec(await fs.readFile(new URL('../migrations/0002_addons.sql', import.meta.url), 'utf8'));
+        const { workspace: db, unit } = bindServerDatabase({ native, context, observer });
+        const clock = { now: () => 1000 };
+        const effects = createNodeAddonEffects({ clock, ids: { next: () => randomUUID() }, async loadModule() { return { definition: { setup() {} } }; } });
+        const dependencies = { context, db, unit, stateRoot: join(root, 'state'), projectRoot: root, clock, effects, observer,
+            audit: { async record() { return { ok: true as const, value: undefined }; } },
+            async runningJobs() { return { ok: true as const, value: 0 }; },
+            yamlReader: { read({ yaml }: { yaml: string }) { return JSON.parse(yaml); } }, sessions: { async reload() {}, async close() {} } };
+        await fs.mkdir(join(root, 'state'));
+        const legacy = await writeLegacyRecharts({ root });
+        const row = async () => {
+            const listed = await binding!.addons.list({ context, query: { kind: 'plugin', limit: 100 } });
+            if (!listed.ok) throw new Error(listed.error.message);
+            return listed.value.items.find(item => item.id === 'charts-recharts');
+        };
+        const boot = async () => {
+            await binding?.dispose();
+            binding = bindServerAddons(dependencies);
+            expect(await binding.start()).toEqual({ ok: true, value: undefined });
+        };
+        await boot();
+        expect(await row()).toMatchObject({ version: '0.1.0', enabled: true });
+        expect(await binding!.addons.setEnabled({ context, request: { kind: 'plugin', id: 'charts-recharts', enabled } })).toMatchObject({ ok: true });
+        await fs.rm(legacy, { recursive: true });
+        await fs.cp(new URL('../../../content/plugins/charts-recharts/', import.meta.url), join(root, 'content/plugins/charts-recharts'), { recursive: true });
+        for (let start = 0; start < 2; start++) {
+            await boot();
+            expect(await row()).toMatchObject({ version: jiniRecharts.version, enabled, builtIn: true,
+                description: expect.stringMatching(/^Draws charts with Recharts\.\n/) });
+            expect(binding!.charts.list({}).providers.map(provider => [provider.id, provider.version]))
+                .toEqual(enabled ? [['plugin.recharts', jiniRecharts.version]] : []);
+        }
+    } finally { await binding?.dispose(); native.close(); await removeStateRoot({ path: root }); }
+});
+
 // A Windows runner installs under C:\Users\RUNNER~1, which realpath expands to the long name; a linked
 // project root is the POSIX form of the same non-canonical install path.
 it('seeds bundled charts when the project root is reached through a link', async () => {
@@ -347,7 +383,7 @@ it('seeds bundled charts when the project root is reached through a link', async
         const effects = createNodeAddonEffects({ clock, ids: { next: () => 'fixture-id' }, async loadModule() { return { definition: { setup() {} } }; } });
         await fs.mkdir(join(root, 'state'));
         await fs.mkdir(join(root, 'install/content/plugins'), { recursive: true });
-        await fs.cp(new URL('../../../content/plugins/charts-echarts/0.1.0/', import.meta.url), join(root, 'install/content/plugins/charts-echarts/0.1.0'), { recursive: true });
+        await fs.cp(new URL('../../../content/plugins/charts-echarts/0.1.2/', import.meta.url), join(root, 'install/content/plugins/charts-echarts/0.1.2'), { recursive: true });
         await fs.symlink(join(root, 'install'), join(root, 'alias'), 'dir');
         binding = bindServerAddons({ context, db, unit, stateRoot: join(root, 'state'), projectRoot: join(root, 'alias'), clock, effects, observer,
             audit: { async record() { return { ok: true as const, value: undefined }; } },

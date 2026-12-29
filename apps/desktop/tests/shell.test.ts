@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { Outcome } from "@open-marketing/contracts";
 import type { ChildSupervisorPort, ElectronHostPort, ServerReady } from "../src/ports.js";
 import { createDesktopApp } from "../src/index.js";
@@ -79,6 +79,23 @@ it("stop during boot cancels the child wait and prevents a late window", async (
  expect(fixture.calls).not.toContain("open");
 });
 
+it("does not attach the in-app browser when quit overtakes server readiness", async () => {
+ const fixture = doubles();
+ const boot = deferred<Outcome<ServerReady>>();
+ fixture.children.start = () => boot.promise;
+ fixture.ready.channel = { send() {}, onMessage: () => () => {} };
+ const attachBrowser = vi.fn(() => ({ close() {} }));
+ const app = createDesktopApp({ ...fixture, attachBrowser });
+ const starting = app.start();
+ boot.resolve({ ok: true, value: fixture.ready });
+ const stopping = app.stop();
+
+ expect(await starting).toMatchObject({ ok: false, error: { code: "cancelled" } });
+ expect(await stopping).toEqual(success);
+ expect(attachBrowser).not.toHaveBeenCalled();
+ expect(fixture.calls).not.toContain("open");
+});
+
 it("stop during window load closes it again after the pending load completes", async () => {
  const fixture = doubles();
  const load = deferred<Outcome<void>>();
@@ -94,11 +111,15 @@ it("stop during window load closes it again after the pending load completes", a
  expect(fixture.window.open).toBe(false);
 });
 
-it("window load failure stops the server and cleanup failure stays explicit", async () => {
+it("startup keeps the window failure and reports the cleanup failure separately", async () => {
  const fixture = doubles();
  fixture.host.open = async () => unavailable;
- fixture.children.stop = async () => ({ ok: false, error: { code: "unavailable", message: "cleanup failed", retryable: false } });
- expect(await createDesktopApp(fixture).start()).toMatchObject({ ok: false, error: { message: "cleanup failed" } });
+ const cleanupError = { code: "conflict", message: "cleanup failed", retryable: false } as const;
+ fixture.children.stop = async () => ({ ok: false, error: cleanupError });
+ const reported: unknown[] = [];
+ const app = createDesktopApp({ ...fixture, onStartupCleanupFailure: error => { reported.push(error); } });
+ expect(await app.start()).toEqual(unavailable);
+ expect(reported).toEqual([cleanupError]);
  expect(fixture.window.open).toBe(false);
 });
 
@@ -146,4 +167,16 @@ it("packaged paths relocate under Resources and pass the inert desktop compositi
  const server = { platform: "darwin" as const, spawn: unexpected, signalGroup: unexpected, schedule: unexpected, now: unexpected };
  const electron = { openExternal: unexpected, createSession: unexpected, createWindow: unexpected, screen: { getAllDisplays: unexpected, getCursorScreenPoint: unexpected, getDisplayNearestPoint: unexpected } };
  expect(composeDesktop({ env, server, electron, partition: "fixture", showError: unexpected }).ok).toBe(true);
+});
+
+it("hands a window crash to the owned server over its channel", async () => {
+ const fixture = doubles();
+ const sent: object[] = [];
+ const channel = { send: (input: { message: object }) => { sent.push(input.message); }, onMessage: () => () => {} };
+ fixture.children.start = async () => ({ ok: true, value: { ...fixture.ready, channel } });
+ const app = createDesktopApp(fixture);
+ await app.start();
+ app.reportCrash({ kind: "renderer", reason: "oom", exitCode: 9 });
+ expect(sent).toEqual([{ om: "crash", t: "renderer", reason: "oom", exitCode: 9 }]);
+ await app.stop();
 });

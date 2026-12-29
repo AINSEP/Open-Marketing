@@ -4,7 +4,7 @@ import type { McpHttpExchange, McpStdioChannel } from "@jini-ai/mcp/federation";
 import type { McpTransportPort } from "../ports.js";
 import { failure, success } from "../outcomes.js";
 import { parseJson } from "../validation.js";
-import { parseRemoteResult } from "./remote-result.js";
+import { parseRemoteResult, remoteWireMaxBytes } from "./remote-result.js";
 
 export type Outbound = Parameters<McpTransportPort["invoke"]>[0];
 /** One invocation owns this state and its session; metadata cannot cross concurrent calls. */
@@ -18,6 +18,7 @@ export type WireCall = {
 };
 const requestSchema = z.object({ jsonrpc: z.literal("2.0"), id: z.number().int().optional(), method: z.string(), params: z.record(z.string(), z.unknown()).optional() });
 const replySchema = z.object({ jsonrpc: z.literal("2.0"), id: z.number().int(), result: z.unknown().optional(), error: z.object({ code: z.number().int(), message: z.string().max(4096) }).optional() });
+const handshakeWireMaxBytes = 300000;
 const initializeSchema = z.object({ protocolVersion: z.string().min(1).max(64), capabilities: z.record(z.string(), z.unknown()), serverInfo: z.object({ name: z.string().min(1).max(256), version: z.string().min(1).max(256) }) });
 
 /** Typed internal exception translated at the owned transport boundary; never exposes wire text. */
@@ -58,9 +59,10 @@ export function prepareWireMessage(required: { message: string; state: WireCall;
  * @returns Redacted rejection; RPC errors remain uncertainty, never trigger replay. @complexity O(n), bounded.
  */
 export function checkWireReply(required: { message: string; state: WireCall }): Outcome<void> {
-  if (Buffer.byteLength(required.message, "utf8") > 300000) return failure({ code: "limit_exceeded", message: "MCP wire limit exceeded" });
+  const maxBytes = required.state.toolRequest ? remoteWireMaxBytes : handshakeWireMaxBytes;
+  if (Buffer.byteLength(required.message, "utf8") > maxBytes) return failure({ code: "limit_exceeded", message: "MCP wire limit exceeded" });
   try {
-    const parsed = parseJson({ schema: replySchema, input: JSON.parse(required.message), maxBytes: 300000 });
+    const parsed = parseJson({ schema: replySchema, input: JSON.parse(required.message), maxBytes });
     if (!parsed.ok) return parsed;
     if (parsed.value.id !== required.state.requestId) return failure({ code: "protocol_mismatch", message: "MCP response ID mismatch" });
     const hasResult = Object.hasOwn(parsed.value, "result");
@@ -97,7 +99,7 @@ export function guardHttpExchange(required: { exchange: McpHttpExchange; state: 
     if (required.state.toolRequest) required.state.handedOff = true;
     const response = await required.exchange.send(request, { ...options, body });
     if (!Object.hasOwn(JSON.parse(body), "id") || response.status < 200 || response.status >= 300) return response;
-    if (Buffer.byteLength(response.text, "utf8") > 300000) {
+    if (Buffer.byteLength(response.text, "utf8") > (required.state.toolRequest ? remoteWireMaxBytes : handshakeWireMaxBytes)) {
       required.state.rejection = failure({ code: "limit_exceeded", message: "MCP wire limit exceeded" });
       throw new WireRejection({ code: "limit_exceeded" });
     }
@@ -151,7 +153,7 @@ function guardStdioReply(required: { state: WireCall; message: string }): { mess
 
 /** Bounded lookahead distinguishes a server request from a reply, without trusting either. */
 function readMethod(required: { message: string }): { hasMethod: boolean } {
-  if (required.message.length > 300000) return { hasMethod: false };
+  if (required.message.length > remoteWireMaxBytes) return { hasMethod: false };
   try { return { hasMethod: typeof (JSON.parse(required.message) as { method?: unknown })?.method === "string" }; }
   catch { return { hasMethod: false }; }
 }

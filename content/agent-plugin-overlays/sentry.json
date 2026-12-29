@@ -1,0 +1,22 @@
+{
+  "hostedMcp": true,
+  "capabilities": [],
+  "toolEffects": {},
+  "cardDefaults": {
+    "intro": "Send Open Marketing's errors to your Sentry project.",
+    "usedFor": ["Sends the kind of each error, never its text or what you type"],
+    "saveKind": "app-credentials",
+    "saveTarget": "sentry"
+  },
+  "cardUrls": {
+    "sentry": { "baseUrl": "https://sentry.io", "helpUrl": "https://docs.sentry.io/concepts/key-terms/dsn-explainer/" }
+  },
+  "cardFields": {
+    "sentry": {
+      "fields": [{ "name": "environment", "label": "Environment", "hint": "Optional. Leave empty to have it chosen for you.", "required": false, "type": "string" }],
+      "secretFields": [{ "name": "dsn", "label": "DSN", "required": true, "hint": "Starts with https:// and ends with the project number.", "pattern": "^https?://\\w+(:\\w+)?@[\\w.-]+(:\\d+)?(/[\\w.-]+)*/\\d+$" }]
+    }
+  },
+  "toolUnavailable": {},
+  "guidance": "In Open Marketing, open the Sentry connection card, or Settings, Diagnostic export. Once the DSN is saved, errors are sent with their kind only. There is no site to choose, nothing else to turn on and no restart. Disconnect to stop."
+}

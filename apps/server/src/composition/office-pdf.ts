@@ -47,10 +47,10 @@ export function officePdfTools({ library }: { library: Library }) {
                 return extractPage({ api: await getApi(), file, page: value.page, offset: value.offset });
             } }),
         define({ name: 'find_text', policy: 'read', capability: 'Find a word or phrase in a Library PDF and list the pages that contain it',
-            schema: target.extend({ text: z.string().trim().min(1).max(200) }),
-            work: async ({ context, value }) => {
-                const file = await readPdf({ library, context, id: value.id });
-                return findText({ api: await getApi(), file, text: value.text });
+            schema: target.extend({ query: z.string().trim().min(1).max(240), pages: z.array(page).min(1).max(1000).optional() }),
+            work: async ({ context, value: { id, ...query } }) => {
+                const file = await readPdf({ library, context, id });
+                return assistantMatches({ api: await getApi(), file, query });
             } }),
         define({ name: 'merge', policy: 'write', capability: 'Combine PDFs from the Library, in the given order, into one new PDF',
             schema: z.strictObject({ ids: z.array(target.shape.id).min(2).max(20), name: z.string().trim().min(1).max(200).describe('Name for the new file.') }),
@@ -98,7 +98,7 @@ async function pdfApi() {
     ]);
     const run = async <T>({ input, work }: { input: PdfBytes;
         work(viewer: Extract<Awaited<ReturnType<typeof openPdfViewer>>, { kind: 'ok' }>['value']): Promise<T> }): Promise<PdfResult<T>> => {
-        const opened = await openPdfViewer(input);
+        const opened = await openPdfViewer(input).catch((error: unknown) => tooLarge({ error }));
         if (opened.kind !== 'ok') return { kind: 'error', message: opened.message };
         try {
             return { kind: 'ok', value: await work(opened.value) };
@@ -107,6 +107,14 @@ async function pdfApi() {
         }
     };
     return createPdf({ edits: createPdfLibEdits({}), text: {
+        // Find needs where text sits on the page. The viewer reports it with the PDF.js that reads uploads, the only one to load.
+        layout: input => run({ input, work: async viewer => {
+            const pages = [];
+            for (const page of input.pages ?? Array.from({ length: viewer.pageCount }, (_, index) => index + 1)) {
+                pages.push(await viewer.layout({ page, includeRules: input.includeRules ?? true, forSigning: input.forSigning ?? false }));
+            }
+            return pages;
+        } }),
         profile: input => run({ input, work: viewer => viewer.profile() }),
         extractText: input => run({ input, work: async viewer => {
             const result = await viewer.extractText({ pages: input.pages });
@@ -114,6 +122,12 @@ async function pdfApi() {
             return result.value;
         } }),
     } });
+}
+
+/** The viewer throws for a file over its size limit. The owner is told why in plain words. */
+function tooLarge({ error }: { error: unknown }) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'too_large')) throw error;
+    return { kind: 'unsupported', message: 'This PDF is larger than 64 MB, which is too large to read or search.' } as const;
 }
 
 function pdfValue<T>({ result }: { result: PdfResult<T> }): T {
@@ -136,31 +150,52 @@ async function extractPage({ api, file, page, offset }: { api: PdfApi; file: Off
 }
 
 const maxMatches = 50;
+const matchList = z.array(z.object({ page: z.number(), text: z.string() }));
 
 function baseName({ name }: { name: string }) {
     return name.replace(/\.pdf$/iu, '');
 }
 
-async function findText({ api, file, text }: { api: PdfApi; file: OfficeFile; text: string }) {
-    const pages = pdfValue({ result: await api.extractText({ bytes: file.bytes }) });
-    // PDF text breaks lines inside phrases, so any run of spaces matches any other.
-    const words = text.split(/\s+/u).map(word => word.replace(/[\\^$.*+?()[\]{}|/-]/gu, '\\$&'));
-    const pattern = new RegExp(words.join('\\s+'), 'giu');
-    const matches = pages.flatMap(({ page, text: content }) => Array.from(content.matchAll(pattern), ({ 0: { length }, index }) =>
-        ({ page, context: content.slice(Math.max(0, index - 80), index + length + 80).replace(/\s+/gu, ' ').trim() })));
-    return { count: matches.length, pages: [...new Set(matches.map(({ page }) => page))].slice(0, 500), matches: matches.slice(0, maxMatches),
-        ...(pages.some(({ text: content }) => content.trim()) ? {} : { message: 'This PDF has no selectable text, so it may be a scan.' }) };
+/** The command takes a Library id of its own shape. The file is already read, so any well-formed one does. */
+const loadedFile = '00000000-0000-4000-8000-000000000000';
+
+/** Matches with their place on the page, for the viewer's highlights. Jini's own find command does the matching. */
+export async function pageMatches({ api, file, query }: { api: PdfApi; file: OfficeFile; query: { query?: string; pages?: number[] } }) {
+    const { registerPdfCommands, runPdfCommand } = await import('@jini-ai/office/pdf/tools');
+    type Command = Parameters<typeof runPdfCommand>[0];
+    const commands = new Map<string, Command>();
+    const layout = async ({ pages, includeRules }: { pages?: number[]; includeRules?: boolean }) =>
+        pdfValue({ result: await api.layout({ bytes: file.bytes, pages, includeRules }) });
+    registerPdfCommands({
+        registry: { register: (command: Command) => { commands.set(command.id, command); } },
+        library: { entry: () => ({}), read: async () => file }, signing: { layout }, canAccess: () => true, changed: () => undefined,
+    } as unknown as Parameters<typeof registerPdfCommands>[0]);
+    const { output } = await runPdfCommand(commands.get('pdf.find_text')!, { id: loadedFile, ...query, includeLines: false }, { actor: 'user' });
+    return output;
+}
+
+/** Jini's matches without their page positions, counted and capped to fit a tool result. */
+async function assistantMatches({ api, file, query }: Parameters<typeof pageMatches>[0]) {
+    const found = matchList.parse(await pageMatches({ api, file, query }));
+    const scanned = !found.length && !pdfValue({ result: await api.inspect(file) }).hasTextLayer;
+    return { count: found.length, pages: [...new Set(found.map(({ page }) => page))].slice(0, 500), matches: found.slice(0, maxMatches),
+        ...(scanned ? { message: 'This PDF has no selectable text, so it may be a scan.' } : {}) };
 }
 
 export function bindOfficePdfReads({ library }: { library: Library }) {
     let api: ReturnType<typeof pdfApi> | undefined;
     const getApi = () => api ??= pdfApi().catch((error: unknown) => { api = undefined; throw error; });
     const asset = z.strictObject({ kind: z.enum(['cMapUrl', 'standardFontDataUrl', 'wasmUrl']), filename: z.string().max(128) });
+    const search = target.extend({ query: z.string().trim().max(240).optional(), pages: z.array(z.number().int().positive()).min(1).max(1000).optional() });
     const preview = target.extend({ values: z.record(z.string(), z.union([z.string(), z.boolean(), z.array(z.string()), z.null()])).optional() });
     return (command: { id: string; value: unknown; context: CallContext }) => officeToolAttempt({ work: async () => {
         if (command.id === 'pdf.viewerAsset') {
             const { readPdfViewerAsset } = await import('@jini-ai/office/pdf/pdfjs-node');
             return readPdfViewerAsset(asset.parse(command.value));
+        }
+        if (command.id === 'pdf.find') {
+            const { id, ...query } = search.parse(command.value);
+            return pageMatches({ api: await getApi(), file: await readPdf({ library, context: command.context, id }), query });
         }
         const { id, values } = preview.parse(command.value);
         const file = await readPdf({ library, context: command.context, id });

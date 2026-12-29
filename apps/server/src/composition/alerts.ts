@@ -1,17 +1,20 @@
+import { observeFailureCause } from '../failure-detail.js';
 /** Alert bindings reuse local approvals, notice persistence and the single jobs outbox. */
 import { createHash } from 'node:crypto';
 import { parseBoundary } from '@open-marketing/contracts';
-import type { AppError, ApproverRef, CallContext, CallOptions, CampaignStatusOutput, ClockPort, IdPort, ObserverPort, Outcome, PageQuery, UnitOfWork } from '@open-marketing/contracts';
-import type { ConfirmationExchangePort } from '@open-marketing/safety';
+import type { AppError, ApproverRef, CallContext, CallOptions, CampaignKey, CampaignStatusOutput, ClockPort, IdPort, ObserverPort, Outcome, PageQuery, UnitOfWork } from '@open-marketing/contracts';
+import type { ConfirmationExchangePort, SafetyRepoPort } from '@open-marketing/safety';
 import { listCredentialConnections, type CredentialSqlPort } from '@open-marketing/credentials';
 import type { AccountBinding, AccountBindingListPort } from '@open-marketing/workspaces';
 import { metricDaySchema, type MetricDay } from '@open-marketing/measure';
 import { readBoundedPages } from '../addon-tools.js';
+import { syncWaiting } from './sync-health.js';
 import { withDeadline, type bindReporting } from './reporting.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import type { HttpEffects } from '../inbound/http.js';
-import { accountLocalDay, acknowledgeAlert, ALERT_EVALUATION_INTERVAL_MS, dailyPacingEvidence, enqueueAlertEvaluation, lifetimePacingEvidence, listAlerts, type AlertEvidence, type PacingEvidence } from '../alerts/index.js';
+import { accountLocalDay, acknowledgeAlert, ALERT_EVALUATION_INTERVAL_MS, dailyPacingEvidence, enqueueAlertEvaluation, lifetimePacingEvidence, listAlerts, type AlertEvidence, type CampaignPacingReading, type PacingEvidence } from '../alerts/index.js';
 import { alertFailure, historyDayCovered, LIFETIME_HISTORY_DAYS, shiftDay } from '../alerts/rules.js';
+import { readWeeklyPacing } from '../alerts/weekly-pacing.js';
 
 /** Inert bindings: sources read at evaluation time; seed is explicitly called before startup.
  * The approver is trusted server composition identity, never an HTTP/tool field.
@@ -23,6 +26,7 @@ export function bindAlerts(required: {
     accountBindings: AccountBindingListPort; db: CredentialSqlPort; reporting: Pick<ReturnType<typeof bindReporting>, 'repo' | 'enqueue'>;
     host: Pick<ReturnType<typeof bindAgentPluginBackends>, 'invokeCapability'> | undefined;
     schedule: HttpEffects['schedule']; observer: ObserverPort;
+    weeklyCap?: { repo: Pick<SafetyRepoPort, 'getAdSpendCap'>; timezone: string };
     /** A harness may lengthen the recurrence; the product cadence stays the default. */
     intervalMs?: number;
 }) {
@@ -39,7 +43,7 @@ export function bindAlerts(required: {
                     await collectEvidence({ ...required, ...input, evidence }, { ...options, signal });
                     return { ok: true, value: evidence };
                 } }, options);
-            } catch { evidenceGap({ ...required, ...input, code: 'unavailable' }); }
+            } catch (error) { observeFailureCause({ ...required, ...input, operation: 'server.alerts.evidence', error }, { classOnly: true }); }
             return { ok: true, value: { pendingCards: pending.value.items.map(card => ({ cardId: card.cardId,
                 status: 'pending', expiresAt: card.expiresAt })), ...evidence } };
         },
@@ -56,7 +60,7 @@ export function bindAlerts(required: {
 }
 
 type Dependencies = Parameters<typeof bindAlerts>[0];
-type AccountEvidence = Pick<AlertEvidence, 'statuses' | 'pacing'>;
+type AccountEvidence = Pick<AlertEvidence, 'statuses' | 'pacing' | 'weeklyPacing'>;
 type JoinedAccount = AccountBinding & { pluginId: string };
 
 /** Payload-free gap diagnostics cannot turn partial evidence into a failed evaluation. O(1). */
@@ -83,20 +87,30 @@ async function joinedAccounts(required: Pick<Dependencies, 'accountBindings' | '
     }) };
 }
 
+/** True while a refused account waits for its next try. */
+function accountWaiting(required: Pick<Dependencies, 'unit' | 'db' | 'clock'> & { context: CallContext; account: Pick<JoinedAccount, 'pluginId' | 'connectionId' | 'externalAccountId'> }): Promise<boolean> {
+    const { pluginId, connectionId, externalAccountId: accountId } = required.account;
+    return syncWaiting({ context: required.context, db: required.db, unit: required.unit, now: required.clock.now({}), pluginId, connectionId, accountId });
+}
+
 /** One stable refresh per account/window/slot; enqueue only, never invoke reporting inline.
+ * A refused account is skipped until its next try is due.
  * A refresh failure is observed without suppressing a status read. O(1) outbox operation.
  */
-async function refreshAccount(required: Dependencies & { context: CallContext; account: JoinedAccount; days: MetricDay['batch']['days']; now: number }, options?: CallOptions): Promise<void> {
+async function refreshAccount(required: Pick<Dependencies, 'reporting' | 'observer' | 'unit' | 'db' | 'clock'> & { context: CallContext; account: Pick<JoinedAccount, 'pluginId' | 'connectionId' | 'externalAccountId'>; days: MetricDay['batch']['days']; now: number; grain?: 'account' }, options?: CallOptions): Promise<void> {
     const { pluginId, connectionId, externalAccountId: accountId } = required.account;
     const { days } = required;
+    if (await accountWaiting(required)) return;
     const slot = Math.floor(required.now / ALERT_EVALUATION_INTERVAL_MS);
-    const syncId = createHash('sha256').update(JSON.stringify([pluginId, connectionId, accountId, days.start, days.end, slot])).digest('hex');
+    const identity = [pluginId, connectionId, accountId, days.start, days.end, slot];
+    if (required.grain) identity.push(required.grain);
+    const syncId = createHash('sha256').update(JSON.stringify(identity)).digest('hex');
     try {
         const result = await required.reporting.enqueue({ context: required.context,
-            request: { syncId, pluginId, connectionId, accountId, input: { grain: 'campaign', days } } }, options);
+            request: { syncId, pluginId, connectionId, accountId, input: { grain: required.grain ?? 'campaign', days } } }, options);
         if (!result.ok && !options?.signal?.aborted) evidenceGap({ ...required, code: result.error.code });
-    } catch {
-        if (!options?.signal?.aborted) evidenceGap({ ...required, code: 'unavailable' });
+    } catch (error) {
+        if (!options?.signal?.aborted) observeFailureCause({ ...required, operation: 'server.alerts.evidence', error }, { classOnly: true });
     }
 }
 
@@ -203,8 +217,8 @@ async function lifetimeEvidence(required: Dependencies & { context: CallContext;
         const { pluginId, externalAccountId: accountId } = required.account;
         return required.status.campaigns.flatMap(observation => lifetimePacingEvidence({ campaign: { pluginId, accountId, vendorCampaignId: observation.vendorCampaignId },
             observation, observedAt: required.status.observedAt, partitions, now: required.now }) ?? []);
-    } catch {
-        evidenceGap({ ...required, code: 'unavailable' });
+    } catch (error) {
+        observeFailureCause({ ...required, operation: 'server.alerts.evidence', error }, { classOnly: true });
         return [];
     }
 }
@@ -226,6 +240,39 @@ async function appendAccountEvidence(required: Dependencies & { context: CallCon
     if (!options?.signal?.aborted) required.evidence.pacing.push(...lifetime);
 }
 
+/** Yesterday and today in UTC cover every account's current local day. */
+function recentDays({ now }: { now: number }): MetricDay['batch']['days'] {
+    const utcDay = Math.floor(now / 86400000) * 86400000;
+    return { start: new Date(utcDay - 86400000).toISOString().slice(0, 10), end: new Date(utcDay + 86400000).toISOString().slice(0, 10) };
+}
+
+/** Read one campaign's status and stored spend again, just before an automatic pause.
+ * @complexity One account listing, one stored read, one status call and, for lifetime budgets, its history. */
+export async function readCampaignPacing(required: Dependencies & { context: CallContext; campaign: CampaignKey }, options?: CallOptions): Promise<Outcome<CampaignPacingReading>> {
+    const { pluginId, accountId, vendorCampaignId } = required.campaign;
+    const accounts = await joinedAccounts(required, options);
+    if (!accounts.ok) return accounts;
+    const account = accounts.value.find(row => row.pluginId === pluginId && row.externalAccountId === accountId);
+    if (!account || !required.host) return alertFailure({ code: 'unavailable', message: 'Campaign account unavailable' });
+    const now = required.clock.now({});
+    const days = recentDays({ now });
+    const { connectionId } = account;
+    const stored = await required.reporting.repo.readDays({ context: required.context,
+        query: { pluginId, connectionId, accountId, grain: 'campaign', days } }, options);
+    if (!stored.ok) return stored;
+    const partitions = parseBoundary({ schema: metricDaySchema.array(), input: stored.value });
+    if (!partitions.ok) return partitions;
+    const status = await required.host.invokeCapability({ context: required.context, pluginId, capabilityId: 'campaign.status.v1',
+        connection: { connectionId, accountId }, input: { vendorCampaignIds: [vendorCampaignId] } }, options);
+    if (!status.ok) return status;
+    const observation = status.value.campaigns.find(row => row.vendorCampaignId === vendorCampaignId);
+    if (!observation) return alertFailure({ code: 'unavailable', message: 'Campaign status unavailable' });
+    const daily = dailyPacingEvidence({ campaign: required.campaign, observation, observedAt: status.value.observedAt, partitions: partitions.value, now });
+    const lifetime = daily ? [] : await lifetimeEvidence({ ...required, account, status: { ...status.value, campaigns: [observation] },
+        partitions: partitions.value, days, now }, options);
+    return { ok: true, value: { connectionId, status: observation.status, evidence: daily ?? lifetime[0] ?? null } };
+}
+
 /** Sequential account collection shares one deadline. Stop on abort and retain earlier evidence.
  * Each typed account/listing gap is observed once; never reject approval evidence.
  * @complexity <=1,000 accounts, <=100 discovered campaigns accepted, <=5,000 rows/read;
@@ -236,10 +283,30 @@ async function collectEvidence(required: Dependencies & { context: CallContext; 
     if (options?.signal?.aborted) { evidenceGap({ ...required, code: 'cancelled' }); return; }
     if (!accounts.ok) { evidenceGap({ ...required, code: accounts.error.code }); return; }
     const now = required.clock.now({});
-    const utcDay = Math.floor(now / 86400000) * 86400000;
-    const days = { start: new Date(utcDay - 86400000).toISOString().slice(0, 10), end: new Date(utcDay + 86400000).toISOString().slice(0, 10) };
+    const weekly = collectWeeklyPacing({ ...required, accounts: accounts.value, now }, options);
+    await collectCampaignEvidence({ ...required, accounts: accounts.value, now }, options);
+    required.evidence.weeklyPacing = await weekly;
+}
+
+async function collectWeeklyPacing(required: Dependencies & { context: CallContext; accounts: JoinedAccount[]; now: number },
+    options?: CallOptions): Promise<AlertEvidence['weeklyPacing']> {
+    if (!required.weeklyCap) return undefined;
+    try {
+        const cap = await required.weeklyCap.repo.getAdSpendCap({ context: required.context }, options);
+        if (!cap.ok) { evidenceGap({ ...required, code: cap.error.code }); return undefined; }
+        return await readWeeklyPacing({ ...required, readDays: required.reporting.repo.readDays, cap: cap.value?.weekly,
+            timezone: required.weeklyCap.timezone, refresh: (input, optional) => refreshAccount({ ...required, ...input, grain: 'account' }, optional) }, options);
+    } catch (error) { observeFailureCause({ ...required, operation: 'server.alerts.evidence', error }, { classOnly: true }); return undefined; }
+}
+
+/** A refused account is not asked for its campaign status either, until its next try is due. */
+async function collectCampaignEvidence(required: Dependencies & { context: CallContext; evidence: AccountEvidence;
+    accounts: JoinedAccount[]; now: number }, options?: CallOptions): Promise<void> {
+    const { now } = required;
+    const days = recentDays({ now });
     let count = 0;
-    for (const account of accounts.value) {
+    for (const account of required.accounts) {
+        if (await accountWaiting({ ...required, account })) continue;
         const result = await accountEvidence({ ...required, account, days, now, remaining: 100 - count }, options);
         if (options?.signal?.aborted) { evidenceGap({ ...required, code: 'cancelled' }); break; }
         if (!result.ok) { evidenceGap({ ...required, code: result.error.code }); continue; }

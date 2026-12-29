@@ -1,9 +1,17 @@
 import type { CallContext, CallOptions, CampaignKey, Outcome, TimeWindow } from "@open-marketing/contracts";
-import type { AttributionTouch, Visit, WebEvent } from "./types.js";
+import type { AttributionTouch, Visit, VisitSummary, WebEvent } from "./types.js";
+
+/** Contacts owns merge lineage, so the caller adapts it. Events keep the subject they were recorded with. */
+export interface CanonicalSubjectPort {
+  /** Surviving subject for each ID, at most `canonicalBatchSize` per call. A missing ID keeps itself. */
+  canonical(required: { context: CallContext; subjectIds: readonly string[] }, optional?: CallOptions): Promise<Outcome<ReadonlyMap<string, string>>>;
+}
 
 /** Scoped event/visit storage with deduplication and bounded reads (limit 1..100).
  * @example repo.touchesFor({ context, subjectId, window, limit: 100 }) */
 export interface WebEventRepoPort {
+  /** First-party traffic within a half-open window, with no visitor identifiers in the result. */
+  visitSummary(required: { context: CallContext; window: TimeWindow }, optional?: CallOptions): Promise<Outcome<VisitSummary>>;
   /** Latest original receipt time for a scoped destination digest; replays never refresh it. */
   lastHeartbeat(required: { context: CallContext; destinationId: string }, optional?: CallOptions): Promise<Outcome<number | null>>;
   /** Persist an issued, unbound visit; exact replay preserves any later binding.

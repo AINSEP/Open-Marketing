@@ -3,6 +3,8 @@ import { agentHandle, agentHandleSegment } from '@jini-ai/core/agent-handles';
 import type { ReactElement } from 'react';
 import { useAlertsFeed } from './AlertsFeed.hooks.js';
 import type { AlertRowProps, AlertsFeedProps } from './AlertsFeed.hooks.js';
+import './alerts-feed.css';
+import { NeedsYou } from './NeedsYou.js';
 
 /** Activity's durable server alert feed; callbacks and projection stay in its hook.
  * @example <AlertsFeed api={api} runtime={runtime} />
@@ -10,9 +12,10 @@ import type { AlertRowProps, AlertsFeedProps } from './AlertsFeed.hooks.js';
 export function AlertsFeed(props: AlertsFeedProps): ReactElement {
   const t = useT();
   const feed = useAlertsFeed(props);
-  return <section className="canvas-card" aria-label={t("Alerts")}>
+  return <section className="canvas-card alerts-feed" data-shell-surface="card" aria-label={t("Alerts")}>
     <div className="canvas-card-body">
       <div className="section-heading"><button type="button" onClick={feed.refresh} disabled={feed.busy}>{t("Refresh alerts")}</button></div>
+      <NeedsYou api={props.api} runtime={props.runtime} revision={feed.revision} onQueueFailure={feed.reportQueueFailure} />
       {feed.rows.map(renderAlert)}
       {feed.loaded && feed.rows.length === 0 && <p>{t("No alerts")}</p>}
       {feed.busy && <p role="status">{t("Loading alerts…")}</p>}
@@ -31,11 +34,25 @@ function AlertCard({ row }: { row: AlertRowProps }): ReactElement {
   const id = agentHandleSegment({ value: row.noticeId });
   return <article aria-label={row.title} tabIndex={0} data-agent-selection="row" data-agent-selection-id={row.noticeId} {...agentHandle({ handle: 'alert-row-' + id }, { label: row.title, role: 'region' })}>
     <h3>{row.title}</h3><p>{row.createdAt}</p>
-    {row.lead && <div><p>{row.lead.source.kind}</p><blockquote>{row.lead.replyDraft}</blockquote></div>}
+    {row.diagnostics && <p><a href="/observability">{t("Open Observability")}</a></p>}
+    {row.lead && <LeadNotice lead={row.lead} id={id} />}
+    {row.pause && <div><p>{row.pause.campaign}</p><p>{row.pause.text}</p></div>}
+    {row.reminder && <div><p>{row.reminder.title}</p>{row.reminder.body !== row.reminder.title && <p>{row.reminder.body}</p>}</div>}
+    {row.onOpenChat && <p><button type="button" data-agent-element={'alert-chat-' + id} data-agent-role="button" onClick={row.onOpenChat}>{t("Open chat")}</button></p>}
     {row.weekly && <WeeklyReport report={row.weekly} />}
     <p>{row.onAcknowledge ? <button type="button" data-agent-element={'alert-acknowledge-' + id} data-agent-role="button" onClick={row.onAcknowledge} disabled={row.busy}>{t("Acknowledge")}</button>
       : row.acknowledged ? t("Acknowledged") : t("Awaiting acknowledgement")}</p>
   </article>;
+}
+
+/** Where the enquiry came from, a way to open it, and the drafted answer. */
+function LeadNotice({ lead, id }: { lead: NonNullable<AlertRowProps['lead']>; id: string }): ReactElement {
+  const t = useT();
+  return <div>
+    <p>{lead.source}{lead.href && <> · <a href={lead.href} data-agent-element={'alert-lead-' + id} data-agent-role="link">{t('Open lead')}</a></>}</p>
+    <p>{t('Suggested reply')}</p>
+    <blockquote>{lead.replyDraft}</blockquote>
+  </div>;
 }
 
 /** Existing feed notice detail; all formatting and callbacks stay in the hook module. */

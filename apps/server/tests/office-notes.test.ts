@@ -14,7 +14,7 @@ const draft = { title: 'Launch plan', body: 'Ship the autumn offer.', tags: ['La
 function fixture() {
     const native = new Database(':memory:');
     native.pragma('foreign_keys = ON');
-    native.exec(readFileSync(new URL('../migrations/0017_office_notes.sql', import.meta.url), 'utf8'));
+    native.exec(readFileSync(new URL('../migrations/0024_office_notes.sql', import.meta.url), 'utf8'));
     let sequence = 0;
     const open = ({ workspaceKey }: { workspaceKey: string }) => openWorkspaceNotes({ db: native, workspaceKey,
         ids: { next: () => 'note-' + String(++sequence) }, clock: { now: () => 1000 + sequence } });

@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { conversionSchema } from "../types.js";
 import { callContextSchema, idSchema, parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, Outcome, ObserverPort } from "@open-marketing/contracts";
 import type { MeasurePrivacyPort, MeasureRepoPort, MeasureSqlDatabase, MeasureSqlQueryable, MeasureTransactionalJobPort } from "../ports.js";
@@ -6,14 +8,28 @@ import { attributionInputSchema, attributionSchema, eventIdentity, failure, inge
 import { snapshotIdentity, validateLineage } from "../reporting/snapshot-rules.js";
 import { sqlBoundary, unwrap } from "./sql-boundary.js";
 
+const lookupSchema = z.strictObject({ context: callContextSchema, sourceId: idSchema, eventId: idSchema });
+type ConversionLookup = z.infer<typeof lookupSchema>;
 type RepoDependencies = { database: MeasureSqlDatabase; jobs: MeasureTransactionalJobPort };
 /** SQL repository behind the server's injected DB port. No driver construction,
  * hidden connection, migration application or second outbox. The jobs adapter MUST
  * use the supplied transaction; row + job failures roll back together.
  * @example createSqlMeasureRepo({ database, jobs }, { observer })
  * @complexity Indexed event lookup/insert; reporting selects earliest subject/definition outcomes before period filters. */
-export function createSqlMeasureRepo(required: RepoDependencies, optional?: { observer?: ObserverPort }): MeasureRepoPort & MeasurePrivacyPort {
+export function createSqlMeasureRepo(required: RepoDependencies, optional?: { observer?: ObserverPort }): MeasureRepoPort & MeasurePrivacyPort & {
+  readConversion(input: ConversionLookup, options?: CallOptions): Promise<Outcome<ConversionInput | null>>;
+} {
   return {
+    async readConversion(input, options) {
+      const parsed = parseBoundary({ schema: lookupSchema, input });
+      if (!parsed.ok) return parsed;
+      const { context, sourceId, eventId } = parsed.value;
+      return sqlBoundary({ context, operation: "measure.sql.readConversion", observer: optional?.observer, work: async () => {
+        const { rows } = await required.database.query({ text: "SELECT event_json FROM measure_conversion_event WHERE scope_key=$1 AND source_id=$2 AND event_id=$3",
+          values: [scopeKey(context), sourceId, eventId] });
+        return rows[0] ? conversionSchema.parse(JSON.parse(String(rows[0].event_json))) : null;
+      } }, options);
+    },
     async purgeSubject(input, options) {
       const parsed = parseBoundary({ schema: callContextSchema, input: input.context });
       if (!parsed.ok) return parsed;

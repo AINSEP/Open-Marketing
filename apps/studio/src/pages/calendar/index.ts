@@ -2,4 +2,3 @@
 export { CalendarPage } from './ui/CalendarPage.js';
 export { createBrowserCalendarHost } from './model/browser.js';
 export type { StudioCalendarHost } from './model/browser.js';
-export { calendarI18n } from './calendar-i18n.js';

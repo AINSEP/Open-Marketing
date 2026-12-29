@@ -147,7 +147,7 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
   },
   async getHalt(input) {
    if (!validContext(input)) return failure({ code: "invalid_input", message: "Invalid context" });
-   return required.store.transact({ context: input.context, change: ({ state }) => {
+   return required.store.read({ context: input.context, change: ({ state }) => {
     const halt = state.halts[recordKey({ id: input.accountId })];
     return halt ? success({ value: halt }) : failure({ message: "No local halt in scope" });
    } });
@@ -179,12 +179,12 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
   },
   async getGenerationAllowance(input) {
    if (!validContext(input)) return failure({ code: "invalid_input", message: "Invalid context" });
-   return required.store.transact({ context: input.context, change: ({ state }) => success({ value: state.settings }) });
+   return required.store.read({ context: input.context, change: ({ state }) => success({ value: state.settings }) });
   },
   async setGenerationAllowance(input) { return editAllowance({ input, dependencies: required }); },
   async assessGeneration(input) {
    if (!generationAssessmentSchema.safeParse(input).success || !validContext(input)) return failure({ code: "invalid_input", message: "Invalid generation request" });
-   return required.store.transact({ context: input.context, change: ({ state }) => success({ value: assessInState({ ...input, state, calendar: required.calendar, now: required.clock.now({}) }) }) });
+   return required.store.read({ context: input.context, change: ({ state }) => success({ value: assessInState({ ...input, state, calendar: required.calendar, now: required.clock.now({}) }) }) });
   },
   async reserveGeneration(input) {
    if (!validContext(input) || !generationAssessmentSchema.safeParse({ context: input.context, request: input.request, quote: input.quote }).success) return failure({ code: "invalid_input", message: "Invalid reservation" });
@@ -197,7 +197,7 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
   },
   async getGenerationReservation(input) {
    if (!validContext(input)) return failure({ code: "invalid_input", message: "Invalid context" });
-   return required.store.transact({ context: input.context, change: ({ state }) => {
+   return required.store.read({ context: input.context, change: ({ state }) => {
     const record = Object.values(state.generations).find(value => value.reservation.reservationId === input.reservationId);
     return record ? success({ value: record.reservation }) : failure({ message: "No generation reservation in scope" });
    } });
@@ -248,19 +248,22 @@ async function admitMandatedCut(required: { input: Parameters<SafetyRepoPort["us
  } });
 }
 /** Owner-only compare-and-set; reservations survive edits and are compared to the current ceiling. */
-async function editAdSpendCap(required: { input: Parameters<SafetyRepoPort["setAdSpendCap"]>[0]; dependencies: RepoDependencies }, optional?: Parameters<SafetyRepoPort["setAdSpendCap"]>[1]): Promise<Outcome<AdSpendCap>> {
+async function editAdSpendCap(required: { input: Parameters<SafetyRepoPort["setAdSpendCap"]>[0]; dependencies: RepoDependencies }, optional?: Parameters<SafetyRepoPort["setAdSpendCap"]>[1]): Promise<Outcome<AdSpendCap | null>> {
  const { input, dependencies } = required;
  if (!validContext({ context: input.context, ownerOnly: true })) return failure({ code: "forbidden", message: "Ad-spend cap setting requires scoped owner" });
  const parsed = adSpendCapEditSchema.safeParse(input.settings);
- if (!parsed.success) return failure({ code: "invalid_input", message: "Ad-spend caps require positive amounts in one currency, with daily at most monthly" });
+ if (!parsed.success) return failure({ code: "invalid_input", message: "Ad-spend caps require positive amounts in one currency, with daily at most weekly (when set) at most monthly" });
  if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Ad-spend cap setting cancelled" });
- const { daily, monthly, expectedRevision } = parsed.data;
+ const edit = parsed.data;
+ const { expectedRevision } = edit;
  return dependencies.store.transact({ context: input.context, change: ({ state }) => {
   const before = state.adSpendCap;
   if (expectedRevision !== (before?.revision ?? 0)) return failure({ code: "conflict", message: "Stale ad-spend cap revision" });
-  const after = { daily, monthly, revision: expectedRevision + 1 };
+  const revision = expectedRevision + 1;
+  const after = "remove" in edit ? null
+   : { daily: edit.daily, ...(edit.weekly ? { weekly: edit.weekly } : {}), monthly: edit.monthly, revision };
   state.adSpendCap = after;
-  appendJournal({ state, context: input.context, clock: dependencies.clock, kind: "ad_spend_cap_changed", operationId: `ad-spend-cap:${after.revision}`, value: { before, after } });
+  appendJournal({ state, context: input.context, clock: dependencies.clock, kind: "ad_spend_cap_changed", operationId: `ad-spend-cap:${revision}`, value: { before, after } });
   return success({ value: after });
  } });
 }

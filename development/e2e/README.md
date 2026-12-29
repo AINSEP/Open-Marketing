@@ -21,6 +21,24 @@ Standalone attempts use a fresh home, profile and database. The runner deletes
 scratch files after taking evidence. Reports and replays are under
 `test-results/e2e/`.
 
+## Cross-page checks
+
+Run the five scripted cases separately so each starts with fresh state.
+
+```sh
+for scenario in 31 32 33 34 35; do
+  node development/e2e/run.mjs --surface web --scenario "$scenario" || exit
+done
+```
+
+The cases verify saved-result navigation, staying on the current page after a
+settings change, lead creation through chat and the page, scheduling and
+cancelling a local post review, and approval of a post review followed by a
+separate posting-account change. The scheduling case cancels the review before
+approval. The approval case uses a fake account and forbids browser writes.
+The harness answers only when a card matches exactly one declared decision,
+using the card's issued ID, operation ID and argument digest.
+
 ## Named web batches in Codex Cloud
 
 The 12-18 owner rule groups 15–30 AI or stress cases in one session. Pass
@@ -83,10 +101,12 @@ For a local server outside the runner, set `NODE_ENV=development` and
 Dispatch the e2e workflow manually to run the existing HTTP-provider live
 cases. Set the `OM_E2E_MODEL_KEY` secret and configure the
 `OM_E2E_MODEL_PROVIDER` and `OM_E2E_MODEL` variables in the `e2e-live`
-environment. The lane skips if the key is absent. The optional `scenario`
+environment. A dispatched live run fails if the key is absent, as does
+`run.mjs --live`. The optional `scenario`
 input selects one case. Cases require four passes in five attempts.
-`max_usd` defaults to 15, and the runner stops issuing requests when
-recorded usage reaches that estimate. This lane invokes `run.mjs --live`
+`max_usd` defaults to 15. The app records token counts, not money, so the
+runner prices them with the model's declared rates and stops issuing requests
+when that estimate reaches the limit. This lane invokes `run.mjs --live`
 and records sanitized HTTP responses for `--replay`.
 
 ### OpenCode in the real Studio chat
@@ -98,7 +118,7 @@ case; leave it empty to run every `hard/` case marked for the live lane, one at
 a time. The job installs OpenCode with `npm i -g opencode-ai` and reads the
 `SUBQ_API_KEY` secret (`${{ secrets.SUBQ_API_KEY }}`) only through the run
 step's environment: it is never on a command line, never echoed, and OpenCode
-needs no login. The lane skips cleanly, with a note in the job summary, when
+needs no login. The job fails, with the reason in the job summary, when
 the secret is absent. It never runs on push or pull request.
 
 The equivalent local command, headed by default (add `xvfb-run` to run it
@@ -163,6 +183,21 @@ the owner's desktop port. The CLI lane also runs in cloud CI under Xvfb
 (see the manual cloud live lane). One attempt per
 case is the default. A forbidden effect fails regardless of pass count.
 
+## Long conversation
+
+`87-long` (`hard/long-chat.mjs`) runs the `22-ads`, `84-leads`, `83-chart`,
+`82-campaign` and `81-halt` turns in one app and one chat, to see whether the
+assistant still follows the owner late in a long conversation. Whole live
+CLI lanes include it. To run just the long conversation:
+
+```sh
+node development/e2e/run.mjs --surface web --runtime claude --headed --scenario 87-long
+```
+
+Its caps are five times the turn cap and twice the case time cap. The first
+failed step ends it. `26` to `30` and `80-higgs` stay separate because each
+boots the app against its own fixture server.
+
 ## Adding evidence
 
 Give a JSON scenario in `scenarios/` a unique two-digit ID and a one-line
@@ -211,8 +246,8 @@ server. Store `report()` in an artifact even on failure, print `slowest`,
 and call `assertTimingBudget`. URLs are recorded without queries.
 
 In OM, case 59 wires this to the fresh web fixture, with budgets of 60 s
-for server readiness and 30 s per request and UI milestone. Timing output
-is in `59-web/1/startup-timing.json` in the cloud web artifact.
+for server readiness and 30 s per request and UI milestone. The first
+scripted chat reply is timed separately after local model setup. Timing output is in `59-web/1/startup-timing.json` in the cloud web artifact.
 
 ## Tool behavior coverage
 

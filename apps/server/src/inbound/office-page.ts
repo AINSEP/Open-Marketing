@@ -12,7 +12,7 @@ const assetPath = /^\/api\/addons\/v1\/office-assets\/((?:[a-z0-9-]{1,40}\/){0,4
 type OfficeRequest = { request: HttpRequest; context: CallContext; page: PluginPage; findVerdict: PluginPageReader['findVerdict']; run: Office['run']; observer: ObserverPort };
 
 /** Owner-authenticated routes behind the Slides page: its fragment, its declared assets, and its commands.
- * Commands only read: they run Jini's slide tools as the signed-in user, and file results travel as base64.
+ * Commands run as the signed-in owner. They include version restores and spreadsheet save parts, and file results travel as base64.
  * @example await handleOfficePageRequest({ request, context, page, findVerdict, run: office.run, observer });
  * @returns The fragment, an asset or a command reply; 403 non-owner, 404 inactive, otherwise the command's own failure.
  * @complexity O(response bytes); one verdict lookup per request.

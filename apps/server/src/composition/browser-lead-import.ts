@@ -9,11 +9,11 @@ import { localFailure } from './local-auth.js';
 type Manual = Pick<ReturnType<typeof bindManualLeads>, "inspect" | "previewSignature" | "now" | "importRow">;
 const { name, email, phone, source } = manualLeadAddSchema.shape;
 const browserRow = z.strictObject({ name, email, phone, source }).refine(row => !!row.email || !!row.phone, 'An observed email or international phone number is required.');
-export const leadRowsSchema = z.strictObject({ rows: z.array(browserRow).min(1).max(100).describe('Observed contact rows in their original order.'), tag: leadTagSchema.describe('Inbox tag to apply to newly saved leads.') });
-const tokenSchema = z.string().max(1024).regex(/^[\w-]+\.[a-f0-9]{64}$/);
+export const leadRowsSchema = z.strictObject({ rows: z.array(browserRow).min(1).max(1000).describe('Observed contact rows in their original order.'), tag: leadTagSchema.describe('Inbox tag to apply to newly saved leads.') });
+const tokenSchema = z.string().max(8192).regex(/^[\w-]+\.[a-f0-9]{64}$/);
 export const leadRowsCommitSchema = leadRowsSchema.extend({ previewToken: tokenSchema.describe('Unexpired token returned by the preview for these exact rows and tag.') });
 
-const planSchema = z.strictObject({ expires: epochSchema, eligible: z.array(z.int().min(0).max(99)).max(100) });
+const planSchema = z.strictObject({ expires: epochSchema, eligible: z.array(z.int().min(0).max(999)).max(1000) });
 type Batch = z.infer<typeof leadRowsSchema> & { context: CallContext };
 type Preview = z.infer<typeof planSchema>;
 

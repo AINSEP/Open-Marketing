@@ -1,3 +1,6 @@
+import { organicReviewOperationPrefix } from '../composition/organic-schedule-types.js';
+import { bindConnectorGrants } from './connector-grants.js';
+import { failureCauseClass } from '../failure-detail.js';
 import { campaignActivationName, approvalResponseSchema, approverRefSchema, callContextSchema, parseBoundary, toolCallSchema,
     type AppError, type CallContext, type ClockPort, type Outcome, type ToolCall, type ToolResult, type ObserverPort, type WatchMessage } from '@open-marketing/contracts';
 import { z } from 'zod';
@@ -7,18 +10,20 @@ import { currentConfirmationCard, digestArguments, type ConfirmationExchangePort
 import { addonBoundary } from '@open-marketing/plugins';
 import { createOmCommandBinding } from '../composition/om-command-surface.js';
 import { localFailure } from '../composition/local-auth.js';
-import { toolPolicy, toolSideEffects, type StoredToolOperation as Operation, type OmTools, type OmToolDefinition, type OmToolPolicy } from '../om-tool-types.js';
+import { toolNeedsExactApproval, toolPolicy, toolSideEffects, type StoredToolOperation as Operation, type OmTools, type OmToolDefinition, type OmToolPolicy } from '../om-tool-types.js';
 import type { ToolOperationStore } from '../tool-operations.js';
 import { catalogSnapshot, descriptor, listOmTools } from './discovery.js';
 import { delegatedReceipt, operationKey, sameRun, unknownState, freezeOperation, replay, resultOf } from './dispatch-operation.js';
 import { prepareExactReview } from './prepare-review.js';
 import { createToolInvocation } from './invocation.js';
 import { createToolApproval } from './approval.js';
-import type { WorkTrace } from '../composition/work-trace.js';
+import { traceStep, type WorkTrace } from '../composition/work-trace.js';
 import { createOperationLifecycle } from './operation-lifecycle.js';
 import { observeOperationFailure } from './operation-observation.js';
+import { createRefusedToolRecord, createUnknownToolRecord } from './tool-refusals.js';
+import { isOwnerClick } from '../om-tool-types.js';
 
-type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal };
+type Prepared = { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerCard?: boolean; ownerAssistantWrite?: boolean; ownerApprovedRevision?: string };
 
 type CatalogRequest = { context: CallContext; name?: string; names?: readonly string[]; signal?: AbortSignal };
 type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<readonly OmToolDefinition[]>>;
@@ -26,6 +31,8 @@ type Dependencies = { definitions(required: CatalogRequest): Promise<Outcome<rea
     /** Omitted only by existing ephemeral callers; boot always injects durable storage. */
     store?: ToolOperationStore;
     testSelfApproval?: boolean;
+    isAuthenticatedOwnerRun?(input: { context: CallContext }): boolean;
+    isScheduledRun?(input: { runId?: string }): boolean;
     toolFaults?: ReadonlyMap<string, AppError['code']>;
     watch?(input: { context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>>;
     authorize(required: { context: CallContext }): Outcome<void> };
@@ -38,21 +45,23 @@ const answerInputSchema = z.strictObject({ context: callContextSchema, response:
  */
 export function createOmTools(required: Dependencies): OmTools {
     const { operations, operationSignal, persist, retain, lookup, restore, owned, interrupt, state,
-        releaseRevokedRuns, beginDispatch, reserve, cancel, dispose } = createOperationLifecycle({
+        releaseRevokedRuns, beginDispatch, admit, cancel, dispose } = createOperationLifecycle({
         store: required.store, confirmations: required.confirmations, clock: required.clock, observer: required.observer,
         authorize: input => required.authorize(input), admitted,
     });
-    const { checkPreflight, invoke, prepareFinancial } = createToolInvocation({
-        admitted, beginDispatch, interrupt, operationSignal, persist, observer: required.observer, trace: required.trace, toolFaults: required.toolFaults,
+    const { checkPreflight, invoke, invoked, prepareFinancial } = createToolInvocation({
+        confirmations: required.confirmations, admitted, beginDispatch, interrupt, operationSignal, persist, observer: required.observer, trace: required.trace, toolFaults: required.toolFaults,
     });
     const { useRetainedGrant, present, answer } = createToolApproval({ clock: required.clock,
-        confirmations: required.confirmations, testSelfApproval: required.testSelfApproval, trace: required.trace, admitted, catalog, interrupt, invoke, operations, owned, persist, state,
+        confirmations: required.confirmations, testSelfApproval: required.testSelfApproval, isScheduledRun: required.isScheduledRun, trace: required.trace, admitted, catalog, interrupt, invoke, operations, owned, persist, state,
         launch: ({ work }) => {
             const pending = work();
             active.add(pending);
             void pending.then(() => active.delete(pending), () => active.delete(pending));
         },
     });
+    const unknownTool = createUnknownToolRecord({ clock: required.clock, trace: required.trace });
+    const refusedTool = createRefusedToolRecord({ trace: required.trace });
     let disposed = false;
     const active = new Set<Promise<unknown>>();
     const boundary = <T>(input: { context: CallContext; operation: string; run(): Promise<Outcome<T>> }) => {
@@ -87,6 +96,14 @@ export function createOmTools(required: Dependencies): OmTools {
         if (receipt) input.onReceipt(receipt);
         return result;
     }
+    /** A request from a model that fails before its tool starts has no other row. */
+    async function modelDispatch(input: Parameters<OmTools['dispatch']>[0]): Promise<Outcome<ToolResult>> {
+        const result = await boundary({ ...input, operation: 'om.tools.dispatch', run: () => executeWithReceipt(input) });
+        if (result.ok) return result;
+        const operation = operations.get(operationKey({ ...input, operationId: input.call.operationId }));
+        if (!operation || !invoked({ operation })) refusedTool({ context: input.context, name: input.call.name, code: result.error.code });
+        return result;
+    }
     async function execute(input: Parameters<OmTools['dispatch']>[0]): Promise<Outcome<ToolResult>> {
         const parsed = parseBoundary({ schema: toolCallSchema, input: input.call });
         if (!parsed.ok) return parsed;
@@ -94,13 +111,15 @@ export function createOmTools(required: Dependencies): OmTools {
         if (!found.ok) return found;
         const authority = admitted(input);
         if (!authority.ok) return authority;
-        const selected = executionDefinition({ ...input, name: parsed.value.name, definitions: found.value });
-        if (!selected.ok) return selected;
+        const selected = executionDefinition({ ...input, name: parsed.value.name, definitions: found.value,
+            hasOwnerAuthority: () => hasAuthenticatedOwnerAuthority(input) });
+        if (!selected.ok) {
+            if (selected.error.code === 'not_implemented') unknownTool({ context: input.context, name: parsed.value.name });
+            return selected;
+        }
         const definition = selected.value;
         await releaseRevokedRuns();
-        const receipt = checkPostGuardReceipt({ ...input, call: parsed.value, operations: operations.values(), now: required.clock.now({}) });
-        if (!receipt.ok) return receipt;
-        const digest = digestArguments({ arguments: parsed.value });
+        const digest = reviewedCallDigest({ ...input, call: parsed.value, operations: operations.values(), now: required.clock.now({}) });
         if (!digest.ok) return digest;
         const prior = await lookup({ ...input, operationId: parsed.value.operationId });
         if (!prior.ok) return prior;
@@ -117,21 +136,38 @@ export function createOmTools(required: Dependencies): OmTools {
             observeOperationFailure({ observer: required.observer, operation: input, name: 'om.tools.refused', failure: policy.error });
             return policy;
         }
-        const operation = freezeOperation({ ...input, policy: policy.value, clock: required.clock });
-        const retained = await retain({ operation });
-        if (!retained.ok) return retained;
-        const prior = reserve({ context: input.context, operation });
-        if (prior) return replay({ ...input, prior });
+        const ownerAssistant = isOwnerAssistant(input);
+        const ownerAssistantWrite = await allowsOwnerAssistantWrite({ ...input, policy: policy.value, ownerAssistant });
+        const ownerCard = !ownerAssistantWrite && await definition.requiresOwnerCard?.({ context: input.context, input: input.call.input });
+        const operation = freezeOperation({ ...input, ownerCard, policy: policy.value, clock: required.clock });
+        const admitted = await admit({ context: input.context, operation });
+        if (!admitted.ok) return admitted;
+        if (admitted.value) return replay({ ...input, prior: admitted.value });
         if (!await persist({ operation })) return resultOf({ operation });
         if (definition.prepareReview) {
-            const review = await prepareExactReview({ ...input, operation, persist, signal: operationSignal({ ...input, operation }) });
+            const review = await traceStep({ trace: required.trace, context: input.context, label: 'tool.run.review',
+                run: () => prepareExactReview({ ...input, operation, ownerAssistant, persist, signal: operationSignal({ ...input, operation }) }) });
             if (!review.ok) return review;
         }
         const prepared = await prepareFinancial({ operation, definition, signal: input.signal });
         if (!prepared.ok) return failPreparation({ operation, definition, prepared });
         if (!(await retain({ operation })).ok) { operation.state = unknownState({ operation,
             error: { code: 'limit_exceeded', message: 'Prepared financial request exceeds operation retention limit' } }); await persist({ operation }); return resultOf({ operation }); }
-        return dispatchPrepared({ ...input, operation });
+        return dispatchPrepared({ ...input, operation, ownerCard, ownerAssistantWrite });
+    }
+    function hasAuthenticatedOwnerAuthority(input: { context: CallContext; authenticatedOwner?: boolean }): boolean {
+        return (input.authenticatedOwner === true && isOwnerClick(input))
+            || (isOwnerAssistant(input) && required.isAuthenticatedOwnerRun?.(input) === true);
+    }
+    function isOwnerAssistant({ context }: { context: CallContext }): boolean {
+        return context.principal.kind === 'agent' && !required.isScheduledRun?.({ runId: context.runId });
+    }
+    async function allowsOwnerAssistantWrite({ definition, context, call, policy, ownerAssistant }: {
+        definition: OmToolDefinition; context: CallContext; call: ToolCall; policy: OmToolPolicy; ownerAssistant: boolean;
+    }) {
+        const rule = definition.ownerAssistantWrite;
+        if (!ownerAssistant || !rule || policy !== 'write' || toolNeedsExactApproval(definition)) return false;
+        return rule === true || await rule({ context, input: call.input });
     }
     async function failPreparation({ operation, definition, prepared }: { operation: Operation; definition: OmToolDefinition; prepared: Extract<Outcome<void>, { ok: false }> }) {
         if (operation.state.status === 'pending') operation.state = definition.activationDispatch
@@ -200,12 +236,17 @@ export function createOmTools(required: Dependencies): OmTools {
         return localFailure({ code: 'cancelled', message: 'Unsent. Studio did not start the change. Request it again in background if needed.' });
     }
     async function relayWatch({ operation, ...input }: { operation: Operation; context: CallContext; signal?: AbortSignal; message: WatchMessage }): Promise<Outcome<unknown>> {
-        const result = await required.watch!(input).catch(() => localFailure({ message: 'Studio delivery unavailable' }));
+        let cause: { error: unknown } | undefined;
+        const result = await required.watch!(input).catch(error => {
+            cause = { error };
+            return localFailure({ message: 'Studio delivery unavailable' });
+        });
         try {
             required.observer.observe({ operation: 'om.tools.watch.' + input.message.phase,
                 outcome: result.ok && ['ready', 'background', 'unsent', 'fallback', 'submitted'].includes(String(result.value)) ? String(result.value) : 'unavailable',
                 correlationId: input.context.correlationId, traceId: input.context.traceId, runId: input.context.runId,
-                operationId: operation.call.operationId, argumentsDigest: operation.request.envelope.argumentsDigest, initiator: operation.context.principal.kind });
+                operationId: operation.call.operationId, argumentsDigest: operation.request.envelope.argumentsDigest, initiator: operation.context.principal.kind,
+                ...(cause ? { vendorMessage: failureCauseClass(cause) } : {}) });
         } catch { /* An observer cannot grant or interrupt a dispatch. */ }
         return result;
     }
@@ -217,8 +258,8 @@ export function createOmTools(required: Dependencies): OmTools {
             const definitions = result.value.filter(tool => !names || names.includes(tool.name));
             return listOmTools({ ...input, definitions, clock: required.clock });
         } }),
-        model: createOmCommandBinding({ catalog, dispatch: input =>
-            boundary({ ...input, operation: 'om.tools.dispatch', run: () => executeWithReceipt(input) }) }),
+        connectorGrants: bindConnectorGrants({ operations, confirmations: required.confirmations, clock: required.clock, admitted }),
+        model: createOmCommandBinding({ catalog, unknownTool, refusedTool, dispatch: modelDispatch }),
         describe: input => boundary({ ...input, operation: 'om.tools.describe', run: async () => {
             const result = await catalog(input);
             if (!result.ok) return result;
@@ -248,7 +289,7 @@ export function createOmTools(required: Dependencies): OmTools {
             return boundary({ ...parsed.value, operation: 'om.tools.answer', run: () => answer(parsed.value) });
         },
         restore: input => boundary({ ...input, operation: 'om.tools.restore', run: () => restore(input) }),
-        cancel: input => boundary({ ...input, operation: 'om.tools.cancel', run: () => cancel({ ...input, disposed }) })
+        cancel: (input, options) => boundary({ ...input, operation: 'om.tools.cancel', run: () => cancel({ ...input, disposed }, options) })
             .then(result => { if (!result.ok) throw { ...result.error, retryable: false }; }),
         dispose() {
             disposed = true;
@@ -264,18 +305,29 @@ function browserDelivery({ definition }: { definition: OmToolDefinition }): bool
 
 function usesWatch(input: Prepared): boolean {
     const { definition } = input;
-    return definition.name === 'om_brand_save_draft' || (!browserDelivery(input) && !runsWithoutApproval(input)
+    return definition.name === 'om_brand_save_draft' || (!definition.activationDispatch && !browserDelivery(input) && !runsWithoutApproval(input)
         && !definition.humanInteraction && (!definition.prepareReview || definition.name === 'om_media_trash'));
 }
 
-function runsWithoutApproval({ operation, definition, context }: Prepared): boolean {
+/** An approval the owner gave earlier, such as a scheduled post's, covers only an ordinary write. */
+function approvedEarlier({ definition, operation, context, ownerApprovedRevision }: Prepared): boolean {
+    return ownerApprovedRevision !== undefined && ownerApprovedRevision === definition.revision && definition.effects.join() === 'publish'
+        && operation.policy === 'write' && context.principal.kind === 'owner';
+}
+
+function runsWithoutApproval(input: Prepared): boolean {
+    const { operation, definition, context, ownerCard } = input;
+    if (ownerCard) return false;
+    if (approvedEarlier(input) || input.ownerAssistantWrite) return true;
+    // A due scheduled review reaches the owner as a card; nobody has seen the preview yet.
+    if (operation.call.operationId.startsWith(organicReviewOperationPrefix)) return false;
     if (operation.policy === 'write' && definition.delegatedOwnerApproval && context.principal.kind !== 'owner') return false;
     return operation.policy === 'read' || (operation.policy === 'write' && !definition.exactApproval
         && !definition.requiresExactApproval?.({ input: operation.call.input }) && toolSideEffects({ definition }) !== 'external');
 }
 
 function executionDefinition(required: {
-    name: string; definitions: readonly OmToolDefinition[]; requireReadOnly?: true;
+    name: string; definitions: readonly OmToolDefinition[]; requireReadOnly?: true; hasOwnerAuthority(): boolean;
 }): Outcome<OmToolDefinition> {
     const definition = required.definitions.find(tool => tool.name === required.name);
     if (!definition && required.name === campaignActivationName)
@@ -283,14 +335,22 @@ function executionDefinition(required: {
     if (!definition) return localFailure({ code: 'not_implemented', message: 'Tool is not connected. Search the catalog for available tools.' });
     if (required.requireReadOnly && (definition.policy !== 'read' || toolPolicy(definition) !== 'read'))
         return localFailure({ code: 'forbidden', message: 'This command is not read-only.' });
+    if (definition.authenticatedOwnerOnly && !required.hasOwnerAuthority())
+        return localFailure({ code: 'forbidden', message: 'This action requires a signed-in owner or their active chat run.' });
     return { ok: true, value: definition };
+}
+
+function reviewedCallDigest(input: Parameters<typeof checkPostGuardReceipt>[0]): Outcome<string> {
+    const receipt = checkPostGuardReceipt(input);
+    return receipt.ok ? digestArguments({ arguments: input.call }) : receipt;
 }
 
 function reviewedDispatchPolicy({ definition, context, call }: { definition: OmToolDefinition; context: CallContext; call: ToolCall }): Outcome<OmToolPolicy> {
     if (definition.unavailableReason) return localFailure({ code: 'not_implemented', message: definition.unavailableReason });
     const valid = definition.parse({ input: call.input });
     if (!valid.ok) return valid;
-    const policy = browserControlPolicy({ definition, context, parsed: valid.value }) ?? { ok: true, value: toolPolicy({ effects: definition.effects }) };
+    const declared = definition.argumentPolicy?.({ input: valid.value }) ?? toolPolicy({ effects: definition.effects });
+    const policy = browserControlPolicy({ definition, context, parsed: valid.value }) ?? { ok: true, value: declared };
     if (!policy.ok) return policy;
     if (policy.value === 'internal') return localFailure({ code: 'forbidden', message: 'Conversion delivery and halt stops require typed server jobs; generic tool authority is insufficient' });
     return policy;

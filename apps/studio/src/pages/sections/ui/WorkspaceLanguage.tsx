@@ -1,5 +1,6 @@
 import '@jini-ai/ui/settings-dialog.css';
 import './workspace-language.css';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { LanguageTab, useI18n, type LanguageTabProps } from '@jini-ai/ui';
 import { OM_LOCALES } from '@open-marketing/contracts';
 
@@ -8,6 +9,7 @@ export interface WorkspaceLanguageProps {
   readonly saving?: boolean;
   readonly failed?: boolean;
   readonly select?: LanguageTabProps['onSelectLocale'];
+  readonly retry?: () => void;
 }
 
 export function WorkspaceLanguage(props: WorkspaceLanguageProps) {
@@ -18,7 +20,8 @@ export function WorkspaceLanguage(props: WorkspaceLanguageProps) {
         onSelectLocale={props.select ?? ignoreSelection} />
     </fieldset>
     {props.saving && <p role="status">{t('Saving…')}</p>}
-    {props.failed && <p role="alert">{t('Workspace language unavailable.')}</p>}
+    {props.failed && (props.retry ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Workspace language unavailable.')} onRetry={props.retry} />
+      : <p role="alert">{t('Workspace language unavailable.')}</p>)}
   </>;
 }
 

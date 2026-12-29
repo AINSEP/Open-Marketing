@@ -12,7 +12,7 @@ export const leadAttributionSchema = z.strictObject({ campaign: campaignKeySchem
 export const leadSchema = z.strictObject({ scope: scopeSchema, leadId: opaqueId, subjectId: opaqueId.nullable(), source: leadSourceSchema, occurredAt: epochSchema, createdAt: epochSchema, attribution: leadAttributionSchema, stage: leadStageSchema, revision: epochSchema.min(1), lastEventId: opaqueId, erased: z.boolean(), manual: manualLeadProfileSchema.optional(), tags: leadTagsSchema.optional() })
   .refine(value => value.erased === (value.subjectId === null))
   .refine(value => !value.tags || !value.erased)
-  .refine(value => !value.manual || (!value.erased && value.source.kind === "manual"))
+  .refine(value => !value.manual || (!value.erased && value.source.kind !== "form"))
   .refine(value => validAttribution({ attribution: value.attribution, occurredAt: value.occurredAt }));
 /** ID-only append evidence; no addresses, notes, form answers or provider payloads. */
 export const leadStageEventSchema = z.strictObject({ scope: scopeSchema, eventId: opaqueId, leadId: opaqueId, revision: epochSchema.min(1), from: leadStageSchema.nullable(), to: leadStageSchema, retractsEventId: opaqueId.nullable(), at: epochSchema, actor: principalSchema, correlationId: idSchema, traceId: idSchema, runId: idSchema.optional() });
@@ -24,6 +24,7 @@ export type LeadStageEvent = z.infer<typeof leadStageEventSchema>;
 export const captureSchema = z.strictObject({ context: callContextSchema, subjectId: opaqueId, source: leadSourceSchema, occurredAt: epochSchema, attribution: leadAttributionSchema, manual: manualLeadProfileSchema.optional() });
 export const stageSchema = z.strictObject({ context: callContextSchema, leadId: opaqueId.describe("Lead ID from the inbox."), to: leadStageSchema.describe("Stage to move the lead to."), expectedRevision: epochSchema.min(1).max(Number.MAX_SAFE_INTEGER - 1).describe("Current revision returned by the lead lookup."), changeId: opaqueId.describe("Stable ID for this stage change.") });
 export const getSchema = z.strictObject({ context: callContextSchema, leadId: opaqueId.describe("Lead ID from the inbox or a lead creation result.") });
+export const renameSchema = getSchema.extend({ name: manualLeadProfileSchema.shape.name.describe("The person's corrected name.") });
 export const inboxPageSchema = pageQuerySchema.safeExtend({ cursor: opaqueId.optional().describe("Cursor from the previous inbox page.") });
 export const listSchema = z.strictObject({ context: callContextSchema, query: z.strictObject({
   stage: leadStageSchema.optional().describe("Only leads in this stage."), page: inboxPageSchema.describe("Pagination for the filtered results."), tag: leadTagSchema.optional().describe("Only leads with this tag."), leadId: opaqueId.optional().describe("Only the lead with this exact ID."),
@@ -91,6 +92,13 @@ export function checkCapture(required: { input: z.infer<typeof repoCaptureSchema
 function sameCapture(required: { existing: Lead; lead: Lead }): boolean {
   if (required.lead.manual) return JSON.stringify(required.existing.manual) === JSON.stringify(required.lead.manual);
   return !required.existing.manual && required.existing.occurredAt === required.lead.occurredAt;
+}
+/** Only a present, hand-entered lead has a stored name. Source, consent and revision are carried over. */
+export function checkRename(required: { current: Lead | null; name: string }): Outcome<Lead> {
+  const { current, name } = required;
+  if (!current || current.erased) return failure({ code: "unavailable" });
+  if (!current.manual) return failure({ code: "invalid_input" });
+  return { ok: true, value: { ...current, manual: { ...current.manual, name } } };
 }
 /** CAS and stable change IDs protect retries; replay never reapplies an old stage.
  * O(1), pure; returns the current projection or the next projection, or typed failure. */

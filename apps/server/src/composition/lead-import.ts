@@ -19,7 +19,7 @@ const leadImportRow = z.strictObject({
 export const leadImportSchema = z.strictObject({ attachmentId: idSchema.optional().describe('Attachment or Library asset ID for the lead file.'),
     attachmentName: z.string().min(1).max(255).optional().describe('Exact filename to search for when the ID is unavailable.'),
     path: localImportPath.optional(),
-    rows: leadImportRow.array().min(1).max(100).optional().describe('Lead rows in their original order.'),
+    rows: leadImportRow.array().min(1).max(1000).optional().describe('Lead rows in their original order.'),
     sheet: z.number().int().nonnegative().optional().describe('Zero-based Excel sheet index.'),
     cursor: z.string().regex(/^(0|[1-9][0-9]{0,8})$/).optional().describe('Cursor returned with the previous page.') })
     .refine(value => value.rows ? !(value.path || value.attachmentId || value.attachmentName || value.sheet !== undefined || value.cursor)
@@ -55,8 +55,10 @@ export function bindLeadImport(deps: {
         if (!parsed.ok) return parsed;
         if (!await deps.canRead(input)) return localFailure<never>({ code: 'forbidden', message: 'Lead attachment access expired.' });
         return addRows({ context, source: ['lead-import', attachmentId, input.sheet ?? 0], offset: Number(input.cursor ?? 0), firstRow: 2,
-            rows: parsed.value.table.rows.map(row => rowInput({ row, header: parsed.value.header })), next: parsed.value.next, add: deps.manual.add }, options);
+            rows: parsed.value.table.rows.map(row => rowInput({ row, header: parsed.value.header })), next: parsed.value.next, add: addFromFile }, options);
     }
+    /** A file row for someone already in the inbox is refused, as direct, browser and ad-form rows are. */
+    const addFromFile: ReturnType<typeof bindManualLeads>['add'] = (row, options) => deps.manual.add({ ...row, skipExisting: true }, options);
     async function importPath(input: Omit<Request, 'attachmentId'> & { path: string; operationId: string }, options?: CallOptions) {
         if (!sheetExtension.test(input.path)) return invalidFile();
         if (!deps.readLocalImport) return localFailure<never>({ code: 'unavailable', message: 'Local file reader is unavailable.' });
@@ -66,7 +68,7 @@ export function bindLeadImport(deps: {
         const parsed = await readLeadTable(file, options);
         if (!parsed.ok) return parsed;
         return addRows({ context: input.context, source: ['lead-import-path', input.operationId, input.sheet ?? 0], offset: Number(input.cursor ?? 0),
-            firstRow: 2, rows: parsed.value.table.rows.map(row => rowInput({ row, header: parsed.value.header })), next: parsed.value.next, add: deps.manual.add }, options);
+            firstRow: 2, rows: parsed.value.table.rows.map(row => rowInput({ row, header: parsed.value.header })), next: parsed.value.next, add: addFromFile }, options);
     }
     function importRows(input: { context: CallContext; rows: readonly z.infer<typeof leadImportRow>[]; operationId: string }, options?: CallOptions) {
         return addRows({ context: input.context, source: ['lead-import-rows', input.operationId], offset: 0, firstRow: 1,

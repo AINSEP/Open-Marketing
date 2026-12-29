@@ -17,7 +17,7 @@
     }
   },
   "scripts": {
-    "typecheck": "tsrs --noEmit && tsrs -p tsconfig.tests.json",
+    "typecheck": "node ../../development/scripts/run-all.mjs \"tsrs --noEmit\" \"tsrs -p tsconfig.tests.json\"",
     "build": "node ../../development/scripts/build.mjs",
     "test": "vitest run tests"
   },
@@ -27,7 +27,7 @@
   },
   "devDependencies": {
     "@open-marketing/om-db": "workspace:*",
-    "fast-check": "4.3.0",
+    "fast-check": "4.11.0",
     "vitest": "4.1.12"
   }
 }

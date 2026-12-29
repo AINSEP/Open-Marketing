@@ -1,12 +1,17 @@
-import { idSchema, phoneValidationReason, type CallContext, type Outcome, pageQuerySchema } from '@open-marketing/contracts';
+import { idSchema, phoneValidationReason, type CallContext, type Locale, type Outcome, pageQuerySchema } from '@open-marketing/contracts';
 import { z } from 'zod';
 import type { ContactService, IdentifierInput, Subject } from '@open-marketing/contacts';
 import { workspacePhone } from '../owner-language.js';
+import { localFailure } from '../composition/local-auth.js';
 import { leadTagDefinitions } from './lead-tags.js';
 import { leadEvidenceDefinitions } from './lead-evidence.js';
+import { leadEditDefinitions, type LeadAddresses } from './lead-edit.js';
 import { serviceDefinition } from './service-definition.js';
+import type { OmToolDefinition } from '../om-tool-types.js';
 import { publicationSchema, type FormsService } from '@open-marketing/forms';
 import type { PrivacyService } from '@open-marketing/privacy';
+import type { TextErasure } from '../composition/text-erasure.js';
+import { cleanedLater, describeErasure, notSearched } from './erasure-status.js';
 import { stageSchema as leadStageInputSchema, getSchema as leadGetInputSchema, listSchema as leadListInputSchema, historySchema as leadHistoryInputSchema, type LeadsService } from '@open-marketing/leads';
 
 const identifierInput = z.strictObject({ kind: z.enum(['email', 'phone', 'external_customer_id', 'fbclid', 'fbc', 'fbp', 'gclid', 'gbraid', 'wbraid']).describe('The kind of identifier supplied in raw.'), raw: z.string().min(1).max(2048).describe('The original email, phone number, external ID or click identifier.') });
@@ -34,7 +39,7 @@ Fails when: The identifier is invalid or click-only (invalid_input), or the cont
                 queries: ['Do we already have a contact for this email?', 'Who has this phone number?'] } },
         { ...serviceDefinition({ name: 'om_contacts_upsert', capability: `Save a new contact or add identifiers to an existing contact.
 Use when: You have an email, phone number or external customer ID and want to save it for a person.
-Don't use when: You have two existing records to combine — use om_contacts_merge instead. Names and tags are kept on the lead — use om_leads_add for a name and om_leads_tag_add for a tag.
+Don't use when: You have two existing records to combine — use om_contacts_merge instead. Names and tags are kept on the lead — use om_leads_add for a name (om_leads_rename to correct one) and om_leads_tag_add for a tag.
 Arguments: Include at least one stable identifier such as email. Omit timezone to retain the saved value.
 Returns: A contact record with subjectId for later lookup, merge or privacy requests.
 Side effects: Creates or updates a contact and saves its identifiers. No name or tag is saved. Separate contacts are never merged by this call.
@@ -58,9 +63,114 @@ Fails when: An input ID is malformed (invalid_input) or a required contact canno
             invoke: async ({ context, value, signal }) => contactOutput({ outcome: await service.merge({ context, ...value }, { signal }) }) }),
             search: { keywords: ['merge people', 'duplicates', 'same person'],
                 queries: ['Can you merge these two contacts?', 'Those profiles are the same person. Can you combine them?'] } },
+        ...addressDefinitions({ service, language: required.language }),
     ];
 }
 type ToolPhone = { context: CallContext; language?: Parameters<typeof workspacePhone>[0]['language'] };
+const removalReview: Record<Locale, readonly [title: string, address: string]> = {
+    en: ['Remove this contact address?', 'Address'],
+    es: ['¿Eliminar este dato de contacto?', 'Dato de contacto'],
+    id: ['Hapus alamat kontak ini?', 'Alamat kontak'],
+    de: ['Diese Kontaktdaten entfernen?', 'Kontaktdaten'],
+    'zh-CN': ['移除此联系方式？', '联系方式'],
+    'zh-TW': ['移除此聯絡方式？', '聯絡方式'],
+    'pt-BR': ['Remover este dado de contato?', 'Dado de contato'],
+    ru: ['Удалить эти контактные данные?', 'Контактные данные'],
+    fa: ['این اطلاعات تماس حذف شود؟', 'اطلاعات تماس'],
+    ar: ['إزالة بيانات الاتصال هذه؟', 'بيانات الاتصال'],
+    ja: ['この連絡先情報を削除しますか？', '連絡先情報'],
+    ko: ['이 연락처 정보를 삭제할까요?', '연락처 정보'],
+    pl: ['Usunąć te dane kontaktowe?', 'Dane kontaktowe'],
+    hu: ['Eltávolítod ezt az elérhetőséget?', 'Elérhetőség'],
+    fr: ['Supprimer cette coordonnée ?', 'Coordonnée'],
+    uk: ['Видалити ці контактні дані?', 'Контактні дані'],
+    tr: ['Bu iletişim bilgisi kaldırılsın mı?', 'İletişim bilgisi'],
+    th: ['ลบข้อมูลติดต่อรายการนี้หรือไม่', 'ข้อมูลติดต่อ'],
+    it: ['Rimuovere questo recapito?', 'Recapito'],
+    hi: ['यह संपर्क पता हटाएँ?', 'संपर्क पता'],
+    ur: ['یہ رابطے کی تفصیل ہٹائیں؟', 'رابطے کی تفصیل'],
+    bn: ['এই যোগাযোগের তথ্য সরাবেন?', 'যোগাযোগের তথ্য'],
+};
+
+const savedAddress = z.strictObject({
+    subjectId: idSchema.describe('Contact ID from contact lookup or the lead record.'),
+    kind: z.enum(['email', 'phone']).describe('Which type of address to change.'),
+    oldValue: z.string().min(1).max(2048).describe('The saved email address or phone number.'),
+});
+const correctedAddress = savedAddress.extend({ newValue: z.string().min(1).max(2048).describe('The corrected email address or phone number.') });
+const emailCorrection = ({ input }: { input: unknown }) => correctedAddress.safeParse(input).data?.kind === 'email';
+
+function addressDefinitions({ service, language }: { service: ContactService; language?: ToolPhone['language'] }) {
+    return [
+        { ...serviceDefinition({
+            name: 'om_contacts_correct_address', policy: 'write',
+            capability: `Correct a saved email address or phone number on a contact.
+Use when: a saved address has a typo or the person's address has changed.
+Don't use when: adding a second address (use om_contacts_upsert) or removing one (use om_contacts_remove_address).
+Arguments: the contact ID, kind, saved old value and replacement.
+Returns: the updated contact; existing consent and opt-outs stay with it.
+Side effects: the old value is no longer shown or used for sending. Replacing a saved email requires owner approval.
+Fails when: the old value is no longer saved, the contact already has the replacement (remove the old one instead), or another contact owns it (suggest merging if they are one person)`,
+            schema: correctedAddress,
+            prepareReview: async ({ value }) => ({ ok: true, value: value.kind === 'email' ? {
+                reviewTitle: 'Replace this contact email?', reviewFacts: [
+                    { label: 'Contact', value: value.subjectId }, { label: 'Current email', value: value.oldValue.slice(0, 500) },
+                    { label: 'Replacement email', value: value.newValue.slice(0, 500) },
+                ],
+            } : {} }),
+            invoke: ({ context, value, signal, reviewedArguments }) => value.kind === 'email' && !reviewedArguments
+                ? Promise.resolve(localFailure({ code: 'forbidden', message: 'Replacing a saved email requires approval.' }))
+                : editToolAddress({ service, context, language, value, signal }),
+        }), argumentPolicy: (input: { input: unknown }) => emailCorrection(input) ? 'destructive' : 'write',
+            search: { keywords: ['correct email', 'correct phone', 'contact address typo'], queries: ['Fix the typo in this contact’s email.', 'Correct this lead’s phone number.'] } },
+        bindReviewedAddress({ ...serviceDefinition({
+            name: 'om_contacts_remove_address', policy: 'destructive',
+            capability: `Remove a saved email address or phone number from a contact after approval.
+Use when: the user asks to delete one address from a contact.
+Don't use when: replacing a mistyped address (use om_contacts_correct_address).
+Arguments: the contact ID, kind and exact saved value.
+Returns: the updated contact; the contact and its opt-outs remain.
+Side effects: the saved value is deleted and no longer used for sending.
+Fails when: the address is not saved on that contact, approval is declined, or the contact was erased`,
+            schema: savedAddress,
+            prepareReview: ({ context, value }) => addressReview({ context, language, value }),
+            invoke: ({ context, value, signal }) => editToolAddress({ service, context, language, value, signal }),
+        }), search: { keywords: ['remove email', 'remove phone', 'delete address'], queries: ['Remove this contact’s old email address.', 'Delete this phone number from the contact.'] } }),
+    ];
+}
+
+const reviewedAddress = z.object({ reviewFacts: z.array(z.object({ value: z.string() })).min(1) });
+
+/** Remove exactly the address shown on the approved card: a language changed since then could read
+ * the same national-format number as another country's. */
+function bindReviewedAddress(definition: OmToolDefinition): OmToolDefinition {
+    return { ...definition, invoke: request => {
+        const card = reviewedAddress.safeParse(request.reviewed?.arguments);
+        return definition.invoke(card.success
+            ? { ...request, input: { ...(request.input as Record<string, unknown>), oldValue: card.data.reviewFacts[0].value } }
+            : request);
+    } };
+}
+
+async function addressReview({ context, language, value }: ToolPhone & { value: z.infer<typeof savedAddress> }) {
+    const locale = await language?.read({ scope: context.scope });
+    const identifier = await toolIdentifier({ context, language, path: 'oldValue', identifier: { kind: value.kind, raw: value.oldValue } });
+    if (!identifier.ok) return identifier;
+    const [reviewTitle, label] = removalReview[locale?.ok ? locale.value : 'en'];
+    return { ok: true as const, value: { reviewTitle, reviewFacts: [{ label, value: identifier.value.raw.slice(0, 500) }] } };
+}
+
+async function editToolAddress({ service, context, language, value, signal }: ToolPhone & {
+    service: ContactService; value: z.infer<typeof savedAddress> & { newValue?: string }; signal?: AbortSignal;
+}) {
+    const { subjectId, kind } = value;
+    const old = await toolIdentifier({ context, language, path: 'oldValue', identifier: { kind, raw: value.oldValue } });
+    if (!old.ok) return old;
+    const updated = value.newValue === undefined ? undefined : await toolIdentifier({ context, language, path: 'newValue', identifier: { kind, raw: value.newValue } });
+    if (updated && !updated.ok) return updated;
+    return contactOutput({ outcome: await service.editAddress({ context, subjectId, kind, oldValue: old.value.raw, newValue: updated?.value.raw }, { signal }) });
+}
+
 async function toolIdentifier({ identifier, path, context, language }: ToolPhone & { identifier: IdentifierInput; path: string }): Promise<Outcome<IdentifierInput>> {
     if (identifier.kind !== 'phone') return { ok: true, value: identifier };
     const phone = await workspacePhone({ raw: identifier.raw, path, scope: context.scope, language });
@@ -118,13 +228,13 @@ Fails when: The requested form cannot be found (unavailable) or its loaded publi
             invoke: ({ context, value, signal }) => service.renderHostedForm({ context, ...value }, { signal }) }),
             search: { keywords: ['check signup form', 'preview', 'what it looks like'],
                 queries: ['What does the published signup form look like?', 'Can I preview that form?'] } },
-        { ...serviceDefinition({ name: 'om_forms_submissions', capability: `Read the recorded responses for one form publication.
+        { ...serviceDefinition({ name: 'om_forms_submissions', capability: `Read the recorded responses for one form.
 Use when: You want to see which answers were submitted to an existing hosted form.
 Don't use when: You only want to inspect the form layout — use om_forms_preview instead.
-Arguments: Pass publicationId returned by the form lookup and the previous cursor for later pages.
+Arguments: Pass publicationId returned by the form lookup and the previous cursor for later pages. Each edit of a form gets a new publicationId; set allVersions to also read the answers sent before the latest edit.
 Returns: A response page with items containing submission IDs, answers and submission time. Continue with cursor even if an intermediate page is empty.
 Side effects: None; read-only.
-Fails when: The publication is missing or the response page exceeds its bound (unavailable), or the stored publication ID differs (conflict)`, policy: 'read', schema: z.strictObject({ publicationId: idSchema.describe('Exact form publication whose responses you want.'), page: pageQuerySchema.describe('Pagination for the form responses.') }),
+Fails when: The publication is missing or the response page exceeds its bound (unavailable), or the stored publication ID differs (conflict)`, policy: 'read', schema: z.strictObject({ publicationId: idSchema.describe('Exact form publication whose responses you want.'), allVersions: z.boolean().optional().describe('Include answers sent to earlier versions of the same form.'), page: pageQuerySchema.describe('Pagination for the form responses.') }),
             invoke: ({ context, value, signal }) => service.listSubmissions({ context, ...value }, { signal }) }),
             search: { keywords: ['form entries', 'answers', 'submissions'],
                 queries: ['Who filled in my form?', 'Show me the responses to the signup form.'] } },
@@ -132,7 +242,7 @@ Fails when: The publication is missing or the response page exceeds its bound (u
 }
 
 /** Privacy request blocks further processing; advance remains its server worker's responsibility. */
-export function privacyDefinitions(required: { privacy?: PrivacyService }) {
+export function privacyDefinitions(required: { privacy?: PrivacyService; textErasure?: Pick<TextErasure, 'progress'> }) {
     const service = required.privacy;
     if (!service) return [];
     return [
@@ -141,7 +251,7 @@ Use when: A verified contact has asked for their data to be removed.
 Don't use when: An erasure request is already recorded and you only need an update — use om_privacy_status instead.
 Arguments: Resolve the contact with om_contacts_resolve and use its subjectId.
 Returns: An erasure request with requestId, phase and status. Use requestId to follow progress.
-Side effects: Blocks processing and records a pending request. Erasure runs separately through the privacy service.
+Side effects: Blocks processing, records the request and queues the erasure, which runs in the background. It is not finished when this call returns. It removes their name, email and phone from past alerts, and stays unfinished while scheduled reminder history still names them. Form submissions sent later are not turned into contacts or leads, and what was typed is erased when it carries the person\'s email or phone. ${cleanedLater} ${notSearched}
 Fails when: The subject identifier is invalid (invalid_input) or erasure participants or storage are unavailable (unavailable)`, policy: 'destructive', schema: z.strictObject({ subjectId: idSchema.describe('Contact subject ID returned by contact lookup.') }),
             invoke: ({ context, value, signal }) => service.requestErasure({ context, ...value }, { signal }) }),
             search: { keywords: ['forget me', 'erase data', 'privacy deletion'],
@@ -150,10 +260,15 @@ Fails when: The subject identifier is invalid (invalid_input) or erasure partici
 Use when: You have a privacy request ID and need its phase, completion status or participant progress.
 Don't use when: You need to start a new erasure — use om_privacy_request_erasure instead.
 Arguments: Use the requestId returned when erasure was requested.
-Returns: The saved erasure record. Use status and phase to tell whether processing has finished.
+Returns: The saved erasure record and a summary of what has been removed, what is still waiting and why. Only status complete means the erasure has finished.
 Side effects: None; read-only.
 Fails when: The request ID is malformed (invalid_input) or no matching erasure request can be loaded (unavailable)`, policy: 'read', schema: z.strictObject({ requestId: idSchema.describe('Request ID returned when starting an erasure.') }),
-            invoke: ({ context, value, signal }) => service.status({ context, ...value }, { signal }) }),
+            async invoke({ context, value, signal }) {
+                const found = await service.status({ context, ...value }, { signal });
+                if (!found.ok) return found;
+                const laterText = await required.textErasure?.progress({ context, ...value });
+                return { ok: true, value: { ...found.value, summary: describeErasure({ request: found.value, laterText }) } };
+            } }),
             search: { keywords: ['erasure progress', 'deletion status', 'privacy'],
                 queries: ['Has that data deletion gone through?', 'Where is my erasure request up to?'] } },
     ];
@@ -161,14 +276,14 @@ Fails when: The request ID is malformed (invalid_input) or no matching erasure r
 
 const manualStage = leadStageInputSchema.omit({ context: true });
 /** Manual lifecycle changes and evidence-scoped changes are distinct local tools. */
-export function leadDefinitions(required: { leads?: LeadsService }) {
+export function leadDefinitions(required: { leads?: LeadsService; addresses?: LeadAddresses }) {
     const leads = required.leads;
     if (!leads) return [];
     return [
         { ...serviceDefinition({ name: 'om_leads_list', capability: `List leads in the workspace inbox.
 Use when: You want to browse saved enquiries or filter by tag, source, stage, lead ID or name.
 Don't use when: You need verified campaign attribution — use om_leads_verified_list instead.
-Arguments: Tag and manual Source are separate filters. Carry the returned cursor into the next page request.
+Arguments: Tag and manual Source are separate filters. For one contact's leads and tags, pass query.subjectId from om_contacts_resolve. Carry the returned cursor into the next page request.
 Returns: A page of lead records in items. Use leadId and revision to work with a specific lead.
 Side effects: None; read-only.
 Fails when: Lead filters or pagination arguments fail validation (invalid_input)`, policy: 'read', schema: leadListInputSchema.omit({ context: true }),
@@ -207,5 +322,6 @@ Fails when: The lead is missing (unavailable) or its revision changed (conflict)
                 queries: ['Can you move this lead to contacted?', 'Mark this prospect as lost.'] } },
         ...leadTagDefinitions({ leads }),
         ...leadEvidenceDefinitions({ leads }),
+        ...leadEditDefinitions({ leads }, { addresses: required.addresses }),
     ];
 }

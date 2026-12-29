@@ -34,7 +34,6 @@ async function runWatched({ ctx, page }) {
 
 async function checkStage({ ctx, page, existing }) {
   await page.locator(highlighted).first().waitFor();
-  await page.locator('#om-chat').getByText(/^Working on screen/).waitFor();
   // Read the visible field first, then the durable store: a staged value seen before an unchanged
   // revision proves the owner saw the new voice on screen before anything was persisted.
   const staged = await page.locator(voiceUse).inputValue();

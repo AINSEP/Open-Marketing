@@ -12,6 +12,27 @@ export function webEventRepoSuite(required: { name: string; create: (required: {
     let time: { now: number };
     beforeEach(() => { const clock = clockFixture(); time = clock.time; fixture = required.create(clock); });
     afterEach(() => fixture.close?.());
+    it("attributes a person once across bound and direct landings without revealing UTM values", async () => {
+      const { repo } = fixture;
+      expect(await repo.saveVisit({ context, visit })).toMatchObject({ ok: true });
+      const landings = [
+        event({ eventId: "email", occurredAt: 50, properties: { utm_medium: "email", utm_source: "visitor@example.test" } }),
+        event({ eventId: "search", occurredAt: 80, anonymousId: undefined, subjectId: "contact-fixture", properties: { utm_medium: "cpc" } }),
+        event({ eventId: "untagged", occurredAt: 80, anonymousId: "second-browser", properties: { campaignId: "not-a-utm" } }),
+        event({ eventId: "other", occurredAt: 90, anonymousId: "third-browser", properties: { utm_source: "visitor@example.test" } }),
+        event({ eventId: "outside", occurredAt: 100, anonymousId: "fourth-browser", properties: { utm_medium: "social" } }),
+      ];
+      for (const landing of landings) {
+        expect(await repo.recordTouch({ context, event: landing, touch: touch({ event: landing, touchId: landing.eventId }) })).toMatchObject({ ok: true });
+      }
+      expect(await repo.bindVisitor({ context, visitId: visit.visitId, subjectId: "contact-fixture" })).toMatchObject({ ok: true });
+      const window = { start: 50, end: 100 };
+      expect(await repo.visitSummary({ context, window })).toEqual({ ok: true, value: { partial: false, rows: [
+        { channel: "Email", visitors: 1 }, { channel: "Not tagged", visitors: 1 }, { channel: "Other tagged", visitors: 1 },
+      ] } });
+      expect(await repo.visitSummary({ context: otherWorkspace, window })).toEqual({ ok: true, value: { partial: false, rows: [] } });
+      expect(await repo.visitSummary({ context, window: { start: 0, end: 366 * 86_400_000 + 1 } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    });
     it("persists link-backed OM campaign IDs and preserves them on replay and scoped read", async () => {
       const landing = event({ subjectId: "subject", properties: { linkId: "link", campaignId: "om-campaign" } });
       const saved = { ...touch({ event: landing }), campaignId: "om-campaign" };

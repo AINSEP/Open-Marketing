@@ -18,6 +18,9 @@ export interface SqlitePool extends PgPool, UnitOfWork {
  */
 function bindings(required: { values: unknown[] }): Record<string, string | number | bigint | Uint8Array | null> {
     return Object.fromEntries(required.values.map((value, index) => {
+        if (typeof value === 'number' && Number.isNaN(value)) {
+            throw new PgFoundationError({ code: 'invalid_parameter', message: 'SQLite cannot bind NaN without converting it to NULL' });
+        }
         if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint' || value instanceof Uint8Array) return [String(index + 1), value];
         throw new PgFoundationError({ code: 'invalid_parameter', message: 'SQL parameters must be portable scalar values' });
     }));
@@ -85,6 +88,9 @@ export function createSqlitePool(required: { database: Database.Database; kernel
                     if (released) throw new PgFoundationError({ code: 'connection_released', message: 'SQLite lease has ended' });
                     return required.kernel.run(() => {
                         if (released) throw new PgFoundationError({ code: 'connection_released', message: 'SQLite lease has ended' });
+                        // A statement can roll back SQLite before the kernel's transaction scope ends.
+                        if (required.kernel.inTransaction() && !checked.inTransaction)
+                            throw new PgFoundationError({ code: 'connection_released', message: 'SQLite transaction has ended' });
                         return query<Row>({ client: checked, ...input });
                     });
                 },

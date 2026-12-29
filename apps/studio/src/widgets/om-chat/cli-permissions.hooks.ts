@@ -19,7 +19,7 @@ export const useCliPermissions: AssistantDockBinding['state']['hooks']['useDockA
   const { chat, props } = useContext(DockHost)!;
   const settings = chat.state.settings?.settings;
   const enabled = settings?.fullCliAccess !== false;
-  const permissions: ChatPermissionsPort = { enabled, canEdit: !props.sample && props.available && !!settings, busy: chat.busy,
+  const permissions = { enabled, canEdit: !props.sample && props.available && !!settings, busy: chat.busy,
     unavailableReason: t('With Full CLI access on, the AI can use all its CLI tools. Open Marketing shows approval cards only for spending money, posting, sending, and deleting.'),
     capabilities: capabilities.map(item => ({ ...item, label: t(item.label), description: t(item.description),
       enabled: enabled && settings?.cliCapabilities?.[item.key] !== false })),
@@ -27,6 +27,7 @@ export const useCliPermissions: AssistantDockBinding['state']['hooks']['useDockA
       const cliPermissions = key === undefined ? { fullCliAccess: enabled } : { cliCapabilities: { ...settings?.cliCapabilities, [key]: enabled } };
       void props.session.selectRuntime({ cliPermissions });
     },
-  };
+  // Checked, not annotated: the chat type allows settings tabs that the dock's own port type does not list.
+  } satisfies ChatPermissionsPort;
   return { ...permissions, nativeToolPolicy: undefined, onMoreSettings: openSettings };
 };

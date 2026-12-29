@@ -8,7 +8,7 @@ import type { IntegrationsPageProps } from '../model/integrations.hooks.js';
 export function ConversionGrants(props: IntegrationsPageProps) {
   const t = useT();
   const grants = useConversionGrants(props);
-  return <section className="settings-card" aria-label={t('Conversion sharing grants')}><h2>{t('Conversion sharing')}</h2>
+  return <section className="settings-card" data-shell-surface="card" aria-label={t('Conversion sharing grants')}><h2>{t('Conversion sharing')}</h2>
     <p>{t('Authorize sharing conversion data for these definitions with the destination plugin. Visitor consent is required each time data is sent.')}</p>
     <p>{t('Ask the assistant to choose the connected account and conversion definitions for your review.')}</p>
     <button type="button" onClick={props.onOpenChat} disabled={!props.onOpenChat} data-agent-element="conversion-sharing-assistant">{t('Ask the assistant to set up conversion sharing')}</button>

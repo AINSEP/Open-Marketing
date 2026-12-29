@@ -1,11 +1,8 @@
 import { z } from "zod";
 import { Ajv } from "ajv";
-import {
-  callContextSchema, capabilityEnvelopeSchema, digestSchema, effectEnvelopeSchema,
-  epochSchema, idSchema, scopeSchema, parseBoundary,
-} from "@open-marketing/contracts";
-import type { CallContext, EffectEnvelope, Outcome } from "@open-marketing/contracts";
-import type { ExternalToolCall, ExternalToolResult, FederatedApproval, FederatedToolDescriptor, FederationConnection } from "./types.js";
+import { callContextSchema, digestSchema, idSchema, parseBoundary } from "@open-marketing/contracts";
+import type { CallContext, Outcome } from "@open-marketing/contracts";
+import type { ExternalToolCall, ExternalToolResult } from "./types.js";
 import { digestArguments, snapshotJson } from "./json.js";
 import { failure, success } from "./outcomes.js";
 
@@ -16,18 +13,21 @@ export const externalToolCallSchema = z.strictObject({
   arguments: z.record(z.string(), z.unknown()), argumentsDigest: digestSchema,
   pluginDigest: digestSchema, schemaFingerprint: digestSchema,
 });
-export const descriptorSchema = z.strictObject({
-  name: toolNameSchema, connectionId: idSchema, fingerprint: digestSchema,
-  capability: capabilityEnvelopeSchema,
-  inputSchema: z.record(z.string(), z.unknown()), outputSchema: z.record(z.string(), z.unknown()).optional(),
-});
-export const connectionSchema = z.strictObject({ connectionId: idSchema, scope: scopeSchema, pluginId: idSchema, pluginDigest: digestSchema });
-export const approvalSchema = z.strictObject({
-  approvalId: idSchema, context: callContextSchema, call: externalToolCallSchema,
-  argumentsDigest: digestSchema, expiresAt: epochSchema, revoked: z.boolean(),
-});
+const mimeType = z.string().min(1).max(128);
+const base64 = z.base64().min(1);
+const resourceInfo = { uri: z.url().max(2048), mimeType: mimeType.optional() };
+export const mcpMediaBlocks = [
+  z.object({ type: z.literal("image"), mimeType: mimeType.refine(value => value.startsWith("image/")), data: base64 }),
+  z.object({ type: z.literal("audio"), mimeType: mimeType.refine(value => value.startsWith("audio/")), data: base64 }),
+  z.object({ type: z.literal("resource"), resource: z.union([
+    z.object({ ...resourceInfo, text: z.string() }),
+    z.object({ ...resourceInfo, blob: base64 }),
+  ]) }),
+] as const;
+export const textResultBlock = z.object({ type: z.literal("text"), text: z.string().max(262144) });
+
 const contentSchema = z.discriminatedUnion("type", [
-  z.strictObject({ type: z.literal("text"), text: z.string().max(262144) }),
+  textResultBlock.strict(), ...mcpMediaBlocks,
   z.strictObject({ type: z.literal("json"), data: z.record(z.string(), z.unknown()) }),
 ]);
 const resultSchema = z.strictObject({ operationId: idSchema, status: z.enum(["succeeded", "failed", "unknown"]), content: z.array(contentSchema).max(100) });
@@ -51,11 +51,6 @@ export function freezeCall(required: { call: unknown }): Outcome<ExternalToolCal
   return success({ value: frozen.value as ExternalToolCall });
 }
 
-/** Same scope required at every connection/approval boundary. @complexity O(1). */
-export function sameScope(required: { context: Pick<CallContext, "scope">; connection: Pick<FederationConnection, "scope"> }): boolean {
-  return required.context.scope.ownerId === required.connection.scope.ownerId && required.context.scope.workspaceId === required.connection.scope.workspaceId;
-}
-
 /** AJV is a pure local compiler; references never trigger network reads. Invalid schemas fail closed. */
 export function validateSchema(required: { schema: Readonly<Record<string, unknown>>; value: unknown }): Outcome<void> {
   try {
@@ -68,35 +63,7 @@ export function validateSchema(required: { schema: Readonly<Record<string, unkno
   }
 }
 
-/** Catalog and safety effects must match exactly; an empty or unknown classification never becomes read. */
-export function validateEffects(required: { input: unknown; call: ExternalToolCall; descriptor: FederatedToolDescriptor }): Outcome<EffectEnvelope> {
-  const result = parseBoundary({ schema: effectEnvelopeSchema, input: required.input });
-  if (!result.ok) return result;
-  const effect = result.value;
-  const bound = effect.operationId === required.call.operationId && effect.connectionId === required.call.connectionId && effect.argumentsDigest === required.call.argumentsDigest;
-  const expected = [...new Set(required.descriptor.capability.effects)].sort();
-  const actual = [...new Set(effect.effects)].sort();
-  if (!bound || JSON.stringify(expected) !== JSON.stringify(actual)) return failure({ code: "forbidden", message: "Effect binding mismatch" });
-  return result;
-}
-
-/** Check complete current confirmation binding, including principal and expiry. @complexity O(n), bounded. */
-export function validateApproval(required: { approval: unknown; context: CallContext; call: ExternalToolCall; approvalId: string; now: number }): Outcome<FederatedApproval> {
-  const parsed = parseJson({ schema: approvalSchema, input: required.approval, maxBytes: 75000 });
-  if (!parsed.ok) return parsed;
-  const approval = parsed.value;
-  if (approval.revoked || approval.expiresAt <= required.now) return failure({ code: "forbidden", message: "Approval revoked or expired" });
-  const expected = { context: required.context, call: required.call };
-  const actual = { context: approval.context, call: approval.call };
-  const left = snapshotJson({ value: expected, maxBytes: 75000 });
-  const right = snapshotJson({ value: actual, maxBytes: 75000 });
-  if (!left.ok || !right.ok) return failure({ code: "invalid_input", message: "Approval binding invalid" });
-  const bound = approval.approvalId === required.approvalId && approval.argumentsDigest === required.call.argumentsDigest;
-  if (!bound || JSON.stringify(left.value) !== JSON.stringify(right.value)) return failure({ code: "forbidden", message: "Approval does not bind this exact call" });
-  return parsed;
-}
-
-/** Strict agent result projection; binary/resource/link content must be handled by a separate typed importer. */
+/** Validate the projected result and, when required, its first structured JSON item. */
 export function validateResult(required: { input: unknown; operationId: string; maxBytes: number; maxContent: number; outputSchema?: Readonly<Record<string, unknown>> }): Outcome<ExternalToolResult> {
   const parsed = parseJson({ schema: resultSchema, input: required.input, maxBytes: required.maxBytes });
   if (!parsed.ok) return parsed;
@@ -109,13 +76,6 @@ export function validateResult(required: { input: unknown; operationId: string; 
   const valid = validateSchema({ schema: required.outputSchema, value: structured.data });
   if (!valid.ok) return valid;
   return parsed;
-}
-
-/** Fingerprint both tool schemas from bounded canonical JSON. @complexity O(n log n), bounded.
- * @example fingerprintSchemas({ inputSchema: { type: "object" } })
- */
-export function fingerprintSchemas(required: { inputSchema: Readonly<Record<string, unknown>>; outputSchema?: Readonly<Record<string, unknown>> }): Outcome<string> {
-  return digestArguments({ arguments: { input: required.inputSchema, output: required.outputSchema ?? null } });
 }
 
 /** Parse the transport boundary before any session effect; copy all outbound values. */

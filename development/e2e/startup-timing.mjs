@@ -36,7 +36,21 @@ export function recordStartup({ page, origin, requestBudget, ignoreRequest = () 
     timings.push({ name, budgetMs, ms, state });
   }
 
-  for (const [event, handler] of Object.entries(events)) page.on(event, handler);
+  function attachRequests() {
+    for (const [event, handler] of Object.entries(events)) page.on(event, handler);
+  }
+
+  function detachRequests() {
+    for (const [event, handler] of Object.entries(events)) page.off(event, handler);
+  }
+
+  async function withoutRequests({ work }) {
+    assert.equal(active.size, 0, 'Finish measured requests before suspending startup timing');
+    detachRequests();
+    try { return await work(); } finally { attachRequests(); }
+  }
+
+  attachRequests();
 
   async function milestone({ name, budgetMs, ready, fromNavigation = false }) {
     const since = fromNavigation ? started : performance.now();
@@ -50,13 +64,13 @@ export function recordStartup({ page, origin, requestBudget, ignoreRequest = () 
   }
 
   function report() {
-    for (const [event, handler] of Object.entries(events)) page.off(event, handler);
+    detachRequests();
     for (const item of active.values()) append({ ...item, ms: elapsed(item), state: 'unfinished' });
     const slowest = [...timings].sort((a, b) => b.ms - a.ms).slice(0, 10);
     return { timings, slowest, violations: timings.filter(item => item.ms > item.budgetMs || item.state === 'unfinished' || item.state === 'not ready') };
   }
 
-  return { milestone, pending: () => active.size, report,
+  return { milestone, withoutRequests, pending: () => active.size, report,
     observe({ name, budgetMs, ms }) { append({ name, budgetMs, ms: rounded({ ms }), state: 'ready' }); } };
 }
 

@@ -1,6 +1,7 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { AuditRedactorPort, AuditRepoPort } from "./ports.js";
-import type { AuditEntry, AuditPage, AuditQuery, AuditReceipt, AuditService } from "./types.js";
+import type { AuditEntry, AuditListEntry, AuditPage, AuditQuery, AuditReceipt, AuditService } from "./types.js";
 import { auditEntrySchema } from "./types.js";
 import { auditPageSchema, auditReceiptSchema, failure, parseOutcome, validateAppend, validateList } from "./validation.js";
 import { observe } from "./observation.js";
@@ -38,7 +39,7 @@ async function append(required: { repo: AuditRepoPort; context: CallContext; ent
   try {
     const result = await required.repo.append(structuredClone({ context: required.context, entry: required.entry }), optional);
     return parseOutcome({ input: result, schema: auditReceiptSchema });
-  } catch { return failure({ code: "unavailable" }); }
+  } catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable" }), error }); }
 }
 
 /** Reject adapters violating page bounds or cursor progress. @complexity One read plus O(p*r) redaction. */
@@ -51,7 +52,7 @@ async function readPage(required: {
     if (result.value.items.length > required.query.limit) return failure({ code: "protocol_mismatch" });
     if (result.value.cursor === required.query.cursor) return failure({ code: "protocol_mismatch" });
     return await redactPage({ ...required, page: result.value }, optional);
-  } catch { return failure({ code: "unavailable" }); }
+  } catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable" }), error }); }
 }
 
 /** No partial page escapes when any redaction fails or cancellation arrives during the last await.
@@ -60,11 +61,12 @@ async function readPage(required: {
 async function redactPage(required: {
   redactor: AuditRedactorPort; context: CallContext; page: AuditPage; query: AuditQuery;
 }, optional?: CallOptions): Promise<Outcome<AuditPage>> {
-  const items: AuditEntry[] = [];
-  for (const entry of required.page.items) {
+  const items: AuditListEntry[] = [];
+  for (const { receipt, ...entry } of required.page.items) {
     const redacted = await redactEntry({ ...required, entry }, optional);
     if (!redacted.ok) return redacted;
-    items.push(redacted.value);
+    if (required.query.newestFirst && !receipt) return failure({ code: "protocol_mismatch" });
+    items.push(receipt ? { ...redacted.value, receipt } : redacted.value);
   }
   if (optional?.signal?.aborted) return failure({ code: "cancelled" });
   return { ok: true, value: { items, cursor: required.page.cursor } };

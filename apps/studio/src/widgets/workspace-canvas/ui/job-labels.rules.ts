@@ -2,8 +2,9 @@
  * dispatch vocabulary, so the row names the work and its state in plain language instead. */
 const handlerLabels: Readonly<Record<string, string>> = {
   'alerts.evaluate': 'Alert check', 'alerts.email': 'Alert email', 'alerts.weekly_report': 'Weekly report email',
+  'alerts.new_lead': 'New lead', 'alerts.pause': 'Budget pause',
   'forms.accept': 'Form submission', 'creative.generate': 'Image generation', 'campaign.create': 'Campaign setup',
-  'measure.sync_metrics': 'Metrics sync', 'measure.conversion': 'Conversion upload', 'organic.review': 'Post review',
+  'measure.sync_metrics': 'Metrics sync', 'measure.conversion': 'Conversion upload', 'organic.review': 'Scheduled post',
   'agent-plugin.invoke': 'Plugin task', 'agent-plugin.halt-stop': 'Stop request',
 };
 /** Handler families whose suffix names a variant (media.share.<action>, campaign.activate.<mode>). */

@@ -4,6 +4,7 @@ import { createElement, StrictMode } from "react";
 import { render, screen, cleanup, within, act, renderHook, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import type { ConfirmationCard, ToolOperation } from "@open-marketing/contracts";
+import { campaignActivationName } from "@open-marketing/contracts";
 import { ApprovalCard } from "../src/features/approve/index.js";
 import { sampleCards } from "../src/shared/api/sample-data.js";
 import { createNoopObservabilityPort } from "@jini-ai/core/contracts/observability";
@@ -37,7 +38,7 @@ it("choices record honestly and expire at the injected clock deadline", async ()
   expect(screen.getByRole<HTMLFieldSetElement>("group", { name: "Approval choices" }).disabled).toBe(true);
   cleanup(); render(createElement(ApprovalCard, { card, api, runtime: timer.runtime, sample: true }));
   await act(async () => { timer.advance({ ms: 900000 }); });
-  expect(screen.getByText("Expired · request a fresh server card")).toBeDefined();
+  expect(screen.getByText("This request expired before anyone answered. You can ask the assistant again.")).toBeDefined();
   expect(screen.getByRole<HTMLFieldSetElement>("group", { name: "Approval choices" }).disabled).toBe(true);
 });
 
@@ -64,8 +65,8 @@ it.each(['traffic', 'leads', 'sales'])('shows %s validation on one grouped exact
   expect(screen.getAllByRole('article')).toHaveLength(1);
   expect(screen.getByRole('region', { name: 'Grouped campaign launch' })).toBeDefined();
   expect(screen.getByText('Autumn traffic')).toBeDefined();
-  expect(screen.getByText('Vendor validated · 111111111111')).toBeDefined();
-  expect(screen.getByText('Not vendor-validated')).toBeDefined();
+  expect(screen.getByText('Checked by the ad platform')).toBeDefined();
+  expect(screen.getByText('Not checked by the ad platform')).toBeDefined();
   expect(screen.getByText('Daily budget: $20.00 · Nominal flight estimate: $100.00')).toBeDefined();
   expect(screen.getByText('Daily budget: €30.00 · Nominal flight estimate: €150.00')).toBeDefined();
   expect(screen.getByText('Paused · non-serving')).toBeDefined();
@@ -77,6 +78,19 @@ it.each(['traffic', 'leads', 'sales'])('shows %s validation on one grouped exact
   expect(screen.queryByRole('button', { name: 'Always allow' })).toBeNull();
   expect(screen.getByRole<HTMLFieldSetElement>('group', { name: 'Approval choices' }).disabled).toBe(false);
 });
+it('names the saved exclusion on its selected account before platform preparation', () => {
+  const { runtime } = testRuntime();
+  const sample = groupedCard({ runtime });
+  const [first, second] = sample.arguments.campaign.targets;
+  const targets = [{ ...first, savedAudienceExclusion: { segmentId: 'segment-one', revision: 1, name: 'Existing subscribers' } }, second];
+  const card: ConfirmationCard = { ...sample, classification: 'write', allowedChoices: ['allow', 'cancel'],
+    arguments: { tool: sample.arguments.tool, campaign: { ...sample.arguments.campaign, targets } } };
+  render(createElement(ApprovalCard, { card, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
+  const account = screen.getByText('Account account-us').closest('li')!;
+  expect(within(account).getByText('Exclude Existing subscribers · Send consented contacts to a separate audience')).toBeDefined();
+  expect(screen.getAllByText(/Exclude Existing subscribers ·/)).toHaveLength(1);
+});
+
 it('shows the exact paused intent without vendor calls or validation in the existing card', () => {
   const { runtime } = testRuntime();
   const sample = groupedCard({ runtime });
@@ -90,7 +104,7 @@ it('shows the exact paused intent without vendor calls or validation in the exis
   expect(screen.getByText('Images to send: 1')).toBeDefined();
   expect(screen.getByText('No ad spend')).toBeDefined();
   expect(screen.getByText('This campaign stays paused or in draft. No spend.')).toBeDefined();
-  expect(screen.queryByText(/Vendor validated/)).toBeNull();
+  expect(screen.queryByText(/Checked by the ad platform/)).toBeNull();
   expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Allow', 'Cancel']);
 });
 it('rejects oversized or secret-bearing grouped arguments intact', () => {
@@ -174,4 +188,65 @@ it('each server-offered choice records the selected value without a separate dec
     expect((await fixture.items()).map(event => event.name)).toEqual(['approval.shown', 'approval.clicked']);
     expect((await fixture.items())[1]).toMatchObject({ choice, durationMs: 0 }); hook.unmount();
   }
+});
+
+it('labels a lifetime budget as the total for the whole flight, with no daily figure', () => {
+  const { runtime } = testRuntime(); const card = groupedCard({ runtime });
+  const [first] = card.arguments.campaign.targets;
+  const { dailyBudget: _daily, ...rest } = first;
+  const lifetimeBudget = { minorUnits: 10000, currency: 'USD' };
+  const lifetimeCard = { ...card, arguments: { ...card.arguments,
+    campaign: { ...card.arguments.campaign, targets: [{ ...rest, lifetimeBudget }] },
+    destinationReviews: [{ state: 'paused', lifetimeBudget, geography: 'US' }],
+    validation: [card.arguments.validation[0]] } };
+  render(createElement(ApprovalCard, { card: lifetimeCard, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
+  expect(screen.getByText('Lifetime budget: $100.00 (total for the whole flight)')).toBeDefined();
+  expect(screen.queryByText(/Daily budget/)).toBeNull();
+});
+
+it('shows the account, campaign and currency with both activation spending limits', () => {
+  const { runtime } = testRuntime();
+  const card = groupedCard({ runtime });
+  const configuredBudget = { currency: 'USD', minorUnits: 1000 };
+  const dailyCeiling = { ...configuredBudget, minorUnits: 1500 };
+  const flightCeiling = { ...configuredBudget, minorUnits: 3000 };
+  const activationCard = { ...card, arguments: { tool: campaignActivationName, input: { campaignId: 'local-campaign', deploymentOperationId: 'paused-deployment' },
+    activation: { campaignId: 'remote-campaign', accountId: 'fixture-account', pluginId: 'fixture-ads', connectionId: 'fixture-connection', name: 'Spring offer',
+      deploymentOperationId: 'paused-deployment', coverage: card.arguments.campaign.schedule.window, timezone: 'UTC', configuredBudget, dailyCeiling, flightCeiling,
+      materialDigest: 'a'.repeat(64), draftDigest: 'b'.repeat(64), workspaceDailyCap: null, workspaceDailyRoom: null,
+      accountLimit: { scope: 'account', semantics: 'resettable_cumulative', cap: flightCeiling, room: flightCeiling, observedAt: runtime.clock.now({}) },
+      entities: [{ entityId: 'remote-campaign', parentId: null, kind: 'campaign', configured: 'paused', effective: 'PAUSED' },
+        { entityId: 'remote-adset', parentId: 'remote-campaign', kind: 'adset', configured: 'paused', effective: 'PAUSED' },
+        { entityId: 'remote-ad', parentId: 'remote-adset', kind: 'ad', configured: 'paused', effective: 'PAUSED' }] } } };
+  render(createElement(ApprovalCard, { card: activationCard, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
+  expect(screen.getByText('Spring offer')).toBeDefined();
+  expect(screen.getByText(/Account .*fixture-account/)).toBeDefined();
+  expect(screen.getByText('Configured daily budget: $10.00')).toBeDefined();
+  expect(screen.getByText('Maximum billed per day: $15.00 · Maximum billed for flight: $30.00 (USD)')).toBeDefined();
+});
+
+it('shows requested audience filters on the initial paused deployment card', () => {
+  const { runtime } = testRuntime();
+  const card = groupedCard({ runtime });
+  const { campaign } = card.arguments;
+  const liveReview = { ...card, arguments: { ...card.arguments, destinationReviews: [],
+    campaign: { ...campaign, audience: { ...campaign.audience, ageRange: { min: 24, max: 43 }, gender: 'female', interests: ['Gardening'] } } } };
+  render(createElement(ApprovalCard, { card: liveReview, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
+  expect(screen.getAllByText('Geography: US')).toHaveLength(campaign.targets.length);
+  expect(screen.getAllByText('Ages 24–43')).toHaveLength(campaign.targets.length);
+  expect(screen.getAllByText('Women only')).toHaveLength(campaign.targets.length);
+  expect(screen.getAllByText('Interests: Gardening')).toHaveLength(campaign.targets.length);
+});
+
+it('shows the selected native form before allowing a paused lead campaign', () => {
+  const { runtime } = testRuntime();
+  const card = groupedCard({ runtime });
+  const { campaign } = card.arguments;
+  const [target] = campaign.targets;
+  const nativeLeadForm = { formId: '789', pageId: '456', formName: 'Request a quote' };
+  const requested = { ...card, arguments: { ...card.arguments, destinationReviews: [],
+    campaign: { ...campaign, objective: 'leads', targets: [{ ...target, nativeLeadForm }] } } };
+  render(createElement(ApprovalCard, { card: requested, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
+  expect(screen.getByText('Lead form: Request a quote (789)')).toBeDefined();
+  expect(screen.getByText('Form page ID: 456')).toBeDefined();
 });

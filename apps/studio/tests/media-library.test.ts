@@ -166,7 +166,7 @@ it('discovers and clicks only the published preview controls and captures the di
     const preview = await screen.findByRole('button', { name: 'View "a" larger' });
     const found = await executePageCapability({ driver: page.driver, capabilityId: 'page.find_elements', input: { query: 'media-item-a-expand' } });
     expect(found).toMatchObject({ elements: [expect.objectContaining({ handle: 'media-item-a-expand' })] });
-    await expect(click({ handle: 'media-item-a-edit' })).rejects.toThrow('Use the OM catalog');
+    await expect(click({ handle: 'media-item-a-edit' })).rejects.toThrow('This control cannot be clicked by the assistant. Use the tool catalog for business actions.');
     const duplicate = preview.cloneNode(true); preview.after(duplicate);
     await expect(click({ handle: 'media-item-a-expand' })).rejects.toThrow(); duplicate.parentNode?.removeChild(duplicate);
     preview.hidden = true; await expect(click({ handle: 'media-item-a-expand' })).rejects.toThrow(); preview.hidden = false;
@@ -295,4 +295,11 @@ it('keeps an edit refusal and the draft inside the Media editor', async () => {
   fireEvent.click(control({ name: 'media-edit-save' }));
   expect(await within(dialog).findByRole('alert', { hidden: true })).toHaveProperty('textContent', 'Fixture edit refused');
   expect(alt.value).toBe('Still editing');
+});
+
+it('puts the search and upload toolbar below the Library and Trash tabs', async () => {
+  render(createElement(MediaLibrary, host({ items: [] }).props));
+  const tabs = await screen.findByRole('tablist', { name: 'Page sections' });
+  const search = screen.getByRole('textbox', { name: 'Search media' });
+  expect(tabs.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

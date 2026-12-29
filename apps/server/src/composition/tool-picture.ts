@@ -11,24 +11,35 @@ const pictureSizes = [{ width: 960, quality: 82 }, { width: 960, quality: 60 }, 
  * @example await compactToolPicture({ content: [{ type: 'image', mimeType: 'image/png', data }, { type: 'text', text: 'Slide 1 of 4.' }] })
  * @complexity At most five JPEG encodes of one picture.
  */
-export async function compactToolPicture({ content }: { content: readonly PictureBlock[] }): Promise<Outcome<ToolImageOutput>> {
+export async function compactToolPicture(
+    { content }: { content: readonly PictureBlock[] },
+    optional?: { maxBytes?: number },
+): Promise<Outcome<ToolImageOutput>> {
     const image = content.find(block => block.type === 'image');
     if (!image) return pictureFailure({ message: 'The tool returned no picture.' });
     const text = content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n');
     const bytes = Buffer.from(image.data, 'base64');
+    const maxBytes = optional?.maxBytes ?? toolOutputMaxBytes;
     for (const size of pictureSizes) {
-        const output = { image: { mimeType: 'image/jpeg' as const, data: await jpeg({ bytes, ...size }) }, text };
-        if (Buffer.byteLength(JSON.stringify(output)) <= toolOutputMaxBytes) return { ok: true, value: output };
+        const data = await jpeg({ bytes, ...size });
+        if (!data) return pictureFailure({ message: 'The picture could not be decoded.' });
+        const output = { image: { mimeType: 'image/jpeg' as const, data }, text };
+        if (Buffer.byteLength(JSON.stringify(output)) <= maxBytes) return { ok: true, value: output };
     }
     return pictureFailure({ message: 'The picture and its notes are too large to show.' });
 }
 
-async function jpeg({ bytes, width, quality }: { bytes: Uint8Array; width: number; quality: number }): Promise<string> {
-    const pipeline = catalogImagePipeline({ bytes, maxPixels: sourceMaxPixels });
+async function jpeg({ bytes, width, quality }: { bytes: Uint8Array; width: number; quality: number }): Promise<string | undefined> {
+    let pipeline: ReturnType<typeof catalogImagePipeline> | undefined;
     try {
+        pipeline = catalogImagePipeline({ bytes, maxPixels: sourceMaxPixels });
         const output = await pipeline.resize({ width, withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality }).toBuffer();
         return output.toString('base64');
-    } finally { pipeline.destroy(); }
+    } catch {
+        return undefined;
+    } finally {
+        pipeline?.destroy();
+    }
 }
 
 function pictureFailure({ message }: { message: string }): { ok: false; error: AppError } {

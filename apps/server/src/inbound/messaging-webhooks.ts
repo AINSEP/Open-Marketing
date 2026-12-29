@@ -1,3 +1,4 @@
+import { observeFailureCause } from '../failure-detail.js';
 import { matchesRoute } from './route-match.js';
 /** Vendor-neutral signed callback ingress. Raw identifiers are transient; only suppression is stored. */
 import { createHash } from 'node:crypto';
@@ -90,7 +91,10 @@ export async function handleMessagingWebhook(required: Input): Promise<HttpRespo
             path: required.request.path, rawBody: bytes.value, headers: required.request.headers ?? {} }, { signal: required.request.signal });
         if (!result.ok) return failed({ status: webhookStatus({ code: result.error.code }) });
         return await applyEvents({ ...required, pluginId: match[1], connectionId: connection.data.connectionId, output: result.value });
-    } catch { return failed({ status: 503 }); }
+    } catch (error) {
+        observeFailureCause({ ...required, operation: 'server.webhook.ingress', error }, { classOnly: true });
+        return failed({ status: 503 });
+    }
 }
 
 /** Boundary codes select fixed HTTP statuses; plugin messages never cross public ingress. */

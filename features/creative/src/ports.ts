@@ -8,6 +8,7 @@ export type GenerationOperationStore = AsyncOperationStore;
 /** Scoped persistence, optimistic revisions, immutable intent, and append-only cost identities. */
 export interface CreativeRepoPort {
   save(required: { context: CallContext; status: GenerationStatus; expectedRevision?: number }, optional?: CallOptions): Promise<Outcome<GenerationStatus>>;
+  /** Only a confirmed scoped miss returns reason "not_found". Other failures must stop creation. */
   get(required: { context: CallContext; generationId: string }, optional?: CallOptions): Promise<Outcome<GenerationStatus>>;
   claimDispatch(required: { context: CallContext; generationId: string }, optional?: CallOptions): Promise<Outcome<{ readonly claimed: boolean; readonly status: GenerationStatus }>>;
   list(required: { context: CallContext; limit: number; cursor?: string }, optional?: CallOptions): Promise<Outcome<{ readonly items: readonly GenerationStatus[]; readonly cursor: string | null }>>;

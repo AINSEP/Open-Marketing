@@ -1,9 +1,10 @@
+import { connectorGrantsPath } from '@open-marketing/contracts';
 import { join } from 'node:path';
 import type { RegistryFetch } from '@jini-ai/connectors/ports';
 import type { OAuthHttpPorts } from '@jini-ai/oauth';
 import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { KeyringConfiguration } from '@open-marketing/credentials';
-import { beginConnectorBrowserSignIn, completeConnectorBrowserSignIn, handleConnectorAction } from '../inbound/connectors.js';
+import { beginConnectorBrowserSignIn, completeConnectorBrowserSignIn, handleConnectorAction, handleConnectorGrantRequest } from '../inbound/connectors.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
 import { connectorCatalogDefinitions } from '../om-tools/connectors.js';
 import type { OmTools } from '../om-tool-types.js';
@@ -37,6 +38,8 @@ export function composeBootConnectors(required: {
     http?: OAuthHttpPorts;
     loadCredentialMaster?(input: { configuration: KeyringConfiguration; masterHex?: string }): Promise<Outcome<Uint8Array>>;
     registryFetch?: RegistryFetch;
+    /** Server definitions offered without a search. */
+    connectorsDirectory: string;
     federation?: Parameters<typeof bindHostedConnectorFederation>[0]['federation'];
     deliverAuthUrl: FrontendSessions['connectorSignIn'];
 }) {
@@ -52,10 +55,13 @@ export function composeBootConnectors(required: {
         },
     }) : undefined;
     return {
+        grantInstaller: hosted?.installer,
         federation: hosted && federation ? bindHostedConnectorFederation({ hosted, federation, context }) : undefined,
         definitions: registryFetch ? connectorCatalogDefinitions({ hosted, deliverAuthUrl,
             catalog: bindConnectorCatalog({ fetch: registryFetch, cache: createConnectorListingCache({}),
-                clock: { nowMs: () => required.clock.now({}) } }),
+                clock: { nowMs: () => required.clock.now({}) }, directory: required.connectorsDirectory,
+                skipped: ({ file }) => required.observer.observe({ operation: 'server.connectors.catalog' + (file ? '.' + file : ''),
+                    outcome: 'unavailable', correlationId: context.correlationId, traceId: context.traceId }) }),
         }) : [],
         routes: connectorRoutes({ hosted, randomToken: required.randomToken, ids: required.ids, observer: required.observer }),
     };
@@ -75,6 +81,8 @@ function connectorRoutes({ hosted, randomToken, ids, observer }: {
         action({ request, context, tools }: { request: HttpRequest; context: CallContext; tools?: OmTools }) {
             if (hosted && request.method === 'GET' && request.path.startsWith(connectorOAuthPath + '/start/'))
                 return beginConnectorBrowserSignIn({ request, hosted, randomToken });
+            if (request.path === connectorGrantsPath)
+                return handleConnectorGrantRequest({ request, context, grants: tools?.connectorGrants, installer: hosted?.installer });
             if (tools && request.path.startsWith('/api/connectors/'))
                 return handleConnectorAction({ request, context, tools, operationId: ids.next({}) });
         },

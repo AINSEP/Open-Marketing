@@ -1,32 +1,34 @@
 import { useI18n, useT } from '@jini-ai/ui';
-import { Button } from '@jini-ai/ui-kit/react';
-import type { AppError } from '@open-marketing/contracts';
+import { PluginProblem } from '../../../shared/ui/PluginProblem.js';
 import { useOfficePage } from '../model/office.hooks.js';
 import type { OfficePageProps } from '../model/office.hooks.js';
 import { officeProblemTitle } from '../model/office.js';
 import { NotesExtras } from './NotesExtras.js';
+import { officePieceRoute } from '../model/office-piece.js';
+import { useOfficeProblem } from '../model/office-problem.hooks.js';
+import { OfficeFileBar } from './OfficeFileBar.js';
+import { OfficeProblemToast } from './OfficeProblemToast.js';
 import './office.css';
+import './office-lists.css';
 
 /** The Office agent plugin's Slides page, mounted from its trusted fragment. */
 export function OfficePage(props: Omit<OfficePageProps, 'locale'>) {
   const t = useT();
   const { locale } = useI18n();
   const page = useOfficePage({ ...props, locale });
-  return <div className="om-office" aria-busy={page.view.kind === 'loading'}>
+  const route = props.piece ? officePieceRoute({ piece: props.piece, hash: page.address }) : undefined;
+  // Notes keeps Jini's own page around an open note: the file tab row is for documents, spreadsheets and PDFs.
+  const barPiece = props.piece === 'notes' ? undefined : props.piece;
+  const file = barPiece ? route?.params?.ref : undefined;
+  const failure = useOfficeProblem({ container: page.container, address: page.address, header: page.header, reopen: page.retry });
+  return <div className="om-office" data-view={file ? 'editor' : undefined} aria-busy={page.view.kind === 'loading'}>
+    {barPiece && file && <OfficeFileBar piece={barPiece} file={file} header={page.header} />}
     {page.view.kind === 'loading' && <p role="status">{t(props.piece ? 'Opening Office…' : 'Opening your slides…')}</p>}
-    {page.view.kind === 'failed' && <OfficeProblem error={page.view.error} off={page.view.off} piece={props.piece} retry={page.retry} />}
+    {page.view.kind === 'failed' && <PluginProblem className="om-office__problem"
+      title={officeProblemTitle({ code: page.view.error.code, off: page.view.off, piece: props.piece, t })}
+      error={page.view.error} off={page.view.off} onRetry={page.retry} />}
     <div ref={page.container} className="om-office__plugin" hidden={page.view.kind === 'failed'} />
     {props.piece === 'notes' && page.view.kind !== 'failed' && <NotesExtras {...props} container={page.container} />}
+    {failure.problem && <OfficeProblemToast problem={failure.problem} dismiss={failure.dismiss} />}
   </div>;
-}
-
-/** The typed error keeps its own text and code, so an owner can report exactly what failed. */
-function OfficeProblem({ error, off, piece, retry }: { error: AppError; off: boolean; piece?: OfficePageProps['piece']; retry(): void }) {
-  const t = useT();
-  return <section className="settings-card om-office__problem" role="note">
-    <p>{officeProblemTitle({ code: error.code, off, piece, t })}</p>
-    <p className="om-office__detail"><code>{error.code}</code> {error.message}</p>
-    {off && <a href="#/addons/agent-plugins">{t('Open Agent Plugins')}</a>}
-    <Button variant="secondary" onPress={retry}>{t('Try again')}</Button>
-  </section>;
 }

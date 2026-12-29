@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { campaignMissingItemSchema } from "../launch/index.js";
 import { appErrorSchema, callContextSchema, digestSchema, epochSchema, idSchema, scopeSchema } from "../values/index.js";
-import { boundedJsonSchema, confirmationCardSchema, excludedAgentPluginIdsSchema, studioScreenSchema, toolCallSchema, toolResultSchema } from "../api/index.js";
+import { boundedJsonSchema, confirmationCardSchema, excludedAgentPluginIdsSchema, replyLengthSchema, studioScreenSchema, toolCallSchema, toolResultSchema } from "../api/index.js";
 export const runGrantMetadataSchema = z.strictObject({ grantId: idSchema, agentInstanceId: idSchema, scope: scopeSchema, conversationId: idSchema, runId: idSchema, capabilities: z.array(idSchema).max(100), expiresAt: epochSchema, revoked: z.boolean(), protocolVersion: z.literal(1), authenticationEpoch: epochSchema });
 export type RunGrantMetadata = z.infer<typeof runGrantMetadataSchema>;
 /** Service-control credential is never a scoped OM run grant. No token appears in event DTOs. */
@@ -9,7 +9,7 @@ export interface ServiceControlCredential { readonly kind: "service-control"; re
 /** Sent only over authenticated service control. Model runtimes require runBearer; sandbox callers may omit it.
  * The run-scoped bearer authenticates OM requests, never the vendor; it must not enter events/history.
  */
-export const startRunSchema = z.strictObject({ protocolVersion: z.literal(1), context: callContextSchema, agentInstanceId: idSchema, conversationId: idSchema, runId: idSchema, grant: runGrantMetadataSchema, prompt: z.string().min(1).max(65536), runBearer: z.string().min(1).max(8192).optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), deadlineAt: epochSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), screen: studioScreenSchema.optional() });
+export const startRunSchema = z.strictObject({ protocolVersion: z.literal(1), context: callContextSchema, agentInstanceId: idSchema, conversationId: idSchema, runId: idSchema, grant: runGrantMetadataSchema, prompt: z.string().min(1).max(65536), runBearer: z.string().min(1).max(8192).optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), deadlineAt: epochSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), screen: studioScreenSchema.optional(), replyLength: replyLengthSchema.optional() });
 export const watchCapability = 'om.watch.run';
 export const watchMessageSchema = z.discriminatedUnion('phase', [
  z.strictObject({ phase: z.literal('offer'), runId: idSchema }),
@@ -48,19 +48,34 @@ export const toolFailureReasons = {
 } as const satisfies Record<z.infer<typeof appErrorSchema>['code'], string>;
 
 export const studioToolFailureText = {
+ localControlOnly: 'This control cannot be clicked by the assistant. Use the tool catalog for business actions.',
+ localControlUnavailable: 'Control is unavailable to the page driver',
+ localRunUnavailable: 'No live run is bound to this page',
+ localPreview: 'Previews show only Media images. Save a file with media_import_file or a web image with media_import_from_url, then use the returned displayUrl.',
  page: '" is not a Studio page. Read navigation.list for the page IDs.',
  query: '. Use navigation.open with a tab.',
  component: '].props. Put fields directly beside id and component.',
  chartFallback: 'The chart could not be rendered. Studio displays its data as a table fallback.',
+ chartProblemPrefix: 'Cannot draw this chart: ',
  heatmapColumnPrefix: 'Heatmap column "',
  heatmapColumnSuffix: '" must contain numeric values.',
 } as const;
 
+/** The only image address the chat card draws. The server refuses a render it could not show. */
+export const mediaContentUrlPattern = /^\/api\/media\/[A-Za-z0-9._~%-]{1,200}\/content$/;
+
 export const phoneValidationReason = 'needs a valid number with an area code or country code';
 
 const studioToolFailureReasonSchema = z.union([
- z.literal(studioToolFailureText.chartFallback),
+ z.literal([studioToolFailureText.chartFallback, studioToolFailureText.localControlOnly,
+  studioToolFailureText.localControlUnavailable, studioToolFailureText.localRunUnavailable]),
  z.templateLiteral([studioToolFailureText.heatmapColumnPrefix, z.string().regex(/^[\p{L}\p{N}_. -]{1,120}$/u), studioToolFailureText.heatmapColumnSuffix]),
+ z.templateLiteral([studioToolFailureText.chartProblemPrefix, z.union([
+  z.literal('a combo chart needs at least two series: the first is drawn as bars, the second as a line'),
+  z.string().regex(/^a (?:funnel|heatmap|combo) chart needs (?:a categoryKey|at least one series|at least one data row|at least one number to draw)$/),
+ ]), '.']),
+ z.string().regex(/^Cannot draw this chart: a funnel chart needs a value above zero in column "[\p{L}\p{N}_. -]{1,120}"\.$/u),
+ z.string().regex(/^Cannot draw this chart: data row [1-9][0-9]{0,3}, column "[\p{L}\p{N}_. -]{1,120}" must be a (?:number of zero or more|finite number or null)\.$/u),
  z.templateLiteral(['Invalid ', z.enum(['query', 'query.tab']), studioToolFailureText.query]),
  z.templateLiteral(['Invalid components[', z.string().regex(/^[0-9]{1,2}$/), studioToolFailureText.component]),
 ]);
@@ -72,11 +87,25 @@ const missingCampaignFields = z.union([
 ]);
 export const toolFailureDetails = {
  not_found: 'The requested record was not found.',
+ report_not_found: 'The saved report was not found.',
+ tool_not_found: 'This tool is not available in this chat. Use search_tools to find available tools.',
+ file_not_found: 'The file was not found among the documents available to this chat.',
  already_deleted: 'The requested record was already deleted.',
  no_connection: 'This tool needs a connected account.',
+ platform_refused: 'The ad platform refused the campaign, so nothing was created.',
 } as const;
 
+export const unsentRequestDetail = 'Open Marketing did not send this request.';
+export const schedulerRefusalDetail = 'The scheduler refused this request.';
+export const calendarRefusalDetail = 'The calendar refused this request.';
 export const browserDownloadMessage = 'This link starts a file download. Open the browser Downloads folder and attach the file to this chat. Download is starting.';
+/** Refusals of a local file import. Only listed text reaches the user, so the tool sends these exact strings. */
+export const localImportFailureText = {
+ document: 'Save a supported image or document, such as PNG, PDF or Markdown, then try again.',
+ video: 'Save a supported image, video or document, such as PNG, MP4, PDF or Markdown, then try again.',
+ videoUnavailable: 'Video import is unavailable here.',
+ outside: 'Copy the file into this conversation’s working directory, then call media_import_file on that copy. Link the returned displayUrl, never a file path.',
+} as const;
 /** One line of authored text, so a refusal can carry the site, account or next step. */
 const failureLine = z.string().regex(/^.{1,1000}$/);
 /** A browser refusal must reach the user with its reason: what stopped the action and what to do next. */
@@ -89,20 +118,30 @@ const browserFailureReasonSchema = z.union([
  z.templateLiteral(['Open the account menu on ', failureLine, ' so I can see which account is signed in, then tell me.']),
 ]);
 
+const failureField = z.string().regex(/^(?=.{1,160}$)[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[[0-9]{1,6}\])*$/);
+
 export const toolFailureDetailSchema = z.union([
- z.literal([...Object.values(toolFailureDetails), browserDownloadMessage, 'Image source blocked by outbound policy',
+ z.literal([...Object.values(toolFailureDetails), browserDownloadMessage, studioToolFailureText.localPreview, ...Object.values(localImportFailureText), 'Image source blocked by outbound policy',
   'The ad account is halted.', 'A halt is pending for the ad account.',
-  'Campaign account halted before any write was sent']),
+  'Campaign account halted before any write was sent',
+  'Address belongs to another contact. Merge the contacts if they are the same person.',
+  'This contact already has that address. Use om_contacts_remove_address to remove the old one.',
+  'Saved address has already changed']),
  z.templateLiteral([
-  z.string().regex(/^(?=.{1,160}$)[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*|\[[0-9]{1,6}\])*$/),
+  failureField,
   ': ',
   z.enum(['must not be empty', 'is below the minimum', 'exceeds the maximum', 'use a supported value',
    'has the wrong type or is missing', 'has an invalid format', phoneValidationReason]),
  ]),
+ z.templateLiteral([failureField, z.enum([': choose one of ', ': provide exactly one of ']), z.string().regex(/^[A-Za-z0-9_-]{1,48}(?:, [A-Za-z0-9_-]{1,48}){0,11}$/)]),
  studioToolFailureReasonSchema,
  browserFailureReasonSchema,
+ z.templateLiteral([`${toolFailureDetails.platform_refused} `, failureLine]),
  z.templateLiteral(['Missing: ', campaignMissingItemSchema, missingCampaignFields]),
  z.templateLiteral(['"', z.string().regex(/^[A-Za-z0-9/_-]{1,120}$/), studioToolFailureText.page]),
+ z.templateLiteral([`${unsentRequestDetail} `, failureLine]),
+ z.templateLiteral([`${schedulerRefusalDetail} `, failureLine]),
+ z.templateLiteral([`${calendarRefusalDetail} `, failureLine]),
 ]);
 
 export const toolResultPayloadSchema = z.strictObject({
@@ -159,21 +198,34 @@ export const surfaceAcknowledgementSchema = z.discriminatedUnion("status", [
 ]);
 export type SurfaceAcknowledgement = z.infer<typeof surfaceAcknowledgementSchema>;
 
-/** Bounded terminal usage reported by the native runtime for display. */
-export const reportedUsageSchema = z.strictObject({ inputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
- outputTokens: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(), costUsdMicros: z.string().regex(/^(0|[1-9][0-9]{0,29})$/).optional() });
+/** Bounded terminal usage reported by the native runtime for display.
+ * Not strict on purpose: terminal events saved by older versions carry more fields, which are dropped here. */
+const reportedCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional();
+export const reportedUsageSchema = z.object({ inputTokens: reportedCount, outputTokens: reportedCount,
+ cacheReadTokens: reportedCount, cacheWriteTokens: reportedCount, reasoningTokens: reportedCount });
+export type ReportedUsage = z.infer<typeof reportedUsageSchema>;
+
+/** What only the CLI runner knows about a turn: the model the CLI said it used, and how often it was started again. */
+export const cliRunSchema = z.object({ model: z.string().max(200).optional(), retries: z.number().int().min(1).max(100).optional(),
+ /** When a CLI run first reached each point of its start (epoch ms), to explain the wait before an answer. */
+ stages: z.array(z.object({ name: z.string().max(60), at: z.number().int().nonnegative() })).max(32).optional() });
+export type CliRunReport = z.infer<typeof cliRunSchema>;
 
 /** Producers redact diagnostics before attaching them to a terminal event. */
 export const assistantFailureDetailMaxChars = 500;
 export const assistantFailureDetailSchema = z.string().trim().min(1).max(assistantFailureDetailMaxChars);
+/** Why the AI service itself refused a run, in Jini's `classifyAgentServiceFailure` names. */
+export const serviceFailureSchema = z.enum(['AGENT_AUTH_REQUIRED', 'RATE_LIMITED', 'UPSTREAM_UNAVAILABLE']);
+export type ServiceFailure = z.infer<typeof serviceFailureSchema>;
 export const modelFailureSchema = z.strictObject({
+ category: serviceFailureSchema.optional(),
  code: z.literal('unavailable'), detail: assistantFailureDetailSchema.optional(), usage: reportedUsageSchema.optional(),
 });
 
  /** Closed categories with optional redacted diagnostics for the owner. */
 export const cliFailureSchema = z.strictObject({ code: z.literal('unavailable'), category: z.enum([
- 'missing_executable', 'login_required', 'unsupported_policy', 'unsupported_model', 'bridge_failed', 'timeout', 'cancelled', 'cli_failed',
-]), detail: assistantFailureDetailSchema.optional(), usage: reportedUsageSchema.optional() });
+ 'missing_executable', 'login_required', 'unsupported_policy', 'unsupported_model', 'bridge_failed', 'timeout', 'cancelled', 'cli_failed', ...serviceFailureSchema.options,
+]), detail: assistantFailureDetailSchema.optional(), usage: reportedUsageSchema.optional(), cliRun: cliRunSchema.optional() });
 export type CliFailure = z.infer<typeof cliFailureSchema>;
 
 /** An absolute host path: POSIX `/…`, or on Windows a drive (`C:\…`, `C:/…`) or UNC (`\\server\share`) path.
@@ -199,3 +251,12 @@ export const mcpUiSurfaceFrameSchema = z.strictObject({ type: z.literal('mcp-ui'
  }).catchall(boundedJsonSchema) }).catchall(boundedJsonSchema),
 }).refine(value => new TextEncoder().encode(JSON.stringify(value.resource)).length <= 65536);
 export type McpUiSurfaceFrame = z.infer<typeof mcpUiSurfaceFrameSchema>;
+
+/** The server tool behind the card a CLI's own delete or personal MCP call waits for. It does nothing
+ * but record the owner's answer; the CLI performs the action. */
+export const agentActionApprovalName = 'om_agent_action_approval';
+const cardText = z.string().trim().min(1).max(2048);
+export const agentActionApprovalSchema = z.strictObject({ action: z.enum(['delete', 'personal_tool']),
+ title: z.string().trim().min(1).max(320), description: cardText, warning: cardText,
+ details: z.array(z.strictObject({ label: z.string().min(1).max(200), value: z.string().max(16384) })).max(50) });
+export type AgentActionApproval = z.infer<typeof agentActionApprovalSchema>;

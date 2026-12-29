@@ -194,7 +194,7 @@ it('seeds idempotently and persists the next future slot before a failed source 
         expect(captured).toEqual(Array.from({ length: 2 }, () => ({ input: { context, limit: 100 }, due: [{ available_at: nextDue }] })));
         expect(f.native.prepare('SELECT COUNT(*) AS count FROM job').get()).toEqual({ count: 2 });
         expect(f.native.prepare('SELECT context_json FROM job WHERE available_at=?').get(nextDue)).toMatchObject({ context_json: JSON.stringify(context) });
-        expect(f.events).toContainEqual({ operation: 'server.alerts.evaluate', outcome: 'unavailable', correlationId: context.correlationId, traceId: context.traceId, runId: context.runId });
+        expect(f.events).toContainEqual({ operation: 'server.alerts.evaluate', outcome: 'unavailable', correlationId: context.correlationId, traceId: context.traceId, runId: context.runId, vendorMessage: 'Error' });
     } finally { f.close(); }
 });
 

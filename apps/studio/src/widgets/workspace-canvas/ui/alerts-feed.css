@@ -1,0 +1,4 @@
+/* One alert per block, so a button never reads as part of the next alert. */
+.alerts-feed article { padding-block:var(--jini-space-4); border-block-start:1px solid var(--jini-border) }
+.alerts-feed article p { margin-block:var(--jini-space-2) }
+.alerts-feed blockquote { margin:0; padding-inline-start:var(--jini-space-3); border-inline-start:2px solid var(--jini-border) }

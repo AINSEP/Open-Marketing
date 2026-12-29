@@ -1,0 +1,105 @@
+/* Theme tokens only, so light, dark and glass follow the app's theme. */
+.observability-page { container:observability-page / inline-size; display:grid; gap:var(--jini-space-3, 12px); min-width:0 }
+.observability-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-3, 12px) }
+.observability-toolbar h4 { margin:0 }
+/* TEMPORARY override of the shared Jini tab row; remove it once @jini-ai/observability ships this look.
+ * The global [role=tablist] rule drew a grey rounded bar and the global button radius curved the underline. */
+.observability-module .jini-obs-bar-row > .jini-obs-tabs { gap:0; padding:0; border-radius:0; background:var(--jini-panel-bg) }
+/* Tabs that do not fit start a new line: the shared row scrolls sideways and left tabs cut off at its edge. */
+.observability-module .jini-obs-bar-row > .jini-obs-tabs { flex-wrap:wrap; overflow:visible; mask-image:none; -webkit-mask-image:none }
+.observability-module .jini-obs-bar-row > .jini-obs-tabs > button { border-block-end-width:3px; border-radius:0; box-shadow:none }
+.observability-module .jini-obs .jini-obs-bar-row > .jini-obs-tabs > button[aria-selected="true"] { border-block-end-color:var(--jini-accent-strong) }
+/* TEMPORARY override of the shared Jini fields; remove it once @jini-ai/observability ships this look.
+ * They were grey and 16px round unlike other OM fields, and a label's text ran into its field. */
+.observability-module .jini-obs { --jini-observability-radius:var(--jini-radius-sm) }
+.observability-module .jini-obs :is(.jini-obs-filters input:not([type="checkbox"], [type="radio"]), .jini-obs-field input) { box-sizing:border-box; min-block-size:var(--jini-control-h, 36px); background-color:var(--jini-app-bg); border-color:var(--jini-control-border) }
+.observability-module .jini-obs .jini-obs-filters { align-items:flex-end; gap:var(--jini-space-3, 12px) }
+.observability-module .jini-obs .jini-obs-filters label { display:flex; flex-direction:column; align-items:flex-start; gap:var(--jini-space-1, 4px); font-size:var(--jini-font-size-sm) }
+.observability-module .jini-obs .jini-obs-filters label input { inline-size:11rem }
+.observability-module .jini-obs .jini-obs-filters label input[type="number"] { inline-size:7rem }
+.observability-module .jini-obs .jini-obs-filters > button { min-block-size:var(--jini-control-h, 36px) }
+/* A row's name stays on one line, so an old long error message cannot fill the list; opening the row shows it all. */
+.observability-module .jini-obs-table tbody th .jini-obs-name > :first-child { display:inline-block; min-inline-size:0; max-inline-size:min(36rem, 55cqi); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; vertical-align:middle; text-align:start }
+/* The second row is a segmented control: one bordered track with the chosen view filled.
+ * The .jini-obs-tabs--second selectors go with the override above; .om-tabs ones are our own Details views. */
+.observability-module .jini-obs-tabs--second,
+.observability-page .om-tabs .om-tabs-strip { justify-self:start; width:fit-content; max-width:100%; gap:2px; padding:3px; border:var(--jini-border-width, 1px) solid var(--jini-border); border-radius:var(--jini-radius); background:var(--jini-surface) }
+.observability-module .jini-obs-tabs--second { flex-wrap:wrap; overflow:visible; margin-block:var(--jini-space-4, 16px) 0 }
+/* One space under the tab divider, whatever follows it (second row, filters, numbers or table), and under a second row. */
+.observability-module .jini-obs-bar-row + .jini-obs-panel, .observability-module .jini-obs-tabs--second + * { padding-block-start:var(--jini-space-4, 16px) }
+.observability-module .jini-obs .jini-obs-filters { padding:0 0 var(--jini-space-2, 8px) }
+.observability-module .jini-obs .jini-obs-failing > .jini-obs-heading { margin-block-start:0 }
+.observability-module .jini-obs-tabs--second > button,
+.observability-page .om-tabs .om-tabs-strip .om-tab { padding:var(--jini-space-1, 4px) var(--jini-space-3, 12px); border:var(--jini-border-width, 1px) solid transparent; border-radius:var(--jini-radius-sm); background:transparent; box-shadow:none }
+.observability-module .jini-obs .jini-obs-tabs--second > button[aria-selected="true"],
+.observability-page .om-tabs .om-tabs-strip .om-tab.om-tab--active { border-color:var(--jini-border); background:var(--jini-panel-bg); box-shadow:var(--jini-control-shadow); color:var(--jini-text) }
+/* The Details views and the time range share one row. */
+.observability-page .om-tabs { display:grid; grid-template-columns:minmax(0, 1fr) auto; align-items:center; margin:0 }
+/* Views that do not fit start a new line, so none is cut off. */
+.observability-page .om-tabs .om-tabs-strip { min-width:0 }
+.observability-page .om-tabs-toolbar { display:flex; justify-content:flex-end; align-items:center; padding:0 0 0 var(--jini-space-5, 20px) }
+.observability-page .om-tabs > .om-tabpanel { grid-column:1 / -1 }
+.observability-page .om-tabs > .om-tabpanel { padding-top:var(--jini-space-4, 16px) }
+/* Narrow (phone, or the chat open): the time range takes its own row. */
+@container observability-page (max-width:48rem) {
+  .observability-page .om-tabs-strip, .observability-page .om-tabs-toolbar { grid-column:1 / -1 }
+  .observability-page .om-tabs-toolbar { padding:var(--jini-space-2, 8px) 0 0 }
+}
+/* The time range is a select at the right end, so it does not read as more views. */
+.observability-controls { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:var(--jini-space-2, 8px) }
+.observability-controls > .jini-field { display:flex; flex-direction:row; align-items:center; gap:var(--jini-space-2, 8px); margin:0 }
+.observability-controls > .jini-field > .jini-field-label { margin:0; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm); white-space:nowrap }
+.observability-controls > .jini-field > select { width:auto }
+.observability-page .om-tabpanel > .observability-help { margin:0 0 var(--jini-space-2, 8px) }
+.observability-help, .observability-kind { color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
+.observability-kind { display:block; font-weight:var(--jini-font-weight-normal, 400) }
+.observability-empty { margin:0 }
+.observability-notes { display:inline-flex; align-items:center; gap:var(--jini-space-1, 4px); margin-inline-start:var(--jini-space-2, 8px); vertical-align:middle }
+.observability-notes .jini-ui-info-tip { margin:0 }
+.observability-failed { color:var(--jini-danger); margin-inline-start:var(--jini-space-2, 8px) }
+.observability-status { display:flex; flex-wrap:wrap; gap:var(--jini-space-1, 4px) var(--jini-space-2, 8px); margin:0; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
+/* The dot trails its item, so a wrapped line never starts with one. */
+.observability-status span:not(:last-child)::after { content:"\00b7"; margin-inline-start:var(--jini-space-2, 8px) }
+.observability-scroll { overflow-x:auto; container-type:inline-size }
+/* The sidebar links' size and weight, so numbers and names read as the same type. */
+.observability-table { width:100%; border-collapse:collapse; font-size:var(--jini-font-size-sm) }
+.observability-table td { font-variant-numeric:tabular-nums }
+.observability-table th, .observability-table td { padding:var(--jini-space-2, 8px); text-align:end; font-weight:var(--jini-font-weight-medium, 500); border-bottom:var(--jini-border-width, 1px) solid var(--jini-border); white-space:nowrap }
+.observability-table thead th { color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
+.observability-table tbody tr:last-child > * { border-bottom:0 }
+.observability-table tr > th:first-child, .observability-table td[colspan] { text-align:start; white-space:normal; overflow-wrap:anywhere }
+/* Baseline, so a row's kind sits on the same line as its name; the chevron stays centred. */
+.observability-table th button { display:inline-flex; align-items:baseline; gap:var(--jini-space-1, 4px); border:0; background:transparent; box-shadow:none; min-height:0; color:inherit; font:inherit; line-height:var(--jini-space-6, 24px); padding:0; cursor:pointer; text-align:start }
+.observability-table th button i { align-self:center }
+/* One line per row keeps rows near 40px. */
+.observability-table .observability-kind { display:inline; margin-inline-start:var(--jini-space-2, 8px) }
+.observability-table th[aria-sort="descending"] button { color:var(--jini-accent-strong) }
+/* Too narrow for seven columns (phone, or the chat open): one block per row, so no number is off screen. */
+@container (max-width:40rem) {
+  .observability-table, .observability-table thead, .observability-table tbody { display:block }
+  .observability-table tr { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); border-bottom:var(--jini-border-width, 1px) solid var(--jini-border) }
+  .observability-table tbody tr:last-child { border-bottom:0 }
+  .observability-table th, .observability-table td { border-bottom:0; white-space:normal }
+  .observability-table tr > th:first-child, .observability-table td[colspan] { grid-column:1 / -1; min-width:0; overflow-wrap:anywhere }
+  .observability-table th, .observability-table td { text-align:start }
+  .observability-table td[data-label]::before { content:attr(data-label); display:block; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm); font-weight:var(--jini-font-weight-normal, 400) }
+}
+/* Indented past the row's chevron, to line up with its name. */
+.observability-detail { display:grid; gap:var(--jini-space-3, 12px); padding-inline-start:calc(var(--jini-space-4, 16px) + var(--jini-space-1, 4px)) }
+.observability-detail h4 { margin:0 }
+/* One entry per line; the negative margin keeps the times in line with the heading. */
+.observability-slowest { max-width:30rem; margin-block:0; margin-inline:calc(-1 * var(--jini-space-2, 8px)) 0; padding:0; list-style:none }
+.observability-slowest li + li { border-top:var(--jini-border-width, 1px) solid var(--jini-border) }
+.observability-slowest button { display:grid; grid-template-columns:minmax(0, 1fr) auto 5rem auto; align-items:center; gap:var(--jini-space-2, 8px); width:100%; min-height:var(--jini-space-8, 32px); padding:var(--jini-space-1, 4px) var(--jini-space-2, 8px); border:0; border-radius:var(--jini-radius-sm); background:transparent; box-shadow:none; color:var(--jini-text); font:inherit; text-align:start; cursor:pointer }
+.observability-slowest button:hover:enabled { background:var(--jini-surface-hover, var(--jini-surface)); box-shadow:none }
+.observability-slowest button[aria-expanded="true"] { background:var(--jini-accent-soft) }
+.observability-slowest button:focus-visible { outline:2px solid var(--jini-accent-strong); outline-offset:-2px }
+.observability-slowest-duration { text-align:end }
+.observability-waterfall { display:grid; gap:var(--jini-space-1, 4px); margin:0; padding:0; list-style:none }
+.observability-waterfall li { display:grid; grid-template-columns:minmax(10rem, 1fr) 2fr minmax(5rem, auto); align-items:center; gap:var(--jini-space-2, 8px) }
+.observability-step-name { min-width:0; overflow-wrap:anywhere; padding-inline-start:calc(var(--observability-depth) * var(--jini-space-3, 12px)) }
+/* Time always runs left to right, also in right-to-left languages. */
+.observability-track { position:relative; direction:ltr; height:var(--jini-space-3, 12px); background:var(--jini-surface); border-radius:var(--jini-radius-sm) }
+.observability-track span { position:absolute; inset-block:0; left:var(--observability-left); width:var(--observability-width); min-width:2px; background:var(--jini-accent); border-radius:var(--jini-radius-sm) }
+.observability-waterfall li[data-failed="true"] .observability-track span { background:var(--jini-danger) }
+.observability-step-time { text-align:end }

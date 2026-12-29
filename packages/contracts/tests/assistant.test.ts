@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import {
- cliDeclarationSchema, cliFailureSchema, cliLaunchSchema, cliHostEnvironmentSchema, assistantUsageSchema, a2uiSurfacePayloadSchema, approvalPayloadSchema, assistantContextSchema, assistantRunRequestSchema,
+ cliDeclarationSchema, cliFailureSchema, cliLaunchSchema, cliHostEnvironmentSchema, assistantUsageSchema, cliSessionSchema, reportedUsageSchema, a2uiSurfacePayloadSchema, approvalPayloadSchema, assistantContextSchema, assistantRunRequestSchema,
  assistantSettingsSchema, assistantSettingsStatusSchema, cliProviderEnvAllowed, cliProviderEnvQuery, cliProviderEnvValue, parseCliProviderEnvQuery, cliRuntimeSchema, boundedJsonSchema, conversationListSchema,
  conversationReadSchema, conversationSchema, frontendInvocationSchema, frontendResultSchema,
  modelProviderSchema, navigationActionSchema, navigationTargetSchema, operationPollSchema, runEventSchema, startRunSchema,
@@ -34,7 +34,7 @@ it("preserves old navigation and adds explicit addon paths for Studio", () => {
 });
 
 it("lets assistant navigation open every Studio page, including Browser and Marketplace", () => {
- for (const target of ["browser", "appearance", "/marketplace/creators", "/marketplace/plugins", "/addons/skills", "/connect", "/calendar", "/audience", "/inbox", "/slides", "/automations", "/reports", "/settings/forms", "/settings/brand", "/settings/messaging"]) {
+ for (const target of ["browser", "appearance", "observability", "/marketplace/creators", "/marketplace/plugins", "/addons/skills", "/connect", "/calendar", "/audience", "/vidcut", "/inbox", "/slides", "/automations", "/reports", "/settings/forms", "/settings/brand", "/settings/messaging"]) {
   expect(navigationActionSchema.parse({ kind: "navigate", actionId: "nav", target }).target).toBe(target);
  }
  expect(navigationActionSchema.safeParse({ kind: "navigate", actionId: "nav", target: "/marketplace/unknown" }).success).toBe(false);
@@ -70,11 +70,12 @@ it("rejects key fields in settings and scopes history through server-owned ident
 
 it("bounds model context by both message count and aggregate UTF-8 bytes", () => {
  const message = { id: "m", role: "user", text: "Hello" };
- expect(assistantContextSchema.parse({ settings, messages: Array.from({ length: 40 }, () => message) }).messages).toHaveLength(40);
- expect(assistantContextSchema.safeParse({ settings, messages: Array.from({ length: 41 }, () => message) }).success).toBe(false);
+ expect(assistantContextSchema.parse({ settings, messages: Array.from({ length: 500 }, () => message) }).messages).toHaveLength(500);
+ expect(assistantContextSchema.safeParse({ settings, messages: Array.from({ length: 501 }, () => message) }).success).toBe(false);
  const large = { ...message, text: "x".repeat(65536) };
  expect(assistantContextSchema.safeParse({ settings, messages: [large] }).success).toBe(true);
- expect(assistantContextSchema.safeParse({ settings, messages: [large, large] }).success).toBe(false);
+ expect(assistantContextSchema.safeParse({ settings, messages: Array(60).fill(large) }).success).toBe(true);
+  expect(assistantContextSchema.safeParse({ settings, messages: Array(65).fill(large) }).success).toBe(false);
 });
 
 it("bounds JSON depth and bytes without throwing on a cycle", () => {
@@ -168,15 +169,22 @@ it('accepts legacy screen identifiers and bounds each typed selection', () => {
  expect(conversationNavigationSchema.safeParse({ kind: 'open-conversation', conversationId: 'chat', messages: [] }).success).toBe(false);
 });
 
-it('accepts additive provider/effort and flat usage while preserving unknown cost', () => {
+it('accepts additive provider/effort and flat token usage', () => {
  expect(assistantSettingsSchema.parse({ ...settings, provider: 'openai', effort: 'high' }).provider).toBe('openai');
  expect(assistantSettingsSchema.parse({ ...settings, provider: 'acme-models' }).provider).toBe('acme-models');
  for (const provider of ['', 'x'.repeat(257)]) expect(assistantSettingsSchema.safeParse({ ...settings, provider }).success).toBe(false);
- const usage = assistantUsageSchema.parse({ kind: 'usage', complete: false, costBasis: 'unavailable', durationMs: 8000 });
- expect(usage.costUsdMicros).toBeUndefined(); expect(usage.totalCostUsdMicros).toBeUndefined();
- expect(assistantUsageSchema.parse({ ...usage, costUsdMicros: '70000' }).costUsdMicros).toBe('70000');
- for (const costUsdMicros of [0.07, '-1', '0.5', '007']) expect(assistantUsageSchema.safeParse({ ...usage, costUsdMicros }).success).toBe(false);
+ const usage = assistantUsageSchema.parse({ kind: 'usage', durationMs: 8000 });
+ expect(usage).toEqual({ kind: 'usage', durationMs: 8000 });
  expect(assistantUsageSchema.safeParse({ ...usage, inputTokens: -1 }).success).toBe(false);
+});
+
+it('reads usage and session records saved by older versions and drops their money fields', () => {
+ const digest = 'a'.repeat(64);
+ expect(assistantUsageSchema.parse({ kind: 'usage', inputTokens: 2, costUsdMicros: '70000', totalCostUsdMicros: '80000', complete: true, costBasis: 'estimated' }))
+  .toEqual({ kind: 'usage', inputTokens: 2 });
+ expect(reportedUsageSchema.parse({ inputTokens: 3, outputTokens: 1, costUsdMicros: '125000' })).toEqual({ inputTokens: 3, outputTokens: 1 });
+ const session = { sessionRef: 'session', sessionKey: digest, systemDigest: digest, screenDigest: digest };
+ expect(cliSessionSchema.parse({ ...session, cumulativeCostUsdMicros: '200000' })).toEqual(session);
 });
 
 const providerModel = { id: "example-model", label: "Example model", efforts: [{ id: "default", label: "Default", request: {} }] };

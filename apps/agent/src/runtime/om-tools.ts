@@ -26,6 +26,10 @@ export async function executeOmTool(required: ToolExecution & { call: ProviderTo
     const result = await required.deps.client.executeTool({ run: required.state.request, call: call.value, signal: required.state.signal });
     if (!required.isActive({})) throw new Error('Model tool unavailable');
     if (!result.ok) {
+        if (result.unknownOutcome) {
+            publishToolFailure({ emit: required.emit, operationId: target.operationId, status: 'unknown', code: result.error.code });
+            throw new Error('Tool outcome unknown');
+        }
         const reason = publicFailureDetail({ error: result.error });
         return publishToolFailure({ emit: required.emit, operationId: target.operationId, status: 'failed', code: result.error.code, failureStage: result.failureStage, reason });
     }
@@ -44,7 +48,7 @@ async function publishToolRequest(required: ToolExecution & { target: ToolCall; 
     const { state, target, deps } = required;
     const label = required.delegated ? await deps.client.toolDisplayName?.({
         run: state.request, name: target.name, operationId: target.operationId, signal: state.signal,
-    }).catch(() => undefined) : undefined;
+    }).catch(() => { /* The display label is optional. The tool event still identifies the call. */ return undefined; }) : undefined;
     if (!required.isActive({})) throw new Error('Model run cancelled');
     const displayName = toolDisplayNameSchema.safeParse(label).data;
     required.emit({ kind: 'tool_requested', payload: { type: 'tool_requested', call: target, ...(displayName ? { displayName } : {}) } });

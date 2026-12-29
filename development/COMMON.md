@@ -128,6 +128,20 @@ OM ENGINEERING CONTRACT
     Each shim names its replacement trigger; dependency upgrades
     explicitly re-evaluate that trigger.
 
+14. Load, ask and store only what is needed (owner 2026-12-23):
+    LOAD: a page's code, a language or a large library loads when it is first
+    needed, never at start-up. Import only the active language.
+    Content-hashed files are cached for good; pages and API replies are not.
+    ASK: declare each read once and share its answer. Say how fresh it must be:
+    live, until edited, or rarely changes. "Always ask again" and polling need
+    a written reason next to the read.
+    STORE: a worker that finds nothing changed writes nothing.
+    Anything that grows (table, log, folder) has a stated limit or clean-up,
+    or a written reason why it must grow, in the same change that adds it.
+    CHECK: development/scripts/app-weight.mjs fails CI when the built Studio passes
+    development/app-weight-limits.json. Make it lighter first. Raise a limit only
+    with the reason in the PR, and lower the limit after a reduction.
+
 DELIVERY
 - Use Codex gpt-6.1-sol, high reasoning.
 - Start from the preserve-only OM tree; no Open Design compatibility runtime.

@@ -7,13 +7,14 @@ import type { McpTransportPort } from "../ports.js";
 import type { ExternalToolResult } from "../types.js";
 import { boundary, failure, success } from "../outcomes.js";
 import { validateOutbound } from "../validation.js";
-import { mapRemoteResult } from "./remote-result.js";
+import { mapRemoteResult, type FitImage } from "./remote-result.js";
 import { guardHttpExchange, guardStdioChannel, WireRejection } from "./wire.js";
 import type { Outbound, WireCall } from "./wire.js";
 
 type Binding = { connectionId: string; credentialReference: string; timeoutMs: number; clientInfo: McpClientInfo };
 type Connect = (required: { state: WireCall; signal: AbortSignal }) => Promise<McpSessionPort>;
 type ActiveCall = { controller: AbortController; session?: McpSessionPort; openingSettled: boolean };
+type TransportOptions = { observer?: ObserverPort; fitImage?: FitImage };
 
 /** Injected server-only HTTP I/O and current broker token supplier. No URL/headers leave this adapter. */
 export type JiniHttpTransportDependencies = Binding & { exchange: McpHttpExchange; spec: McpHttpLaunchSpec; bearerToken: McpBearerTokenSupplier };
@@ -30,13 +31,13 @@ export type JiniStdioTransportDependencies = Binding & {
  * @complexity O(n) bounded wire/result work, <=100 active sessions per instance.
  * @tradeoffs A fresh session per call isolates metadata and credentials; two handshake exchanges per call.
  */
-export function createJiniHttpMcpTransport(required: JiniHttpTransportDependencies, optional?: { observer?: ObserverPort }): McpTransportPort {
+export function createJiniHttpMcpTransport(required: JiniHttpTransportDependencies, optional?: TransportOptions): McpTransportPort {
   const connect: Connect = async input => connectMcpHttpSession({
     exchange: guardHttpExchange({ exchange: required.exchange, state: input.state }),
     spec: required.spec, bearerToken: required.bearerToken, clientInfo: required.clientInfo,
     requestTimeoutMs: required.timeoutMs, messages: defaultFederationMessages,
   });
-  return createTransport({ binding: required, connect, observer: optional?.observer });
+  return createTransport({ binding: required, connect, observer: optional?.observer, fitImage: optional?.fitImage });
 }
 
 /** Inert stdio transport using Jini's protocol client on an injected channel; never spawns a process.
@@ -46,14 +47,14 @@ export function createJiniHttpMcpTransport(required: JiniHttpTransportDependenci
  * @complexity O(n) bounded wire/result work, <=100 active sessions per instance.
  * @tradeoffs Each operation owns a child/session; composition chooses process isolation and cleanup.
  */
-export function createJiniStdioMcpTransport(required: JiniStdioTransportDependencies, optional?: { observer?: ObserverPort }): McpTransportPort {
+export function createJiniStdioMcpTransport(required: JiniStdioTransportDependencies, optional?: TransportOptions): McpTransportPort {
   const connect: Connect = async input => {
     const channel = await required.openChannel({ connectionId: required.connectionId, credentialReference: required.credentialReference }, { signal: input.signal });
     if (input.signal.aborted) { channel.close({}); throw new WireRejection({ code: "cancelled" }); }
     return connectMcpStdioSession({ channel: guardStdioChannel({ channel, state: input.state, attachmentMetadata: required.attachmentMetadata }),
       requestTimeoutMs: required.timeoutMs, clientInfo: required.clientInfo, messages: defaultFederationMessages });
   };
-  return createTransport({ binding: required, connect, observer: optional?.observer });
+  return createTransport({ binding: required, connect, observer: optional?.observer, fitImage: optional?.fitImage });
 }
 
 /** Bound total open+call time even when an injected callback ignores cancellation; close late sessions.
@@ -84,14 +85,14 @@ async function waitWithinCall<T>(required: { pending: Promise<T>; signal: AbortS
 /** Invoke once; a validated negative result stays failed, an unobserved outcome stays unknown.
  * @complexity O(n) result projection plus one external call. No retries or reconnect within a call.
  */
-async function executeCall(required: { connect: Connect; state: WireCall; active: ActiveCall; calls: Set<ActiveCall> }): Promise<Outcome<ExternalToolResult>> {
+async function executeCall(required: { connect: Connect; state: WireCall; active: ActiveCall; calls: Set<ActiveCall>; fitImage?: FitImage }): Promise<Outcome<ExternalToolResult>> {
   try {
     const session = await waitForSession({ ...required, signal: required.active.controller.signal });
     if (!required.state.isCurrent()) return failure({ code: "forbidden", message: "Dispatch fence revoked" });
     const call = required.state.outbound.call;
     const raw = await waitWithinCall({ pending: session.callTool({ name: call.toolName.split(".").at(-1)!, arguments: { ...call.arguments } }, { signal: required.active.controller.signal }), signal: required.active.controller.signal });
     if (required.state.rejection) return required.state.rejection;
-    return mapRemoteResult({ raw, operationId: call.operationId });
+    return await mapRemoteResult({ raw, operationId: call.operationId }, { fitImage: required.fitImage });
   } catch (error) {
     return failedExecution({ state: required.state, error });
   }
@@ -127,7 +128,7 @@ function observe(required: { observer?: ObserverPort; outbound: Outbound; result
 /** Per-instance lifecycle; dispose increments the epoch before awaiting close and cancels pending opens.
  * @complexity O(n) input/result copies; O(c) disposal, c<=100. Retain stalled opens until they settle.
  */
-function createTransport(required: { binding: Binding; connect: Connect; observer?: ObserverPort }): McpTransportPort {
+function createTransport(required: { binding: Binding; connect: Connect; observer?: ObserverPort; fitImage?: FitImage }): McpTransportPort {
   const calls = new Set<ActiveCall>();
   let revision = 0;
   return {
@@ -157,7 +158,7 @@ function createTransport(required: { binding: Binding; connect: Connect; observe
 /** Absolute invocation deadline; caller abort listener and timer are always removed.
  * @complexity O(1) lifecycle plus the bounded execution; session close is handled by Jini's deadline.
  */
-async function invokeActive(required: { active: ActiveCall; state: WireCall; calls: Set<ActiveCall>; connect: Connect; binding: Binding; observer?: ObserverPort }, optional?: CallOptions): Promise<Outcome<ExternalToolResult>> {
+async function invokeActive(required: { active: ActiveCall; state: WireCall; calls: Set<ActiveCall>; connect: Connect; binding: Binding; observer?: ObserverPort; fitImage?: FitImage }, optional?: CallOptions): Promise<Outcome<ExternalToolResult>> {
   const cancel = () => required.active.controller.abort();
   optional?.signal?.addEventListener("abort", cancel, { once: true });
   const timer = setTimeout(cancel, required.binding.timeoutMs);

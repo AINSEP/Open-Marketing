@@ -189,6 +189,7 @@ it.each(['catalog_verified', 'saved_unverified', 'unauthenticated', 'unavailable
     if (status === 'unavailable') expect(result).toMatchObject({ ok: false, error: { code: 'unavailable' } });
     else if (status === 'unauthenticated') expect(result).toEqual({ ok: true, value: { status: 'waiting-for-sign-in', ...challenge } });
     else expect(result).toMatchObject({ ok: true, value: { status, nextStep: expect.stringContaining('scoped read-only') } });
+    expect(JSON.stringify(result)).not.toContain('Ask the owner');
 });
 
 it('returns plugin-secret status through the real operation without exposing secret values', async () => {
@@ -272,11 +273,13 @@ it('offers the bundled playbook to a fresh agent run without enabling anything b
         const dependencies = tools({ addons: binding.addons });
         const [source] = value({ result: await loadAddonToolSources({ context: agent, dependencies }) });
         expect(source.sourcePackage.id).toBe('om-playbook');
+        // The assistant's system prompt names this ID so it need not search for the guide.
+        expect(source.id).toBe('addon_agent_plugin_om_playbook_79bbca7f');
         expect(source.description).toContain('How Open Marketing works');
         const instructions = value({ result: await invokeAddonTool({ context: agent, dependencies, sourceId: source.id, revision: source.revision,
             input: { skill: 'om-playbook' } }) });
-        expect(instructions).toMatchObject({ instructions: expect.stringContaining('Native browser tools are read-only.'), source: { id: 'om-playbook' } });
-        expect(instructions).toMatchObject({ instructions: expect.stringMatching(/`matched: false`[^\n]*`nearest`[^\n]*alternatives[^\n]*stop searching and tell the user/i) });
+        expect(instructions).toMatchObject({ instructions: expect.stringContaining('Through the user’s own browser tools you may also post, schedule or send what was asked once the owner has answered the Open Marketing approval card from `om_post_guard`.'), source: { id: 'om-playbook' } });
+        expect(instructions).toMatchObject({ instructions: expect.stringMatching(/`matched: false`[^\n]*`nearest`[^\n]*alternatives[^\n]*another route that does the same job[^\n]*Never use a route that avoids an approval card/i) });
         expect(instructions).toMatchObject({ instructions: expect.stringMatching(/Read Campaign Results for lead attribution/) });
         expect(instructions).toMatchObject({ instructions: expect.stringMatching(/Reuse last week’s ad settings/) });
         for (const [file, tool] of [
@@ -514,4 +517,13 @@ it('lists the installed package and pages escaped multibyte text without exposin
         const next = value({ result: await read({ path, offset: first.nextOffset }) }) as typeof first;
         expect(first.files[0].content + next.files[0].content).toBe(content.slice(0, next.nextOffset));
     } finally { await f.dispose(); }
+});
+
+it('builds no plugin descriptions for a call to a tool that is not a plugin guide', async () => {
+    const list = vi.fn(); const describe = vi.fn();
+    const addons = tools({ addons: { list, describe, install: vi.fn(), setEnabled: vi.fn(), uninstall: vi.fn() } });
+    const definitions = value({ result: await appendAddonDefinitions({ context, addons, definitions: [] }, { name: 'om_leads_list' }) });
+    expect(definitions.map(definition => definition.name)).toContain('addons_list');
+    expect(list).not.toHaveBeenCalled();
+    expect(describe).not.toHaveBeenCalled();
 });

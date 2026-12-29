@@ -23,12 +23,14 @@ test("portable manifests declare backend publishing and leave the read-only stdi
   assert.equal(capabilities.admitted, true);
   assert.ok(Array.isArray(extension.capabilities));
   assert.deepEqual(extension.capabilities, capabilities.capabilities);
-  assert.equal(extension.capabilities.length, 1);
-  assert.equal(extension.capabilities[0].capabilityId, "organic.publish.v1");
-  assert.deepEqual(extension.capabilities[0].effects, ["publish"]);
-  assert.equal(extension.capabilities[0].admitted, true);
-  const source = await readFile(new URL("io.github.ainsep.openmarketing/src/posts.ts", root));
-  assert.equal(extension.capabilities[0].schemaFingerprint, createHash("sha256").update(source).digest("hex"));
+  const expected = [["organic.publish.v1", "publish", "posts.ts"], ["inbox.list.v1", "read", "reviews.ts"], ["inbox.reply.v1", "post", "reviews.ts"]];
+  assert.deepEqual(extension.capabilities.map((item: { capabilityId: string }) => item.capabilityId), expected.map(([id]) => id));
+  for (const [index, [, effect, file]] of expected.entries()) {
+    assert.deepEqual(extension.capabilities[index].effects, [effect]);
+    assert.equal(extension.capabilities[index].admitted, true);
+    const source = await readFile(new URL(`io.github.ainsep.openmarketing/src/${file}`, root));
+    assert.equal(extension.capabilities[index].schemaFingerprint, createHash("sha256").update(source).digest("hex"));
+  }
   const setup = fixture({}); const tools = createReadTools({ plugin: setup.plugin, context });
   assert.deepEqual(tools.map(tool => tool.name), ["list_locations", "read_performance"]);
   const list = await tools[0].handler({ args: {}, ctx: { baseUrl: "https://unused.invalid", fetchImpl: setup.dependencies.fetch } }); assert.ok(list);

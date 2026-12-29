@@ -1,41 +1,144 @@
-import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
-import { createKernelSqliteEventLog } from '../src/composition/assistant-event-log.js';
+import { fork } from 'node:child_process';
+import { once } from 'node:events';
+import { conversationRuntime, restartTurnContext } from './conversation-runtime.fixture.js';
 import { META_TOOLS } from '@jini-ai/mcp';
 /** Written-only A2 persistence and real composed broker fixtures; no vendor traffic. */
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
-import { readFile, mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { removeStateRoot } from './state-root.js';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createSqliteChatStore } from '@jini-ai/chat/store/sqlite';
-import { createDurableRunStore, createChatRunLedger } from '@jini-ai/chat/store/runtime';
 import type { ChatConversation } from '@jini-ai/chat/store';
 import type { ChatMessage as JiniMessage } from '@jini-ai/chat';
-import type { KyselyKernel } from '@jini-ai/db/kernel';
 import type { CallContext, ModelProvider, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import { assistantSettingsStatusSchema, boundedJsonSchema, modelProviderSchema } from '@open-marketing/contracts';
 import { readCliRuntimes, selectedCli, selectedProviderEnv } from '../src/cli-runtimes.js';
-import type { CliInventory, AssistantSettings } from '@open-marketing/contracts';
+import type { CliInventory, AssistantSettings, AssistantSettingsStatus } from '@open-marketing/contracts';
 import { emptyUsage } from '../src/model-protocols.js';
-import { createConversations, nameConversation } from '../src/conversations.js';
+import { readSqlContactEmails } from '@open-marketing/contacts';
+import { bindAudienceEmails } from '../src/composition/audience-emails.js';
+import { compactChatHistoryOnStartup, createConversations, nameConversation, readAudienceEmailVisibility, warmCliDiscovery } from '../src/conversations.js';
 import { writeOwnerLanguage } from '../src/owner-language.js';
-import { createAssistantRuns, type AssistantDatabase } from '../src/runs.js';
-import { assistantEventLimit, runDeadlineMs } from '../src/run-limits.js';
-import { bindServerDatabase } from '../src/composition/database.js';
+import type { createAssistantRuns } from '../src/runs.js';
+import { assistantRunUsage } from '../src/product-usage/capture.js';
+import { runDeadlineMs } from '../src/run-limits.js';
 import { bindModelCredentials, bootServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { readLocalOwner } from '../src/composition/local-auth.js';
-import { assistantReadDefinitions } from '../src/om-tools/assistant.js';
+import { assistantReadDefinitions, ownerSettingsDefinition } from '../src/om-tools/assistant.js';
 import { handleOwnerRequest, type OwnerServices } from '../src/inbound/owner.js';
 import type { ModelUpstream } from '../src/inbound/model.js';
+import { createMemoryConfirmationExchange } from '@open-marketing/safety';
+import { createOmTools } from '../src/om-tools.js';
 
 const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'correlation', traceId: 'trace' };
+
+it.each<{ label: string; change: Partial<AssistantSettings> }>([
+ { label: 'full CLI access', change: { fullCliAccess: false } },
+ { label: 'CLI capabilities', change: { cliCapabilities: { subagents: true } } },
+ { label: 'CLI provider-key selection', change: { cliProviderKeys: { opencode: ['subq'] } } },
+])('lets only an authenticated owner chat run change $label', async ({ change }) => {
+ const { cliInventory, seen } = providerKeyFixture();
+ const f = await fixture({ addons: cliAddons(), cliInventory });
+ const clock = { now: () => 1000 };
+ const ids = { next: () => 'fixture' };
+ const observer = { observe() {} };
+ const confirmations = createMemoryConfirmationExchange({ clock, ids, recordAnswer: async () => ({ ok: true, value: undefined }) });
+ const agent = ({ runId }: { runId: string }): CallContext => ({ ...context, runId, principal: { kind: 'agent', agentInstanceId: 'fixture', runId } });
+ const settings = { ...value({ result: await f.conversations.settings({ context }) }).settings, ...change };
+ const name = 'om_assistant_settings_set';
+ const isAuthenticatedOwnerRun = ({ context: caller }: { context: CallContext }) => caller.runId === 'owner-chat' || caller.runId === 'scheduled';
+ const services = { conversations: f.conversations, isAuthenticatedOwnerRun } as OwnerServices;
+ const definition = ownerSettingsDefinition({ services });
+ const tools = createOmTools({ clock, observer, confirmations, isScheduledRun: ({ runId }) => runId === 'scheduled', definitions: async () => ({ ok: true, value: [definition] }), authorize: () => ({ ok: true, value: undefined }) });
+ const call = { name, input: settings, operationId: 'change' };
+ try {
+  for (const caller of [agent({ runId: 'delegated' }), agent({ runId: 'scheduled' }), agent({ runId: 'open-mode' }),
+   { ...context, principal: { kind: 'service' as const, serviceId: 'inbound' } }]) {
+   expect(await tools.dispatch({ context: caller, call: { ...call, operationId: caller.runId ?? 'inbound' } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  }
+  expect(await tools.dispatch({ context, authenticatedOwner: false, call: { ...call, operationId: 'legacy-owner-settings' } }))
+   .toMatchObject({ ok: true, value: { status: 'completed' } });
+  expect(await tools.dispatch({ context: agent({ runId: 'owner-chat' }), call: { ...call, operationId: 'authorized' } }))
+   .toMatchObject({ ok: true, value: { status: 'completed' } });
+  expect(value({ result: await f.conversations.settings({ context }) }).settings).toMatchObject(change);
+  if (change.cliProviderKeys) expect(seen.at(-1)).toEqual({ opencode: ['SUBQ_API_KEY'] });
+  expect(await tools.card({ context, operationId: 'authorized' })).toEqual({ ok: true, value: null });
+ } finally { await tools.dispose({}); f.close(); }
+});
+
+it('merges chat behavior across assistant and older settings writes', async () => {
+ const f = await fixture({});
+ const agent: CallContext = { ...context, runId: 'fixture', principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'fixture' } };
+ const services = { conversations: f.conversations } as OwnerServices;
+ const change = ownerSettingsDefinition({ services });
+ const get = assistantReadDefinitions({ services }).find(tool => tool.name === 'om_assistant_settings_get')!;
+ try {
+  const defaults = value({ result: await f.conversations.settings({ context }) }).settings;
+  expect(value({ result: await compactChatHistoryOnStartup({ context, db: f.sql }) })).toBe(true);
+  value({ result: await change.invoke({ context: agent, input: { ...defaults, chatBehavior: { alwaysOn: false, stopOnClose: true } } }) });
+  value({ result: await change.invoke({ context: agent, input: { ...defaults, chatBehavior: { compactHistory: false, multipleAgents: false } } }) });
+  value({ result: await f.conversations.setSettings({ context, settings: defaults }) });
+  expect(value({ result: await get.invoke({ context: agent, input: {} }) })).toMatchObject({
+   settings: { chatBehavior: { alwaysOn: false, stopOnClose: true, compactHistory: false, multipleAgents: false } },
+  });
+  expect(value({ result: await compactChatHistoryOnStartup({ context, db: f.sql }) })).toBe(false);
+  const changed = value({ result: await change.invoke({ context: agent, input: { ...defaults, model: 'stale',
+   behaviorOnly: true, chatBehavior: { alwaysOn: true } } }) });
+  expect(changed).toMatchObject({ settings: { model: defaults.model,
+   chatBehavior: { alwaysOn: true, stopOnClose: true, compactHistory: false, multipleAgents: false } } });
+  expect(await change.invoke({ context: agent, input: { ...defaults, cliCapabilities: { subagents: true } } }))
+   .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+ } finally { f.close(); }
+});
+
+it('shows scoped audience emails only while the saved preference is enabled', async () => {
+ const f = await fixture({ beforeChatUpgrade({ native }) {
+  native.exec(readFileSync(new URL('../../../features/contacts/migrations/0001_contacts.sql', import.meta.url), 'utf8'));
+  native.exec(`
+   INSERT INTO contact_subject (owner_id,workspace_id,subject_id,created_at,erased) VALUES
+      ('owner','workspace','canonical',0,0), ('owner','workspace','erased',0,1), ('owner','other','foreign',0,0);
+   INSERT INTO contact_subject (owner_id,workspace_id,subject_id,created_at,merged_into) VALUES
+      ('owner','workspace','merged',0,'canonical');
+   INSERT INTO contact_identifier (owner_id,workspace_id,identifier_id,subject_id,kind,normalized_value,normalization_version,identifier_digest,key_version) VALUES
+      ('owner','workspace','email','canonical','email','contact@example.test','v1','first','v1'),
+      ('owner','workspace','other-email','canonical','email','second@example.test','v1','second','v1'),
+      ('owner','workspace','retired','canonical','email',NULL,'v1','retired','v1'),
+      ('owner','workspace','erased-email','erased','email','erased@example.test','v1','erased','v1'),
+      ('owner','other','foreign-email','foreign','email','foreign@example.test','v1','foreign','v1');`);
+ } });
+ const agent: CallContext = { ...context, principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'fixture' } };
+ const read = vi.fn<Parameters<typeof bindAudienceEmails>[0]['read']>((input, options) => readSqlContactEmails({ ...input, uow: f.unit }, options));
+ const audienceEmails = bindAudienceEmails({ visible: input => readAudienceEmailVisibility({ ...input, db: f.sql }), read });
+ const services = { conversations: f.conversations, audienceEmails } as OwnerServices;
+ const set = ownerSettingsDefinition({ services });
+ const get = assistantReadDefinitions({ services }).find(tool => tool.name === 'om_assistant_settings_get')!;
+ const request = { method: 'POST', path: '/api/audience/emails', body: { subjectIds: ['merged', 'erased', 'foreign', 'missing'] } } as const;
+ const display = () => handleOwnerRequest({ context, services, request });
+ try {
+  const { settings } = value({ result: await f.conversations.settings({ context }) });
+  expect(await display()).toMatchObject({ status: 200, body: { ok: true, value: { enabled: false } } });
+  expect(read).not.toHaveBeenCalled();
+
+  const input = { ...settings, behaviorOnly: true, chatBehavior: { showContactEmails: true } };
+  value({ result: await set.invoke({ context: agent, input }) });
+  expect(await get.invoke({ context: agent, input: {} })).toMatchObject({ ok: true, value: { settings: { chatBehavior: { showContactEmails: true } } } });
+  expect(await display()).toMatchObject({ status: 200, headers: { 'cache-control': 'private, no-store' },
+   body: { ok: true, value: { enabled: true, items: [{ subjectId: 'merged', email: 'contact@example.test' }] } } });
+  expect(await handleOwnerRequest({ context: agent, services, request })).toMatchObject({ status: 403 });
+  expect(read).toHaveBeenCalledTimes(1);
+
+  value({ result: await set.invoke({ context: agent, input: { ...input, chatBehavior: { showContactEmails: false } } }) });
+  expect(await display()).toMatchObject({ body: { ok: true, value: { enabled: false } } });
+  expect(read).toHaveBeenCalledTimes(1);
+ } finally { f.close(); }
+});
 
 it('reports a lost inventory response as retryable by Rescan without claiming discovery is running', async () => {
  const calls: (boolean | undefined)[] = [];
@@ -119,28 +222,9 @@ function memoryStores(required: { now(): number }): ConversationStoreFactory {
   return store;
  };
 }
-async function fixture(required: { adapter?: 'memory' | 'sqlite'; integrations?: Parameters<typeof createConversations>[0]['integrations']; addons?: Parameters<typeof createConversations>[0]['addons'] | null; cliInventory?: Parameters<typeof createConversations>[0]['cliInventory']; closeLiveChat?: Parameters<typeof createConversations>[0]['closeLiveChat']; beforeChatUpgrade?(required: { native: Database.Database }): void } = {}) {
- const native = new Database(':memory:'); native.pragma('foreign_keys = ON');
- native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0001_assistant.sql'), 'utf8'));
- native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0005_chat_backend.sql'), 'utf8'));
- native.exec(await readFile(join(projectRoot, 'apps/server/migrations/0006_alerts.sql'), 'utf8'));
- required.beforeChatUpgrade?.({ native });
- for (const file of ['0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql']) {
-  native.exec(await readFile(join(projectRoot, 'apps/server/migrations', file), 'utf8'));
- }
- let now = 1000; const clock = { now: () => now }; let id = 0; const ids = { next: () => 'id-' + ++id }; const observer = { observe() {} };
- const db = bindServerDatabase({ native, context, observer });
- const sql: Parameters<typeof createConversations>[0]['db'] = { query: input => db.unit.transaction({ work: ({ session }) => session.query(input) }) };
- const kernel = db.kernel as unknown as KyselyKernel<AssistantDatabase>;
+async function fixture(required: { filename?: string; reopen?: boolean; adapter?: 'memory' | 'sqlite'; integrations?: Parameters<typeof createConversations>[0]['integrations']; addons?: Parameters<typeof createConversations>[0]['addons'] | null; cliInventory?: Parameters<typeof createConversations>[0]['cliInventory']; closeLiveChat?: Parameters<typeof createConversations>[0]['closeLiveChat']; beforeChatUpgrade?(required: { native: Database.Database }): void; observeRun?: Parameters<typeof createAssistantRuns>[0]['observeRun']; reportDeadline?: Parameters<typeof createAssistantRuns>[0]['reportDeadline'] } = {}) {
  const addons = required.addons === null ? undefined : required.addons ?? modelAddons({ providers: providerDeclarations });
- const eventReads = bindAssistantEventReads({ kernel });
- const conversations = createConversations({ eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock, ids }, addons, closeLiveChat: required.closeLiveChat, cliInventory: required.cliInventory, stores: required.adapter === 'memory' ? memoryStores({ now: () => 1000 }) : ({ scope }) => createSqliteChatStore({ kernel, scope, clock: { nowMs: () => 1000 } }),
-  db: sql, kernel, ids, observer,
-  integrations: required.integrations ?? { async list() { return { ok: true, value: { items: [], cursor: null } }; } } });
- const eventLog = await createKernelSqliteEventLog({ kernel, clock: { nowMs: () => clock.now() } },
-  { schemaSetup: 'host', maxEntriesPerRun: assistantEventLimit });
- const runs = createAssistantRuns({ kernel, eventLog, eventReads, conversations, clock, ids, observer, media: { readImage: async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'unused', retryable: false } }) }, durable: createDurableRunStore({ kernel, isDaemonRunId: () => true }), ledger: createChatRunLedger({ kernel, isDaemonRunId: () => true }) });
- return { conversations, runs, eventReads, kernel, native, sql, addons, advance(required: { ms?: number } = {}) { now += required.ms ?? 8000; }, close() { native.close(); } };
+ return conversationRuntime({ ...required, context, addons, ...(required.adapter === 'memory' ? { stores: memoryStores({ now: () => 1000 }) } : {}) });
 }
 
 it('lists conversations saved before the Jini 0.7.4 schema upgrade', async () => {
@@ -162,6 +246,18 @@ it.each([{ locale: 'es' }, { locale: undefined }])('builds model context for loc
   const settings = { mode: 'sandbox' as const, model: 'sandbox', connectionId: null };
   const snapshot = value({ result: await f.conversations.modelContext({ context, conversationId, settings }) });
   expect(snapshot.locale).toBe(locale ?? 'en');
+ } finally { f.close(); }
+});
+
+it('accepts the next message in a chat of long replies and keeps the whole saved chat', async () => {
+ const f = await fixture({});
+ try {
+  const { conversationId } = value({ result: await f.conversations.create({ context }) });
+  const store = f.conversations.store({ context });
+  for (const id of ['first', 'second', 'third']) await store.appendMessage({ conversationId, message: { id, role: 'assistant', content: '語'.repeat(44_000) } });
+  value({ result: await f.runs.start({ context, prompt: 'next', conversationId, async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
+  const saved = value({ result: await f.conversations.read({ context, conversationId, query: { limit: 100 } }) }).messages;
+  expect(saved.slice(0, 3).map(message => message.text.length)).toEqual([44_000, 44_000, 44_000]);
  } finally { f.close(); }
 });
 
@@ -210,6 +306,18 @@ it.each(['sandbox', 'ready', 'reconnect_required', 'disconnected', 'unavailable'
  } finally { f.close(); }
 });
 
+it('still reads saved settings whose effort the provider no longer offers', async () => {
+ const f = await fixture({});
+ try {
+  const settings = { mode: 'model' as const, provider: 'anthropic', model: 'claude-opus-5-5', effort: 'retired-effort', connectionId: null };
+  await f.sql.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) DO UPDATE SET settings_json=excluded.settings_json',
+   values: [context.scope.ownerId, context.scope.workspaceId, JSON.stringify(settings)] });
+  const read = value({ result: await f.conversations.settings({ context }) });
+  expect(read).toMatchObject({ settings, ready: false, status: 'unavailable' });
+  expect(read.models?.map(model => model.id)).toContain('claude-opus-5-5');
+ } finally { f.close(); }
+});
+
 it('bounds strict model choices and accepts settings responses without choices', () => {
  const status = { settings: { mode: 'sandbox', model: 'fixture', connectionId: null }, ready: true, status: 'sandbox' };
  const choice = { id: 'fixture', label: 'Fixture' };
@@ -235,7 +343,7 @@ it('returns a pollable run receipt while generated title storage is pending', as
  const store = f.conversations.store;
  const rename = vi.fn(() => title.promise);
  vi.spyOn(f.conversations, 'store').mockImplementation(input => ({ ...store(input), rename }));
- const launch = vi.fn(async (input: { runId: string; conversationId: string }) => ({ ok: true as const, value: { ...input, status: 'pending' as const } }));
+ const launch = vi.fn(async ({ runId, conversationId }: { runId: string; conversationId: string }) => ({ ok: true as const, value: { runId, conversationId, status: 'pending' as const } }));
  const runs: NonNullable<OwnerServices['runs']> = { start: (input, options) => f.runs.start({ ...input, ...options, launch }),
   events: f.runs.events, cancel: async () => { throw new Error('Fixture does not cancel'); } };
  const services = { runs } as OwnerServices;
@@ -281,6 +389,46 @@ it('returns the saved chart on conversation read and scopes the source events', 
   ] })]);
  } finally { f.close(); }
 });
+it('returns headline cards and data tables with the charts, in the order they were drawn', async () => {
+ const f = await fixture();
+ try {
+  const { runId, conversationId } = await accepted({ f });
+  const card = [{ id: 'root', component: 'shadcn.card', title: '$1,240', description: 'Spend this week', content: 'Up on last week.' }];
+  const chart = [{ id: 'root', component: 'chart.spec', spec: { kind: 'bar', categoryKey: 'channel', data: [{ channel: 'Search', clicks: 23 }], series: [{ key: 'clicks' }] } }];
+  const table = [{ id: 'root', component: 'shadcn.data-table', columns: [{ key: 'campaign', label: 'Campaign' }], rows: [{ campaign: 'Launch' }] }];
+  const renders = [{ components: card }, { components: chart, charts: [{ renderer: 'fixture' }] }, { components: table, charts: [] }];
+  for (const [index, { components, charts }] of renders.entries()) {
+   const operationId = 'render-' + index;
+   value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: index * 2 + 1, kind: 'tool_requested' }),
+    payload: { type: 'tool_requested', call: { operationId, name: 'assistant_render_ui', input: { components } } } } }) });
+   value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: index * 2 + 2, kind: 'tool_result' }),
+    payload: { type: 'tool_result', operationId, result: { status: 'completed', output: { surfaceId: 'surface-' + index, runId, invocationId: 'invocation-' + index,
+     frontendSessionId: 'frontend', status: 'rendered', placement: 'playground', ...(charts ? { charts } : {}) } } } } }) });
+  }
+  value({ result: await f.runs.record({ context, event: event({ runId, sequence: 7, kind: 'ended' }) }) });
+  const history = value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 100 } }) });
+  expect(history.surfaces).toEqual(renders.map(({ components }, index) => expect.objectContaining({ surfaceId: 'surface-' + index, runId, messages: [
+   expect.objectContaining({ createSurface: expect.objectContaining({ surfaceId: 'surface-' + index }) }),
+   { version: 'v1.0', updateComponents: { surfaceId: 'surface-' + index, components } },
+  ] })));
+  expect(history.omittedChartRunIds).toBeUndefined();
+ } finally { f.close(); }
+});
+it('still opens a saved chat and replays its chart after engine records are removed', async () => {
+ const f = await fixture();
+ try {
+  const { runId, history } = await drawnCharts({ f, count: 1, rows: 1 });
+  expect(history.surfaces).toHaveLength(1);
+  f.native.prepare('DELETE FROM jini_event_log_entries WHERE run_id=?').run(runId);
+  f.native.prepare('DELETE FROM om_assistant_runs WHERE run_id=?').run(runId);
+  const saved = await f.conversations.read({ context, conversationId: history.conversation.conversationId, query: { limit: 100 } });
+  expect(saved).toEqual({ ok: true, value: history });
+  expect(await f.runs.events({ context, runId, after: 0 })).toMatchObject({
+   ok: true, value: { status: 'completed', events: [expect.anything(), expect.anything(), expect.anything()] },
+  });
+ } finally { f.close(); }
+});
+
 /** Draw charts in one accepted run, the way the live run records them. */
 async function drawnCharts({ f, count, rows }: { f: Awaited<ReturnType<typeof fixture>>; count: number; rows: number }) {
  const { runId, conversationId } = await accepted({ f });
@@ -297,6 +445,26 @@ async function drawnCharts({ f, count, rows }: { f: Awaited<ReturnType<typeof fi
  value({ result: await f.runs.record({ context, event: event({ runId, sequence: count * 2 + 1, kind: 'ended' }) }) });
  return { runId, history: value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 100 } }) }) };
 }
+it('reads saved tool steps after the engine event records are removed', async () => {
+ const f = await fixture();
+ try {
+  const { runId, conversationId } = await accepted({ f });
+  const operationId = 'read-records';
+  value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: 1, kind: 'tool_requested' }),
+   payload: { type: 'tool_requested', call: { operationId, name: 'read_records', input: {} } } } }) });
+  value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: 2, kind: 'tool_result' }),
+   payload: { type: 'tool_result', operationId, result: { status: 'completed', output: {} } } } }) });
+  value({ result: await f.runs.record({ context, event: event({ runId, sequence: 3, kind: 'ended' }) }) });
+  f.native.prepare('DELETE FROM jini_event_log_entries WHERE run_id = ?').run(runId);
+  f.native.prepare('DELETE FROM jini_event_log_runs WHERE run_id = ?').run(runId);
+  f.native.prepare('DELETE FROM om_assistant_runs WHERE run_id = ?').run(runId);
+  const history = value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 10 } }) });
+  expect(history.messages.at(-1)).toMatchObject({ toolSteps: [
+   { kind: 'request', operationId, name: 'read_records' },
+   { kind: 'result', operationId, status: 'completed' },
+  ] });
+ } finally { f.close(); }
+});
 it('restores all 30 charts of a long chat', async () => {
  const f = await fixture();
  try {
@@ -316,6 +484,22 @@ it('keeps the newest charts under the browser limit and names the run whose olde
   expect(Buffer.byteLength(JSON.stringify({ ok: true, value: history }))).toBeLessThanOrEqual(256 * 1024);
  } finally { f.close(); }
 });
+it('saves and names a chat from what the person typed, while this turn keeps the composer hints', async () => {
+ const f = await fixture();
+ const typed = 'Plan the spring launch';
+ const prompt = 'Use the skill “Launch plan”.\n\n' + typed;
+ try {
+  const receipt = value({ result: await f.runs.start({ context, prompt, typed, async launch(input) {
+   const scope = await f.runs.localImportScope({ context: { ...context, principal: { kind: 'agent', agentInstanceId: 'fixture-agent', runId: input.runId } } });
+   expect(scope?.prompt).toBe(prompt);
+   return { ok: true, value: { runId: input.runId, status: 'pending', expiresAt: input.expiresAt, conversationId: input.conversationId, mode: input.mode } };
+  } }) });
+  const store = f.conversations.store({ context });
+  const messages = await store.messages({ conversationId: receipt.conversationId! });
+  expect(messages[0]).toMatchObject({ role: 'user', content: typed });
+  await vi.waitFor(async () => expect((await store.get({ id: receipt.conversationId! }))?.title).toBe(typed));
+ } finally { f.close(); }
+});
 it('Jini commits acceptance before launch; exact duplicates persist once, changed duplicates and gaps fail', async () => {
  const f = await fixture();
  try {
@@ -327,6 +511,120 @@ it('Jini commits acceptance before launch; exact duplicates persist once, change
   expect(f.native.prepare('SELECT cursor, event, data, dedupe_key FROM jini_event_log_entries WHERE run_id=?').all(receipt.runId))
    .toEqual([{ cursor: 1, event: 'started', data: JSON.stringify(first), dedupe_key: first.eventId }]);
  } finally { f.close(); }
+});
+it('restores the user turn after a process kill at dispatch and deduplicates a resend', async () => {
+ const directory = await mkdtemp(join(tmpdir(), 'om-chat-crash-'));
+ const filename = join(directory, 'chat.sqlite');
+ try {
+  const child = fork(fileURLToPath(new URL('./conversation-crash.fixture.ts', import.meta.url)), [filename], {
+   execArgv: ['--import', 'tsx'], timeout: 45000,
+  });
+  const exited = once(child, 'exit');
+  try {
+   const [ready] = await Promise.race([once(child, 'message'), exited]);
+   expect(ready).toBe('ready');
+   // Start the dispatch deadline only after the child has loaded code and opened its database.
+   const crashed = once(child, 'exit', { signal: AbortSignal.timeout(15000) });
+   child.send('send');
+   expect(await crashed).toEqual([null, 'SIGKILL']);
+  } finally {
+   child.kill();
+   await exited;
+  }
+  const f = await fixture({ filename, reopen: true });
+  try {
+   const context = restartTurnContext;
+   value({ result: await f.runs.initialize({ context }) });
+   const before = value({ result: await f.conversations.list({ context, query: { limit: 25 } }) });
+   expect(before.items).toHaveLength(1);
+   const { conversationId } = before.items[0];
+   const read = async () => value({ result: await f.conversations.read({ context, conversationId, query: { limit: 25 } }) }).messages;
+   const saved = await read();
+   expect(saved.filter(message => message.role === 'user').map(message => message.text)).toEqual(['Restart question']);
+   const runId = saved.find(message => message.role === 'assistant')?.runId;
+   expect(runId).toBeTruthy();
+   const launch = vi.fn(async (input: { runId: string }) => ({ ok: true as const, value: { ...input, status: 'pending' as const } }));
+   const resent = value({ result: await f.runs.start({ context: { ...context, traceId: 'new-trace' }, prompt: 'Restart question', launch }) });
+   expect(resent).toMatchObject({ runId, conversationId });
+   expect(launch).not.toHaveBeenCalled();
+   expect(value({ result: await f.conversations.list({ context, query: { limit: 25 } }) }).items).toHaveLength(1);
+   expect(await read()).toEqual(saved);
+  } finally { f.close(); }
+ } finally { await removeStateRoot({ path: directory }); }
+}, 50000);
+
+it('rejects changed text and attachments sent with an accepted delivery ID', async () => {
+ const f = await fixture();
+ const launch = vi.fn(async (input: { runId: string }) => ({ ok: true as const, value: { ...input, status: 'pending' as const } }));
+ const request = { context: restartTurnContext, prompt: 'Full question', typed: 'Question', launch };
+ try {
+  value({ result: await f.runs.start(request) });
+  for (const change of [{ prompt: 'Changed' }, { typed: 'Changed' },
+   { attachments: [{ kind: 'file' as const, path: 'another', name: 'other.txt', size: 1 }] }]) {
+   expect(await f.runs.start({ ...request, ...change })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+  }
+  expect(launch).toHaveBeenCalledOnce();
+ } finally { f.close(); }
+});
+
+it('finds an accepted Studio delivery written before durable delivery keys', async () => {
+ const f = await fixture();
+ const context = restartTurnContext;
+ const launch = vi.fn(async (input: { runId: string; conversationId: string }) => ({ ok: true as const, value: { ...input, status: 'pending' as const } }));
+ try {
+  const request = { prompt: 'Existing question', launch };
+  const older = value({ result: await f.runs.start({ ...request, context: { ...context, correlationId: 'legacy' } }) });
+  // Prior Studio rows used a random run ID and prefixed the user message with the delivery correlation.
+  f.native.prepare("UPDATE ai_chat_messages SET id = ? WHERE role = 'user' AND conversation_id = ?")
+   .run(context.correlationId + ':' + older.runId, older.conversationId);
+  f.native.prepare('UPDATE om_assistant_runs SET context_json = ? WHERE run_id = ?').run(JSON.stringify(context), older.runId);
+  const beforeAccept = vi.fn(() => { throw new Error('Unexpected fresh admission'); });
+  const repeated = value({ result: await f.runs.start({ ...request, context, beforeAccept }) });
+  expect(beforeAccept).not.toHaveBeenCalled();
+  expect(repeated).toMatchObject({ runId: older.runId, conversationId: older.conversationId });
+  expect(launch).toHaveBeenCalledOnce();
+ } finally { f.close(); }
+});
+
+it('replays an accepted Studio delivery after the engine rows have been retired', async () => {
+ const f = await fixture();
+ const context = restartTurnContext;
+ const launch = vi.fn(async (input: { runId: string; conversationId: string }) => ({ ok: true as const, value: { ...input, status: 'pending' as const } }));
+ const request = { context, prompt: 'Saved question', launch };
+ try {
+  const receipt = value({ result: await f.runs.start(request) });
+  const ended = { ...event({ runId: receipt.runId, sequence: 1, kind: 'ended' }), correlationId: context.correlationId, traceId: context.traceId };
+  value({ result: await f.runs.record({ context, event: ended }) });
+  f.native.prepare(`INSERT INTO om_retired_run SELECT run_id,owner_id,workspace_id,?,conversation_id,message_id,expires_at,'sandbox','[]'
+   FROM om_assistant_runs WHERE run_id=?`).run(context.correlationId, receipt.runId);
+  f.native.prepare('DELETE FROM jini_event_log_entries WHERE run_id=?').run(receipt.runId);
+  f.native.prepare('DELETE FROM jini_event_log_runs WHERE run_id=?').run(receipt.runId);
+  f.native.prepare('DELETE FROM om_assistant_runs WHERE run_id=?').run(receipt.runId);
+  expect(value({ result: await f.runs.start(request) })).toMatchObject({ runId: receipt.runId, conversationId: receipt.conversationId });
+  expect(await f.runs.start({ ...request, prompt: 'Different question' })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+  expect(value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) })).toMatchObject({ status: 'completed', events: [ended] });
+  expect(launch).toHaveBeenCalledOnce();
+ } finally { f.close(); }
+});
+
+it('commits the new chat and typed message to disk before dispatch', async () => {
+ const directory = await mkdtemp(join(tmpdir(), 'om-chat-acceptance-'));
+ const filename = join(directory, 'chat.sqlite');
+ const f = await fixture({ filename });
+ try {
+  const launch = vi.fn(async (input: { conversationId: string; runId: string }) => {
+   const native = new Database(filename, { readonly: true });
+   try {
+    expect(native.prepare('SELECT id FROM ai_chats WHERE id = ? AND scope_id = ? AND owner_id = ?')
+     .get(input.conversationId, context.scope.workspaceId, context.scope.ownerId)).toEqual({ id: input.conversationId });
+    expect(native.prepare("SELECT content FROM ai_chat_messages WHERE conversation_id = ? AND role = 'user'")
+     .all(input.conversationId)).toEqual([{ content: 'My question' }]);
+    return { ok: true as const, value: { ...input, status: 'pending' as const } };
+   } finally { native.close(); }
+  });
+  value({ result: await f.runs.start({ context, prompt: 'Composer hint. My question', typed: 'My question', launch }) });
+  expect(launch).toHaveBeenCalledOnce();
+ } finally { f.close(); await fs.rm(directory, { recursive: true, force: true }); }
 });
 it('persists the redacted launch refusal on the accepted run', async () => {
  const f = await fixture();
@@ -342,8 +640,22 @@ it('persists the redacted launch refusal on the accepted run', async () => {
    payload: { code: 'unavailable', detail } }]);
  } finally { f.close(); }
 });
-it('a run still runs past the old five minute limit and is interrupted at its one real deadline', async () => {
+it('interrupts a saved turn when dispatch throws and reuses it on resend', async () => {
  const f = await fixture();
+ const context = restartTurnContext;
+ const launch = vi.fn(async () => { throw new Error('dispatch failed'); });
+ const request = { context, prompt: 'question', launch };
+ try {
+  expect(await f.runs.start(request)).toMatchObject({ ok: false });
+  const { runId } = value({ result: await f.runs.start(request) });
+  expect(launch).toHaveBeenCalledOnce();
+  expect(value({ result: await f.runs.events({ context, runId, after: 0 }) }).status).toBe('interrupted');
+ } finally { f.close(); }
+});
+
+it('a run still runs past the old five minute limit and is interrupted at its one real deadline', async () => {
+ const reportDeadline = vi.fn(() => 'ERR-ABCD-ABCD-ABCD-ABCD');
+ const f = await fixture({ reportDeadline });
  try {
   const receipt = await accepted({ f });
   expect(receipt.expiresAt).toBe(1000 + runDeadlineMs); expect(runDeadlineMs).toBeLessThanOrEqual(3_600_000);
@@ -353,6 +665,10 @@ it('a run still runs past the old five minute limit and is interrupted at its on
   f.advance({ ms: runDeadlineMs });
   const page = value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) });
   expect(page.status).toBe('interrupted'); expect(page.events.map(item => item.kind)).toEqual(['started', 'error']);
+  expect(page.events.at(-1)).toMatchObject({ incidentId: 'ERR-ABCD-ABCD-ABCD-ABCD', payload: { code: 'expired' } });
+  const replayed = value({ result: await f.runs.events({ context, runId: receipt.runId, after: 1 }) });
+  expect(replayed.events).toEqual(page.events.slice(1));
+  expect(reportDeadline).toHaveBeenCalledTimes(1);
  } finally { f.close(); }
 });
 it('restart retains partial text/cursors, adds interruption and never relaunches a billed turn', async () => {
@@ -367,6 +683,47 @@ it('restart retains partial text/cursors, adds interruption and never relaunches
   const chats = value({ result: await f.conversations.list({ context, query: { limit: 100 } }) });
   expect(value({ result: await f.conversations.read({ context, conversationId: chats.items[0].conversationId, query: { limit: 100 } }) }).messages.at(-1)?.text).toBe('Saved work');
   expect((await f.runs.record({ context, event: event({ runId: receipt.runId, sequence: 4, kind: 'ended' }) })).ok).toBe(false);
+ } finally { f.close(); }
+});
+
+it('settles an expired run when its event poll has new request tracing IDs', async () => {
+ const f = await fixture();
+ try {
+  const { runId } = await accepted({ f });
+  f.advance({ ms: runDeadlineMs });
+  const pollingContext = { ...context, correlationId: 'poll-correlation', traceId: 'poll-trace' };
+  const result = await f.runs.events({ context: pollingContext, runId, after: 0 });
+  expect(result).toMatchObject({ ok: true, value: { status: 'interrupted', events: [
+   { sequence: 1, kind: 'error', correlationId: context.correlationId, traceId: context.traceId, payload: { code: 'expired' } },
+  ] } });
+  expect(await f.runs.events({ context: pollingContext, runId, after: 1 }))
+   .toMatchObject({ ok: true, value: { status: 'interrupted', events: [] } });
+ } finally { f.close(); }
+});
+it('tells usage once how a failed and a stopped turn ended, with where each started', async () => {
+ const track = vi.fn();
+ const f = await fixture({ observeRun: assistantRunUsage({ track }) });
+ try {
+  const failed = value({ result: await f.runs.start({ context, prompt: 'question', surface: 'chat_page', async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
+  value({ result: await f.runs.record({ context, event: event({ runId: failed.runId, sequence: 1, kind: 'error' }) }) });
+  const stopped = value({ result: await f.runs.start({ context, prompt: 'again', surface: 'automation', async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
+  value({ result: await f.runs.record({ context, event: event({ runId: stopped.runId, sequence: 1, kind: 'cancelled' }) }) });
+  expect((await f.runs.record({ context, event: event({ runId: stopped.runId, sequence: 2, kind: 'ended' }) })).ok).toBe(false);
+  expect(track.mock.calls).toEqual([
+   [{ name: 'assistant_run_started', properties: { surface: 'chat_page' } }],
+   [{ name: 'assistant_run_finished', properties: { outcome: 'failed', surface: 'chat_page' } }],
+   [{ name: 'assistant_run_started', properties: { surface: 'automation' } }],
+   [{ name: 'assistant_run_finished', properties: { outcome: 'stopped', surface: 'automation' } }]]);
+ } finally { f.close(); }
+});
+it('reopens a failed turn with the reason its error event gave', async () => {
+ const f = await fixture();
+ try {
+  const receipt = await accepted({ f });
+  const detail = 'error (AGENT_AUTH_REQUIRED): Incorrect API key provided.';
+  value({ result: await f.runs.record({ context, event: { ...event({ runId: receipt.runId, sequence: 1, kind: 'error' }), payload: { code: 'unavailable', category: 'AGENT_AUTH_REQUIRED', detail } } }) });
+  const page = value({ result: await f.conversations.read({ context, conversationId: receipt.conversationId!, query: { limit: 100 } }) });
+  expect(page.messages.at(-1)).toMatchObject({ role: 'assistant', runStatus: 'failed', failure: { category: 'AGENT_AUTH_REQUIRED', detail } });
  } finally { f.close(); }
 });
 it('cancellation is terminal and cannot be replaced by a late successful event', async () => {
@@ -463,7 +820,7 @@ it('freezes one provider connection at acceptance, persists usage, and excludes 
   const sql = f.sql;
   // Real SQL adapter: insert evidence directly, retaining duplicate-key enforcement.
   for (const requestId of ['r1', 'r2']) {
-   const base = { db: sql, grant, requestId, provider: 'openai' as const, model: 'gpt-5.2', pricing: providerDeclarations.openai.models[0].pricing, now: 1000 };
+   const base = { db: sql, grant, requestId, provider: 'openai' as const, model: 'gpt-5.2', now: 1000 };
    await appendUsage({ ...base, kind: 'intent' });
    await appendUsage({ ...base, kind: 'completion', usage: { ...emptyUsage(), input: 10, output: 5, stopped: true } });
   }
@@ -473,21 +830,17 @@ it('freezes one provider connection at acceptance, persists usage, and excludes 
   const saved = (await f.conversations.store({ context }).messages({ conversationId: first.conversationId! })).at(-1)!;
   expect(saved.events?.filter(item => item.kind === 'usage')).toHaveLength(1);
   const usage = value({ result: await f.runs.events({ context, runId: first.runId, after: 0 }) }).usage!;
-  expect(usage).toMatchObject({ inputTokens: 20, outputTokens: 10, complete: true, costBasis: 'estimated', durationMs: 8000 });
-  expect(usage.costUsdMicros).toBe('176'); expect(usage.totalCostUsdMicros).toBe('176');
+  expect(usage).toEqual({ kind: 'usage', inputTokens: 20, outputTokens: 10, durationMs: 8000 });
   const second = value({ result: await f.runs.start({ context, prompt: 'next', conversationId: first.conversationId, async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
-  const later = value({ result: await f.conversations.usage({ context, runId: second.runId }) });
-  expect(later.complete).toBe(false); expect(later.totalCostUsdMicros).toBe('176');
-  expect(value({ result: await f.conversations.usage({ context, runId: first.runId }) }).totalCostUsdMicros).toBe(usage.totalCostUsdMicros);
   const history = value({ result: await f.conversations.read({ context, conversationId: first.conversationId!, query: { limit: 1 } }) });
   expect(history.messages.length).toBe(1);
   const next = value({ result: await f.conversations.read({ context, conversationId: first.conversationId!, query: { limit: 1, cursor: history.cursor! } }) });
-  expect(next.messages[0].usage?.totalCostUsdMicros).toBe(usage.totalCostUsdMicros);
+  expect(next.messages[0].usage).toMatchObject({ inputTokens: 20, outputTokens: 10 });
   const secondGrant = { ...grant, runId: second.runId };
   await appendUsage({ db: sql, grant: secondGrant, requestId: 'interrupted', kind: 'intent', provider: 'openai', model: 'gpt-5.2', now: 9000 });
   value({ result: await f.runs.record({ context, event: event({ runId: second.runId, sequence: 1, kind: 'error' }) }) });
-  expect(value({ result: await f.conversations.usage({ context, runId: second.runId }) }).costUsdMicros).toBeUndefined();
-  expect(value({ result: await f.conversations.usage({ context: { ...context, scope: { ...context.scope, ownerId: 'foreign' } }, runId: first.runId }) }).totalCostUsdMicros).toBeUndefined();
+  expect(value({ result: await f.conversations.usage({ context, runId: second.runId }) }).inputTokens).toBeUndefined();
+  expect(value({ result: await f.conversations.usage({ context: { ...context, scope: { ...context.scope, ownerId: 'foreign' } }, runId: first.runId }) })).toEqual({ kind: 'usage' });
  } finally { f.close(); }
 });
 
@@ -512,11 +865,11 @@ it('rolls back a terminal event when usage storage fails and permits the same ev
   f.eventReads.usageEvidence = usageEvidence;
   value({ result: await f.runs.record({ context, event: ended }) });
   expect(value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) }))
-   .toMatchObject({ status: 'completed', events: [ended], usage: { complete: false, costBasis: 'unavailable' } });
+   .toMatchObject({ status: 'completed', events: [ended], usage: { kind: 'usage' } });
  } finally { f.eventReads.usageEvidence = usageEvidence; f.close(); }
 });
 
-it('caps durable request intents at 25 and leaves interrupted outcomes unavailable', async () => {
+it('bounds durable request intents at one more than Jini\'s 100 tool turns and leaves interrupted outcomes unavailable', async () => {
  const f = await fixture({ integrations: { async list() { return { ok: true, value: { items: [{ pluginId: 'anthropic', connectionId: 'key', status: 'saved' }], cursor: null } }; } } });
  try {
   value({ result: await f.conversations.setSettings({ context, settings: { mode: 'model', model: 'claude-sonnet-5-5', connectionId: 'key' } }) });
@@ -524,9 +877,10 @@ it('caps durable request intents at 25 and leaves interrupted outcomes unavailab
   const grant: RunGrantMetadata = { protocolVersion: 1, grantId: 'g', agentInstanceId: 'a', runId: acceptedRun.runId, conversationId: acceptedRun.conversationId!, scope: context.scope, capabilities: ['model'], expiresAt: 99999, revoked: false, authenticationEpoch: 1 };
   const { appendUsage } = await import('../src/model-usage.js');
   const base = { db: f.sql, grant, provider: 'anthropic' as const, model: 'claude-sonnet-5-5', kind: 'intent' as const, now: 1000 };
-  for (let n = 0; n < 25; n++) await appendUsage({ ...base, requestId: String(n) });
-  await expect(appendUsage({ ...base, requestId: '26' })).rejects.toThrow('Model request limit reached');
-  expect(value({ result: await f.conversations.usage({ context, runId: acceptedRun.runId }) })).toMatchObject({ complete: false, costBasis: 'unavailable' });
+  for (let n = 0; n <= 100; n++) await appendUsage({ ...base, requestId: String(n) });
+  await expect(appendUsage({ ...base, requestId: '101' })).rejects.toThrow('Model request limit reached');
+  const unfinished = value({ result: await f.conversations.usage({ context, runId: acceptedRun.runId }) });
+  expect(unfinished.inputTokens).toBeUndefined(); expect(unfinished.outputTokens).toBeUndefined();
  } finally { f.close(); }
 });
 
@@ -609,6 +963,41 @@ function cliInventoryFixture(): CliInventory {
    notice: "Gemini (Antigravity) always runs with full access to this computer, like running it in your own terminal. Pick Claude or Codex if you want the tool limits." },
  ] };
 }
+it('remembers each CLI model and effort in existing owner settings across service restarts', async () => {
+ const inventory = cliInventoryFixture();
+ const codex = inventory.runtimes[0];
+ const alternate = { id: 'another-codex-model', label: 'Another Codex model' };
+ codex.models.push(alternate);
+ inventory.runtimes.push({ ...codex, runtimeId: 'claude', name: 'Claude Code', transport: 'claude-mcp-json' });
+ const directory = await mkdtemp(join(tmpdir(), 'om-cli-selection-'));
+ const filename = join(directory, 'state.db');
+ const options = { filename, adapter: 'sqlite' as const, addons: cliAddons(), cliInventory: async () => ({ ok: true as const, value: inventory }) };
+ const old: AssistantSettings = { mode: 'cli', runtimeId: 'codex', provider: 'openai', model: codex.models[0].id, effort: 'high', connectionId: null };
+ try {
+  const first = await fixture(options);
+  try {
+   await first.sql.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3)',
+    values: [context.scope.ownerId, context.scope.workspaceId, JSON.stringify(old)] });
+   value({ result: await first.conversations.setSettings({ context,
+    settings: { ...old, provider: 'anthropic', runtimeId: 'claude', effort: undefined } }) });
+  } finally { first.close(); }
+  const reopened = await fixture({ ...options, reopen: true });
+  try {
+   const status = value({ result: await reopened.conversations.settings({ context }) });
+   expect(status.settings.runtimeId).toBe('claude');
+   expect(status.runtimes?.find(runtime => runtime.runtimeId === 'codex')).toMatchObject({ savedSelection: { model: old.model, effort: 'high' } });
+   expect(status.runtimes?.find(runtime => runtime.runtimeId === 'claude')).toMatchObject({ savedSelection: { model: old.model } });
+   const writes = await Promise.all([
+    reopened.conversations.setSettings({ context, settings: { ...old, model: alternate.id, effort: undefined } }),
+    reopened.conversations.setSettings({ context, settings: { ...old, provider: 'anthropic', runtimeId: 'claude' } }),
+   ]);
+   expect(writes.map(result => result.ok)).toEqual([true, true]);
+   const final = value({ result: await reopened.conversations.settings({ context }) });
+   expect(final.runtimes?.find(runtime => runtime.runtimeId === 'codex')?.savedSelection).toEqual({ model: alternate.id });
+   expect(final.runtimes?.find(runtime => runtime.runtimeId === 'claude')?.savedSelection).toEqual({ model: old.model, effort: 'high' });
+  } finally { reopened.close(); }
+ } finally { await removeStateRoot({ path: directory }); }
+});
 it('a CLI picker save returns a strict-JSON status (tool receipts reject undefined values)', async () => {
  const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory: async () => ({ ok: true, value: cliInventoryFixture() }) });
  const settings: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-codex-model', effort: 'high', connectionId: null };
@@ -682,6 +1071,25 @@ for (const adapter of ['memory', 'sqlite'] as const) describe('CLI frozen conver
   } finally { f.close(); }
  });
 });
+it.each([
+ { state: 'restarting' as const, message: 'The assistant helper is restarting.', retryable: true },
+ { state: 'stopped' as const, message: 'The assistant helper stopped.', retryable: false },
+])('shows that the assistant helper is $state in CLI diagnostics and run admission', async ({ state, message, retryable }) => {
+ const inventory = cliInventoryFixture();
+ const runtimeId = inventory.runtimes[0].runtimeId;
+ const catalog = await readCliRuntimes({ context, addons: cliAddons(), helperState: () => state, inventory: async () => ({ ok: true, value: inventory }) });
+ expect(catalog.runtimes.find(runtime => runtime.runtimeId === runtimeId)).toMatchObject({ available: false, diagnostic: message });
+ const settings: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId, model: inventory.runtimes[0].models[0].id, connectionId: null };
+ expect(selectedCli({ catalog, settings, requireReady: true })).toEqual({ ok: false, error: { code: 'unavailable', message, retryable } });
+});
+
+it('names a selected provider key that is not set and keeps the runtime selectable', async () => {
+ const inventory = cliInventoryFixture();
+ inventory.runtimes[0].missingProviderEnv = ['SUBQ_API_KEY'];
+ const catalog = await readCliRuntimes({ context, addons: cliAddons(), inventory: async () => ({ ok: true, value: inventory }) });
+ expect(catalog.runtimes.find(item => item.runtimeId === inventory.runtimes[0].runtimeId)).toMatchObject({ available: true,
+  diagnostic: 'Provider key not set: SUBQ_API_KEY. Add it to your shell profile, then Rescan.' });
+});
 it('enables the HTTP and registered stdio CLI transports with Full CLI access', async () => {
  const inventory = cliInventoryFixture();
  inventory.runtimes[1].models = [{ id: 'offline-opencode', label: 'Offline OpenCode' }];
@@ -720,6 +1128,17 @@ it('freezes only declared, owner-selected provider env names into the launch and
  expect(selectedProviderEnv({ settings: { ...base, cliProviderKeys: { opencode: [] } }, declaration: { runtimeId: 'opencode', execution: 'enabled', providerKeys: [{ provider: 'subq', env: 'SUBQ_API_KEY' }] } as never })).toEqual([]);
 });
 
+it('tells the CLI inventory which agent the person has selected, and none outside CLI mode', async () => {
+ const inventory = cliInventoryFixture();
+ const seen: (string | undefined)[] = [];
+ const reader = async (input: { preferredRuntimeId?: string }) => { seen.push(input.preferredRuntimeId); return { ok: true as const, value: inventory }; };
+ const selected: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
+ await readCliRuntimes({ context, addons: cliAddons(), inventory: reader, settings: selected });
+ await readCliRuntimes({ context, addons: cliAddons(), inventory: reader, settings: { mode: 'sandbox', model: 'sandbox', connectionId: null } });
+ await readCliRuntimes({ context, addons: cliAddons(), inventory: reader });
+ expect(seen).toEqual(['opencode', undefined, undefined]);
+});
+
 it('saves and merges the provider key selection, pruning undeclared entries and clearing on an explicit empty list', async () => {
  const inventory = cliInventoryFixture();
  inventory.runtimes[1].models = [{ id: 'offline-opencode', label: 'Offline OpenCode' }];
@@ -736,6 +1155,28 @@ it('saves and merges the provider key selection, pruning undeclared entries and 
   value({ result: await f.conversations.setSettings({ context, settings: base }) });
   expect(seen.at(-1)).toEqual({ opencode: ['SUBQ_API_KEY'] });
   value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: [] } } }) });
+  expect(seen.at(-1)).toEqual({});
+ } finally { f.close(); }
+});
+
+it('lists the provider keys each CLI accepts, off until the owner shares one, then hands discovery the env name', async () => {
+ const { seen, cliInventory } = providerKeyFixture();
+ const f = await fixture({ adapter: 'sqlite', addons: cliAddons(), cliInventory });
+ const base: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'offline-opencode', connectionId: null };
+ const keys = ({ status, runtimeId }: { status: AssistantSettingsStatus; runtimeId: string }) => status.runtimes?.find(row => row.runtimeId === runtimeId)?.providerKeys;
+ try {
+  const before = value({ result: await f.conversations.setSettings({ context, settings: base }) });
+  expect(keys({ status: before, runtimeId: 'opencode' })).toEqual([{ provider: 'subq', env: 'SUBQ_API_KEY', shared: false }]);
+  expect(keys({ status: before, runtimeId: 'codex' })).toBeUndefined();
+  expect(seen.at(-1)).toEqual({});
+  const saved = value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: ['subq'] } } }) });
+  expect(keys({ status: saved, runtimeId: 'opencode' })).toEqual([{ provider: 'subq', env: 'SUBQ_API_KEY', shared: true }]);
+  expect(seen.at(-1)).toEqual({ opencode: ['SUBQ_API_KEY'] });
+  const reread = value({ result: await f.conversations.settings({ context }) });
+  expect(keys({ status: reread, runtimeId: 'opencode' })).toEqual([{ provider: 'subq', env: 'SUBQ_API_KEY', shared: true }]);
+  expect(boundedJsonSchema.safeParse(reread).success).toBe(true);
+  const off = value({ result: await f.conversations.setSettings({ context, settings: { ...base, cliProviderKeys: { opencode: [] } } }) });
+  expect(keys({ status: off, runtimeId: 'opencode' })).toEqual([{ provider: 'subq', env: 'SUBQ_API_KEY', shared: false }]);
   expect(seen.at(-1)).toEqual({});
  } finally { f.close(); }
 });
@@ -1041,7 +1482,7 @@ it('searches scoped history and preserves manual renames against generated namin
   expect(await f.conversations.store({ context }).get({ id: created.conversationId })).toBeNull();
  } finally { f.close(); }
 });
-it('aggregates CLI reports without turning missing costs into zero or erasing known totals', async () => {
+it('reports each turn\'s own token counts and leaves unreported ones absent', async () => {
  const f = await fixture();
  try {
   const first = await accepted({ f });
@@ -1049,22 +1490,24 @@ it('aggregates CLI reports without turning missing costs into zero or erasing kn
   // Only the durable mode snapshot selects report evidence; no model charge rows are written.
   await f.sql.query({ text: 'UPDATE om_assistant_runs SET settings_json=json_set(settings_json,\'$.settings.mode\',\'cli\',\'$.settings.runtimeId\',\'fixture\',\'$.settings.provider\',\'fixture\') WHERE run_id=$1', values: [first.runId] });
   value({ result: await f.runs.record({ context, event: { ...event({ runId: first.runId, sequence: 1, kind: 'ended' }), payload: { usage: { inputTokens: 20, outputTokens: 5, costUsdMicros: '125000' } } } }) });
-  expect(value({ result: await f.conversations.usage({ context, runId: first.runId }) })).toMatchObject({ costBasis: 'reported', costUsdMicros: '125000', totalCostUsdMicros: '125000' });
+  const reported = value({ result: await f.conversations.usage({ context, runId: first.runId }) });
+  expect(reported).toMatchObject({ inputTokens: 20, outputTokens: 5 });
+  expect(reported).not.toHaveProperty('costUsdMicros');
   expect(value({ result: await f.runs.events({ context, runId: first.runId, after: 0 }) }).usage)
-   .toMatchObject({ costBasis: 'reported', costUsdMicros: '125000', inputTokens: 20, outputTokens: 5 });
+   .toMatchObject({ inputTokens: 20, outputTokens: 5 });
   const second = value({ result: await f.runs.start({ context, conversationId: first.conversationId, prompt: 'next', async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
   await f.sql.query({ text: 'UPDATE om_assistant_runs SET settings_json=json_set(settings_json,\'$.settings.mode\',\'cli\',\'$.settings.runtimeId\',\'fixture\',\'$.settings.provider\',\'fixture\') WHERE run_id=$1', values: [second.runId] });
   value({ result: await f.runs.record({ context, event: { ...event({ runId: second.runId, sequence: 1, kind: 'ended' }), payload: { usage: { inputTokens: 8, outputTokens: 2 } } } }) });
-  expect(value({ result: await f.conversations.usage({ context, runId: second.runId }) })).toMatchObject({ costBasis: 'unavailable', inputTokens: 8, totalCostUsdMicros: '125000', complete: false });
+  expect(value({ result: await f.conversations.usage({ context, runId: second.runId }) })).toMatchObject({ inputTokens: 8, outputTokens: 2 });
   const third = value({ result: await f.runs.start({ context, conversationId: first.conversationId, prompt: 'model turn', async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
   await f.sql.query({ text: 'UPDATE om_assistant_runs SET settings_json=json_set(settings_json,\'$.settings.mode\',\'model\') WHERE run_id=$1', values: [third.runId] });
   const { appendUsage } = await import('../src/model-usage.js');
   const grant: RunGrantMetadata = { protocolVersion: 1, grantId: 'mixed', agentInstanceId: 'agent', runId: third.runId, conversationId: first.conversationId!, scope: context.scope, capabilities: ['model'], expiresAt: 99999, revoked: false, authenticationEpoch: 1 };
-  const request = { db: f.sql, grant, requestId: 'mixed-model', provider: 'openai', model: 'gpt-5.2', pricing: providerDeclarations.openai.models[0].pricing, now: 1000 };
+  const request = { db: f.sql, grant, requestId: 'mixed-model', provider: 'openai', model: 'gpt-5.2', now: 1000 };
   await appendUsage({ ...request, kind: 'intent' });
   await appendUsage({ ...request, kind: 'completion', usage: { ...emptyUsage(), input: 10, output: 5, stopped: true } });
   value({ result: await f.runs.record({ context, event: event({ runId: third.runId, sequence: 1, kind: 'ended' }) }) });
-  expect(value({ result: await f.conversations.usage({ context, runId: third.runId }) })).toMatchObject({ costBasis: 'estimated', costUsdMicros: '88', totalCostUsdMicros: '125088', complete: false });
+  expect(value({ result: await f.conversations.usage({ context, runId: third.runId }) })).toMatchObject({ inputTokens: 10, outputTokens: 5 });
   expect(await store.get({ id: first.conversationId! })).toBeTruthy();
  } finally { f.close(); }
 });
@@ -1162,5 +1605,46 @@ it('moves a deleted chat and its messages to scoped Trash', async () => {
   expect(value({ result: await list({ disposition: 'archived' }) }).items).toMatchObject([{ conversationId }]);
   expect(await f.conversations.move?.({ context, conversationId, move: 'restore_archive' })).toMatchObject({ ok: true });
   expect(value({ result: await f.conversations.read({ context, conversationId, query: { limit: 25 } }) }).messages).toMatchObject([{ text: 'Kept in trash' }]);
+ } finally { f.close(); }
+});
+
+it.each(['ended', 'cancelled'] as const)('saves all reply pieces when the run is %s and resumes at the stored cursor', async kind => {
+ const f = await fixture();
+ try {
+  const { runId, conversationId } = await accepted({ f });
+  const write = ({ sequence, kind, text }: { sequence: number; kind: RunEvent['kind']; text?: string }) =>
+   f.runs.record({ context, event: event({ runId, sequence, kind, text }) });
+  value({ result: await write({ sequence: 1, kind: 'started' }) });
+  value({ result: await write({ sequence: 2, kind: 'delta', text: 'A split wor' }) });
+  const before = value({ result: await f.runs.events({ context, runId, after: 0 }) });
+  value({ result: await write({ sequence: 3, kind: 'delta', text: 'd is intact.' }) });
+  value({ result: await write({ sequence: 4, kind }) });
+  const after = value({ result: await f.runs.events({ context, runId, after: before.events.at(-1)!.sequence }) });
+  expect(after.events.map(item => item.kind)).toEqual(['delta', kind]);
+  expect([...before.events, ...after.events].filter(item => item.kind === 'delta').map(item => item.payload))
+   .toEqual([{ text: 'A split wor' }, { text: 'd is intact.' }]);
+  const saved = value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 10 } }) });
+  expect(saved.messages.at(-1)?.text).toBe('A split word is intact.');
+ } finally { f.close(); }
+});
+
+it('probes CLIs at boot for the saved choice, unless provider keys would force a second scan', async () => {
+ const cliInventory = vi.fn(async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'none', retryable: true } }));
+ const warm = ({ settings }: { settings?: object }) => warmCliDiscovery({ context, cliInventory,
+  db: { query: async () => ({ rows: settings ? [{ settings_json: JSON.stringify(settings) }] : [] }) } as never });
+ await warm({});
+ await warm({ settings: { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'gpt-5.5', connectionId: null } });
+ expect(cliInventory.mock.calls).toEqual([[{}], [{ preferredRuntimeId: 'codex' }]]);
+ cliInventory.mockClear();
+ await warm({ settings: { mode: 'cli', provider: 'openai', runtimeId: 'opencode', model: 'm', connectionId: null, cliProviderKeys: { opencode: ['subq'] } } });
+ expect(cliInventory).not.toHaveBeenCalled();
+});
+
+it('passes a CLI the picker is waiting on to discovery, ahead of the saved one', async () => {
+ const cliInventory = vi.fn(async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'none', retryable: true } }));
+ const f = await fixture({ cliInventory });
+ try {
+  value({ result: await f.conversations.settings({ context, prefer: 'claude' }) });
+  expect(cliInventory).toHaveBeenLastCalledWith(expect.objectContaining({ preferredRuntimeId: 'claude' }));
  } finally { f.close(); }
 });

@@ -6,7 +6,7 @@ import type * as filesystem from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import type { ApproverRef, AppError, ClockPort, IdPort, Outcome } from '@open-marketing/contracts';
+import { failedWithCause, type ApproverRef, type AppError, type ClockPort, type IdPort, type Outcome } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 
 /** Native filesystem ABI, supplied by executable composition or a temporary-file test. */
@@ -133,7 +133,10 @@ export async function readLocalEndpoint(required: { fs: LocalFilesystem; stateRo
     try {
         const bytes = await readLocalFile({ fs: required.fs, path: join(required.stateRoot, 'server.json'), maxBytes: 4096, private: true });
         return { ok: true, value: endpointSchema.parse(JSON.parse(bytes.toString('utf8'))).serverUrl };
-    } catch { return localFailure({ message: 'Local server discovery is unavailable; start om:serve or set OM_SERVER_URL' }); }
+    } catch (error) {
+        const outcome = localFailure<string>({ message: 'Local server discovery is unavailable. Start the local server or set its URL.' });
+        return failedWithCause({ outcome, error });
+    }
 }
 
 /** Share one default state-root decision between launchers. Boot validates the resolved absolute path. */
@@ -191,10 +194,10 @@ export function ownerSignInRequired({ request, message }: { request: HttpRequest
 <main><h1>Sign in to Open Marketing</h1>
 <p>This browser isn't signed in. The link may have expired or opened in another browser.</p>
 <h2>Get a new sign-in link</h2>
-<p>If you opened the desktop app, quit and reopen Open Marketing.</p>
-<ol><li>In the terminal where you started Open Marketing, press <kbd>Ctrl+C</kbd>.</li>
-<li>In the same terminal, run <code>npm run desktop:dev -- --browser --no-open</code>.</li>
-<li>Copy the new sign-in link from the terminal and paste it into the browser you want to use.</li></ol>
+<p><strong>Desktop app:</strong> in its Help menu, choose <strong>Open in Your Browser</strong>.</p>
+<p><strong>Started from a terminal, using your browser:</strong></p>
+<p>In that terminal, press <kbd>Enter</kbd>. A new sign-in link opens in your default browser, or is printed there if you started with <code>--no-open</code>.</p>
+<p>If nothing happens, press <kbd>Ctrl+C</kbd> and run the same start command again.</p>
 </main></html>` };
 }
 
@@ -226,7 +229,7 @@ export function crossSiteSignInLanding({ request }: { request: HttpRequest }): H
 export function createLocalAuth(required: {
     clock: ClockPort; bootstrapToken: string; studioToken: string; mcpToken: string; mode(): 'open' | 'locked';
 }) {
-    const bootstrap = tokenSchema.parse(required.bootstrapToken);
+    let bootstrap = tokenSchema.parse(required.bootstrapToken);
     const studioToken = tokenSchema.parse(required.studioToken);
     const mcpToken = tokenSchema.parse(required.mcpToken);
     let expiresAt = 0;
@@ -282,6 +285,15 @@ export function createLocalAuth(required: {
         },
         studioUrl(input: { origin: string }): string {
             if (expiresAt === 0) expiresAt = required.clock.now({}) + 180_000;
+            return `${input.origin}/bootstrap?token=${bootstrap}`;
+        },
+        /** A new single-use link; any older unused one stops working. Signed-in browsers keep their cookie.
+         * No route or tool calls this: only the process that started the server can ask.
+         */
+        renewLink(input: { origin: string; token: string }): string {
+            bootstrap = tokenSchema.parse(input.token);
+            used = false;
+            expiresAt = required.clock.now({}) + 180_000;
             return `${input.origin}/bootstrap?token=${bootstrap}`;
         },
     };

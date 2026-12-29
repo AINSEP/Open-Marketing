@@ -1,4 +1,5 @@
 import { displayName as resolveDisplayName } from '../../../shared/api/addon-display-name.js';
+import { timeoutReason } from '../../../shared/api/index.js';
 import { projectAddonInstall } from './addon-install-events.js';
 import { readAgentPluginChatState } from "@jini-ai/chat/react";
 import { redactUserText } from "@jini-ai/chat";
@@ -6,17 +7,18 @@ import { holdsOpaqueToken, mayHoldToken, redactKeepingSafeIds, tokenPasteSchema,
 import type { ChatTextRedactor, McpUiSurfaceFrame } from "@open-marketing/contracts";
 import type { AgentEvent, ChatTransport, RunHandlers, ChatRunStatus } from "@jini-ai/chat";
 import { a2uiSlotName, surfaceSlotData, updateChatSurface, type ChatSurface } from './a2ui-slot.js';
-import { excludedAgentPluginLimit, cliFailureSchema, modelFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentsSchema, chatMaxImages, conversationListSchema, conversationSchema, conversationSummarySchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
-import type { ChatAttachmentRef, AssistantSettings, AssistantSettingsStatus, ConversationSummary, Conversation, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
+import { excludedAgentPluginLimit, cliFailureSchema, modelFailureSchema, serviceFailureSchema, a2uiSurfacePayloadSchema, confirmationCardSchema, assistantSettingsStatusSchema, assistantUsageSchema, chatAttachmentsSchema, chatMaxImages, conversationListSchema, conversationSchema, conversationSummarySchema, chatMessageSchema, idSchema, epochSchema, parseBoundary } from "@open-marketing/contracts";
+import type { ChatFailure, ChatAttachmentRef, AssistantSettings, AssistantSettingsStatus, ConversationSummary, Conversation, ChatMessage, ConfirmationCard, NavigationAction, NavigationResult, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioPayload, StudioRun } from "../../../shared/api/index.js";
 import { parseStudioEvent, parseStudioSnapshot, isSafeUiValue } from "../../../shared/api/index.js";
-import type { StudioScreen } from "@open-marketing/contracts";
+import { replyLengthSchema } from "@open-marketing/contracts";
+import type { AssistantRunRequest, StudioScreen } from "@open-marketing/contracts";
 import type { StudioRuntime } from "../../../shared/api/index.js";
 import { usageEvents, sampleReplyUsage } from './usage.js';
 import { postWithFrontendRecovery, type ReattachFrontend } from './frontend-start.js';
 import { composerPrompt } from './composer-context.js';
 import { failureDetailSeparator, unconfirmedStartNotice } from './localized-transport.js';
-import { runtimeSettings } from './runtime-selection.js';
+import { runtimeModelSelection, runtimeSettings } from './runtime-selection.js';
 import { retainConversationNavigation, type ConversationNavigation } from './conversation-navigation.js';
 import type { AssistantProvider } from '@open-marketing/contracts';
 
@@ -34,7 +36,7 @@ export interface ChatState {
   readonly waitingForProgress?: boolean;
   readonly cancellationNotice?: string;
   /** The last turn ended with no assistant output or a runtime error, so the dock can explain and offer another AI. */
-  readonly turnOutcome?: { readonly kind: 'empty' | 'failed' };
+  readonly turnOutcome?: { readonly kind: 'empty' | 'failed'; readonly service?: import('@open-marketing/contracts').ServiceFailure };
   /** The notice Jini already shows in the transcript, so other surfaces do not repeat it. */
   readonly transcriptNotice?: string;
   readonly unconfirmedMessage?: ChatMessage;
@@ -58,7 +60,7 @@ export interface ChatSession {
   currentRun(): { runId: string; expiresAt: number; frontendSessionId?: string } | null;
   receiveSurface(required: { input: unknown }): void;
   receiveFrontendBinding(required: { runId: string; expiresAt: number; frontendSessionId: string }): void;
-  voidFrontendRun(required: { runId: string; status: 'cancelled' | 'interrupted' }): void;
+  voidFrontendRun(required: { runId: string; status: 'cancelled' | 'interrupted'; failure?: ChatFailure }): void;
   addSurfaceApproval(required: { runId: string; card: ConfirmationCard }): void;
   getSnapshot(): ChatState;
   subscribe(required: { listener: () => void }): () => void;
@@ -71,6 +73,7 @@ export interface ChatSession {
   newConversation(): Promise<void>;
   searchConversations(required: { query: string }): Promise<ChatState['conversations']>;
   renameConversation(required: { conversationId: string; title: string }): Promise<void>;
+  forkConversation(required: { title: string; summary: string }): Promise<void>;
   deleteConversation(required: { conversationId: string }): Promise<boolean>;
   archiveConversation(required: { conversationId: string }): Promise<boolean>;
   selectRuntime(required: RuntimeSelection, optional?: { ifUnset?: boolean }): Promise<boolean>;
@@ -85,23 +88,31 @@ type ProviderSelection = { provider: AssistantProvider; model: string; effort?: 
 type RuntimeSelection = ProviderSelection
   | { provider?: never; model?: never; effort: string }
   | { provider?: never; model?: never; cliPermissions: Pick<AssistantSettings, 'fullCliAccess' | 'cliCapabilities'> }
-  | { provider?: never; model?: never; nativeBrowserExtension: { runtimeId: string; enabled: boolean } };
+  | { provider?: never; model?: never; chatBehavior: NonNullable<AssistantSettings['chatBehavior']> }
+  | { provider?: never; model?: never; nativeBrowserExtension: { runtimeId: string; enabled: boolean } }
+  | { provider?: never; model?: never; cliProviderKey: { runtimeId: string; provider: string; shared: boolean } };
 export function runtimeSelectionSettings({ status, selection }: { status: AssistantSettingsStatus; selection: RuntimeSelection }): AssistantSettings | null {
   const current = status.settings;
+  if ('chatBehavior' in selection) return { ...current, chatBehavior: selection.chatBehavior };
   if ('cliPermissions' in selection) return { ...current, ...selection.cliPermissions };
   if ('nativeBrowserExtension' in selection) {
     const { runtimeId, enabled } = selection.nativeBrowserExtension;
     return { ...current, nativeBrowserExtensions: { [runtimeId]: enabled } };
   }
+  if ('cliProviderKey' in selection) return { ...current, cliProviderKeys: toggledProviderKeys({ current, ...selection.cliProviderKey }) };
   const provider = selection.provider ?? (current.mode === 'cli' ? 'cli:' + current.runtimeId : current.provider);
   return provider ? runtimeSettings({ status, provider, model: selection.model ?? current.model, effort: selection.effort }) : null;
 }
 
+/** Only the edited runtime is sent; the server merges per runtime, and an empty list clears it. */
+function toggledProviderKeys({ current, runtimeId, provider, shared }: { current: AssistantSettings; runtimeId: string; provider: string; shared: boolean }) {
+  const others = (current.cliProviderKeys?.[runtimeId] ?? []).filter(item => item !== provider);
+  return { [runtimeId]: shared ? [...others, provider] : others };
+}
+
 function discoveredSelection({ selection, runtime }: { selection: ProviderSelection; runtime: NonNullable<AssistantSettingsStatus['runtimes']>[number] }): ProviderSelection {
-  const model = runtime.models[0];
-  if (!model) return selection;
-  const effort = (model.reasoning ?? runtime.reasoningOptions)[0]?.id;
-  return { provider: selection.provider, model: model.id, effort };
+  const { model, effort } = runtimeModelSelection({ runtime });
+  return model ? { provider: selection.provider, model, effort } : selection;
 }
 interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string>; navigation?: ConversationNavigation; navigated?: boolean }
 interface Dependencies { watchTurn?(required: { text: string }): { watch: boolean; screen?: StudioScreen } | undefined; frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; reattachFrontend?: ReattachFrontend; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
@@ -122,15 +133,18 @@ function unconfirmedStart({ result }: { result?: StartResult }): StartResult {
   return { ok: false, acceptanceUnknown: true, error };
 }
 
+type ReplyLength = NonNullable<AssistantRunRequest['replyLength']>;
+
 function composerTurn(input: Parameters<ChatTransport['startRun']>[0]) {
   const attachments = chatAttachmentsSchema.safeParse(input.attachments ?? []);
   if (!attachments.success) throw new Error('Invalid attachment.');
   if (attachments.data.filter(ref => ref.kind === 'image').length > chatMaxImages) {
-    throw new Error('Send at most four images per turn. Remove an image and try again.');
+    throw new Error('Send at most 100 images per turn. Remove an image and try again.');
   }
   const message = input.history.findLast(item => item.role === 'user');
   const text = composerPrompt({ text: message?.content ?? '', context: input.context, folders: message?.folders });
-  return { text, watchText: message?.content, displayId: message?.id, attachments: attachments.data, signal: input.signal };
+  const replyLength = replyLengthSchema.safeParse(input.context?.replyLength).data;
+  return { text, watchText: message?.content, displayId: message?.id, attachments: attachments.data, signal: input.signal, replyLength };
 }
 const startingNotice = 'Still starting… Checking saved chat for your message.';
 const SECRET_REFUSAL = 'This looks like a key or token, so it was not sent. Your draft is still here. Ask me for the connection card to save it.';
@@ -201,13 +215,23 @@ export function createChatSession(required: Dependencies): ChatSession {
     extensionIds.clear();
     for (const slot of extensionSlots()) extensionIds.add(slot.name + ':' + slot.data.id);
   };
+  // Without this the reply's failure card says no cause was reported, however much the run said.
+  const sayFailureOnReply = ({ handlers }: { handlers: RunHandlers }): void => {
+    if (!state.notice.includes(failureDetailSeparator) || !readableFailure({ notice: state.notice })) return;
+    const said = failureReplyEvent({ notice: state.notice });
+    update({ transcriptNotice: state.notice });
+    if (displayEvents.some(event => event.kind === 'status' && event.label === said.label)) return;
+    displayEvents.push(said);
+    handlers.onEvent(said);
+  };
   const finishDisplay = ({ footerOnly }: { footerOnly?: boolean } = {}): void => {
     releaseRender();
     const status = displayStatus({ status: state.status });
     if (!display || !lastRun || !status || status === 'running') return;
     const handlers = display.handlers; display.release();
+    if (status === 'failed' && !footerOnly) sayFailureOnReply({ handlers });
     handlers.onCheckpoint?.({ id: lastRun.receipt.runId + '-reply', role: 'assistant', content: '', runId: lastRun.receipt.runId, runStatus: status, events: displayEvents });
-    // Detailed failures use Studio's footer so they also appear on tool-only turns.
+    // A detailed failure is already on the reply, tool-only turns included. Jini's send error would repeat it without the detail.
     if (status === 'failed' && !footerOnly && !state.notice.includes(failureDetailSeparator)) {
       update({ transcriptNotice: state.notice === runInterruptedNotice ? undefined : state.notice });
       handlers.onError(new Error(state.notice));
@@ -222,6 +246,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   let disposed = false;
   let sample = false;
   let historyController: AbortController | null = null;
+  let forking = false;
   let paneCanSwitch: (() => boolean) | undefined;
   let historyListController: AbortController | null = null;
   let settingsController: AbortController | null = null;
@@ -284,12 +309,17 @@ export function createChatSession(required: Dependencies): ChatSession {
     clearRun();
     return { cards, mcpSurfaces: [], tools: state.tools.map(tool => tool.status === 'running' || tool.status === 'pending' ? { ...tool, status: 'cancelled' } : tool) };
   };
+  /** A rejection the session recovers from is still logged, so the reason is not lost. */
+  function dropped({ operation, error }: { operation: string; error: unknown }): undefined {
+    try { required.observer?.observe({ operation, outcome: safeFailureCode({ error }), correlationId: operation, traceId: operation }); }
+    catch { /* Diagnostics cannot change recovery. */ }
+  }
   function expire({ runId }: { runId: string }): void {
     if (active?.receipt.runId !== runId) return;
     const after = active.sequence;
     update({ ...clearLocalRun(), status: 'expired', notice: 'Run expired. External outcomes remain unconfirmed.', turnOutcome: { kind: 'failed' } });
     finishDisplay();
-    void required.api.runStatus?.({ runId, after, signal: lifetime.signal }).catch(() => undefined);
+    void required.api.runStatus?.({ runId, after, signal: lifetime.signal }).catch(error => dropped({ operation: 'studio.chat.expired_status', error }));
   }
   function observedRunId(): string | undefined {
     if (state.status === 'running' || state.status === 'starting') return active?.receipt.runId ?? frontendRun?.runId;
@@ -302,7 +332,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const controller = required.runtime.abort();
     cancelling.set(runId, controller);
     const signal = AbortSignal.any([lifetime.signal, controller.signal]);
-    const result = await required.api.cancel({ runId, reason: 'owner', signal }).catch(() => undefined);
+    const result = await required.api.cancel({ runId, reason: 'owner', signal }).catch(error => dropped({ operation: 'studio.chat.cancel', error }));
     if (cancelling.get(runId) !== controller) return result;
     const current = !signal.aborted && selectedRunId() === runId;
     if (!current || !result?.ok || result.value.runId !== runId || result.value.status !== 'requested') cancelling.delete(runId);
@@ -334,8 +364,9 @@ export function createChatSession(required: Dependencies): ChatSession {
       case "text_delta": {
         const id = input.run.receipt.runId + '-reply';
         const prior = state.messages.find(message => message.id === id)?.text ?? '';
-        if (prior.length + payload.text.length > 65536) throw new Error('Assistant message bound exceeded');
-        update({ messages: mergeMessage({ messages: state.messages, message: { id, role: 'assistant', text: prior + payload.text } }) });
+        const combined = prior + payload.text;
+        const text = combined.length > 65_536 ? combined.slice(0, 65_536).replace(/[\uD800-\uDBFF]$/u, '') : combined;
+        update({ messages: mergeMessage({ messages: state.messages, message: { id, role: 'assistant', text } }) });
         return;
       }
       case "tool_requested": update({ tools: [...state.tools.filter(tool => tool.operationId !== payload.call.operationId), { operationId: payload.call.operationId, name: payload.call.name, status: 'running' as const }].slice(-100) }); return;
@@ -409,7 +440,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const run = input.run;
     if (active !== run) return;
     if (state.status === 'running') update({ status: 'unavailable', notice: 'Stream ended without a completion event. Outcomes are unconfirmed.' });
-    const outcome = settledTurnOutcome({ status: state.status, events: displayEvents, shown: turnShown({ run, state }) });
+    const outcome = settledTurnOutcome({ status: state.status, events: displayEvents, shown: turnShown({ run, state }), current: state.turnOutcome });
     if (outcome) update({ turnOutcome: outcome });
     if (state.status !== 'complete') update({ cards: state.cards.filter(card => !run.cardIds.has(card.cardId)) });
     if (!state.secureRefused) update({ secureNotice: undefined });
@@ -513,19 +544,24 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!status) return false;
     update({ settings: status }); return true;
   }
-  async function fetchRuntimeSettings(input: { signal: AbortSignal; refresh?: boolean }): Promise<AssistantSettingsStatus | null> {
+  async function fetchRuntimeSettings(input: { signal: AbortSignal; refresh?: boolean; prefer?: string }): Promise<AssistantSettingsStatus | null> {
     const result = await required.api.settings?.(input);
     const parsed = result?.ok && assistantSettingsStatusSchema.safeParse(result.value);
     return parsed && parsed.success ? parsed.data : null;
+  }
+  /** Name the picked CLI on the settings read, so the server probes it next. */
+  function preferredRead({ selection }: { selection: ProviderSelection }): { prefer?: string } {
+    const prefer = state.settings?.runtimes?.find(item => item.id === selection.provider)?.runtimeId;
+    return prefer ? { prefer } : {};
   }
   /** Resolve a picker placeholder against current discovery before submitting a concrete model. */
   async function resolveDiscoveredRuntime({ selection, selectionRevision }: { selection: ProviderSelection; selectionRevision: number }): Promise<AssistantSettings | null> {
     const deadline = required.runtime.abort();
     const signal = AbortSignal.any([lifetime.signal, deadline.signal]);
-    const timer = required.runtime.timers.schedule({ delayMs: 20000, callback: () => deadline.abort() });
+    const timer = required.runtime.timers.schedule({ delayMs: 20000, callback: () => deadline.abort(timeoutReason()) });
     try {
       while (!signal.aborted && selectionRevision === providerSelectionRevision) {
-        const status = await fetchRuntimeSettings({ signal });
+        const status = await fetchRuntimeSettings({ signal, ...preferredRead({ selection }) });
         const runtime = status?.runtimes?.find(item => item.id === selection.provider);
         if (!status || !runtime || signal.aborted) return null;
         if (!runtime.discoveryPending) return runtimeSettings({ status, ...discoveredSelection({ selection, runtime }) });
@@ -540,7 +576,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   async function runtimeSettled(input: { signal?: AbortSignal }): Promise<boolean> {
     const deadline = required.runtime.abort();
     const signal = AbortSignal.any([input.signal ?? lifetime.signal, lifetime.signal, deadline.signal]);
-    const timer = required.runtime.timers.schedule({ delayMs: 20000, callback: () => deadline.abort() });
+    const timer = required.runtime.timers.schedule({ delayMs: 20000, callback: () => deadline.abort(timeoutReason()) });
     try { return await awaitRuntime({ signal }); }
     finally { required.runtime.timers.cancel({ handle: timer }); }
   }
@@ -563,10 +599,15 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!disposed) update({ settings: previous, notice: 'Assistant selection could not be saved.' });
     return false;
   }
-  function finishRuntimeSave(input: { previous: AssistantSettingsStatus; result: Outcome<AssistantSettingsStatus> }): boolean {
+  function finishRuntimeSave(input: { selection: RuntimeSelection; previous: AssistantSettingsStatus; result: Outcome<AssistantSettingsStatus> }): boolean {
     if (disposed) return false;
     const parsed = input.result.ok && assistantSettingsStatusSchema.safeParse(input.result.value);
     if (!parsed || !parsed.success) return runtimeSaveFailure(input);
+    if ('chatBehavior' in input.selection) {
+      // The run may have settled while the preference write was in flight.
+      update({ settings: parsed.data });
+      return true;
+    }
     update({ settings: parsed.data, turnOutcome: undefined, notice: parsed.data.ready ? 'Assistant selection saved.' : 'Selected runtime is unavailable. Review its reason in the picker.' });
     return true;
   }
@@ -582,28 +623,39 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!settings) return runtimeSaveFailure({ previous });
     return persistRuntimeSelection({ ...input, previous, settings });
   }
-  async function persistRuntimeSelection(input: { save: NonNullable<StudioApiPort['setSettings']>; previous: AssistantSettingsStatus; settings: AssistantSettings; ifUnset?: boolean }): Promise<boolean> {
+  async function persistRuntimeSelection(input: { selection: RuntimeSelection; save: NonNullable<StudioApiPort['setSettings']>; previous: AssistantSettingsStatus; settings: AssistantSettings; ifUnset?: boolean }): Promise<boolean> {
     if (disposed) return false;
     const { previous, settings } = input;
     settingsRevision++;
-    update({ settingsPending: true, settings: input.ifUnset ? previous : { ...previous, settings } });
+    const chatBehavior = settings.chatBehavior
+      ? { ...previous.settings.chatBehavior, ...settings.chatBehavior } : previous.settings.chatBehavior;
+    update({ settingsPending: true, settings: input.ifUnset ? previous : { ...previous, settings: { ...settings, chatBehavior } } });
     try {
-      const result = await input.save({ settings, ifUnset: input.ifUnset });
-      return finishRuntimeSave({ previous, result });
+      // Only send the preferences being edited. Other tabs may have changed the saved values.
+      const patch = { ...settings };
+      if ('chatBehavior' in input.selection) {
+        delete patch.fullCliAccess;
+        delete patch.cliCapabilities;
+        delete patch.nativeBrowserExtensions;
+        delete patch.cliProviderKeys;
+      } else delete patch.chatBehavior;
+      const result = await input.save({ settings: patch, ifUnset: input.ifUnset,
+        ...('chatBehavior' in input.selection ? { behaviorOnly: true } : {}) });
+      return finishRuntimeSave({ selection: input.selection, previous, result });
     } catch { return runtimeSaveFailure({ previous }); }
   }
   function sendBlocked(input: { signal?: AbortSignal }): boolean {
     return disposed || input.signal?.aborted === true || isActive({ status: state.status });
   }
   /** Acceptance ends at the receipt or the saved turn; the existing consumer owns the subscription. */
-  async function start(input: { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal }): Promise<ActiveRun | null> {
+  async function start(input: { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal; replyLength?: ReplyLength }): Promise<ActiveRun | null> {
     if (disposed) return null;
     if (!isActive({ status: state.status })) supersedeNavigation();
     clearRefusal();
     if (mayHoldToken({ text: input.text })) {
       const secured = await secureMessage({ text: input.text });
       if (!secured.ok) return null;
-      input = { ...input, text: secured.value.text, watchText: secured.value.text };
+      input = afterSecuring({ input, text: secured.value.text });
     }
     // A send right after a model change waits for the save, so it runs on the chosen model.
     if (!(await settingsSettled()) || sendBlocked(input)) return null;
@@ -611,7 +663,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (settingsSave && !await settingsSettled()) return null;
     return startMessage(input);
   }
-  function startMessage(input: { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal }): Promise<ActiveRun | null> | null {
+  function startMessage(input: { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal; replyLength?: ReplyLength }): Promise<ActiveRun | null> | null {
     if (sendBlocked(input)) return null;
     const { text } = input;
     const message = prepareMessage({ text: redactChatText({ text }).text, id: required.runtime.ids.next({}) });
@@ -619,13 +671,14 @@ export function createChatSession(required: Dependencies): ChatSession {
     display?.release(); keepDeliveredSlots(); mcpDocuments.clear(); displayEvents = []; lastRun = null;
     historyController?.abort(); frontendRun = null;
     frontendCardIds.clear();
-    const sent = { ...message.value, attachments: input.attachments };
+    const typed = typedText(input);
+    const sent = { ...message.value, text: typed ?? message.value.text, attachments: input.attachments };
     const unconfirmedMessage = input.displayId ? { ...sent, id: input.displayId, text: redactChatText({ text: input.watchText ?? text }).text } : undefined;
     update({ messages: mergeMessage({ messages: state.messages, message: sent }), unconfirmedMessage,
       transcriptNotice: undefined, mcpSurfaces: [], tools: [], status: "starting", notice: "Requesting a run…", turnOutcome: undefined });
-    return requestStart({ message: message.value, attachments: input.attachments }, { watchText: input.watchText ?? text });
+    return requestStart({ message: message.value, typed, attachments: input.attachments, replyLength: input.replyLength }, { watchText: input.watchText ?? text });
   }
-  async function requestStart(input: { message: ChatMessage; attachments?: ChatAttachmentRef[] }, options: { watchText: string }): Promise<ActiveRun | null> {
+  async function requestStart(input: { message: ChatMessage; typed?: string; attachments?: ChatAttachmentRef[]; replyLength?: ReplyLength }, options: { watchText: string }): Promise<ActiveRun | null> {
     const controller = required.runtime.abort(); pendingController = controller;
     const deadline = required.runtime.abort();
     const signal = controller.signal;
@@ -633,7 +686,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const interrupted = Promise.withResolvers<undefined>();
     const interrupt = (): void => interrupted.resolve(undefined);
     postSignal.addEventListener('abort', interrupt, { once: true });
-    pendingTimer = required.runtime.timers.schedule({ delayMs: 15000, callback: () => deadline.abort() });
+    pendingTimer = required.runtime.timers.schedule({ delayMs: 15000, callback: () => deadline.abort(timeoutReason()) });
     const conversationId = state.conversationId ?? undefined;
     const turn = { ...input, conversationId, excludedAgentPluginIds: excludedPlugins({ conversationId }), signal: postSignal };
     const { attachment, result } = await postWithFrontendRecovery({
@@ -645,7 +698,7 @@ export function createChatSession(required: Dependencies): ChatSession {
         catch { /* Diagnostics cannot affect delivery. */ }
       },
       post: current => Promise.race([interrupted.promise, required.api.start({ ...turn, ...required.watchTurn?.({ text: options.watchText }),
-        frontendSessionId: current.sessionId, frontendBindToken: current.bindToken }).catch(() => undefined)]),
+        frontendSessionId: current.sessionId, frontendBindToken: current.bindToken }).catch(error => dropped({ operation: 'studio.chat.send', error }))]),
     });
     postSignal.removeEventListener('abort', interrupt);
     if (signal.aborted) return null;
@@ -661,11 +714,11 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (result && !result.acceptanceUnknown && (!result.ok || validReceipt(result.value))) return result;
     const deadline = required.runtime.abort();
     const signal = AbortSignal.any([input.signal, deadline.signal]);
-    const timer = required.runtime.timers.schedule({ delayMs: 45000, callback: () => deadline.abort() });
+    const timer = required.runtime.timers.schedule({ delayMs: 45000, callback: () => deadline.abort(timeoutReason()) });
     update({ notice: startingNotice, secureNotice: startingNotice });
     try {
       while (!signal.aborted) {
-        const recovered = await findAcceptedStart({ ...input, signal }).catch(() => undefined);
+        const recovered = await findAcceptedStart({ ...input, signal }).catch(error => dropped({ operation: 'studio.chat.find_accepted', error }));
         if (recovered && !signal.aborted) return { ok: true, value: recovered };
         await required.runtime.timers.wait({ delayMs: 3000, signal });
       }
@@ -692,7 +745,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     for (let offset = 0; offset < input.chats.length && !input.signal.aborted; offset += 5) {
       const batch = input.chats.slice(offset, offset + 5);
       const receipts = await Promise.all(batch.map(({ conversationId }) =>
-        acceptedInHistory({ ...input, conversationId }).catch(() => undefined)));
+        acceptedInHistory({ ...input, conversationId }).catch(error => dropped({ operation: 'studio.chat.find_accepted', error }))));
       const receipt = receipts.find(value => value !== undefined);
       if (receipt) return receipt;
     }
@@ -721,7 +774,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const blocked = 'The assistant could not switch chats. Your current chat is still open.';
     if (options?.canCommit() === false) { update({ notice: blocked }); return; }
     historyController?.abort(); const controller = required.runtime.abort(); historyController = controller;
-    const saved = await readConversation({ ...input, signal: controller.signal }).catch(() => undefined);
+    const saved = await readConversation({ ...input, signal: controller.signal }).catch(error => dropped({ operation: 'studio.chat.switch', error }));
     if (controller.signal.aborted || disposed) return;
     if (options?.canCommit() === false) { update({ notice: blocked }); return; }
     if (!saved) { update({ notice: historyLoadFailedNotice }); return; }
@@ -806,7 +859,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       const known = lastRun?.receipt.runId === runId;
       if (disposed || !idSchema.safeParse(runId).success) throw new Error('Invalid run.');
       if (lastRun?.receipt.runId !== runId) {
-        clearRun(); displayEvents = []; extensionIds.clear();
+        clearRun(); displayEvents = []; extensionIds.clear(); update({ turnOutcome: undefined });
         lastRun = { receipt: { runId, status: 'pending', expiresAt: required.runtime.clock.now({}) + reattachObservationMs }, controller: required.runtime.abort(), timer: null,
           sequence: 0, count: 0, bytes: 0, cardIds: new Set(), seen: new Map(), frontendSessionId: required.frontendSessionId?.() };
       }
@@ -843,9 +896,9 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (input.runId !== (active?.receipt.runId ?? frontendRun?.runId)) return;
       // Cancellation displays in Jini's transcript. Interruption displays in Studio's footer.
       if (input.status === 'cancelled') emit({ kind: 'status', code: 'run_terminal', label: runStoppedNotice });
-      update({ ...clearLocalRun(), status: input.status === 'cancelled' ? 'cancelled' : 'unavailable',
-        notice: runStoppedNotice, secureNotice: undefined, turnOutcome: input.status === 'cancelled' ? undefined : { kind: 'failed' } });
-      finishDisplay({ footerOnly: input.status === 'interrupted' });
+      const ended = voidedRun(input);
+      update({ ...clearLocalRun(), ...ended.patch, secureNotice: undefined });
+      finishDisplay({ footerOnly: ended.footerOnly });
     },
     receiveSurface(input) {
       const mcp = mcpUiSurfaceFrameSchema.safeParse(input.input);
@@ -884,6 +937,21 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (!parsed || !parsed.success) throw new Error('Chat search unavailable. Try again.');
       return parsed.data.items;
     },
+    async forkConversation(input) {
+      if (disposed || forking || isActive({ status: state.status })) return;
+      historyController?.abort(); const controller = required.runtime.abort(); historyController = controller;
+      forking = true;
+      try {
+        const result = await required.api.forkConversation?.(input);
+        if (disposed) return;
+        if (!result?.ok) {
+          if (!controller.signal.aborted) update({ notice: 'The assistant could not switch chats. Your current chat is still open.' });
+          return;
+        }
+        await refresh();
+        if (!controller.signal.aborted) await selectConversation({ conversationId: result.value.conversationId });
+      } finally { forking = false; }
+    },
     async renameConversation(input) {
       if (disposed || isActive({ status: state.status })) return;
       const result = await required.api.renameConversation?.(input);
@@ -909,7 +977,8 @@ export function createChatSession(required: Dependencies): ChatSession {
     },
     /** Save the picker choices in order so a slow runtime write cannot swallow the next model. */
     async selectRuntime(input, { ifUnset } = {}) {
-      if (disposed || isActive({ status: state.status }) || !required.api.setSettings || !state.settings) return false;
+      if (disposed || !required.api.setSettings || !state.settings) return false;
+      if (isActive({ status: state.status }) && !('chatBehavior' in input)) return false;
       if (ifUnset && (runtimeSelectionAttempted || state.settings.settings.mode !== 'sandbox')) return false;
       runtimeSelectionAttempted = true;
       if (input.provider !== undefined) providerSelectionRevision++;
@@ -978,10 +1047,28 @@ export function retainEvent(required: { event: import('@open-marketing/contracts
  required.run.seen.set(required.event.eventId, signature); required.run.sequence = required.event.sequence;
  return cursor;
 }
+/** How a run the server ended over the frontend connection reads. A failure with a readable reason goes on
+ * the reply; without one the footer alone says the run stopped. */
+function voidedRun({ status, failure }: { status: 'cancelled' | 'interrupted'; failure?: ChatFailure }): { patch: Partial<ChatState>; footerOnly: boolean } {
+  if (status === 'cancelled') return { patch: { status: 'cancelled', notice: runStoppedNotice, turnOutcome: undefined }, footerOnly: false };
+  if (!failure) return { patch: { status: 'unavailable', notice: runStoppedNotice, turnOutcome: { kind: 'failed' } }, footerOnly: true };
+  const payload = { code: 'unavailable' as const, ...failure };
+  const notice = failureNotice({ payload });
+  return { patch: { status: 'unavailable', notice, turnOutcome: failedOutcome({ payload }) },
+    footerOnly: !notice.includes(failureDetailSeparator) || !readableFailure({ notice }) };
+}
+function failedOutcome({ payload }: { payload: unknown }): NonNullable<ChatState['turnOutcome']> {
+  const service = serviceFailureSchema.safeParse(cliFailureSchema.safeParse(payload).data?.category).data;
+  return { kind: 'failed', ...(service ? { service } : {}) };
+}
 export function finishEvent(required: { kind: string; payload: import('@open-marketing/contracts').RunEvent['payload']; update: (patch: Partial<ChatState>) => void }): boolean {
   if (required.kind === "ended") { required.update({ status: "complete", notice: "Response complete. No action result is implied by an approval." }); return false; }
   if (required.kind === "cancelled") { required.update({ status: "cancelled", notice: "Server reported cancellation.", mcpSurfaces: [] }); return false; }
-  if (required.kind === "error") { required.update({ status: "unavailable", notice: failureNotice({ payload: required.payload }) }); return false; }
+  if (required.kind === "error") {
+    const service = serviceFailureSchema.safeParse(cliFailureSchema.safeParse(required.payload).data?.category).data;
+    required.update({ status: "unavailable", notice: failureNotice({ payload: required.payload }), ...(service ? { turnOutcome: { kind: 'failed' as const, service } } : {}) });
+    return false;
+  }
   return true;
 }
 
@@ -996,8 +1083,8 @@ function turnShown(required: { run: ActiveRun; state: ChatState }): boolean {
 
 /** Tool activity alone is not a reply: a completed turn needs rendered text, a surface or a card.
  * Plugin-usage bookkeeping rides every turn, so it never counts as assistant output. */
-export function settledTurnOutcome(required: { status: ChatState['status']; events: readonly AgentEvent[]; shown?: boolean }): ChatState['turnOutcome'] {
-  if (required.status === 'unavailable') return { kind: 'failed' };
+export function settledTurnOutcome(required: { status: ChatState['status']; events: readonly AgentEvent[]; shown?: boolean; current?: ChatState['turnOutcome'] }): ChatState['turnOutcome'] {
+  if (required.status === 'unavailable') return required.current ?? { kind: 'failed' };
   if (required.status !== 'complete') return undefined;
   const answered = required.shown || required.events.some(event =>
     (event.kind === 'ext' && event.name !== 'agent_plugins') || (event.kind === 'text' && event.text.trim().length > 0));
@@ -1013,6 +1100,17 @@ export function prepareMessage(required: { text: string; id: string }): Outcome<
   if (!parsed.ok || !parsed.value.text) return { ok: false, error: { code: "invalid_input", message: "Enter a message of at most 65,536 characters.", retryable: false } };
   if (!isSafeUiValue({ value: parsed.value, maxCharacters: 65536 })) return { ok: false, error: { code: "invalid_input", message: "Message rejected: keep credentials out of chat.", retryable: false } };
   return parsed;
+}
+
+/** An unchanged message keeps what the person typed apart from the composer's hints. */
+function afterSecuring<Input extends { text: string; watchText?: string }>(required: { input: Input; text: string }): Input {
+  return required.text === required.input.text ? required.input : { ...required.input, text: required.text, watchText: required.text };
+}
+
+/** The person's own words, only when the sent text also carries composer hints. */
+function typedText(required: { text: string; watchText?: string }): string | undefined {
+  if (required.watchText === undefined || required.watchText === required.text) return undefined;
+  return redactChatText({ text: required.watchText }).text.trim() || undefined;
 }
 
 /** Jini owns the browser preference. Forward only valid IDs for the selected conversation. */
@@ -1091,6 +1189,18 @@ export function safeFailureCode(required: { error: unknown }): string {
  return /^[A-Za-z]{1,40}$/.test(required.error.name) ? required.error.name : 'error';
 }
 
+const redactionMarker = /\[REDACTED(?::[a-z_]+)?\]/giu;
+/** A detail that redaction removed entirely says less than the card's own plain sentence. */
+export function readableFailure({ notice }: { notice: string }): boolean {
+  const at = notice.indexOf(failureDetailSeparator);
+  return at < 0 || /[\p{L}\p{N}]/u.test(notice.slice(at + failureDetailSeparator.length).replace(redactionMarker, ''));
+}
+
+/** Jini reads an `agent_error` status on a failed reply as its cause. */
+export function failureReplyEvent({ notice }: { notice: string }): Extract<AgentEvent, { kind: 'status' }> {
+  return { kind: 'status', code: 'agent_error', label: notice };
+}
+
 /** Keep the existing guidance and append the bounded diagnostic from the terminal event. */
 export function failureNotice(required: { payload: unknown }): string {
  const failure = cliFailureSchema.safeParse(required.payload);
@@ -1103,6 +1213,9 @@ export function failureNotice(required: { payload: unknown }): string {
   timeout: 'The CLI run reached its deadline and was stopped. Outcomes are unconfirmed.',
   cancelled: 'The CLI run was cancelled.',
   cli_failed: 'The selected CLI stopped before finishing. Check Activity before trying again. No other runtime was used.',
+  AGENT_AUTH_REQUIRED: 'The selected AI needs sign-in or a valid API key.',
+  RATE_LIMITED: 'The selected AI has reached its usage limit. Try again later or choose another AI.',
+  UPSTREAM_UNAVAILABLE: 'The selected AI service is overloaded or unavailable. Try again in a moment.',
  };
  const sentence = failure.success ? notices[failure.data.category] : runInterruptedNotice;
  const detail = failure.success ? failure.data.detail : modelFailureSchema.safeParse(required.payload).data?.detail;

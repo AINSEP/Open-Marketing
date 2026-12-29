@@ -8,7 +8,7 @@ type Appearance = ReturnType<typeof useAppearance>;
 /** One device-local picker; native radios provide focus, arrow keys and checked semantics. */
 export function AppearancePicker(props: { appearance: Appearance }) {
   const t = useT();
-  return <section className="settings-card appearance-card" aria-label={t('Appearance')}>
+  return <section className="settings-card appearance-card" data-shell-surface="card" aria-label={t('Appearance')}>
     <span className="eyebrow">{t('DEVICE PREFERENCES')}</span>
     <div className="appearance-control">
       <Select className="jini-input" label={t('Appearance')} agentHandle="appearance-mode" attrs={{ id: 'appearance-mode' }}
@@ -57,7 +57,7 @@ function PackChoice(props: { appearance: Appearance; pack: Appearance["installed
 /** Preview colours are registry samples, never style values from storage or user input. */
 function ThemeChoice(props: { appearance: Appearance; theme: Appearance["themes"][number] }) {
   const t = useT();
-  const label = props.theme.label === 'OM Ink' ? props.theme.label : t(props.theme.label);
+  const label = t(props.theme.label);
   return <label className="appearance-theme-choice">
     <span aria-hidden="true" data-theme-preview={props.theme.id} data-scheme={props.appearance.scheme} style={{ display: "block", width: "100%", height: 64, padding: 8, borderRadius: "var(--jini-radius-sm)", background: props.theme.preview[props.appearance.scheme].bg }}>
       <span style={{ display: "block", height: "100%", padding: 8, borderRadius: "var(--jini-radius-sm)", background: props.theme.preview[props.appearance.scheme].panel, color: props.theme.preview[props.appearance.scheme].text }}>

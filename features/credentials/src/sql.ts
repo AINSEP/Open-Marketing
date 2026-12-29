@@ -43,6 +43,26 @@ export async function listCredentialConnections(required: {
   } }, optional);
 }
 
+const connectTimeSchema = z.object({ connection_id: z.string(), at: z.union([z.number(), z.bigint()]) });
+
+/** When each connection was last signed in (first connect or a saved replacement), from the audit
+ * trail. Agent principals are denied; connections without a record are left out.
+ * @example await credentialConnectTimes({ context, db }); @complexity O(audit rows in the scope). */
+export async function credentialConnectTimes(required: { context: CallContext; db: CredentialSqlPort }, optional?: CallOptions): Promise<Outcome<ReadonlyMap<string, number>>> {
+  return boundary({ run: async () => {
+    const parsed = callContextSchema.safeParse(required.context);
+    if (!parsed.success) return failure({ code: "invalid_input" });
+    const { principal, scope } = parsed.data;
+    if (principal.kind === "agent" || principal.kind === "owner" && principal.ownerId !== scope.ownerId) return failure({ code: "forbidden" });
+    const result = await required.db.query({ text: `SELECT connection_id, MAX(recorded_at) AS at FROM om_credential_audit
+      WHERE owner_id = $1 AND workspace_id = $2 AND operation = 'credentials.connect' GROUP BY connection_id`,
+      values: [scope.ownerId, scope.workspaceId] });
+    const rows = z.array(connectTimeSchema).safeParse(result.rows);
+    if (!rows.success) return failure({ code: "protocol_mismatch" });
+    return { ok: true, value: new Map(rows.data.map(row => [row.connection_id, Number(row.at)])) };
+  } }, optional);
+}
+
 /** Fail the entire page on malformed/foreign-scope rows; never return partial storage results. @complexity O(n), n <=101. */
 function connectionPage(required: { rows: unknown[]; context: CallContext; limit: number }): Outcome<Page<ConnectionSummary>> {
   if (required.rows.length > required.limit + 1) return failure({ code: "protocol_mismatch" });

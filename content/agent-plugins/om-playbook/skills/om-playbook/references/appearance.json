@@ -1,13 +1,21 @@
 {
   "id": "appearance",
   "title": "Appearance",
-  "explanation": "Open Appearance. Read the live mode field and choose Light, Dark or System. Use the live theme and accent controls for this device. To install or remove a theme pack, use om_appearance_theme_pack in a bound Studio session. The appearance-pack- handles identify installed pack IDs.",
+  "explanation": "Open Appearance. Read the live mode field and choose Light, Dark or System. Use the live theme and accent controls for this device. To install or remove a theme pack, use om_appearance_theme_pack in a bound Studio session. The appearance-pack- handles identify installed pack IDs. List destinations or read the current page context before navigating. Use live element handles for page interaction and wait for the resulting state before reporting success.",
   "tools": [
     "page.navigate",
     "page.find_elements",
     "page.select_option",
     "page.click",
-    "om_appearance_theme_pack"
+    "om_appearance_theme_pack",
+    "navigation.list",
+    "page.context",
+    "page.go_back",
+    "page.highlight",
+    "page.press_key",
+    "page.scroll",
+    "page.scroll_to",
+    "page.wait_for"
   ],
   "approval": "Mode, theme and accent selections apply directly. Theme pack installation and removal in chat require owner approval."
 }

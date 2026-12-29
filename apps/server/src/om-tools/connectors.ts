@@ -27,7 +27,7 @@ export function connectorCatalogDefinitions({ catalog, hosted, deliverAuthUrl }:
     const discovery = serviceDefinition({
         name: metadata.name,
         capability: `Search the MCP connector catalog.
-Use when: The owner needs a connector for an app or task. Present the matching catalog entries and ask the owner which connector to use, even when there is one match.
+Use when: The owner needs a connector for an app or task. Use a single clear match. If several plausible entries match, show their publishers and verification status and ask which to use.
 Arguments: Search with the app or task name. Community matches are included by default and remain marked as unverified. Set includeCommunity to false for verified publishers only.
 Returns: The listing ID, title, publisher, description, transport, endpoint, authentication method and verification status for each match.
 Fails when: Search input is invalid or the connector catalog reports a coded registry error`,
@@ -41,7 +41,7 @@ Fails when: Search input is invalid or the connector catalog reports a coded reg
             } catch (error) { return connectorFailure({ error }); }
         },
     });
-    const browse = serviceDefinition({
+    const browse = { ...serviceDefinition({
         name: 'om_connector_catalog',
         capability: `Browse the MCP connector catalog in Studio.
 Use when: Opening the connector page or changing the catalog search or community filter.
@@ -52,7 +52,9 @@ Fails when: The registry cannot return a valid page and no cached page is availa
             try { return { ok: true, value: await catalog.list(value) }; }
             catch (error) { return connectorFailure({ error }); }
         },
-    });
+    }),
+        search: { keywords: ['connector marketplace', 'available app connectors', 'browse connector catalog'],
+            queries: ['What app connectors are available in the marketplace?'] } };
     return [{ ...discovery, inputExample: metadata.inputExample }, { ...browse, inputExample: {} }, ...(hosted ? installerDefinitions({ catalog, hosted, deliverAuthUrl }) : [])];
 }
 
@@ -84,7 +86,7 @@ function installerDefinitions({ hosted, catalog, deliverAuthUrl }: ConnectorInte
     const install = serviceDefinition({
         name: metadata.name, schema: target, policy: 'write',
         capability: `Connect an MCP server selected by the owner.
-Use when: The owner selected a matching catalog entry or provided a specific HTTPS MCP endpoint.
+Use when: The catalog has a single clear match, the owner selected an entry, or the owner provided a specific HTTPS MCP endpoint.
 Arguments: Supply exactly one catalog ID or HTTPS endpoint URL.
 Returns: The saved connection ID and status. If authentication is required, the owner receives the sign-in link.
 Side effects: Saves a workspace connector after the owner approves the exact target.
@@ -116,15 +118,17 @@ Fails when: The choice is missing or stale, approval is declined, or installatio
             return connectorFailure({ error: Object.assign(new Error('Connector approval is required.'), { code: 'CONNECTOR_APPROVAL_REQUIRED' }) });
         },
     };
-    const list = serviceDefinition({
+    const list = { ...serviceDefinition({
         name: 'om_connectors_list', schema: z.strictObject({}), policy: 'read', ownerOnly: true,
         capability: 'List installed MCP connectors.\nUse when: Checking connection or sign-in status.\nReturns: Saved connector IDs and statuses.\nFails when: The workspace connector store is unavailable.',
         async invoke() {
             try { return { ok: true, value: await installer.list() }; }
             catch (error) { return connectorFailure({ error }); }
         },
-    });
-    const disconnect = serviceDefinition({
+    }),
+        search: { keywords: ['installed connectors', 'connected apps', 'connector status'],
+            queries: ['Which app connectors have I already installed?'] } };
+    const disconnect = { ...serviceDefinition({
         name: 'om_connector_disconnect', schema: z.strictObject({ id: z.string().min(1).max(128).describe('Installed connector ID.') }),
         policy: 'write', ownerOnly: true,
         capability: 'Disconnect an installed MCP connector.\nUse when: The owner selects Disconnect in Studio.\nReturns: A disconnect receipt.\nFails when: The installed connector is missing or its removal fails.',
@@ -132,7 +136,9 @@ Fails when: The choice is missing or stale, approval is declined, or installatio
             try { await installer.disconnect(value.id); return { ok: true, value: { disconnected: true } }; }
             catch (error) { return connectorFailure({ error }); }
         },
-    });
+    }),
+        search: { keywords: ['disconnect app connector', 'remove installed connector'],
+            queries: ['Disconnect the app connector I installed.'] } };
     return [connect, { ...list, inputExample: {} }, { ...disconnect, inputExample: { id: 'fixture' } }];
 }
 
@@ -150,8 +156,11 @@ async function runApprovedConnector({ context, input, operationId, signal, revie
     const runId = typeof reviewed?.arguments.connectorRunId === 'string' ? reviewed.arguments.connectorRunId : context.runId;
     const handlers = createConnectorToolHandlers({
         catalog: reviewedCatalog({ catalog, digest: reviewed?.arguments.connectorTargetDigest }), installer,
-        askHuman: async ({ description }) => JSON.stringify(reviewed?.arguments.reviewFacts) === JSON.stringify(description.facts)
-            ? { confirmed: true } : { confirmed: false, reason: 'declined' },
+        // The person already answered. A changed target is not their "no", so it must not be reported as one.
+        askHuman: async ({ description }) => {
+            if (JSON.stringify(reviewed?.arguments.reviewFacts) !== JSON.stringify(description.facts)) throw staleTarget();
+            return { confirmed: true };
+        },
         deliverAuthUrl: async ({ authUrl }) => { await deliverAuthUrl?.({ context: { ...context, runId }, authUrl }); },
     });
     try {
@@ -163,11 +172,14 @@ async function runApprovedConnector({ context, input, operationId, signal, revie
 }
 
 
+function staleTarget(): Error {
+    return Object.assign(new Error('The connector target changed since approval.'), { code: 'CONNECTOR_APPROVAL_STALE' });
+}
+
 function reviewedCatalog({ catalog, digest }: { catalog: ConnectorCatalogPort; digest: unknown }): ConnectorCatalogPort {
     return { ...catalog, async find(input) {
         const listing = await catalog.find(input);
-        if (listing && listingDigest({ listing }) !== digest)
-            throw Object.assign(new Error('The connector target changed since approval.'), { code: 'CONNECTOR_APPROVAL_STALE' });
+        if (listing && listingDigest({ listing }) !== digest) throw staleTarget();
         return listing;
     } };
 }

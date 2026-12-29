@@ -6,7 +6,7 @@ import { idSchema, type MediaItem } from '@open-marketing/contracts';
 import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
 import type { StudioApiPort, StudioRow, StudioRuntime } from '../../../shared/api/index.js';
-import { campaignHref, campaignsHref, editFields, objectives, updateInput, type EditFields } from './CampaignDetail.rules.js';
+import { campaignHref, campaignsHref, editFields, objectives, updateInput, validTarget, type EditFields } from './CampaignDetail.rules.js';
 import { knownCallToAction } from './ad-preview.rules.js';
 import { currentRoute, goToRoute } from '../../../shared/ui/route-location.js';
 import { useDiscardGuard } from '../../../shared/ui/discard-guard.hooks.js';
@@ -16,6 +16,7 @@ type Editor = { row: StudioRow; original: EditFields; fields: EditFields };
 type AdField = 'creativeId' | 'destinationUrl' | 'headline' | 'primaryText' | 'description' | 'callToAction';
 const stale = 'This campaign changed while you were editing. Reload the latest version before saving.';
 const unknown = 'We couldn’t verify the change. Check status before trying again.';
+const maybePaused = 'The pause may already have taken effect. It is safe to try again.';
 /** `om_campaign_pause` receipt: paused only when the ad platform's readback says so. */
 const pauseReceiptSchema = z.strictObject({ campaignId: idSchema, status: z.enum(['paused', 'unknown']), remoteCampaigns: z.int().min(1).max(100) });
 
@@ -84,6 +85,7 @@ export function useCampaignDetail({ row, api, runtime, refresh, startEditing }: 
     event.preventDefault();
     if (!editor || !isDirty || busy) return;
     if (editor.row.revision !== row.revision) { setNotice(stale); return; }
+    if (!validTarget(editor)) { setNotice('Check the target cost per lead before saving.'); return; }
     const input = updateInput(editor);
     if (!input) { setNotice('Check the name, dates, daily limit and links before saving.'); return; }
     void command({ name: 'om_campaign_update', input });
@@ -93,7 +95,7 @@ export function useCampaignDetail({ row, api, runtime, refresh, startEditing }: 
     if (busy) return;
     setNotice(''); setStatus('');
     const result = await writes.run({ task: () => operation.run({ name: 'om_campaign_pause', input: { campaignId: row.id }, target: row.id, schema: pauseReceiptSchema }) });
-    if (!result.ok) { setNotice(errorMessage({ code: result.error.code, message: result.error.message })); return; }
+    if (!result.ok) { setNotice(pauseFailure({ code: result.error.code, message: result.error.message })); return; }
     if (result.value.status === 'paused') setStatus('Paused at the ad platform.'); else setNotice(unknown);
     refresh();
   }
@@ -105,7 +107,7 @@ export function useCampaignDetail({ row, api, runtime, refresh, startEditing }: 
   return { editor, images, isDirty, busy, notice, status, missing, editable, sent, edit, change, objective, changeAd, dateChange, addAd, removeAd, save, discard,
     pause: () => { void pause(); }, sentActions: [{ id: 'duplicate', label: t('Duplicate'), onPress: duplicate }],
     objectiveOptions: Object.entries(objectives).map(([value, label]) => ({ value, label: t(label) })),
-    actions: [{ id: 'duplicate', label: t('Duplicate'), onPress: duplicate }, { id: 'delete', label: t('Delete'), onPress: remove }],
+    actions: [{ id: 'duplicate', label: t('Duplicate'), onPress: duplicate }, { id: 'delete', label: t('Delete'), onPress: remove, attrs: { 'data-jini-variant': 'danger' } }],
   };
 }
 
@@ -113,6 +115,11 @@ export function errorMessage({ code, message }: { code: string; message: string 
   if (code === 'cancelled') return 'No changes were made.';
   if (code === 'unavailable') return unknown;
   return message;
+}
+
+/** A stopped pause call may already have reached the ad platform, so it never says nothing changed. */
+function pauseFailure({ code, message }: { code: string; message: string }) {
+  return code === 'cancelled' || code === 'expired' ? maybePaused : errorMessage({ code, message });
 }
 
 function useCampaignImages({ api, runtime, editing }: Omit<Props, 'row' | 'refresh'> & { editing: boolean }) {

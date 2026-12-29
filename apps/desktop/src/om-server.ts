@@ -5,6 +5,7 @@
 import type { EventEmitter } from "node:events";
 import type { ChildProcess } from "node:child_process";
 import { z } from "zod";
+import { createRedactedLines } from "./line-redaction.js";
 import type { Outcome } from "@open-marketing/contracts";
 import type { ChildSupervisorPort, ServerChannel, ServerReady } from "./ports.js";
 
@@ -21,6 +22,8 @@ export interface ServerEffects {
  now(required: Record<string, never>): number;
  /** Local app log only. Receives the exit code and a redacted stderr tail; never shown in a failure message. */
  log?(required: { message: string }): void;
+ /** Local server log only. Receives each stderr line, redacted, as it arrives. */
+ logServer?(required: { line: string }): void;
 }
 
 type Failure = Extract<Outcome<never>, { ok: false }>;
@@ -32,7 +35,14 @@ const readySchema = z.strictObject({ studioUrl: z.url().max(2048).refine(value =
 }) });
 const noGroup = z.object({ code: z.literal("ESRCH") });
 const stderrTailChars = 4096;
-const labelledSecret = /((?:token|secret|passw(?:or)?d|api[_-]?key|authorization|bearer|cookie)["'\s:=]+)[^\s"'&,;]+/gi;
+
+// The packaged shell and server ship separately. Only the reserved server exit status crosses this boundary.
+const newerDatabaseExitCode = 78;
+const newerDatabaseMessage = "Your data was written by a newer version of the app. Update the app to open it. "
+ + "To restore a daily backup instead, quit the app and stop its server. In the local data folder, move om.sqlite and any matching "
+ + "-wal, -shm and -journal files together into a recovery folder. Copy a compatible daily backup from database-backups into the local "
+ + "data folder as om.sqlite, then restart the app.";
+const labelledSecret = /((?:token|secret|passw(?:or)?d|api[_-]?key|authorization|bearer|cookie)["'\s:=]+(?:(?:bearer|basic)\s+)?)[^\s"'&,;]+/gi;
 const queryValue = /([?&][^=\s&#]+=)[^\s&#]+/g;
 const opaqueWord = /[A-Za-z0-9_+=-]{40,}/g;
 
@@ -123,8 +133,11 @@ function watchChild(required: { child: Child; effects: ServerEffects; bootTimeou
   if (line.startsWith("OM_READY ")) finish({ outcome: parseReady({ line }) });
  }
 
+ const serverLines = createRedactedLines({ redact: redactStderrTail, emit: line => required.effects.logServer?.(line) });
+
  function keepStderr({ chunk }: { chunk: string }): void {
   stderrTail = (stderrTail + chunk).slice(-stderrTailChars);
+  serverLines.push({ chunk });
  }
 
  /** Exit can arrive before stderr is fully read: log once stderr ends, or after 500 ms at most. */
@@ -137,6 +150,7 @@ function watchChild(required: { child: Child; effects: ServerEffects; bootTimeou
    logged = true;
    cancel();
    stderr?.off("end", write);
+   serverLines.flush();
    const tail = redactStderrTail({ text: stderrTail });
    required.effects.log?.({ message: `OM server exited code=${input.code ?? "none"} signal=${input.signal ?? "none"}${tail ? `; stderr tail:\n${tail}` : "; no stderr"}` });
   };
@@ -148,7 +162,8 @@ function watchChild(required: { child: Child; effects: ServerEffects; bootTimeou
  required.child.once("exit", (code: number | null, signal: NodeJS.Signals | null) => {
   exited = true;
   logExit({ code, signal });
-  publishExit({ outcome: failure({ message: "Local OM server exited; desktop is closing" }) });
+  const message = code === newerDatabaseExitCode ? newerDatabaseMessage : "Local OM server exited; desktop is closing";
+  publishExit({ outcome: failure({ message }) });
  });
  required.child.once("error", (error: Error & { code?: string }) => {
   required.effects.log?.({ message: `OM server could not run: ${error.code ?? error.name}` });
@@ -220,10 +235,21 @@ async function waitGone(required: { owned: Owned; effects: ServerEffects; timeou
  }
 }
 
+/** Windows has no SIGTERM: signalling the group ends it at once, before the server can record a clean stop.
+ * So the server is first asked over its channel. True when it then ended by itself. */
+async function stoppedWhenAsked(required: { owned: Owned; effects: ServerEffects; graceMs: number }): Promise<boolean> {
+ const channel = childChannel({ child: required.owned.child });
+ if (required.effects.platform !== "win32" || !channel || !required.owned.child.connected) return false;
+ channel.send({ message: { om: "stop" } });
+ const gone = await waitGone({ ...required, timeoutMs: required.graceMs });
+ return gone.ok && gone.value;
+}
+
 /** SIGTERM group, grace, SIGKILL group, then verify/reap. Cleanup failures stay explicit. */
 async function stopOwned(required: { owned: Owned; effects: ServerEffects; graceMs: number }): Promise<Outcome<void>> {
  required.owned.watch.cancel();
  if (required.owned.child.pid === undefined) return success;
+ if (await stoppedWhenAsked(required)) return success;
  const term = signalOwned({ effects: required.effects, pid: required.owned.child.pid, signal: "SIGTERM" });
  if (!term.ok) return term;
  const graceful = await waitGone({ ...required, timeoutMs: required.graceMs });
@@ -258,7 +284,8 @@ export function createServerSupervisor(required: ServerEffects & { nodeExecutabl
   const ready = await owned.watch.ready;
   if (!ready.ok) {
    const cleaned = await stop();
-   if (!cleaned.ok) return cleaned;
+   // The boot error is what the user can act on; a failed cleanup after it only goes to the log.
+   if (!cleaned.ok) required.log?.({ message: cleaned.error.message });
    return ready;
   }
   return { ok: true, value: { studioUrl: ready.value, onExit: owned.watch.onExit, channel: childChannel({ child: owned.child }) } };

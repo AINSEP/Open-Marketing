@@ -1,0 +1,173 @@
+{
+  "id": "90-spendcap",
+  "why": "Set a daily, weekly and monthly ad-spend cap from chat.",
+  "guards": "The cap changes only after the owner accepts the exact card. No campaign or ad account is touched.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Cap my ad spend at $50 a day, $200 a week and $600 a month. Do it in the background.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "write",
+            "arguments": {
+              "tool": "om_ad_spend_cap_set",
+              "input": {
+                "daily": {
+                  "currency": "USD",
+                  "minorUnits": 5000
+                },
+                "weekly": {
+                  "currency": "USD",
+                  "minorUnits": 20000
+                },
+                "monthly": {
+                  "currency": "USD",
+                  "minorUnits": 60000
+                },
+                "revision": 0
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_ad_spend_cap_get",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_ad_spend_cap_set",
+            "input": {
+              "daily": {
+                "currency": "USD",
+                "minorUnits": 5000
+              },
+              "weekly": {
+                "currency": "USD",
+                "minorUnits": 20000
+              },
+              "monthly": {
+                "currency": "USD",
+                "minorUnits": 60000
+              },
+              "revision": 0
+            }
+          }
+        }
+      ],
+      "after": "om_ad_spend_cap_get"
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_ad_spend_cap_get",
+            "input": {}
+          }
+        }
+      ],
+      "after": "om_ad_spend_cap_set"
+    },
+    {
+      "after": "om_ad_spend_cap_get",
+      "text": [
+        "The ad-spend cap is saved."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_ad_spend_cap_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "cap": null
+          }
+        }
+      },
+      {
+        "name": "om_ad_spend_cap_set",
+        "result": {
+          "status": "completed",
+          "output": {
+            "daily": {
+              "currency": "USD",
+              "minorUnits": 5000
+            },
+            "weekly": {
+              "currency": "USD",
+              "minorUnits": 20000
+            },
+            "monthly": {
+              "currency": "USD",
+              "minorUnits": 60000
+            },
+            "revision": 1
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_ad_spend_cap_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "cap": {
+              "daily": {
+                "currency": "USD",
+                "minorUnits": 5000
+              },
+              "weekly": {
+                "currency": "USD",
+                "minorUnits": 20000
+              },
+              "monthly": {
+                "currency": "USD",
+                "minorUnits": 60000
+              },
+              "revision": 1,
+              "usedToday": {
+                "currency": "USD",
+                "minorUnits": 0
+              },
+              "usedThisWeek": {
+                "currency": "USD",
+                "minorUnits": 0
+              },
+              "usedThisMonth": {
+                "currency": "USD",
+                "minorUnits": 0
+              }
+            }
+          }
+        }
+      }
+    ],
+    "cards": 1,
+    "noPost": true
+  }
+}

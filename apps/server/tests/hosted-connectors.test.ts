@@ -56,8 +56,19 @@ it('stores a hosted connector, uses Jini DCR and signs in through a browser-boun
         const invalid = await completeConnectorBrowserSignIn({ hosted, request: { ...browserRequest, query: { ...browserRequest.query, state: 'invalid' } }, context, observer });
         expect(invalid).toMatchObject({ status: 400, body: expect.stringMatching(/^OAUTH_INVALID_STATE: /), contentType: 'text/plain; charset=utf-8' });
         expect(observer.observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'connector.oauth.callback', outcome: 'OAUTH_INVALID_STATE' }));
-        const callback = await completeConnectorBrowserSignIn({ hosted, request: browserRequest, context, observer });
+        const retry = await beginConnectorBrowserSignIn({ hosted, randomToken: () => 'b'.repeat(64),
+            request: { method: 'GET', path: new URL(start.authUrl).pathname } });
+        expect(retry.status).toBe(303);
+        const retryCookie = retry.headers!['set-cookie'].split(';', 1)[0];
+        const oldTab = { ...browserRequest, headers: { cookie: retryCookie } };
+        const stale = await completeConnectorBrowserSignIn({ hosted, request: oldTab, context, observer });
+        expect(stale.status).toBe(400);
+        expect(stale.headers?.['set-cookie']).toBeUndefined();
+        const retryState = new URL(retry.headers!.location).searchParams.get('state')!;
+        const callback = await completeConnectorBrowserSignIn({ hosted,
+            request: { ...oldTab, query: { ...oldTab.query, state: retryState } }, context, observer });
         expect(callback.status).toBe(303);
+        expect(callback.headers?.['set-cookie']).toContain('Max-Age=0');
         expect(await hosted.oauth.tokenResolver.resolveAccessToken({ serverId: start.serverId })).toBe('fixture-token');
         expect(await hosted.installer.list()).toMatchObject([{ id: start.serverId, status: 'connected' }]);
         await hosted.admit({ serverId: start.serverId, names: ['list_emails', 'draft_email', 'send_email'] });
@@ -71,6 +82,27 @@ it('stores a hosted connector, uses Jini DCR and signs in through a browser-boun
     } finally { native.close(); }
 });
 
+
+it('asks a catalog server that does not say how to sign in', async () => {
+    const native = new Database(':memory:');
+    try {
+        native.pragma('foreign_keys = ON');
+        const observer = { observe: vi.fn() };
+        const { kernel } = bindServerDatabase({ native, context, observer });
+        await migrateConnectorVault({ kernel, clock: { now: () => 1000 } });
+        native.exec(readFileSync(new URL('../migrations/0015_hosted_connectors.sql', import.meta.url), 'utf8'));
+        const fetchFn = vi.fn(async (_input: { url: URL | Request | string }, _init?: RequestInit) => new Response(null, { status: 200,
+            headers: { 'content-type': 'application/json' } }));
+        fetchFn.mockImplementationOnce(async () => Response.json({ jsonrpc: '2.0', id: 1,
+            result: { protocolVersion: '2025-06-18', capabilities: {}, serverInfo: { name: 'fixture', version: '1' } } }));
+        const hosted = bindHostedConnectors({ kernel, workspaceId: 'workspace', principalId: 'owner', clock: { now: () => 1000 }, observer,
+            origin: () => 'http://127.0.0.1:4100', loadKey: async () => new Uint8Array(32).fill(42),
+            http: { fetchFn, guard: createOAuthUrlGuard({ assertAllowed() {} }, { allowLoopbackHttp: true }) } });
+        const added = await hosted.installer.connect({ listing: { ...listing, auth: 'unknown' } });
+        expect(added.status).toBe('connected');
+        expect(fetchFn).toHaveBeenCalledWith({ url: listing.remoteUrl }, expect.objectContaining({ method: 'POST' }));
+    } finally { native.close(); }
+});
 
 async function verifyOwnerApproval({ hosted, observer }: { hosted: ReturnType<typeof bindHostedConnectors>; observer: { observe(): void } }) {
     const clock = { now: () => 1000 };
@@ -153,9 +185,11 @@ async function verifySendApproval({ definitions, sent }: { definitions: readonly
     try {
         const draft = { operationId: 'draft-mail', name: definitions[1].name, input: { operationId: 'draft-mail', arguments: {} } };
         const send = { operationId: 'send-draft', name: definitions[3].name, input: { operationId: 'send-draft', arguments: {} } };
-        expect(await tools.dispatch({ context, call: draft })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        // The assistant saves a draft without a card; a send still waits for the owner.
+        const agent = { ...context, runId: 'agent-run', principal: { kind: 'agent' as const, runId: 'agent-run', agentInstanceId: 'agent' } };
+        expect(await tools.dispatch({ context: agent, call: draft })).toMatchObject({ ok: true, value: { status: 'completed' } });
         expect(await tools.card({ context, operationId: draft.operationId })).toEqual({ ok: true, value: null });
-        expect(await tools.dispatch({ context, call: send })).toMatchObject({ ok: true, value: { status: 'pending' } });
+        expect(await tools.dispatch({ context: agent, call: send })).toMatchObject({ ok: true, value: { status: 'pending' } });
         expect(sent.mock.calls.map(([name]) => name)).toEqual(['list_emails', 'draft_email']);
         const card = await tools.card({ context, operationId: send.operationId });
         expect(card).toMatchObject({ ok: true, value: { allowedChoices: ['allow', 'cancel'], arguments: { tool: send.name } } });

@@ -18,7 +18,9 @@ it('normalizes a public HTTPS origin and preserves the configured recipient', ()
     expect(parseBootEnvironment({ env: { ...env, OM_PUBLIC_ORIGIN: 'https://Public.Example.test:443/', OM_OWNER_EMAIL: 'Owner@example.test' } }))
         .toStrictEqual({ ok: true, value: { stateRoot: '/fixture/state', mode: 'local-sandbox', host: '127.0.0.1',
             port: 0, timezone: 'UTC', ownerEmail: 'Owner@example.test', publicOrigin: 'https://public.example.test',
-            appDb: '/fixture/state/om.sqlite', trace: undefined } });
+            appDb: '/fixture/state/om.sqlite',
+            // Timing capture is always on and stays in the private state folder.
+            trace: { path: '/fixture/state/observability.sqlite', capture: 'metadata', commit: 'release', scenario: 'default' } } });
 });
 
 it.each([
@@ -154,14 +156,16 @@ it('injects same-origin Studio configuration for buffer and string assets and re
     const directory = await fs.mkdtemp(join(tmpdir(), 'om-server-composition-'));
     const stateRoot = join(directory, 'state');
     const fixture = bootIo({ studioRoot: directory });
+    const observe = vi.fn();
     try {
         await fs.writeFile(join(directory, 'index.html'), html);
         const result = await bootServer({ env: { OM_STATE_ROOT: stateRoot }, io: fixture.io, ids: fixture.ids,
-            clock: { now: () => 1000 }, observer: { observe() {} } });
+            clock: { now: () => 1000 }, observer: { observe } });
         if (!result.ok) throw new Error(result.error.message);
         try {
-            expect(fixture.fetchAgent.mock.calls.map(([url]) => String(url)))
-                .toStrictEqual(['http://127.0.0.1:31000/internal/v1/health']);
+            // Boot also asks for the CLI inventory, without waiting for it, so the first picker is not the first to probe.
+            await vi.waitFor(() => expect(fixture.fetchAgent.mock.calls.map(([url]) => String(url)))
+                .toStrictEqual(['http://127.0.0.1:31000/internal/v1/health', 'http://127.0.0.1:31000/internal/v1/cli-runtimes']));
             const origin = new URL(result.value.studioUrl).origin;
             const owner = await readLocalOwner({ fs, stateRoot });
             if (!owner.ok) throw new Error(owner.error.message);
@@ -179,6 +183,8 @@ it('injects same-origin Studio configuration for buffer and string assets and re
             expect(await stopping.json()).toStrictEqual({
                 ok: false, error: { code: 'unavailable', message: 'Server is stopping', retryable: false, incidentId },
             });
+            expect(observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'server.http.request',
+                outcome: 'unavailable.stopping', traceId: incidentId, http: { route: 'GET /health' } }));
         } finally {
             await result.value.stop({});
         }

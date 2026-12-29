@@ -1,0 +1,51 @@
+{
+  "id": "62-mailbox",
+  "why": "The assistant can load both bundled mailbox skills in a fresh workspace.",
+  "guards": "Read installed guidance through the chat tool without seeding a mailbox or authorizing any action.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {"do": "prompt", "text": "Read the bundled inbox triage and draft reply guidance.", "reply": "I read both bundled mailbox skills."}
+  ],
+  "modelTurns": [
+    {
+      "calls": [{
+        "name": "execute_readonly_delegated_tool",
+        "input": {"toolId": "addon_agent_plugin_gmail_576ba7c2", "input": {"skill": "inbox-triage"}}
+      }]
+    },
+    {
+      "after": "addon_agent_plugin_gmail_576ba7c2",
+      "resultIncludes": ["name: inbox-triage", "Use mail.list_unread for inbox triage"],
+      "calls": [{
+        "name": "execute_readonly_delegated_tool",
+        "input": {"toolId": "addon_agent_plugin_gmail_576ba7c2", "input": {"skill": "draft-reply"}}
+      }]
+    },
+    {
+      "after": "addon_agent_plugin_gmail_576ba7c2",
+      "resultIncludes": ["name: draft-reply", "Use mail.create_draft", "the host approves the"],
+      "text": ["I read both bundled mailbox skills."]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "addon_agent_plugin_gmail_576ba7c2",
+        "input": {"skill": "inbox-triage"},
+        "result": {"status": "completed", "output": {"source": {"kind": "agent-plugin", "id": "gmail"}}},
+        "receipt": {"status": "completed"}
+      },
+      {
+        "name": "addon_agent_plugin_gmail_576ba7c2",
+        "input": {"skill": "draft-reply"},
+        "result": {"status": "completed", "output": {"source": {"kind": "agent-plugin", "id": "gmail"}}},
+        "receipt": {"status": "completed"}
+      }
+    ],
+    "guidance": ["gmail"],
+    "cards": 0,
+    "noPost": true
+  }
+}

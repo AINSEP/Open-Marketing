@@ -1,16 +1,36 @@
-import { createRegistryClient, curatedConnectors, filterListings, mergeCurated, type RegistryClientDeps } from '@jini-ai/connectors/catalog';
-import type { Clock, ConnectorCatalogPort, ListingCache } from '@jini-ai/connectors/ports';
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createRegistryClient, curatedFromConfig, filterListings, mergeCurated, type RegistryClientDeps } from '@jini-ai/connectors/catalog';
+import type { Clock, ConnectorCatalogPort, ConnectorListing, ListingCache } from '@jini-ai/connectors/ports';
 
 type RegistryPorts = RegistryClientDeps & { cache: ListingCache; clock: Clock };
 
-/** Put Jini's built-in connectors ahead of the pages from Jini's MCP registry client. */
-export function bindConnectorCatalog(required: RegistryPorts): ConnectorCatalogPort {
+type Offered = { directory: string; skipped(input: { file?: string }): void };
+
+/** Every server definition in the folder, in file name order. An unreadable folder or file is
+ * reported and skipped, so the rest of the catalog still works. */
+async function offeredConnectors({ directory, skipped }: Offered): Promise<ConnectorListing[]> {
+    let files: string[];
+    try { files = await readdir(directory); }
+    catch { skipped({}); return []; }
+    const listings: ConnectorListing[] = [];
+    for (const file of files.filter(name => name.endsWith('.json')).sort()) {
+        try { listings.push(...curatedFromConfig({ entries: [JSON.parse(await readFile(join(directory, file), 'utf8'))] })); }
+        catch { skipped({ file }); }
+    }
+    return mergeCurated({ registry: [], curated: listings });
+}
+
+/** Put the connectors offered without a search ahead of the pages from Jini's MCP registry client. */
+export function bindConnectorCatalog(required: RegistryPorts & Offered): ConnectorCatalogPort {
     const registry = createRegistryClient(required);
-    const curated = mergeCurated({ registry: [], curated: curatedConnectors });
-    const curatedIds = new Set(curated.map(listing => listing.id));
+    let offered: Promise<ConnectorListing[]> | undefined;
+    const curatedListings = () => offered ??= offeredConnectors(required);
     return {
         async list(input = {}) {
             const query = input.query?.trim().toLowerCase() ?? '';
+            const curated = await curatedListings();
+            const curatedIds = new Set(curated.map(listing => listing.id));
             const page = await registry.list(query ? { search: query } : {});
             const matches = curated.filter(listing => [listing.title, listing.name, listing.description]
                 .some(text => text.toLowerCase().includes(query)));
@@ -19,7 +39,7 @@ export function bindConnectorCatalog(required: RegistryPorts): ConnectorCatalogP
             return { ...page, listings };
         },
         async find({ id }) {
-            const match = curated.find(listing => listing.id === id);
+            const match = (await curatedListings()).find(listing => listing.id === id);
             if (match) return match;
             const page = await registry.list({ search: id });
             return page.listings.find(listing => listing.id === id);

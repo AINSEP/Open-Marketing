@@ -63,6 +63,15 @@ function daemonCalendarAllowed({ from, specifier, names }) {
  return specifier === '@jini-ai/daemon' && from === 'apps/server/src/composition/local-calendar.ts'
   && names.length > 0 && names.every(name => daemonCalendarExports.has(name));
 }
+const daemonRoutineFiles = /^apps\/server\/src\/composition\/(routines|routine-runs|schedule-erasure|scheduler)\.ts$/;
+const daemonRoutineExports = new Set(['createRoutineCommands', 'listRoutineOccurrences', 'Routine', 'RoutineDeliveryPort', 'RoutineJobHandler', 'RoutineRun', 'RoutineService']);
+/** The Jini scheduler only: these files may use its routine service and store, never the agent executor.
+ * @param {{ from: string, specifier: string, names: string[] }} input */
+function daemonRoutineAllowed({ from, specifier, names }) {
+ if (!daemonRoutineFiles.test(from)) return false;
+ return specifier === '@jini-ai/daemon/routines/sqlite'
+  || (specifier === '@jini-ai/daemon' && names.length > 0 && names.every(name => daemonRoutineExports.has(name)));
+}
 /** Typed and runtime import edges have identical rules. @complexity Constant work per edge. */
 const edgeRules = [
  // Shared backend contract suites: test files (tests/ or *.test.ts) may also import a feature's `<name>/testing` entry.
@@ -83,6 +92,7 @@ const edgeRules = [
  ['vendor-outside-plugin', ({ from, specifier }) => !from.startsWith('content/agent-plugins/') && /^(google-ads-api|@googleads|facebook-nodejs-business-sdk|@higgsfield)/.test(specifier)],
  ['server-agent-runtime', ({ from, specifier, names }) => from.startsWith('apps/server/') && /^@jini-ai\/(agent-runtime|daemon)/.test(specifier) && specifier !== '@jini-ai/daemon/surface-exchanges'
    && !daemonCalendarAllowed({ from, specifier, names })
+   && !daemonRoutineAllowed({ from, specifier, names })
    // This composition binding exposes only the inert SQLite event store.
    && !(from === 'apps/server/src/composition/assistant-event-log.ts' && /^@jini-ai\/daemon\/store\/event-log\/sql(ite)?$/.test(specifier))
    // Only the server's host-timer and outbox adapter may use the daemon's inert scheduler port.

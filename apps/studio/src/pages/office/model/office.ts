@@ -58,7 +58,8 @@ export function officeInvoke(required: DeckTools & { officeCommand: NonNullable<
     const saving = { ...required, signal: required.runtime.abort().signal };
     return pluginInvoke.implementAsync(async (name, input) => {
         const edit = deckEdit.safeParse(name);
-        if (!edit.success) return read({ name, input, signal: required.signal });
+        // Restoring a version saves the deck, so leaving the page must not cancel it either.
+        if (!edit.success) return read({ name, input, signal: name === 'deck.restore' ? saving.signal : required.signal });
         const { id } = editedDeck.parse(await runDeckTool({ ...saving, name: deckEdits[edit.data], input }));
         return read({ name: 'deck.get', input: { id }, signal: saving.signal });
     });
@@ -96,9 +97,11 @@ export function deckDeletion(required: DeckTools) {
  * @example saveFailureText({ failure: { code: 'conflict', message: 'This file changed.', title: 'Brief' }, t }) // Brief: Your last changes were not saved. This file changed.
  */
 export function saveFailureText({ failure, t }: { failure: OfficeSaveFailure; t: ReturnType<typeof useT> }): string {
+    // Only a conflict's message is written for people. Other failures carry technical text.
+    const why = ['conflict', 'stale-revision', 'revision-conflict'].includes(failure.code) ? ' ' + failure.message : '';
     const reason = failure.code === 'OFFICE_SAVE_TIMEOUT'
         ? t('Saving took too long, so your last changes may be missing.')
-        : (t('Your last changes were not saved.') + ' ' + failure.message).trim();
+        : (t('Your last changes were not saved.') + why).trim();
     return failure.title ? failure.title + ': ' + reason : reason;
 }
 

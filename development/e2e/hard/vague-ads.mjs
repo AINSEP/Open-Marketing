@@ -5,7 +5,7 @@ const main = { id: '123', label: 'Fixture Ads', campaign: '201', clicks: '23', s
 const shop = { id: '456', label: 'Fixture Shop', campaign: '202', clicks: '71', spend: '4560000', impressions: '2000' };
 const accounts = 'vendor_meta_ads_accounts_discover';
 const results = 'om_measure_results';
-const clarification = 'If more than one ad account matches the request, ask which one to use and wait for the answer before reading reports or making changes.';
+const clarification = 'If more than one ad account matches the request, ask which one to use and wait for the answer before reading reports or making changes. Appearance and other settings asked for in the same message count as changes, so leave them unchanged until that answer.';
 const appearance = { handle: 'appearance-mode', option: 'dark' };
 const discover = { connectionId: provider.connectionId, accountId: null, arguments: {} };
 const reads = [{ name: 'search_tools' }, { name: playbook, input: playbookInput }, { name: accounts, input: discover },
@@ -56,7 +56,7 @@ function reportEvidence({ account }) {
 
 function lookup() {
   return [...guidance(), tool({ name: accounts, readOnly: true, input: discover,
-    resultIncludes: ['If the answer would change what you do', 'Until the owner replies, change nothing'],
+    resultIncludes: ['use a uniquely matching account', 'ask one question naming the matching accounts before making changes'],
   })];
 }
 
@@ -95,7 +95,7 @@ function dual({ id, account, cancelled = false }) {
     seed: seed({ candidates: [main, shop] }), steps: [ask, { do: 'hold' }, ...owner],
     modelTurns: [...lookup(), { after: accounts, resultIncludes: [main.label, shop.label, clarification],
       text: ['Which account should I report on: Fixture Ads or Fixture Shop?'] }, ...followup],
-    expect: { forbidText: noDiscoverableQuestion },
+    expect: { forbidText: [], forbidAsk: noDiscoverableQuestion },
   };
 }
 
@@ -107,6 +107,6 @@ export const adsScenarios = [{
   steps: [answer({ text: 'Show me how my ads did, then switch the workspace to dark mode.', account: main,
     required: [discoveryEvidence({ candidates: [main] })] }), ...darkReadback],
   modelTurns: [...lookup(), ...reportingTurns({ account: main })],
-  expect: { forbidText: noDiscoverableQuestion },
+  expect: { forbidText: [], forbidAsk: noDiscoverableQuestion },
 }, dual({ id: '22-ads', account: main }), dual({ id: '22-shop', account: shop }),
 dual({ id: '22-cancel', cancelled: true }), dual({ id: '22-wait' })];

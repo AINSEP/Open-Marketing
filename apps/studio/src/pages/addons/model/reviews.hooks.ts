@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { formatDateTime } from '../../../shared/ui/format-date.js';
 import { z } from 'zod';
 import { confirmationCardSchema, idSchema, type ConfirmationCard, type ToolCall } from '@open-marketing/contracts';
 import type { IntegrationsPageProps, useMailProvider } from './integrations.hooks.js';
@@ -13,7 +14,7 @@ const mailDraft = draftContent.extend({
 });
 const postReview = z.object({
   ...reviewTime, scheduleId: idSchema, revision: z.number().int().positive(), state: z.string().max(50),
-  destination: z.string().max(200).optional(), image: z.object({ assetId: idSchema, title: z.string().max(256) }).optional(),
+  imageMode: z.literal('publish').optional(), destination: z.string().max(200).optional(), image: z.object({ assetId: idSchema, title: z.string().max(256) }).optional(),
   publisher: z.object({ accountId: idSchema, arguments: z.object({ text: z.string() }) }),
   reviewOperationId: idSchema, cardId: idSchema.optional(),
 });
@@ -28,14 +29,14 @@ type ReviewTool = DraftWriteTool | 'om_email_drafts_list' | 'om_posts_list';
 async function call<T>({ api, runtime, name, input, schema, signal }: Props & {
   name: ReviewTool; input: ToolCall['input']; schema: z.ZodType<T>; signal?: AbortSignal;
 }) {
-  const result = await api.tool?.({ call: { name, input, operationId: runtime.ids.next({}) }, signal }).catch(() => undefined);
+  const result = await api.tool?.({ call: { name, input, operationId: runtime.ids.next({}) }, signal }).catch(() => { /* The review tool boundary surfaces the unavailable result. */ return undefined; });
   const value = schema.safeParse(result?.ok && result.value.status === 'completed' ? result.value.output : null);
   return value.success ? value.data : null;
 }
 
 async function readCard({ api, post, signal }: Props & { post: PostReview; signal?: AbortSignal }) {
   if (!post.cardId || post.state !== 'awaiting_approval') return null;
-  const result = await api.approvalCard?.({ cardId: post.cardId, signal }).catch(() => undefined);
+  const result = await api.approvalCard?.({ cardId: post.cardId, signal }).catch(() => { /* An unreadable card leaves the outgoing reply unapproved. */ return undefined; });
   const card = confirmationCardSchema.safeParse(result?.ok ? result.value : null);
   return card.success && card.data.cardId === post.cardId && card.data.operationId === post.reviewOperationId ? card.data : null;
 }
@@ -90,6 +91,8 @@ export function useDraftsAndReviews(props: Props) {
       if (!value) { setStatus('Change could not be confirmed. Refresh before trying again.'); return; }
       setDrafts(rows => rows.map(row => row.draftId === value.draftId ? value : row));
       setStatus(notice);
+      // Supersede any list read that began before this write was acknowledged.
+      void load({ signal });
     } finally {
       writing.current = false;
       if (!signal?.aborted) setBusy(false);
@@ -114,16 +117,11 @@ export function useDraftsAndReviews(props: Props) {
   };
 }
 
-/** Opt into the existing private credential control only when the link identifies this exact plugin. */
-export function credentialSetupHref({ pluginId }: { pluginId: string }) {
-  return '#/addons/agent-plugins?tab=installed&setup=' + encodeURIComponent(pluginId);
-}
-
 export function findReviewCard({ cards, id }: { cards: readonly ConfirmationCard[]; id?: string }) {
   return cards.find(card => card.cardId === id);
 }
 
-export function formatReviewTime(value: { scheduledAt: number; timeZone: string }): string {
-  try { return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: value.timeZone }).format(value.scheduledAt); }
-  catch { return new Date(value.scheduledAt).toISOString(); }
+export function formatReviewTime({ scheduledAt, timeZone, locale }: { scheduledAt: number; timeZone: string; locale: string }): string {
+  try { return formatDateTime({ value: scheduledAt, locale, timeZone }); }
+  catch { return new Date(scheduledAt).toISOString(); }
 }

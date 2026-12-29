@@ -109,10 +109,11 @@ it('requires whole-token matches on both sides of a manifest alternation', async
     expect(await f.access({ connectionId: target })).toMatchObject({ ok: true, value: { accessToken: replacement } });
 });
 
-it('refuses token paste when the installed pattern cannot be compiled', async () => {
+// One bad pattern must not hold back every message. The chat itself refuses text that looks like a token.
+it('saves no token through a plugin whose pattern cannot be compiled', async () => {
     const f = fixture({ tokenPattern: '^[$' });
     const result = await f.paste({ text: token });
-    expect(result).toMatchObject({ status: 503, body: { ok: false, error: { code: 'unavailable' } } });
+    expect(result).toMatchObject({ status: 200, body: { ok: true, value: { status: 'no-match' } } });
     expect(JSON.stringify(result)).not.toContain(token);
     expect(f.enabled).toEqual([]);
     expect(await f.list()).toEqual({ ok: true, value: { items: [], cursor: null } });

@@ -1,5 +1,6 @@
 import { useI18n, useT } from '@jini-ai/ui';
 import type { AppError } from '@open-marketing/contracts';
+import { PluginProblem } from '../../../shared/ui/PluginProblem.js';
 import { useCalendarPage } from '../model/calendar.hooks.js';
 import type { CalendarPageProps } from '../model/calendar.hooks.js';
 import './calendar.css';
@@ -12,17 +13,13 @@ export function CalendarPage(props: Omit<CalendarPageProps, 'locale'>) {
   const page = useCalendarPage({ ...props, locale });
   return <div className="om-calendar" aria-busy={page.view.kind === 'loading'}>
     {page.view.kind === 'loading' && <p role="status">{t('Opening the calendar…')}</p>}
-    {page.view.kind === 'failed' && <CalendarProblem error={page.view.error} off={page.view.off} />}
+    {page.view.kind === 'failed' && <PluginProblem className="om-calendar__problem" title={problemTitle({ t, error: page.view.error, off: page.view.off })}
+      error={page.view.error} off={page.view.off} onRetry={page.retry} />}
     <div ref={page.container} className="om-calendar__plugin" hidden={page.view.kind === 'failed'} />
   </div>;
 }
 
-/** The typed error keeps its own text and code, so an owner can report exactly what failed. */
-function CalendarProblem({ error, off }: { error: AppError; off: boolean }) {
-  const t = useT();
-  return <section className="settings-card om-calendar__problem" role="note">
-    <p>{off ? t('Turn on the Calendar agent plugin to plan posts here.') : t('The calendar could not open.')}</p>
-    <p className="om-calendar__detail"><code>{error.code}</code> {error.message}</p>
-    {off && <a href="#/addons/agent-plugins">{t('Open Agent Plugins')}</a>}
-  </section>;
+function problemTitle({ t, error, off }: { t: ReturnType<typeof useT>; error: AppError; off: boolean }) {
+  if (error.code === 'expired') return t('The calendar is taking longer than usual.');
+  return off ? t('Turn on the Calendar agent plugin to plan posts here.') : t('The calendar could not open.');
 }

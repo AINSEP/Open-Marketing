@@ -2,21 +2,29 @@ import { z } from 'zod';
 import { createAiTraceRecorder, type AiTraceSink } from '@jini-ai/core/contracts/ai-trace';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { endOnce, startOperation, type ErrorReporter } from '@jini-ai/core/errors/reporter';
-import { assistantFailureDetailMaxChars, cliFailureSchema, modelFailureSchema, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
-import type { CallContext, ClockPort, RunEvent } from '@open-marketing/contracts';
+import { assistantFailureDetailMaxChars, cliFailureSchema, cliRunSchema, modelFailureSchema, reportedUsageSchema, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
+import type { CallContext, CliRunReport, ClockPort, ReportedUsage, RunEvent } from '@open-marketing/contracts';
 import type { ModelTrace } from '../inbound/model.js';
 import { redactFailureText } from '../failure-detail.js';
+import { helperInterrupted, helperInterruptedSchema } from '../assistant-helper-status.js';
+import type { RunAi } from '../runs.js';
+import { createRunWaits } from './run-waits.js';
 import { runSpanAttributes } from './work-trace.js';
 
 const operation = 'server.assistant.run';
 const deltaPayload = z.object({ text: z.string() });
+const terminalReport = z.object({ usage: reportedUsageSchema.optional(), cliRun: cliRunSchema.optional() });
 
-interface TraceRun {
+export interface TraceRun {
     runId: string; context: CallContext; conversationId: string; prompt: string; bearer: string;
+    /** Which AI the run was admitted with. */
+    ai?: RunAi;
 }
 interface Dependencies {
     sink: AiTraceSink; observability: ObservabilityPort; reporter: ErrorReporter; clock: ClockPort;
     exactSecrets: string[]; onFailure(required: { error: unknown }): void;
+    /** Keeps one step of a CLI's start under the run. */
+    recordStage?(required: { name: string; startedAt: number; endedAt: number }): void;
 }
 
 function traceToolRequest({ payload }: { payload: RunEvent['payload'] }) {
@@ -26,25 +34,43 @@ function traceToolRequest({ payload }: { payload: RunEvent['payload'] }) {
     return { type: 'tool_use', id: operationId, name, input };
 }
 
-function traceToolResult({ payload }: { payload: RunEvent['payload'] }) {
+/** The tools a run has called, and the reason each failed call gave. */
+type ToolNames = Map<string, { name: string; code?: string }>;
+
+/** `errorMessage` is what the trace keeps as the failed call's error row, so it says which tool and why. */
+function traceToolResult({ payload, tools }: { payload: RunEvent['payload']; tools: ToolNames }) {
     const parsed = toolResultPayloadSchema.safeParse(payload);
     if (!parsed.success || parsed.data.result.status === 'pending') return;
     const { operationId, result } = parsed.data;
-    return { type: 'tool_result', toolUseId: operationId, content: JSON.stringify(result), isError: result.status !== 'completed' };
+    const tool = tools.get(operationId);
+    const reply = { type: 'tool_result', toolUseId: operationId, content: JSON.stringify(result), isError: result.status !== 'completed' };
+    if (result.status !== 'failed' || !tool) return reply;
+    tool.code = result.error.code;
+    return { ...reply, errorMessage: `${tool.name} failed (${result.error.code}): ${result.error.message}` };
 }
 
-/** The reason a tool call failed, for the errors store. Refusals and interruptions are not faults. */
-function failedToolCall({ kind, payload }: RunEvent): Error | undefined {
-    if (kind !== 'tool_result') return;
-    const result = toolResultPayloadSchema.safeParse(payload).data?.result;
-    if (result?.status === 'failed') return new Error(result.error.code + ': ' + result.error.message);
+/** Jini's trace calls most failures `execution`, and groups them all under one title. The tool and its error
+ * code keep different failures apart and say why. */
+function namedFailures({ sink, tools }: { sink: AiTraceSink; tools: ToolNames }): AiTraceSink {
+    return Object.assign(Object.create(sink) as AiTraceSink, { record(event: Parameters<AiTraceSink['record']>[0]) {
+        const unnamed = event.kind === 'tool_call' && event.isError && (event.errorClass ?? 'execution') === 'execution';
+        // Jini's call id ends with the run event's operation id.
+        const tool = unnamed ? tools.get(event.toolCallId.split(':').at(-1) ?? '') : undefined;
+        // The sink keeps the class as written; its type lists only Jini's own classes.
+        const named = tool?.code ? { ...event, errorClass: `${tool.name}:${tool.code}` } : undefined;
+        sink.record((named ?? event) as Parameters<AiTraceSink['record']>[0]);
+    } });
 }
 
 /** Use the server's validated run events so the sandbox never needs filesystem access. */
-function assistantSignal({ kind, payload }: RunEvent) {
+function assistantSignal({ event: { kind, payload }, tools }: { event: RunEvent; tools: ToolNames }) {
     switch (kind) {
-        case 'tool_requested': return traceToolRequest({ payload });
-        case 'tool_result': return traceToolResult({ payload });
+        case 'tool_requested': {
+            const request = traceToolRequest({ payload });
+            if (request) tools.set(request.id, { name: request.name });
+            return request;
+        }
+        case 'tool_result': return traceToolResult({ payload, tools });
         case 'delta': return { type: 'text_delta', delta: deltaPayload.parse(payload).text };
         case 'ended': return { type: 'end', reason: 'stop' };
         default: return undefined;
@@ -86,14 +112,59 @@ export function createRunFailure({ exactSecrets, trace }: {
             const payload = terminalFailure({ payload: event.payload });
             if (!payload) return event;
             const { detail, ...rest } = payload;
-            const safe = firstModelDetail || redactFailureText({ text: detail, exactSecrets: secrets });
+            const observed = payload.category === helperInterrupted.category ? undefined : firstModelDetail;
+            const safe = observed || redactFailureText({ text: detail, exactSecrets: secrets });
             return { ...event, payload: safe ? { ...rest, detail: safe } : rest };
         },
     };
 }
 
 function terminalFailure({ payload }: { payload: RunEvent['payload'] }) {
-    return cliFailureSchema.safeParse(payload).data ?? modelFailureSchema.safeParse(payload).data;
+    return cliFailureSchema.safeParse(payload).data ?? modelFailureSchema.safeParse(payload).data ?? helperInterruptedSchema.safeParse(payload).data;
+}
+
+type Recorder = ReturnType<typeof createAiTraceRecorder>;
+
+const tokenFacts = { inputTokens: 'om.ai.input_tokens', outputTokens: 'om.ai.output_tokens', cacheReadTokens: 'om.ai.cache_read_tokens',
+    cacheWriteTokens: 'om.ai.cache_write_tokens', reasoningTokens: 'om.ai.reasoning_tokens' } as const satisfies Record<keyof ReportedUsage, string>;
+
+/** One run's reported token counts, added up over its model requests. A count nobody reported stays absent. */
+function createRunTokens() {
+    const totals: Record<string, number> = {};
+    return {
+        add({ usage }: { usage: ReportedUsage }): void {
+            for (const field of Object.keys(tokenFacts) as (keyof ReportedUsage)[]) {
+                const count = usage[field];
+                if (count !== undefined) totals[tokenFacts[field]] = (totals[tokenFacts[field]] ?? 0) + count;
+            }
+        },
+        read: (): Readonly<Record<string, number>> => totals,
+    };
+}
+type RunTokens = ReturnType<typeof createRunTokens>;
+
+/** A CLI reports its model and token counts once, with the end of its turn; model runs report each request. */
+function observeTerminal({ recorder, tokens, event }: { recorder: Recorder; tokens: RunTokens; event: RunEvent }): CliRunReport | undefined {
+    const { usage, cliRun } = terminalReport.safeParse(event.payload).data ?? {};
+    if (cliRun?.model) recorder.observe({ type: 'status', model: cliRun.model });
+    if (event.kind === 'error') recorder.observe({ type: 'error',
+        message: terminalFailure(event)?.detail ?? 'Assistant run interrupted', code: 'unavailable' });
+    if (usage && Object.values(usage).some(count => count !== undefined)) {
+        // Usage closes a CLI turn, and may be what opens it, so the stop reason travels with it.
+        recorder.observe({ type: 'usage', usage, ...(event.kind === 'ended' ? { stopReason: 'stop' } : {}) });
+        tokens.add({ usage });
+    }
+    return cliRun;
+}
+
+/** What the run record has no field for goes on the run's span, under the same trace ID. */
+function runFacts({ ai, cliRun, tokens, waits }: { ai?: RunAi; cliRun?: CliRunReport; tokens: RunTokens; waits: ReturnType<ReturnType<typeof createRunWaits>['read']> }): Record<string, string | number> {
+    const facts = {
+        'om.ai.provider': ai?.provider, 'om.ai.model': cliRun?.model ?? ai?.model, 'om.ai.cli': ai?.cli,
+        'om.ai.retries': cliRun?.retries, 'om.queue_wait_ms': waits.queueMs, 'om.approval_wait_ms': waits.approvalMs,
+        ...tokens.read(),
+    };
+    return Object.fromEntries(Object.entries(facts).filter((fact): fact is [string, string | number] => fact[1] !== undefined));
 }
 
 /** Own one Jini recorder and one incident receipt per admitted run. */
@@ -103,15 +174,23 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
     const attributes = () => required.reporter.operationAttributes?.({ attributes: identity }, { exactSecrets });
     const tracker = startOperation({ observability: required.observability, name: operation, attributes: attributes() }, { exactSecrets });
     const traceId = tracker.traceIds?.()?.traceId;
-    let recorder: ReturnType<typeof createAiTraceRecorder> | undefined;
+    const waits = createRunWaits({ clock: required.clock });
+    const tokens = createRunTokens();
+    const tools: ToolNames = new Map();
+    const admittedAt = required.clock.now({});
+    let recorder: Recorder | undefined;
     let incidentId: string | undefined;
-    function open({ model, provider }: { model?: string; provider?: string } = {}) {
+    function open({ model = required.ai?.model, provider = required.ai?.provider }: { model?: string; provider?: string } = {}) {
         if (recorder) return recorder;
-        recorder = createAiTraceRecorder({ sink: required.sink, runId: required.runId, agentId: 'om' }, {
+        // The record waits for the first event, when every key to mask is known, but is dated from admission.
+        let startedAt: number | undefined = admittedAt;
+        recorder = createAiTraceRecorder({ sink: namedFailures({ sink: required.sink, tools }), runId: required.runId, agentId: 'om' }, {
             traceId, model, provider, sessionId: required.conversationId, exactSecrets,
-            now: () => required.clock.now({}), onSinkError: error => required.onFailure({ error }),
+            ...(required.ai?.cli ? { tags: ['cli:' + required.ai.cli] } : {}),
+            now: () => startedAt ?? required.clock.now({}), onSinkError: error => required.onFailure({ error }),
         });
         recorder.start({ input: required.prompt });
+        startedAt = undefined;
         return recorder;
     }
     const modelTrace: Pick<ModelTrace, 'requesting' | 'usage'> = {
@@ -119,8 +198,28 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
             if (!exactSecrets.includes(apiKey)) exactSecrets.push(apiKey);
             open({ model, provider }).observe({ type: 'status', label: 'requesting', model });
         },
-        usage({ usage }) { recorder?.observe({ type: 'usage', usage }); },
+        usage({ usage }) {
+            recorder?.observe({ type: 'usage', usage });
+            tokens.add({ usage });
+        },
     };
+    /** Each step lasts from the one before, so the wait ahead of an answer adds up to what was reached when. */
+    function recordStages({ stages = [] }: { stages?: CliRunReport['stages'] }): void {
+        tracker.run(() => {
+            let startedAt = admittedAt;
+            for (const { name, at } of stages) {
+                const endedAt = Math.max(at, startedAt);
+                required.recordStage?.({ name, startedAt, endedAt });
+                startedAt = endedAt;
+            }
+        });
+    }
+    function close({ outcome, cliRun }: { outcome: NonNullable<ReturnType<typeof runOutcome>>; cliRun?: CliRunReport }): void {
+        open().finish({ outcome });
+        recordStages({ stages: cliRun?.stages });
+        const attributes = required.reporter.operationAttributes?.({ attributes: runFacts({ ai: required.ai, cliRun, tokens, waits: waits.read() }) }, { exactSecrets });
+        endOnce({ tracker, verdict: { outcome, failed: outcome === 'failed', ...(attributes ? { attributes } : {}) } });
+    }
     return {
         modelTrace,
         attributes,
@@ -129,28 +228,33 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
             return tracker.run(work);
         },
         incident({ kind, payload }: RunEvent) {
-            if (kind !== 'error') return;
+            if (kind !== 'error' && kind !== 'cancelled') return;
+            const expired = z.object({ code: z.literal('expired') }).safeParse(payload).success;
+            const detail = kind === 'cancelled' ? 'Assistant run cancelled' : expired ? 'Assistant run deadline reached'
+                : terminalFailure({ payload })?.detail ?? 'Assistant run interrupted';
+            // The recorder's own stack would group every run failure together; the failure's code keeps them apart.
+            const code = kind === 'cancelled' ? 'cancelled' : expired ? 'expired' : terminalFailure({ payload })?.code ?? 'interrupted';
             return incidentId ??= required.reporter.record({
-                error: new Error(terminalFailure({ payload })?.detail ?? 'Assistant run interrupted'), step: 'Run assistant', operation, tracker,
+                error: Object.assign(new Error(detail), { code, stack: undefined }), step: 'Run assistant', operation, tracker,
             }, { exactSecrets }).errorId;
         },
         observe(event: RunEvent) {
-            const signal = assistantSignal(event);
-            if (signal) open().observe(signal);
-            const failed = failedToolCall(event);
-            if (failed) required.reporter.record({ error: failed, step: 'Call tool', operation: 'om.tools.invoke', tracker }, { exactSecrets });
+            waits.observe(event);
             const outcome = runOutcome(event);
-            if (!outcome) return;
-            const ai = open();
-            if (outcome === 'failed') ai.observe({ type: 'error',
-                message: terminalFailure(event)?.detail ?? 'Assistant run interrupted', code: 'unavailable' });
-            ai.finish({ outcome });
-            endOnce({ tracker, verdict: { outcome, failed: outcome === 'failed' } });
+            const cliRun = outcome ? observeTerminal({ recorder: open(), tokens, event }) : undefined;
+            const signal = assistantSignal({ event, tools });
+            if (signal) open().observe(signal);
+            if (outcome) close({ outcome, cliRun });
         },
     };
 }
 
 export function createAssistantTrace(required: Dependencies) {
-    return { start: (run: TraceRun) => startAssistantTrace({ ...required, ...run }) };
+    return {
+        start: (run: TraceRun) => startAssistantTrace({ ...required, ...run }),
+        deadline: (_input: Record<string, never>) => required.reporter.record({
+            error: new Error('Assistant run deadline reached'), step: 'Run assistant', operation,
+        }, { exactSecrets: required.exactSecrets }).errorId,
+    };
 }
 export type AssistantTraceHost = ReturnType<typeof createAssistantTrace>;

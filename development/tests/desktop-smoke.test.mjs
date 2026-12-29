@@ -1,9 +1,14 @@
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { resolve } from 'node:path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
  healthyBody, healthUrl, nativeEffects, parseSmokeOptions, retryUntil, smokeInstaller, windowTitleFromTargets,
 } from '../scripts/desktop-smoke.mjs';
+
+vi.mock(import('node:child_process'), { spy: true });
 
 describe('smoke options', () => {
  it('defaults the health port, window title and deadline', () => {
@@ -54,6 +59,19 @@ describe('window title', () => {
   expect(windowTitleFromTargets({ targets, title: 'Open Marketing', origin: 'http://127.0.0.1:43120' })).toBe('Open Marketing');
  });
 
+ it('matches the page-specific title Studio sets after mounting', () => {
+  const loaded = [{ type: 'page', title: 'Overview · Open Marketing', url: 'http://127.0.0.1:43120/' }];
+  expect(windowTitleFromTargets({ targets: loaded, title: 'Open Marketing', origin: 'http://127.0.0.1:43120' })).toBe('Overview · Open Marketing');
+ });
+
+ it('keeps the sign-in page and other origins outside the Studio match', () => {
+  const unrelated = [
+   { type: 'page', title: 'Sign in to Open Marketing', url: 'http://127.0.0.1:4312/' },
+   { type: 'page', title: 'Overview · Open Marketing', url: 'http://127.0.0.1:43120/' },
+  ];
+  expect(windowTitleFromTargets({ targets: unrelated, title: 'Open Marketing', origin: 'http://127.0.0.1:4312' })).toBeUndefined();
+ });
+
  it('ignores pages from another origin', () => {
   expect(windowTitleFromTargets({ targets, title: 'Open Marketing', origin: 'http://127.0.0.1:9999' })).toBeUndefined();
  });
@@ -86,7 +104,7 @@ function fakeEffects({ health = async () => ({ ready: true }), title = async ({ 
   install: ({ installer, installDir }) => { calls.push(['install', installer, installDir]); return { app: installDir, executable }; },
   launch: ({ executable: launched, home, debugPort }) => { calls.push(['launch', launched, home, debugPort]); return { pid: 4321 }; },
   stopApp: async ({ app }) => calls.push(['stop', app.pid]),
-  remove: ({ path }) => calls.push(['remove', path]),
+  remove: ({ path }) => { calls.push(['remove', path]); },
   fetchHealth: health, fetchTitle: title, now, sleep,
  };
  return { calls, effects };
@@ -108,6 +126,20 @@ it('launches the Windows executable the installer reports', async () => {
  const { calls, effects } = fakeEffects({ executable: 'C:\\install\\Open Marketing.exe' });
  await smokeInstaller({ options: { ...options, installer: 'Open-Marketing-windows-x64.exe', kind: 'win32' }, effects });
  expect(calls).toContainEqual(['launch', 'C:\\install\\Open Marketing.exe', expect.any(String), 9222]);
+});
+
+it('gives the macOS app copy the installer timeout', () => {
+ const root = mkdtempSync(join(tmpdir(), 'om-smoke-copy-'));
+ const buffer = Buffer.alloc(0);
+ const command = vi.mocked(spawnSync).mockReturnValue({ pid: 0, status: 0, signal: null, output: [], stdout: buffer, stderr: buffer });
+ try {
+  nativeEffects({ platform: 'darwin' }).install({ installer: 'Open-Marketing-mac-x64.dmg', installDir: join(root, 'copy'), tempDir: () => join(root, 'mount') });
+  expect(command).toHaveBeenCalledWith('ditto', [join(root, 'mount', 'Open Marketing.app'), join(root, 'copy', 'Open Marketing.app')],
+   expect.objectContaining({ timeout: 600_000 }));
+ } finally {
+  command.mockRestore();
+  rmSync(root, { recursive: true, force: true });
+ }
 });
 
 it('always stops the app and removes the install when readiness never arrives', async () => {
@@ -141,6 +173,17 @@ it('configures Windows directory removal to retry transient EPERM', () => {
   recursive: true, force: true, maxRetries: expect.any(Number), retryDelay: expect.any(Number),
  });
  expect(removeDirectory.mock.calls[0][1].maxRetries).toBeGreaterThan(0);
+});
+
+it('waits for each asynchronous removal before finishing cleanup', async () => {
+ const { calls, effects } = fakeEffects();
+ effects.remove = async ({ path }) => {
+  calls.push(['remove', path]);
+  await Promise.resolve();
+  calls.push(['removed', path]);
+ };
+ await smokeInstaller({ options, effects });
+ expect(calls.map(([name]) => name).slice(-4)).toEqual(['remove', 'removed', 'remove', 'removed']);
 });
 
 it('keeps the original readiness error and attempts both removals after Windows cleanup fails', async () => {

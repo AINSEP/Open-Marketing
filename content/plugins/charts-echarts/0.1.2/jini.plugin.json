@@ -1,0 +1,40 @@
+{
+  "id": "charts-echarts",
+  "name": "Apache ECharts",
+  "description": "Draws charts with Apache ECharts.",
+  "extensions": {
+    "io.github.ainsep.openmarketing": {
+      "id": "openmarketing/charts-echarts"
+    }
+  },
+  "version": "0.1.2",
+  "sdkRange": "^1.0.0",
+  "engine": 1,
+  "tier": "tier-3",
+  "capabilities": [],
+  "hooks": [],
+  "fields": [],
+  "browserProviders": [
+    {
+      "id": "plugin.echarts",
+      "kind": "chart",
+      "contractVersion": 1,
+      "kinds": [
+        "line",
+        "bar",
+        "funnel",
+        "heatmap",
+        "pie",
+        "combo"
+      ],
+      "javascript": "client/provider.js",
+      "stylesheet": "client/styles.css"
+    }
+  ],
+  "integrity": {
+    "client/provider.js": "sha256-8ed332ae2a6402af236893b3aef1a814e31a915287accb575b5de20aa38feb1b",
+    "client/styles.css": "sha256-ffaa66904e6732c033f61526649359ea4fa50ef26c14731d9e20865eb7025abb",
+    "server/index.mjs": "sha256-f0417178b69fc2e0462e15e28fc1750e86c7ea77c3fe28fe91ed006ed1bbf6b2",
+    "NOTICE": "sha256-81cd5f22817803f6c1d51326703138f98a967b4dcf9e8dd786130b7a93bbcb33"
+  }
+}

@@ -7,9 +7,10 @@ import { createSqliteChatStore, type ChatDatabase } from '@jini-ai/chat/store/sq
 import { createKernelSqliteEventLog, type SqliteEventLogDatabase } from '../src/composition/assistant-event-log.js';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import type { CallContext } from '@open-marketing/contracts';
+import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { loadMigrations, migrateConnectorVault } from '../src/composition/migrations.js';
-import { runMigrations, type Migration } from '../src/platform/jini-compat/db/src/index.js';
+import { isNewerDatabase, runMigrations, type Migration } from '../src/platform/jini-compat/db/src/index.js';
 import { removeStateRoot } from './state-root.js';
 
 const root = new URL('../../../', import.meta.url);
@@ -86,7 +87,7 @@ describe('server migration runner', () => {
 
         const upgraded = openDatabase({ filename });
         const reversed = [...migrations].reverse();
-        expect(await runMigrations({ pool: upgraded.pool, migrations: reversed })).toEqual({ appliedVersions: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41] });
+        expect(await runMigrations({ pool: upgraded.pool, migrations: reversed })).toEqual({ appliedVersions: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51] });
         upgraded.native.prepare("UPDATE ai_chats SET pinned_at = ? WHERE id = 'old-chat'").run(300);
         upgraded.native.close();
 
@@ -102,9 +103,9 @@ describe('server migration runner', () => {
             runMigrations({ pool, migrations }),
             runMigrations({ pool, migrations }),
         ]);
-        expect(results).toEqual(expect.arrayContaining([{ appliedVersions: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41] }, { appliedVersions: [] }]));
+        expect(results).toEqual(expect.arrayContaining([{ appliedVersions: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51] }, { appliedVersions: [] }]));
         expect(native.prepare('SELECT version FROM om_schema_migrations WHERE version >= 30 ORDER BY version').all())
-            .toEqual([{ version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }, { version: 34 }, { version: 35 }, { version: 36 }, { version: 37 }, { version: 38 }, { version: 39 }, { version: 40 }, { version: 41 }]);
+            .toEqual([{ version: 30 }, { version: 31 }, { version: 32 }, { version: 33 }, { version: 34 }, { version: 35 }, { version: 36 }, { version: 37 }, { version: 38 }, { version: 39 }, { version: 40 }, { version: 41 }, { version: 42 }, { version: 43 }, { version: 44 }, { version: 45 }, { version: 46 }, { version: 47 }, { version: 48 }, { version: 49 }, { version: 50 }, { version: 51 }]);
     });
 
     it('rolls back a failed upgrade and retries it without losing legacy data', async () => {
@@ -117,7 +118,7 @@ describe('server migration runner', () => {
         expect(() => native.prepare("DELETE FROM ai_chats WHERE id = 'old-chat'").run())
             .toThrow(expect.objectContaining({ code: 'SQLITE_CONSTRAINT_FOREIGNKEY' }));
 
-        expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41] });
+        expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51] });
         expect(native.prepare("SELECT pinned_at FROM ai_chats WHERE id = 'old-chat'").get()).toEqual({ pinned_at: null });
         expect(native.prepare("SELECT dedupe_key AS event_id FROM jini_event_log_entries WHERE run_id = 'old-run'").all())
             .toEqual([{ event_id: 'old-event' }]);
@@ -179,7 +180,7 @@ describe('server migrations 30–32', () => {
         const { native, kernel, pool } = await openOlderDatabase({ version: 30 });
         seedLegacyTranscript({ native });
 
-        expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41] });
+        expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51] });
         const pinnedAt = 1_796_160_000_000;
         const store = createSqliteChatStore({
             kernel: kernel as unknown as KyselyKernel<ChatDatabase>,
@@ -202,7 +203,7 @@ describe('server migrations 30–32', () => {
         const { native, pool } = await openOlderDatabase({ version: 31 });
         seedLegacyRun({ native });
 
-        expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [32, 33, 34, 35, 36, 37, 38, 39, 40, 41] });
+        expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51] });
         expect(native.prepare("DELETE FROM ai_chats WHERE id = 'old-chat'").run().changes).toBe(1);
         expect(native.prepare("SELECT id FROM ai_chat_messages WHERE conversation_id = 'old-chat'").all()).toEqual([]);
         expect(native.prepare(`
@@ -239,12 +240,14 @@ describe('server migrations 30–32', () => {
 it('refuses to open a newer database with an older valid release and leaves the newer schema usable', async () => {
     const { native, pool } = await openOlderDatabase({ version: 31 });
     seedLegacyRun({ native });
-    expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [32, 33, 34, 35, 36, 37, 38, 39, 40, 41] });
+    expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51] });
 
     const olderRelease = migrations.filter(({ version }) => version <= 31);
-    await expect(runMigrations({ pool, migrations: olderRelease })).rejects.toMatchObject({
+    const refusal = runMigrations({ pool, migrations: olderRelease });
+    await expect(refusal).rejects.toMatchObject({
         code: 'transaction_failed', cause: { code: 'migration_drift' },
     });
+    expect(isNewerDatabase({ cause: await refusal.catch((cause: unknown) => cause) })).toBe(true);
 
     expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [] });
     expect(native.prepare("DELETE FROM ai_chats WHERE id = 'old-chat'").run().changes).toBe(1);
@@ -255,7 +258,7 @@ it('refuses to open a newer database with an older valid release and leaves the 
 it('replays migrated assistant evidence and continues allocating durable cursors', async () => {
     const { native, kernel, pool } = await openOlderDatabase({ version: 39 });
     seedLegacyRun({ native });
-    expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [40, 41] });
+    expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51] });
     const log = await createKernelSqliteEventLog({
         kernel: kernel as unknown as KyselyKernel<SqliteEventLogDatabase>, clock: { nowMs: () => 500 },
     }, { schemaSetup: 'host' });
@@ -286,4 +289,45 @@ it('runs the published vault migration once before installing the scoped connect
     expect(() => native.prepare(`INSERT INTO external_mcp_servers (workspace_id, server_id, transport, auth_mode, enabled, oauth_secret_id, version, created_at, updated_at)
         VALUES ('workspace', 'test', 'streamable_http', 'oauth', 1, 'missing', 1, 'now', 'now')`).run())
         .toThrow(expect.objectContaining({ code: 'SQLITE_CONSTRAINT_FOREIGNKEY' }));
+});
+
+it('lets erasure reword a notice written before v45, and changes none while migrating', async () => {
+    const { native, pool } = await openOlderDatabase({ version: 44 });
+    native.prepare(`INSERT INTO server_alert_notice (owner_id,workspace_id,notice_id,dedup_key,created_at,candidate)
+        VALUES ('owner','workspace','old-notice','old-key',100,?)`).run('{"kind":"reminder","dedupKey":"old-key","title":"Call","body":"Ring back"}');
+    const rows = () => native.prepare('SELECT * FROM server_alert_notice').all();
+    const before = rows();
+    expect(await runMigrations({ pool, migrations })).toEqual({ appliedVersions: [45, 46, 47, 48, 49, 50, 51] });
+    expect(rows()).toEqual(before);
+
+    const reword = "UPDATE server_alert_notice SET candidate=json_set(candidate,'$.body','Ring')";
+    expect(() => native.prepare(reword).run()).toThrow('append-only');
+    native.exec("INSERT INTO server_alert_redaction VALUES ('owner','workspace','old-notice')");
+    expect(native.prepare(reword).run().changes).toBe(1);
+    // The permit is used up by that one edit.
+    expect(() => native.prepare(reword).run()).toThrow('append-only');
+});
+
+it('backfills older chat evidence twice and keeps its approval and usage after engine cleanup', async () => {
+    const { native, kernel, pool } = await openOlderDatabase({ version: 31 });
+    seedLegacyRun({ native });
+    const card = { kind: 'tool_requested', payload: { type: 'confirmation', card: { cardId: 'old-card' } } };
+    native.prepare('UPDATE om_assistant_events SET sequence=2 WHERE run_id=?').run('old-run');
+    native.prepare('INSERT INTO om_assistant_events VALUES (?,1,?,?)').run('old-run', 'old-card-event', JSON.stringify(card));
+    native.prepare('UPDATE om_assistant_runs SET settings_json=?').run(JSON.stringify({ settings: { mode: 'model' } }));
+
+    await runMigrations({ pool, migrations });
+    native.exec(migrations.find(({ version }) => version === 48)!.sql);
+    expect(native.prepare('SELECT COUNT(*) FROM jini_event_log_entries').pluck().get()).toBe(2);
+    expect(native.prepare('SELECT COUNT(*) FROM om_model_usage').pluck().get()).toBe(2);
+    expect(native.prepare('SELECT COUNT(*) FROM om_assistant_runs').pluck().get()).toBe(1);
+    expect(native.prepare('SELECT COUNT(*) FROM om_chat_turn_events').pluck().get()).toBe(2);
+
+    native.exec('DELETE FROM jini_event_log_entries; DELETE FROM om_model_usage; DELETE FROM om_assistant_runs;');
+    const reads = bindAssistantEventReads({ kernel });
+    const turn = { ...context.scope, runId: 'old-run' };
+    expect(await reads.chatTurn(turn)).toMatchObject({ mode: 'model', status: 'completed' });
+    expect(await reads.approvalCardRefs({ ...context.scope, runIds: ['old-run'] })).toEqual([{ runId: 'old-run', cardId: 'old-card' }]);
+    expect(await reads.usageEvidence(turn)).toMatchObject([{ input_tokens: 11, output_tokens: 7 }]);
+    expect(await reads.chatTurn({ ...turn, workspaceId: 'other' })).toBeUndefined();
 });

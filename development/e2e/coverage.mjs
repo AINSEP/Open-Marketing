@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 import { until } from './environment.mjs';
 import { openChat } from './chat.mjs';
-import { coverage } from './coverage-list.mjs';
+import { coverage, namedTabs } from './coverage-list.mjs';
 import { captureStudioActions } from './tool-coverage/om-evidence.mjs';
 
 const aliases = { '/addons/integrations': '/addons/agent-plugins', plugins: '/addons/plugins' };
@@ -52,6 +52,10 @@ const tabChecks = {
   models: ({ scope }) => exact({ scope, text: 'Runs through the server.' }).waitFor(),
   agentAddons: ({ scope }) => scope.getByRole('heading', { name: 'Installed add-ons', exact: true }).waitFor(),
   generations: ({ scope }) => exact({ scope, text: 'Your creative generation requests will appear here.' }).waitFor(),
+  savedText: ({ scope }) => exact({ scope, text: 'No saved text yet.' }).waitFor(),
+  resultsOverview: ({ scope }) => scope.getByRole('region', { name: 'Results overview', exact: true }).waitFor(),
+  inboxComments: ({ scope }) => scope.getByRole('button', { name: 'Check my comments', exact: true }).waitFor(),
+  inboxMessages: ({ scope }) => scope.getByRole('button', { name: 'Check my messages', exact: true }).waitFor(),
   media: ({ canvas }) => canvas.getByRole('button', { name: 'Upload media', exact: true }).waitFor(),
   trash: ({ canvas }) => canvas.locator('[data-agent-element="media-upload-submit"]').waitFor({ state: 'hidden' }),
   async tracking({ scope }) {
@@ -67,9 +71,19 @@ const tabChecks = {
     await scope.getByRole('button', { name: 'Refresh alerts', exact: true }).click();
     await exact({ scope, text: 'No alerts' }).waitFor();
   },
-  activity: ({ scope }) => exact({ scope, text: 'Your jobs, approvals, and outcomes will appear here.' }).waitFor(),
+  // A list of jobs replaces the empty message, and earlier scenarios may have left one.
+  activity: ({ scope }) => scope.locator('.job-list').or(exact({ scope, text: 'Your jobs, approvals, and outcomes will appear here.' })).first().waitFor(),
+  // Each Observability view settles on its table or its empty note.
+  timings: ({ scope }) => scope.getByRole('table').or(exact({ scope, text: 'Nothing has been timed in this range yet.' })).first().waitFor(),
   localAccess: ({ scope }) => scope.getByRole('radio', { name: /^Open:/, checked: true }).waitFor(),
+  databaseBackup: ({ scope }) => scope.getByRole('checkbox', { name: 'Create a local database backup each day', exact: true, checked: true }).waitFor(),
+  // The credential form is drawn only after the saved export setting has loaded.
+  diagnosticExport: ({ scope }) => exact({ scope, text: 'Store an export credential' }).waitFor(),
+  diagnosticRetention: ({ scope }) => scope.getByRole('checkbox', { name: 'Clear old local diagnostics automatically', exact: true, checked: true }).waitFor(),
+  agentBehavior: ({ scope }) => scope.getByRole('switch', { name: 'Show contact email addresses', exact: true, checked: false }).waitFor(),
+  usageSharing: ({ scope }) => scope.getByRole('checkbox', { name: 'Record anonymous usage', exact: true }).waitFor(),
   chartRenderer: ({ scope }) => scope.getByRole('combobox', { name: 'Chart renderer', exact: true }).waitFor(),
+  budgetAlerts: ({ scope }) => scope.getByRole('region', { name: 'Pause campaigns on budget alerts', exact: true }).waitFor(),
   allowance: ({ scope }) => scope.getByRole('heading', { name: 'Paid sending', exact: true }).waitFor(),
   language: ({ scope }) => scope.locator('[data-agent-element="settings-language-option-en"][aria-checked=true]').waitFor(),
   async developer({ scope }) {
@@ -78,25 +92,49 @@ const tabChecks = {
     await scope.getByRole('list', { name: 'Recent events', exact: true }).waitFor();
   },
   async installed({ scope }) {
-    await scope.getByRole('button', { name: 'Refresh', exact: true }).click();
     await scope.getByRole('list').first().waitFor();
-  },
-  async noSkills({ scope, canvas }) {
-    await scope.getByRole('heading', { name: 'No skills installed', exact: true }).waitFor();
     assert.equal(await scope.getByRole('button', { name: 'Refresh', exact: true }).count(), 0);
-    await scope.getByRole('button', { name: 'Add a skill', exact: true }).click();
-    await canvas.getByRole('tab', { name: 'Add', selected: true }).waitFor();
+  },
+  // Skills that come with agent plugins are listed outside the tabs, and they replace the empty message.
+  async builtInSkills({ scope, canvas }) {
+    await canvas.getByRole('region', { name: 'Built in', exact: true }).getByRole('listitem').first().waitFor();
+    assert.equal(await canvas.getByRole('heading', { name: 'No skills installed', exact: true }).count(), 0);
+    assert.equal(await scope.getByRole('button', { name: 'Refresh', exact: true }).count(), 0);
+    await mountTab({ scope: canvas, id: 'add' });
   },
   add: ({ scope }) => notEnabled({ target: scope.getByRole('button', { name: 'Install', exact: true }), label: 'Unstaged install' }),
   advanced: ({ scope }) => scope.getByRole('button', { name: 'Refresh mail providers', exact: true }).waitFor(),
   soon,
 };
 
-async function connections({ scope }) {
+async function connections({ scope, page }) {
   await scope.getByRole('heading', { name: 'Connectors', level: 1 }).waitFor();
-  await scope.getByRole('searchbox', { name: 'Search connectors' }).waitFor();
   const accountSetup = scope.getByRole('link', { name: 'Connect an ad or social account' });
   assert.equal(await accountSetup.getAttribute('href'), '#/addons/agent-plugins');
+  await scope.getByRole('button', { name: 'Add connector', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add connector' });
+  await dialog.getByRole('searchbox', { name: 'Search connectors' }).waitFor();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await stillPage({ page });
+  await scope.getByRole('tab', { name: 'Connector grants', exact: true }).click();
+  await scope.getByRole('region', { name: 'Connector grants', exact: true }).getByText('No active connector grants.').waitFor();
+  await scope.getByRole('tab', { name: 'Connectors', exact: true }).click();
+}
+
+// A page that moves while it loads makes an early click miss its button. The connecting message once pushed it down and back.
+async function stillPage({ page }) {
+  await page.locator('#studio-sidebar[data-connection-state="connected"]').waitFor();
+  const jumps = await page.evaluate(() => new Promise(resolve => {
+    const observer = new PerformanceObserver(list => {
+      observer.disconnect();
+      resolve(list.getEntries().flatMap(entry => entry.sources)
+        .filter(({ node }) => node instanceof Element && node.classList.contains('canvas-content'))
+        .map(({ previousRect, currentRect }) => Math.round(currentRect.y - previousRect.y)).filter(distance => Math.abs(distance) > 20));
+    });
+    observer.observe({ type: 'layout-shift', buffered: true });
+    setTimeout(() => { observer.disconnect(); resolve([]); }, 1000);
+  }));
+  assert.deepEqual(jumps, [], 'The page moved while it was loading');
 }
 
 const routeChecks = {
@@ -113,11 +151,11 @@ const routeChecks = {
   },
   campaigns: ({ scope }) => exact({ scope, text: 'No campaigns yet' }).waitFor(),
   async browser({ scope }) {
-    await scope.getByRole('heading', { name: 'Running', exact: true }).waitFor();
+    await scope.getByRole('heading', { name: 'Ready to use', exact: true }).waitFor();
     await scope.getByRole('button', { name: 'Stop all browser actions', exact: true }).click();
     await scope.getByRole('heading', { name: 'Stopped', exact: true }).waitFor();
     await scope.getByRole('button', { name: 'Resume browser actions', exact: true }).click();
-    await scope.getByRole('heading', { name: 'Running', exact: true }).waitFor();
+    await scope.getByRole('heading', { name: 'Ready to use', exact: true }).waitFor();
   },
   '/settings/brand': ({ scope }) => scope.getByRole('region', { name: 'Brand profile', exact: true }).waitFor(),
   '/settings/forms': ({ scope }) => scope.getByRole('region', { name: 'Published lead forms', exact: true }).waitFor(),
@@ -144,7 +182,10 @@ const plannedNote = async ({ scope }) => {
   await scope.getByRole('note').filter({ hasText: /^Soon This page is not open yet\.$/ }).waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 1, 'Planned page lost its layout sketch');
 };
-for (const route of ['/inbox', '/automations']) routeChecks[route] = plannedNote;
+routeChecks['/vidcut'] = plannedNote;
+routeChecks['/inbox'] = async ({ scope }) => {
+  assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Inbox fell back to a planned sketch');
+};
 // Audience and Reports are open pages: their own list or empty state, never a planned sketch.
 routeChecks['/audience'] = async ({ scope }) => {
   await scope.getByRole('search').waitFor();
@@ -154,10 +195,19 @@ routeChecks['/reports'] = async ({ scope }) => {
   await scope.getByRole('region', { name: 'Saved reports' }).waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Reports fell back to a planned sketch');
 };
+// The tab checks have waited for the timings, so a missing recorder would be on screen by now.
+routeChecks.observability = async ({ scope }) => {
+  assert.equal(await scope.getByText('Timings are not being recorded right now.').count(), 0, 'Observability is not recording');
+};
 // Calendar is the Calendar agent plugin's own page: its mounted fragment, or a note that sends the owner to Agent Plugins.
 routeChecks['/calendar'] = async ({ scope }) => {
   await scope.locator('section.jini-calendar, .om-calendar__problem').first().waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Calendar fell back to a planned sketch');
+};
+// Automations is the Scheduler agent plugin's own page, or the same kind of note.
+routeChecks['/automations'] = async ({ scope }) => {
+  await scope.locator('section.jini-scheduler, .om-automations__problem').first().waitFor();
+  assert.equal(await scope.locator('[data-planned-sketch]').count(), 0, 'Automations fell back to a planned sketch');
 };
 // Slides is Jini Office's own page. A problem note is a failure here: Office is on by default, so its gallery must mount.
 routeChecks['/slides'] = async ({ scope }) => {
@@ -195,16 +245,12 @@ async function appearanceChoices({ scope, page }) {
     await page.locator(id === 'default' ? 'html:not([data-accent])' : 'html[data-accent=' + JSON.stringify(id) + ']').waitFor();
   }
   await page.reload();
-  await page.locator('html[data-admin-theme="om-ink"][data-accent="violet"]').waitFor();
+  await page.locator('html[data-admin-theme="glass"][data-accent="violet"]').waitFor();
 }
 
-// The Jini Connectors page brings its own view tabs. They carry no Studio tab id, so they are listed by name.
-const connectorViews = ['Connectors', 'Marketplace'];
-const pageViews = { connections: connectorViews, '/connect': connectorViews };
-
-async function loadedTabs({ scope, expected, views = [] }) {
+async function loadedTabs({ scope, expected, expectedNames }) {
   const tabs = scope.getByRole('tab');
-  await until({ label: 'mounted Studio tab inventory', check: async () => (await tabs.count()) >= expected.length + views.length });
+  await until({ label: 'mounted Studio tab inventory', check: async () => (await tabs.count()) >= expected.length + expectedNames.length });
   const actual = [], named = [];
   for (const tab of await tabs.all()) {
     const id = await tab.getAttribute('data-tab-id');
@@ -212,7 +258,7 @@ async function loadedTabs({ scope, expected, views = [] }) {
     else actual.push(id);
   }
   assert.deepEqual(actual.sort(), expected.sort(), 'Studio tab inventory differs');
-  assert.deepEqual(named, views, 'Page view tabs differ');
+  assert.deepEqual(named.sort(), [...expectedNames].sort(), 'A page showed a tab Studio does not know');
 }
 
 async function mountTab({ scope, id }) {
@@ -229,15 +275,41 @@ function routeLandmark({ scope, route }) {
   return route === '/chat' ? scope.locator('#om-chat') : scope.getByRole('heading', { level: 1 });
 }
 
+// Observability is the shared Jini page. Open Marketing's own timing views sit under the Details tab it adds.
+const diagnosticsTabs = [
+  'Overview', 'Compare releases', 'Pages', 'Server', 'Database', 'AI', 'Outside services', 'Jobs',
+  'Errors', 'Resources', 'Start-up', 'Product usage', 'Details',
+];
+const tabAreas = {
+  observability: async ({ scope, audit }) => {
+    const details = scope.getByRole('tab', { name: 'Details', exact: true });
+    await details.waitFor();
+    const shown = await scope.getByRole('tab').allTextContents();
+    assert.deepEqual(shown, diagnosticsTabs, 'Observability tab inventory differs');
+    if (audit) await audit({ scope, label: 'observability / overview' });
+    await scope.getByRole('tab', { name: 'Compare releases', exact: true }).click();
+    const comparison = scope.getByRole('tabpanel', { name: 'Compare releases', exact: true });
+    await comparison.getByRole('button', { name: 'Compare', exact: true }).waitFor();
+    if (audit) await audit({ scope: comparison, label: 'observability / compare releases' });
+    await scope.getByRole('tab', { name: 'Product usage', exact: true }).click();
+    const usage = scope.getByRole('tabpanel', { name: 'Product usage', exact: true });
+    await usage.locator('[aria-busy="false"]').waitFor();
+    if (audit) await audit({ scope: usage, label: 'observability / product usage' });
+    await details.click();
+    return scope.locator('.observability-page');
+  },
+};
+
 async function routeCoverage({ session: { page, origin }, audit, capture }, { route, tabs }) {
   const scope = page.locator('main[data-agent-page=' + JSON.stringify(aliases[route] ?? route) + ']');
   await page.goto(origin + '/#' + route);
   await routeLandmark({ scope, route }).waitFor();
-  await loadedTabs({ scope, expected: Object.keys(tabs), views: pageViews[route] });
+  const area = await tabAreas[route]?.({ scope, audit }) ?? scope;
+  await loadedTabs({ scope: area, expected: Object.keys(tabs), expectedNames: namedTabs[route] ?? [] });
   if (audit) await audit({ scope, label: route });
   if (capture) await capture({ scope, label: route });
   for (const [id, behavior] of Object.entries(tabs))
-    await coverTab({ scope, id, behavior, route, audit, capture });
+    await coverTab({ scope: area, id, behavior, route, audit, capture });
   if (!audit) await routeChecks[route]?.({ scope, page });
 }
 
@@ -262,7 +334,8 @@ async function historyButtons({ ctx }) {
   await page.evaluate(() => { window.__historyNavMarker = true; });
   await back.click();
   await page.locator('main[data-agent-page="/calendar"]').waitFor();
-  assert(await forward.isEnabled(), 'Forward stayed disabled after Back');
+  // The page can be on screen before the top bar has caught up, so wait for the button instead of sampling it once.
+  await forward.and(page.locator(':enabled')).waitFor();
   await forward.click();
   await page.locator('main[data-agent-page="/inbox"]').waitFor();
   assert(await page.evaluate(() => window.__historyNavMarker === true), 'Back or Forward reloaded the page');

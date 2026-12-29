@@ -46,7 +46,7 @@ it("redacts an unexpected mutation exception with a nonretryable reconciliation 
     throw new Error("private failure after publication");
   } });
   expect(outcome).toEqual({
-    ok: false, error: { code: "unavailable", message: "Plugin boundary failed; reconcile before retry", retryable: false },
+    ok: false, error: { code: "unavailable", message: "Plugin boundary failed; reconcile before retry", retryable: false, cause: "Error" },
   });
   expect(state.get("catalog")).toBe("revision-2");
 });
@@ -60,4 +60,14 @@ it("keeps a committed plugin operation successful when observation throws", asyn
   } });
   expect(outcome).toEqual({ ok: true, value: "revision-2" });
   expect(state.get("catalog")).toBe("revision-2");
+});
+
+it("observes the class of a thrown failure, never its text, so a repeated 503 can be explained", async () => {
+  const observer = createMemoryPluginObserver({});
+  const run = async (): Promise<never> => { throw new TypeError("private database path"); };
+  expect(await addonBoundary({ context, operation, dependencies: { observer }, run })).toEqual(unavailable);
+  expect(observer.events({})).toEqual([{
+    operation, outcome: "unavailable", correlationId: context.correlationId, traceId: context.traceId, runId: context.runId,
+    vendorMessage: "TypeError",
+  }]);
 });

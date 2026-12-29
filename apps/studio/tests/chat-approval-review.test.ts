@@ -53,7 +53,10 @@ it.each([
   expect(within(article).getByRole('heading', { name: title })).toBeTruthy();
   expect(article.querySelector('header')?.textContent).toContain('Count: 3');
   expect(article.querySelector('header')?.textContent).toContain(description);
-  expect(within(article).getAllByRole('listitem').map(item => item.textContent)).toEqual(names);
+  // The names the person reads sit on the card itself; Details keeps the full inputs, closed.
+  expect(within(article.querySelector<HTMLElement>(':scope > ul')!).getAllByRole('listitem').map(item => item.textContent)).toEqual(names);
+  for (const name of names) expect(within(article).getAllByText(name, { exact: true })).toHaveLength(1);
+  expect(article.querySelector('details')?.open).toBe(false);
   expect(within(article).getAllByRole('button')).toHaveLength(2);
 });
 
@@ -72,11 +75,15 @@ it.each([
   expect(article.querySelector('details')?.open).toBe(false);
 });
 
-it('leaves the exact inputs visible when the server card has no readable summary', () => {
-  const article = showReview({ args: { tool: 'vendor_example_write', input: { target: 'record' } }, classification: 'write' });
+it('lists the inputs readably and keeps the exact arguments in Details when there is no review', () => {
+  const input = { targetName: 'record', notify: false, budget: { minorUnits: 500, currency: 'USD' }, body: 'long '.repeat(100) + 'end' };
+  const article = showReview({ args: { tool: 'vendor_example_write', input }, classification: 'write' });
+  const list = article.querySelector('dl.approval-arguments')!;
+  expect(list.closest('details')).toBeNull();
+  for (const text of ['Tool', 'Vendor example write', 'Target name', 'record', 'Notify', 'False', '$5.00', 'Show all', input.body]) expect(list.textContent).toContain(text);
   const args = within(article).getByLabelText('Exact arguments');
-  expect(args.textContent).toContain('"target": "record"');
-  expect(args.closest('details')?.open ?? true).toBe(true);
+  expect(args.textContent).toContain('"targetName": "record"');
+  expect(args.closest('details')?.open).toBe(false);
 });
 
 function activationCard() {
@@ -146,4 +153,21 @@ it('keeps a server-readable review for a non-post tool instead of the chat summa
   expect(scope.getByRole('button', { name: 'Allow once' })).toBeTruthy();
   expect(scope.getByLabelText('Exact arguments').closest('details')).toBeTruthy();
   expect(article.querySelector('details')?.open).toBe(false);
+});
+
+it('shows the scheduled time, account, caption and file on the exact browser post card', () => {
+  const summary = 'Schedule for January 5 at 10:30 AM America/New_York.';
+  const posting = { accountRef: 'account-ref', destination: 'Profile', content: 'A short caption', media: ['launch.mp4'] };
+  const input = { operationId: 'review-operation', ...browserCommitSchema.parse({ kind: 'post', label: 'Schedule', summary, tabId: 'tab-1',
+    action: { kind: 'click', ref: 'schedule' }, posting }) };
+  const article = showReview({ args: { tool: 'om_browser_commit', input, posting: { origin: 'https://social.example',
+    observed: { handle: '@publisher', label: 'Publisher' }, expected: null } }, classification: 'write' });
+  const scope = within(article);
+  expect(scope.getByRole('heading', { name: 'Post to social.example as @publisher?' })).toBeTruthy();
+  for (const text of [summary, posting.content, ...posting.media]) {
+    expect(scope.queryByText((value, node) => value.includes(text) && !node?.closest('details'))).toBeTruthy();
+  }
+  expect(scope.getByRole('button', { name: 'Allow once' })).toBeTruthy();
+  expect(scope.getByRole('button', { name: 'Cancel' })).toBeTruthy();
+  expect(scope.queryByRole('button', { name: 'Always allow' })).toBeNull();
 });

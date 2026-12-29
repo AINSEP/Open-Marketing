@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { BrowserActReceipt, CallContext, CallOptions, ClockPort, IdPort, Outcome } from '@open-marketing/contracts';
 
 type BrowserDownload = NonNullable<BrowserActReceipt['observed']['download']>;
@@ -45,7 +46,9 @@ export function createBrowserDownloadHandoff(required: { ids: IdPort; clock: Clo
       const entry = downloads.get(handle);
       if (!entry || entry.authority !== authority({ context }) || entry.expires <= required.clock.now({}) || options?.signal?.aborted) return denied();
       downloads.delete(handle);
-      const bytes = await entry.openBytes({ maxBytes }).catch(() => null);
+      let bytes: Awaited<ReturnType<typeof entry.openBytes>>;
+      try { bytes = await entry.openBytes({ maxBytes }); }
+      catch (error) { return failedWithCause({ outcome: denied(), error }); }
       if (bytes?.byteLength !== entry.bytes || options?.signal?.aborted) return denied();
       const saved = await required.upload({ context, bytes, filename: entry.name, folderId: folder }, options);
       return saved.ok ? { ok: true as const, value: { ...saved.value, folder, name: entry.name, bytes: entry.bytes } } : saved;

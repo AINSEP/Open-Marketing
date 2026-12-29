@@ -5,6 +5,8 @@ import { createElement } from 'react';
 import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { openChatSettings, renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from '@testing-library/user-event';
+// The real limits are large. These tests shrink them to exercise the same refusal at a size jsdom can render.
+vi.mock('@open-marketing/contracts', async original => ({ ...await original<typeof import('@open-marketing/contracts')>(), chatMaxImages: 4, chatMaxAttachments: 10 }));
 import { addonZipExtension, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes } from '@open-marketing/contracts';
 import type { AssistantSettingsStatus, AssistantSettings, AssistantUsage, ChatAttachmentRef, ConfirmationCard, RunEvent } from '@open-marketing/contracts';
 import { useOMChatPane, savedMessages } from '../src/widgets/om-chat/OMChatPane.hooks.js';
@@ -16,7 +18,7 @@ import { usageEvents } from '../src/features/chat-run/index.js';
 import { updateChatSurface } from '../src/features/chat-run/model/a2ui-slot.js';
 import { createHttpStudioApi, parseStudioEvent } from '../src/shared/api/index.js';
 import { getAgentDef } from '@jini-ai/agent-runtime';
-import { conversationUsage, formatUsageCost } from '@jini-ai/chat';
+import { conversationUsage } from '@jini-ai/chat';
 import { stubStudioDialogs, testStudio, TestChatProviders } from './support/studio.js';
 
 afterEach(() => { cleanup(); localStorage.clear(); });
@@ -85,6 +87,7 @@ it('explains a silent turn and retries it on a different runtime', () => {
   const retry = vi.fn();
   expect(recoveryRuntime({ runtimes: [second, first], current: first })?.id).toBe('second');
   expect(chatRecovery({ outcome: undefined, runtimes: [first, second], selection, lastPrompt: 'Retry me', busy: false, retry })).toBeUndefined();
+  expect(chatRecovery({ outcome: { kind: 'failed', service: 'RATE_LIMITED' }, runtimes: [first, second], selection, lastPrompt: 'Retry me', busy: false, retry })?.message).toContain('has reached its usage limit.');
   const shown = chatRecovery({ outcome: { kind: 'empty' }, runtimes: [first, second], selection, lastPrompt: 'Retry me', busy: false, retry });
   expect(shown?.message).toBe('First CLI finished without a reply.');
   shown?.retry?.();
@@ -146,6 +149,39 @@ it('waits for the selected model catalog without showing a standing banner', asy
     expect(screen.queryByText('Waiting for the active model catalog.')).toBeNull();
     expect(screen.queryByText('Checking your AI tools…')).toBeNull();
     expect(screen.getByPlaceholderText<HTMLTextAreaElement>('Ask the assistant to do something…').disabled).toBe(false);
+  } finally { host.dispose(); }
+});
+
+it('accepts Send for a saved model during a cold catalog scan and starts before the other CLI settles', async () => {
+  const host = testStudio();
+  const settings: AssistantSettings = { mode: 'cli', provider: 'fixture-provider', runtimeId: 'fixture', model: 'saved-model', connectionId: null };
+  const selected = { id: 'cli:fixture', runtimeId: 'fixture', provider: settings.provider, mode: 'cli' as const, name: 'Fixture CLI',
+    available: false, discoveryPending: true, authStatus: 'unknown' as const, models: [], reasoningOptions: [] };
+  const slow = { ...selected, id: 'cli:slow', runtimeId: 'slow', name: 'Slow CLI' };
+  let selectedReady = false;
+  host.props.api.settings = async () => ({ ok: true, value: { settings, ready: selectedReady, status: selectedReady ? 'ready' : 'unavailable',
+    runtimes: [selectedReady ? { ...selected, available: true, discoveryPending: false, models: [{ id: settings.model, label: 'Saved model' }] } : selected, slow],
+  } });
+  const start = vi.fn(host.props.api.start);
+  const save = vi.fn(host.props.api.setSettings!);
+  host.props.api.start = start;
+  host.props.api.setSettings = save;
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    fireEvent.change(screen.getByPlaceholderText('Ask the assistant to do something…'), { target: { value: 'Count the forms' } });
+    const send = screen.getByRole<HTMLButtonElement>('button', { name: 'Send' });
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    await waitFor(() => expect(host.props.session.getSnapshot().secureNotice).toBe('Checking your AI tools. Your message will send when ready.'));
+    expect(start).not.toHaveBeenCalled();
+    selectedReady = true;
+    await act(async () => { host.timer.advance({ ms: 1000 }); });
+    await waitFor(() => expect(start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      message: expect.objectContaining({ text: 'Count the forms' }),
+    })));
+    expect(host.props.session.getSnapshot().settings).toMatchObject({ settings, runtimes: expect.arrayContaining([slow]) });
+    expect(save).not.toHaveBeenCalled();
   } finally { host.dispose(); }
 });
 
@@ -390,6 +426,7 @@ it('renames the active conversation through Jini’s title callback despite stal
     expect(host.props.api.renameConversation).toHaveBeenCalledExactlyOnceWith({ conversationId: saved.conversationId, title: 'My requested title' });
     expect(host.props.session.getSnapshot().conversations.find(row => row.conversationId === saved.conversationId)?.title).toBe(renamed.title);
     await user.click(screen.getByRole('button', { name: 'Chat history' }));
+    await user.click(screen.getByTestId('conversation-actions-found'));
     await user.click(screen.getByTestId('conversation-delete-found'));
     expect(remove).not.toHaveBeenCalled();
     const dialog = screen.getByRole('dialog', { name: 'Delete conversation' });
@@ -498,7 +535,8 @@ it('shows the draft, attachment names and signed-in account without opening the 
     const plain = view.container.querySelector('article')!;
     expect(within(plain).getByRole('heading', { name: 'Post to X as @fixture?' })).toBeDefined();
     expect(within(plain).getByText('Hello from the fixture.', { selector: 'p' })).toBeDefined();
-    expect(within(plain).getByText('post.png', { selector: 'li' })).toBeDefined();
+    // On the card itself; the closed Details lists the raw inputs, this name among them.
+    expect(plain.querySelector(':scope > ul')?.textContent).toBe('post.png');
     expect(within(plain).getByText('Is @fixture the right account? Approving saves it for next time.')).toBeDefined();
     expect(view.container.querySelector('details')?.open).toBe(false);
     expect(within(plain).getByText('Details')).toBeDefined();
@@ -507,24 +545,22 @@ it('shows the draft, attachment names and signed-in account without opening the 
   } finally { host.dispose(); }
 });
 
-it('uses Jini prefix totals without inventing zero-cost unknown replies and preserves estimate provenance', () => {
-  const first = usageEvents({ usage: { kind: 'usage', costUsdMicros: '70000', durationMs: 8000, costBasis: 'estimated', complete: false } });
-  const unknown = usageEvents({ usage: { kind: 'usage', costUsdMicros: '99000000', durationMs: 1000, costBasis: 'unavailable', complete: false } });
-  expect(first).toContainEqual({ kind: 'ext', name: 'om.usage-evidence', data: { costBasis: 'estimated', complete: false, totalCostUsdMicros: undefined } });
-  expect(unknown[0]).not.toHaveProperty('costUsd');
+it('gives Jini token counts and time without any money', () => {
+  const first = usageEvents({ usage: { kind: 'usage', inputTokens: 12, outputTokens: 3, durationMs: 8000 } });
+  const unknown = usageEvents({ usage: { kind: 'usage', durationMs: 1000 } });
+  for (const events of [first, unknown]) expect(events[0]).not.toHaveProperty('costUsd');
   const messages = [{ id: 'one', role: 'assistant' as const, content: 'one', events: first }, { id: 'two', role: 'assistant' as const, content: 'two', events: unknown }];
   const totals = conversationUsage({ messages });
-  expect(totals.get('one')?.totalCostUsd).toBe(.07);
+  expect(totals.get('one')?.totalCostUsd).toBeUndefined();
   expect(totals.get('two')?.costUsd).toBeUndefined();
-  expect(formatUsageCost({ costUsd: .07, totalCostUsd: .07 })).toBe('$0.07 · total $0.07');
 });
 
-it('confines fabricated timing and prices to sample transcript presentation', () => {
+it('confines fabricated timing to sample transcript presentation', () => {
   const host = testStudio();
   try {
     const state = { ...host.props.session.getSnapshot(), messages: [{ id: 'reply', role: 'assistant' as const, text: 'Fixture' }] };
     expect(savedMessages({ state })[0].events).toBeUndefined();
-    expect(savedMessages({ state, sample: true })[0].events).toContainEqual({ kind: 'usage', durationMs: 8000, costUsd: .07 });
+    expect(savedMessages({ state, sample: true })[0].events).toContainEqual({ kind: 'usage', durationMs: 8000 });
   } finally { host.dispose(); }
 });
 
@@ -548,14 +584,11 @@ function serverUsageFixture(required: { usage: AssistantUsage; cancelled: boolea
 }
 
 it.each([
-  { name: 'estimated completion', cancelled: false, durationMs: 13000, costBasis: 'estimated', costUsdMicros: '230000', complete: true, line: 'Done · 13s · $0.23 · total $0.23' },
-  { name: 'reported cost', cancelled: false, durationMs: 31000, costBasis: 'reported', costUsdMicros: '190000', complete: true, line: 'Done · 31s · $0.19 · total $0.19' },
-  { name: 'unavailable cost with tokens', cancelled: false, durationMs: 21000, costBasis: 'unavailable', complete: false, outputTokens: 120, line: 'Done · 21s' },
-  { name: 'unavailable cost', cancelled: false, durationMs: 21000, costBasis: 'unavailable', complete: false, line: 'Done · 21s' },
-  { name: 'partial cancellation', cancelled: true, durationMs: 23000, costBasis: 'estimated', costUsdMicros: '110000', complete: false, line: 'Stopped · 23s · $0.11 · total $0.11' },
-] as const)('renders server usage through Jini for $name without sample prices or false success', async scenario => {
-  const usage: AssistantUsage = { kind: 'usage', durationMs: scenario.durationMs, costBasis: scenario.costBasis,
-    complete: scenario.complete, ...('outputTokens' in scenario ? { outputTokens: scenario.outputTokens } : {}), ...('costUsdMicros' in scenario ? { costUsdMicros: scenario.costUsdMicros } : {}) };
+  { name: 'completion', cancelled: false, durationMs: 13000, line: 'Done · 13s' },
+  { name: 'completion with tokens', cancelled: false, durationMs: 21000, outputTokens: 120, line: 'Done · 21s' },
+  { name: 'cancellation', cancelled: true, durationMs: 23000, line: 'Stopped · 23s' },
+] as const)('renders server usage through Jini for $name without sample timing or false success', async scenario => {
+  const usage: AssistantUsage = { kind: 'usage', durationMs: scenario.durationMs, ...('outputTokens' in scenario ? { outputTokens: scenario.outputTokens } : {}) };
   const host = serverUsageFixture({ usage, cancelled: scenario.cancelled });
   try {
     await host.props.session.refresh();
@@ -575,15 +608,14 @@ it.each([
     expect(host.usageRequests).toEqual(['server-run']);
     expect(host.props.session.getSnapshot().mode).toBe('model');
     expect(host.props.session.getSnapshot().status).toBe(scenario.cancelled ? 'cancelled' : 'complete');
-    expect(view.container.textContent).not.toMatch(/Sample timing|\$0\.07/);
+    expect(view.container.textContent).not.toMatch(/Sample timing/);
     if (scenario.cancelled) expect(line.textContent).not.toContain('Done');
-    if (scenario.costBasis === 'unavailable') expect(line.textContent).not.toContain('$');
+    expect(line.textContent).not.toContain('$');
   } finally { host.completion.resolve(); host.dispose(); }
 });
 
 it('a server run keeps streaming while the dock is closed and reopened', async () => {
-  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', durationMs: 13000,
-    costBasis: 'estimated', costUsdMicros: '230000', complete: true } });
+  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', durationMs: 13000 } });
   const start = vi.spyOn(host.props.api, 'start'), cancel = vi.spyOn(host.props.api, 'cancel');
   try {
     await host.props.session.refresh();
@@ -601,7 +633,7 @@ it('a server run keeps streaming while the dock is closed and reopened', async (
     await act(async () => { host.completion.resolve(); });
     const line = await screen.findByRole('note');
     expect(screen.getAllByRole('note')).toHaveLength(1);
-    expect(line.textContent?.replace('●', '').trim()).toBe('Done · 13s · $0.23 · total $0.23');
+    expect(line.textContent?.replace('●', '').trim()).toBe('Done · 13s');
     expect(screen.getByText('Server reply')).toBeDefined();
     expect(start).toHaveBeenCalledTimes(1);
     expect(cancel).not.toHaveBeenCalled();
@@ -809,6 +841,15 @@ it('normalizes native success and generic error with bounded reported usage', ()
   }
 });
 
+it('accepts the CLI facts and extra token counts that end a turn', () => {
+  const event = { protocolVersion: 1, eventId: 'native-terminal', runId: 'cli-run', sequence: 1,
+    correlationId: 'correlation', traceId: 'trace' };
+  const report = { usage: { inputTokens: 12, cacheReadTokens: 4, reasoningTokens: 2 }, cliRun: { model: 'fixture-concrete', retries: 1 } };
+  for (const [kind, fields] of [['ended', {}], ['error', { code: 'unavailable' }], ['error', { code: 'unavailable', category: 'cli_failed' }]] as const) {
+    expect(parseStudioEvent({ input: { ...event, kind, payload: { ...fields, ...report } } }).ok).toBe(true);
+  }
+});
+
 it('Jini normalization cannot turn a selected server-model path into a different CLI', async () => {
  const host = testStudio(); const config = cliStatus(); const writes: unknown[] = [];
  config.settings = status().settings;
@@ -885,7 +926,7 @@ for (const intake of ['picker', 'paste', 'drop']) it(intake + ' stages four imag
   await add({ files: files.slice(0, 4) });
   expect(await screen.findAllByTestId('attachment-chip')).toHaveLength(4);
   await add({ files: files.slice(4) });
-  expect(await screen.findByText(/Attach at most four images\./)).toBeDefined();
+  expect(await screen.findByText(/Attach at most 100 images\./)).toBeDefined();
   expect(upload).toHaveBeenCalledTimes(4);
   await user.click(screen.getByRole('button', { name: 'Remove shot0.png' }));
   await add({ files: files.slice(4) });
@@ -914,13 +955,13 @@ it('stages a ZIP as a file alongside four images and still rejects a fifth image
     expect(upload).toHaveBeenCalledTimes(5);
     expect(screen.getAllByTestId('attachment-chip')).toHaveLength(5);
     fireEvent.drop(target, { dataTransfer: fileTransfer({ files: imageFiles({ count: 1, prefix: 'extra' }) }) });
-    expect(await screen.findByText(/Attach at most four images\./)).toBeDefined();
+    expect(await screen.findByText(/Attach at most 100 images\./)).toBeDefined();
     expect(upload).toHaveBeenCalledTimes(5);
   } finally { host.dispose(); }
 });
 
 it('shares ten document slots across picker, paste and drop and waits for a message before sending', async () => {
-  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', costBasis: 'unavailable', complete: false } });
+  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage' } });
   // Radix menus open on pointerdown, so the two menu clicks stay real; everything else is fireEvent.
   const user = userEvent.setup({ delay: null }), start = vi.spyOn(host.props.api, 'start');
   const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
@@ -948,7 +989,7 @@ it('shares ten document slots across picker, paste and drop and waits for a mess
     await add({ files: files.slice(7, 10) });
     await screen.findByRole('button', { name: 'Remove document-9.json' });
     await add({ files: files.slice(10) });
-    await screen.findByText('Attach at most ten files.');
+    await screen.findByText('Attach at most 200 files.');
     expect(upload).toHaveBeenCalledTimes(10);
     fireEvent.click(screen.getByRole('button', { name: 'Remove document-0.pdf' }));
     await add({ files: files.slice(10) });
@@ -1107,8 +1148,31 @@ it('reserves overlapping batches before upload and releases failed or aborted re
  } finally { host.dispose(); }
 });
 
+it('keeps a file selected in an empty composer until an explicit send', async () => {
+  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage' } });
+  const user = userEvent.setup();
+  const file = new File(['draft attachment'], 'notes.txt');
+  const start = vi.fn(host.props.api.start);
+  host.props.api.start = start;
+  host.props.api.attachments = { upload: async input => ({ ok: true, value: attachmentReference(input) }) };
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    await user.upload(screen.getByTestId('composer-attachment-input'), file);
+    const staged = within(await screen.findByTestId('composer-attachment-tray'));
+    expect(await staged.findByRole('button', { name: 'Remove notes.txt' })).toBeDefined();
+    expect(start).not.toHaveBeenCalled();
+    await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Read these notes');
+    expect(start).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(start).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      message: expect.objectContaining({ role: 'user', text: 'Read these notes' }), attachments: [attachmentReference({ file })],
+    })));
+  } finally { host.completion.resolve(); host.dispose(); }
+});
+
 it('counts queued images and documents until cancellation or run acceptance and opens capacity for the next turn', async () => {
-  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage', costBasis: 'unavailable', complete: false } });
+  const host = serverUsageFixture({ cancelled: false, usage: { kind: 'usage' } });
   const received: (readonly ChatAttachmentRef[])[] = [];
   const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
   const files = imageFiles({ count: 5, prefix: 'queued' });
@@ -1136,7 +1200,7 @@ it('counts queued images and documents until cancellation or run acceptance and 
     const queued = await screen.findByTestId('chat-pane-queued');
     for (const file of batch) expect(within(queued).getByRole('button', { name: 'Open ' + file.name })).toBeDefined();
     drop({ files: files.slice(4) });
-    expect(await screen.findByText(/Attach at most four images\./)).toBeDefined();
+    expect(await screen.findByText(/Attach at most 100 images\./)).toBeDefined();
     expect(upload).toHaveBeenCalledTimes(5);
     fireEvent.click(within(queued).getByRole('button', { name: 'Remove queued message' }));
     expect(screen.queryByTestId('chat-pane-queued')).toBeNull();
@@ -1144,7 +1208,7 @@ it('counts queued images and documents until cancellation or run acceptance and 
     send({ text: 'Queue replacement files' });
     await screen.findByTestId('chat-pane-queued');
     drop({ files: files.slice(4) });
-    expect((await screen.findByText(/Attach at most four images\./)).getAttribute('role')).toBe('alert');
+    expect((await screen.findByText(/Attach at most 100 images\./)).getAttribute('role')).toBe('alert');
     expect(upload).toHaveBeenCalledTimes(10);
     await act(async () => { host.completion.resolve(); });
     await waitFor(() => expect(received.map(refs => refs.length)).toEqual([0, 5]));
@@ -1275,14 +1339,95 @@ for (const installed of [false, true]) it('keeps the connection composer entry a
   view.unmount();
  } finally { host.dispose(); }
 });
-it('shows reported CLI costs and preserves the server partial total without deriving token prices', () => {
- const events = usageEvents({ usage: { kind: 'usage', costBasis: 'reported', costUsdMicros: '125000', totalCostUsdMicros: '375000', complete: false, inputTokens: 12 } });
- expect(events[0]).toMatchObject({ kind: 'usage', costUsd: .125, inputTokens: 12 });
- expect(events[1]).toMatchObject({ kind: 'ext', name: 'om.usage-evidence', data: { costBasis: 'reported', complete: false, totalCostUsdMicros: '375000' } });
- const unknown = usageEvents({ usage: { kind: 'usage', costBasis: 'unavailable', totalCostUsdMicros: '375000', complete: false, inputTokens: 12, durationMs: 4000 } });
- expect(unknown[1]).toEqual({ kind: 'ext', name: 'om.usage-tokens', data: { count: 12 } });
- expect(unknown[0]).toMatchObject({ kind: 'usage', inputTokens: 12, durationMs: 4000 });
- expect(unknown[0]).not.toHaveProperty('costUsd');
+it('keeps reported token counts and leaves unreported ones absent', () => {
+ const events = usageEvents({ usage: { kind: 'usage', inputTokens: 12, durationMs: 4000 } });
+ expect(events[0]).toMatchObject({ kind: 'usage', inputTokens: 12, durationMs: 4000 });
+ expect(events[0]).not.toHaveProperty('costUsd');
+ expect(events[1]).toEqual({ kind: 'ext', name: 'om.usage-tokens', data: { count: 12 } });
+});
+
+it.each([false, true])('uses the saved stop-on-close preference while a reply is running (%s)', async stopOnClose => {
+  const host = serverUsageFixture({ usage: { kind: 'usage' }, cancelled: false });
+  const snapshot = status();
+  snapshot.settings.chatBehavior = { stopOnClose, alwaysOn: false, compactHistory: false };
+  host.props.api.settings = async () => ({ ok: true, value: snapshot });
+  const cancel = vi.fn(async ({ runId }: { runId: string }) => ({ ok: true as const, value: { runId, status: 'cancelled' as const } }));
+  host.props.api.cancel = cancel;
+  try {
+    await host.props.session.refresh();
+    const user = userEvent.setup();
+    const props = { ...host.props, sample: false, available: true, open: true, toggle() {} };
+    const view = render(createElement(OMChatPane, props));
+    openChatSettings();
+    await user.click(screen.getByRole('tab', { name: 'Agent behavior' }));
+    expect((screen.getByRole('switch', { name: 'Stop the AI when I close the chat' }) as HTMLInputElement).checked).toBe(stopOnClose);
+    expect((screen.getByRole('switch', { name: 'Always on' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('switch', { name: 'Compact chat history' }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole('switch', { name: 'Use multiple agents' }) as HTMLInputElement).checked).toBe(true);
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Report progress');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('Server reply');
+    view.rerender(createElement(OMChatPane, { ...props, open: false }));
+    expect(cancel).toHaveBeenCalledTimes(stopOnClose ? 1 : 0);
+    if (stopOnClose) expect(cancel).toHaveBeenCalledWith(expect.objectContaining({ runId: 'server-run', reason: 'owner' }));
+  } finally { host.completion.resolve(); host.dispose(); }
+});
+
+it('keeps two pending operations distinct across redelivery and a fresh chat session', async () => {
+  const host = testStudio(), reloaded = testStudio();
+  const secondReady = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const conversationId = 'approval-thread';
+  const runId = 'approval-run';
+  const first: ConfirmationCard = { cardId: 'approve-one', operationId: 'operation-one', argumentsDigest: 'a'.repeat(64),
+    classification: 'destructive', expiresAt: 60000, allowedChoices: ['allow', 'cancel'],
+    arguments: { tool: 'om_conversations_delete', input: { conversationId: 'first-target' } } };
+  const second: ConfirmationCard = { ...first, cardId: 'approve-two', operationId: 'operation-two', argumentsDigest: 'b'.repeat(64),
+    arguments: { tool: 'om_conversations_delete', input: { conversationId: 'second-target' } } };
+  const approvalCard = vi.fn(async ({ cardId }: { cardId: string }) => ({ ok: true as const, value: cardId === first.cardId ? first : second }));
+  const submit = vi.fn(host.props.api.approve);
+  host.props.api.approve = submit;
+  reloaded.props.api.approve = submit;
+  host.props.api.settings = async () => ({ ok: true, value: status() });
+  host.props.api.start = async () => ({ ok: true, value: { runId, conversationId, status: 'pending', expiresAt: 61000 } });
+  host.props.api.events = async function* (): ReturnType<typeof host.props.api.events> {
+    const identity = { protocolVersion: 1 as const, runId, correlationId: 'correlation', traceId: 'trace' };
+    yield { ok: true, value: { ...identity, eventId: 'first', sequence: 1, kind: 'tool_requested', payload: { type: 'confirmation', card: first } } };
+    await secondReady.promise;
+    yield { ok: true, value: { ...identity, eventId: 'delta', sequence: 2, kind: 'delta', payload: { type: 'text_delta', text: 'Two operations await approval.' } } };
+    yield { ok: true, value: { ...identity, eventId: 'second', sequence: 3, kind: 'tool_requested', payload: { type: 'confirmation', card: second } } };
+    yield { ok: true, value: { ...identity, eventId: 'repeat', sequence: 4, kind: 'tool_requested', payload: { type: 'confirmation', card: first } } };
+    await finish.promise;
+  };
+  reloaded.props.api.approvalCard = approvalCard;
+  reloaded.props.api.conversation = async ({ conversationId: id }) => ({ ok: true, value: {
+    conversation: { conversationId: id, title: 'Fixture chat', createdAt: 1, updatedAt: 1 }, cursor: null,
+    messages: id === conversationId ? [{ id: 'saved-reply', role: 'assistant', text: 'Two operations await approval.',
+      runId, approvalCardIds: [first.cardId, second.cardId] }] : [],
+  } });
+  const assertCards = async () => {
+    const reply = (await screen.findByText('Two operations await approval.')).closest<HTMLElement>('.jini-message-assistant')!;
+    await waitFor(() => expect(within(reply).getAllByRole('button', { name: 'Allow once' })).toHaveLength(2));
+    expect(screen.getAllByRole('button', { name: 'Allow once' })).toHaveLength(2);
+  };
+  try {
+    await host.props.session.refresh();
+    const view = render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    const user = userEvent.setup();
+    await user.type(screen.getByPlaceholderText('Ask the assistant to do something…'), 'Review two operations');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByRole('button', { name: 'Allow once' });
+    await act(async () => { secondReady.resolve(); });
+    await assertCards();
+    view.unmount();
+    render(createElement(OMChatPane, { ...reloaded.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    await act(async () => reloaded.props.session.selectConversation({ conversationId: 'other-thread' }));
+    expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+    await act(async () => reloaded.props.session.selectConversation({ conversationId }));
+    await assertCards();
+    expect(approvalCard.mock.calls.map(([{ cardId }]) => cardId).sort()).toEqual([first.cardId, second.cardId]);
+    expect(submit).not.toHaveBeenCalled();
+  } finally { secondReady.resolve(); finish.resolve(); host.dispose(); reloaded.dispose(); }
 });
 
 it('renders the approval decision beside its saved assistant reply after reopening a chat', async () => {

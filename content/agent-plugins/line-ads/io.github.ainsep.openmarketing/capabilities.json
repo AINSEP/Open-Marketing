@@ -3,9 +3,9 @@
   "capabilities": [
     {"capabilityId":"campaign.read.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"1d200715961214b1063baf94cd8f7898a5d132aeea0c6b32d4c7204bda55ffa9","admitted":true,"effects":["read"]},
     {"capabilityId":"report.account-spend.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"1d200715961214b1063baf94cd8f7898a5d132aeea0c6b32d4c7204bda55ffa9","admitted":true,"effects":["read"]},
-    {"capabilityId":"campaign.create-paused.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"17de1c32fb666510d98f06642c0f94d014836afb27d8c7984ffd2c6b591e0aa8","admitted":true,"effects":["write"]},
-    {"capabilityId":"campaign.status.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"1d215b29f55a6513f0f0788b54fa5409696a1a76584a4ba1f2111ba25e5ce932","admitted":true,"effects":["read"]},
-    {"capabilityId":"report.metrics.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"1d215b29f55a6513f0f0788b54fa5409696a1a76584a4ba1f2111ba25e5ce932","admitted":true,"effects":["read"]}
+    {"capabilityId":"campaign.create-paused.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"a46f63fcee8bd0a80434a9e8ec6f8e576ea08296b1052be61cb4710ceab835bc","admitted":true,"effects":["write"]},
+    {"capabilityId":"campaign.status.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"ca2415c0993e58a696ad904e1ae07a9a3fe1854233a830b3858b65f7e127565a","admitted":true,"effects":["read"]},
+    {"capabilityId":"report.metrics.v1","version":1,"pluginId":"line-ads","schemaFingerprint":"ca2415c0993e58a696ad904e1ae07a9a3fe1854233a830b3858b65f7e127565a","admitted":true,"effects":["read"]}
   ],
   "tools": [
     {"name":"list_accounts","effects":["read"],"capabilityId":"campaign.read.v1"},

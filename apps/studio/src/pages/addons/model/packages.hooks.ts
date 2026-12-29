@@ -1,6 +1,6 @@
 /** Package page state and native upload boundary; components contain markup only. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { packageTree } from './package-tree.rules.js';
+import { openingPath, packageTree, skillFiles } from './package-tree.rules.js';
 import { useFileDropzone, useI18n, useT } from '@jini-ai/ui';
 import type { ReactNode } from 'react';
 import type { OAuthVendorProps, useIntegrations, useMailProvider } from './integrations.hooks.js';
@@ -14,9 +14,10 @@ import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js'
 import { readInstalledAddons } from '../../../shared/api/installed-addons.hooks.js';
 import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { goToRoute } from '../../../shared/ui/route-location.js';
+import { useRereadFailedCatalog, useRetryRecoveredRead, type AddonReadConnection } from './read-recovery.hooks.js';
 
-export interface PackagePageProps { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; onOpenChat?: () => void; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
-export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows?: ReturnType<typeof useIntegrations>['rows']; connectionLogo?: ReactNode; connectionBadge?: ReactNode; connectionButton?: ReactNode; connectionDetails?: ReactNode; connectionExpanded?: boolean; addon: AddonSummary; busy: boolean; setEnabled?(required: { addon: AddonSummary }): Promise<void>; uninstall?(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
+export interface PackagePageProps extends AddonReadConnection { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; hasOtherSkills?: boolean; otherError?: string; retryOther?: () => void; onOpenChat?: () => void; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider>; modelProviderIds?: readonly string[] }
+export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows?: ReturnType<typeof useIntegrations>['rows']; connectionLogo?: ReactNode; connectionBadge?: ReactNode; connectionButton?: ReactNode; connectionDetails?: ReactNode; connectionExpanded?: boolean; addon: AddonSummary; busy: boolean; retryCatalog?(): void; setEnabled?(required: { addon: AddonSummary }): Promise<void>; uninstall?(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
 
 /** Read native files only after count/aggregate bounds; the server owns format/root validation.
  * @example await packageUpload({ files: [...input.files], kind: 'plugin' });
@@ -55,11 +56,14 @@ export function usePackages(required: PackagePageProps) {
   const operation = useAddonOperation(required);
   const [search, setSearch] = useState('');
   const changeSearch = (event: ChangeEvent<HTMLInputElement>): void => { setSearch(event.currentTarget.value); };
+  const [accountType, setAccountType] = useState('');
+  const changeAccountType = ({ value }: { value: string }): void => { setAccountType(value); };
   const [items, setItems] = useState<AddonSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
   const [notice, setNotice] = useState('');
   const [staged, setStaged] = useState<File[]>([]);
   const mounted = useRef(false);
@@ -75,10 +79,11 @@ export function usePackages(required: PackagePageProps) {
     try {
       const result = await readInstalledAddons({ api: required.api, kind: required.kind, cursor: input.cursor, signal: input.signal });
       if (!current()) return;
-      if (!result.ok) { setError(result.error.message); return; }
+      if (!result.ok) { setReadError(result.error.message); return; }
+      setReadError('');
       pageCursor.current = input.cursor;
       setItems(previous => orderPackages({ items: result.value.items, previous: input.preserveOrder ? previous : [] })); setCursor(result.value.cursor);
-    } catch { if (current()) setError('Add-ons could not be loaded.'); }
+    } catch { if (current()) setReadError('Add-ons could not be loaded.'); }
     finally { if (current()) { reading.current = false; setLoading(false); } }
   };
   useEffect(() => {
@@ -99,6 +104,18 @@ export function usePackages(required: PackagePageProps) {
       document.removeEventListener('visibilitychange', reactivate);
     };
   }, [required.api, required.kind, required.runtime, required.reconnectVersion]);
+  useRetryRecoveredRead({ ...required, busy: loading || busy || lock.current, failed: !!readError,
+    // As with manual refresh, the read epoch guards against unmount and superseding loads.
+    retry() { void load({ cursor: pageCursor.current, preserveOrder: true }); },
+  });
+  /** Quiet read behind a Failed row: no loading state, and any newer read wins. */
+  const reread = async (): Promise<void> => {
+    const epoch = readEpoch.current;
+    const result = await readInstalledAddons({ api: required.api, kind: required.kind, cursor: pageCursor.current });
+    if (!result.ok || epoch !== readEpoch.current) return;
+    setItems(previous => orderPackages({ items: result.value.items, previous })); setCursor(result.value.cursor);
+  };
+  useRereadFailedCatalog({ runtime: required.runtime, failed: items.some(addon => addon.catalogFailed), idle: !loading && !busy && !readError, reread });
   const mutate = async <T>(input: { run: () => Promise<Outcome<T>>; message: (input: { value: T }) => string }): Promise<void> => {
     if (lock.current || reading.current) return;
     lock.current = true; setBusy(true); setError(''); setNotice('');
@@ -132,17 +149,23 @@ export function usePackages(required: PackagePageProps) {
   const addSkill = (): void => { goToRoute({ route: '/addons/skills?tab=add' }); };
   const setEnabled = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: ({ value }) => value.enabled ? 'Enabled.' : 'Disabled.', run: () => operation.run({ name: 'addons_set_enabled', input: { kind: required.kind, id: input.addon.id, enabled: !input.addon.enabled }, schema: addonSummarySchema }) });
   const uninstall = (input: { addon: AddonSummary }): Promise<void> => mutate({ message: () => 'Uninstalled.', run: () => operation.run({ name: 'addons_uninstall', input: { kind: required.kind, id: input.addon.id }, schema: addonUninstallReceiptSchema }) });
-  const refresh = (): void => { setError(''); void load(); required.integrations?.refresh(); };
+  const refresh = (): void => { setError(''); void load(); required.integrations?.refresh(); if (required.otherError) required.retryOther?.(); };
   const next = (): void => { if (cursor) void load({ cursor }); };
   // parseDescriptorI18n belongs at the manifest boundary once package descriptions carry locale entries.
   const account = useHashSelection({ page: '/addons/agent-plugins', key: 'account' });
   const accountSetup = required.kind === 'agent-plugin' ? accountSetupView({ account, items }) : null;
   const accountItems = accountSetup?.items ?? items;
-  const visible = accountItems.map(addon => ({ ...addon, name: addonName(addon) }))
+  const typeFilterable = !accountSetup && items.some(addon => addon.accountKinds?.length);
+  const visible = byAccountType({ items: accountItems, type: typeFilterable ? accountType : '' }).map(addon => ({ ...addon, name: addonName(addon) }))
     .filter(addon => (addon.name + ' ' + addon.description + ' ' + addon.id).toLowerCase().includes(search.trim().toLowerCase()));
-  return { inspection, operation, loading, staged, stagedLabel: stagedSummary({ files: staged, locale, t }), drop: { ...drop, dropReadError: drop.dropReadError && t(drop.dropReadError) }, install, clearStage, addSkill, search, changeSearch, items, accountSetup, accountItems, busy: busy || loading, error: t(error), notice: t(notice), upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, connection: required.integrations?.pluginRows.find(row => row.pluginId === addon.id), connectionRows: required.integrations?.rows.filter(row => row.connection.pluginId === addon.id), busy: busy || loading, setEnabled, uninstall, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
+  return { inspection, operation, loading, staged, stagedLabel: stagedSummary({ files: staged, locale, t }), drop: { ...drop, dropReadError: drop.dropReadError && t(drop.dropReadError) }, install, clearStage, addSkill, search, changeSearch, typeFilterable, accountType, changeAccountType, items, accountSetup, accountItems, busy: busy || loading, error: t(error || readError), notice: t(notice), upload, setEnabled, uninstall, refresh, next, cursor, rows: visible.map(addon => ({ addon, connection: required.integrations?.pluginRows.find(row => row.pluginId === addon.id), connectionRows: required.integrations?.rows.filter(row => row.connection.pluginId === addon.id), busy: busy || loading, setEnabled, uninstall, retryCatalog: refresh, inspect: inspection.open })), folderAttributes: { webkitdirectory: '', directory: '' } };
 }
 
+/** An empty type keeps every package; 'other' means the package connects no account. */
+function byAccountType({ items, type }: { items: readonly AddonSummary[]; type: string }): readonly AddonSummary[] {
+  if (type === 'ad' || type === 'social') return items.filter(addon => addon.accountKinds?.includes(type));
+  return type === 'other' ? items.filter(addon => !addon.accountKinds?.length) : items;
+}
 const accountLabels = { ad: 'Connect an ad account', social: 'Connect a social account', all: 'Connect an account' };
 function accountSetupView({ account, items }: { account: string | null; items: readonly AddonSummary[] }) {
   if (account !== 'all' && account !== 'ad' && account !== 'social') return null;
@@ -170,6 +193,12 @@ function orderPackages(required: { items: readonly AddonSummary[]; previous: rea
     || Number(b.enabled) - Number(a.enabled)
     || addonName(a).localeCompare(addonName(b)));
 }
+/** A Manage link names one add-on: bring its row to the top, or its setup opens far below the screen. */
+export function useShowNamedRow({ named }: { named: boolean }) {
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (named) row.current?.scrollIntoView?.({ block: 'start' }); }, [named]);
+  return row;
+}
 /** React/native click wrappers bind one row, never define callbacks inside TSX. */
 export function usePackageRow(required: PackageRowProps) {
   const [expanded, setExpanded] = useState(false);
@@ -178,15 +207,20 @@ export function usePackageRow(required: PackageRowProps) {
 }
 
 /** One abortable read per selected package; closing or changing pages discards late responses. */
+export interface InspectedSkill { id: string; title: string }
+
 export function usePackageInspection(required: Pick<PackagePageProps, 'api' | 'runtime'> & { revision?: number }) {
   const t = useT();
-  const [addon, setAddon] = useState<AddonSummary | null>(null);
+  /* The named skill travels with its plugin, so one value says what is open. */
+  const [addon, setAddon] = useState<(AddonSummary & { inspectedSkill?: InspectedSkill }) | null>(null);
   const [listing, setListing] = useState<AddonPackageFiles | null>(null);
   const [status, setStatus] = useState('');
   const [selected, setSelected] = useState('');
   const [wrap, setWrap] = useState(true);
   const toggleWrap = (): void => { setWrap(value => !value); };
-  const tree = useMemo(() => packageTree({ paths: listing?.files.map(file => file.relativePath) ?? [] }), [listing]);
+  const skill = addon?.inspectedSkill;
+  const shown = useMemo(() => skill ? skillFiles({ files: listing?.files ?? [], skill: skill.id }) : listing?.files ?? [], [listing, skill]);
+  const tree = useMemo(() => packageTree({ paths: shown.map(file => file.relativePath) }), [shown]);
   useEffect(() => {
     if (!addon) return;
     const controller = required.runtime.abort();
@@ -194,14 +228,15 @@ export function usePackageInspection(required: Pick<PackagePageProps, 'api' | 'r
     void readPackageFiles({ api: required.api, addon, signal: controller.signal }).then(result => {
       if (controller.signal.aborted) return;
       if (!result.ok) { setStatus('Package files could not be loaded. Close and try again.'); return; }
-      setListing(result.value); setSelected(result.value.files[0]?.relativePath ?? ''); setStatus('No visible package files.');
+      setListing(result.value); setSelected(openingPath({ files: addon.inspectedSkill ? skillFiles({ files: result.value.files, skill: addon.inspectedSkill.id }) : result.value.files })); setStatus('No visible package files.');
     });
     return () => controller.abort();
   }, [addon, required.api, required.runtime, required.revision]);
-  const open = (input: { addon: AddonSummary }): void => { setAddon(input.addon); };
+  /** Naming a skill shows that skill's folder alone, not the rest of its plugin. */
+  const open = (input: { addon: AddonSummary }, options: { skill?: InspectedSkill } = {}): void => { setAddon({ ...input.addon, inspectedSkill: options.skill }); };
   const close = (): void => { setAddon(null); setListing(null); };
   const select = (event: MouseEvent<HTMLButtonElement>): void => { setSelected(event.currentTarget.value); };
-  return { addon, listing, status: t(status), open, close, select, selected, tree, wrap, toggleWrap, file: listing?.files.find(file => file.relativePath === selected) };
+  return { addon, listing, status: t(status), open, close, select, selected, skill, tree, wrap, toggleWrap, file: shown.find(file => file.relativePath === selected) };
 }
 
 /** Uses the authenticated API port; a host without inspection fails visibly. */

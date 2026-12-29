@@ -1,4 +1,7 @@
+import { failureCauseClass } from '../failure-detail.js';
 /** Node transport only: bounded metadata/body reads, static studio assets, explicit lifecycle. */
+import { browserSpanBatchMaxBytes, observabilityBrowserSpansPath } from '@open-marketing/contracts';
+import { createHash } from 'node:crypto';
 import { addAbortListener } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readBoundedBody } from '@jini-ai/http-kit/node-bridge';
@@ -6,14 +9,15 @@ import type { createNodeListener, NodeListener } from '@jini-ai/http-kit/node-li
 import { REQUEST_ID_HEADER, resolveTraceIds, type ResolvedTraceIds } from '@jini-ai/http-kit/request-id';
 import { z } from 'zod';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { appErrorSchema, addonFolderJsonMaxBytes, addonPackageMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, fileToolOutputMaxBytes, modelBrokerMaxBytes } from '@open-marketing/contracts';
-import type { AppError, IdPort, ObserverPort, Outcome } from '@open-marketing/contracts';
+import { appErrorSchema, addonFolderJsonMaxBytes, uploadRequestMaxMs, addonPackageMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, fileToolOutputMaxBytes, modelBrokerMaxBytes } from '@open-marketing/contracts';
+import type { AppError, IdPort, ObserverEvent, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { HttpListenerPort, HttpRequest, HttpResponse, LocalRequestGuard } from '../ports.js';
 import { localFailure, readLocalFile, type LocalFilesystem } from '../composition/local-auth.js';
 import { libraryUploadBodyLimit } from './media.js';
 import { oauthNavigationRefusal } from './oauth-navigation-refusal.js';
 import { createLocalRequestGuard, isPublicForm, mediaType } from './local-request-guard.js';
 import { sendResponse } from './http-response.js';
+import { routeLabel } from '../observability/route-label.js';
 
 /** Node effects are created only at composition; schedule is a cancellable shutdown deadline. */
 export interface HttpEffects {
@@ -45,7 +49,7 @@ function requestMetadata(required: { incoming: IncomingMessage; signal: AbortSig
         let body: Promise<Outcome<unknown>> | undefined;
         let bytes: Promise<Outcome<Uint8Array>> | undefined;
         const readBytes = () => bytes ??= readRawBody({ incoming, maxBytes: bodyLimit({ path: url.pathname, query }) });
-        return { ok: true, value: { method: incoming.method as HttpRequest['method'], path: url.pathname, query, headers,
+        return { ok: true, value: { method: incoming.method as HttpRequest['method'], path: url.pathname, query, rawQuery: url.search, headers,
             authorization: headers.authorization, signal: required.signal, remoteAddress: incoming.socket?.remoteAddress,
             readRawBody: readBytes,
             readBody: () => body ??= readJsonBody({ headers, path: url.pathname, readBytes }) } };
@@ -70,6 +74,7 @@ function bodyLimit(required: { path: string; query: Record<string, string> }): n
     if (required.path === '/api/attachments' && required.query.name !== undefined) return attachmentLimit({ name: required.query.name, kind: required.query.kind });
     if (required.path === '/api/media/upload') return libraryUploadBodyLimit;
     if (required.path === '/api/dev/events') return 2048;
+    if (required.path === observabilityBrowserSpansPath) return browserSpanBatchMaxBytes;
     if (required.path === '/api/addons/v1/install') return addonFolderJsonMaxBytes;
     if (/^\/api\/agent\/v1\/runs\/[^/]+\/events$/.test(required.path)) return fileToolOutputMaxBytes + ordinaryJsonMaxBytes;
     return required.path.startsWith('/api/agent/v1/model/') ? modelBrokerMaxBytes : ordinaryJsonMaxBytes;
@@ -107,23 +112,39 @@ async function readRawBody(required: { incoming: IncomingMessage; maxBytes: numb
         : localFailure({ code: 'invalid_input', message: 'Interrupted request body' });
 }
 
-/** URL-encoded form transport keeps scalar strings and rejects duplicate/oversized fields.
- * Descriptor-based interpretation belongs to public.ts, not this Node boundary. */
+/** URL-encoded form transport keeps scalar strings, groups a repeated name (choice groups) and
+ * rejects oversized forms. Which fields may repeat, and all other descriptor-based interpretation belongs to public.ts, not this Node boundary. */
 function parseFormBody(required: { text: string }): Outcome<unknown> {
     if (/%(?![a-fA-F0-9]{2})/.test(required.text)) return localFailure({ code: 'invalid_input', message: 'Malformed form encoding' });
     const entries = [...new URLSearchParams(required.text)];
-    if (entries.length > 25 || entries.some(([key, value]) => key.length > 256 || value.length > 4096 || /\uFFFD/.test(key + value))) return localFailure({ code: 'limit_exceeded', message: 'Form fields exceed bounds' });
-    if (new Set(entries.map(([key]) => key)).size !== entries.length) return localFailure({ code: 'invalid_input', message: 'Duplicate form fields' });
-    return { ok: true, value: Object.fromEntries(entries) };
+    const fields = new Map<string, string[]>();
+    for (const [key, value] of entries) fields.set(key, [...fields.get(key) ?? [], value]);
+    if (fields.size > 25 || [...fields.values()].some(values => values.length > 100) || entries.some(([key, value]) => key.length > 256 || value.length > 4096 || /\uFFFD/.test(key + value))) return localFailure({ code: 'limit_exceeded', message: 'Form fields exceed bounds' });
+    return { ok: true, value: Object.fromEntries([...fields].map(([key, values]) => [key, values.length === 1 ? values[0] : values])) };
 }
 
-/** Best-effort telemetry uses only the request's checked tracing IDs. */
-function observeRequest({ observer, trace, outcome }: { observer: ObserverPort; trace: ResolvedTraceIds; outcome: string }): void {
-    try { observer.observe({ operation: 'server.http.request', outcome, correlationId: trace.correlationId, traceId: trace.traceId }); }
+type HttpDiagnostic = NonNullable<ObserverEvent['http']>;
+type ActiveSlot = { traceId: string; phase: NonNullable<HttpDiagnostic['slots']>[number]['phase']; request?: Pick<HttpRequest, 'method' | 'path'> };
+
+/** Best-effort telemetry uses checked tracing IDs and fixed route templates. */
+function observeRequest({ observer, trace, outcome, cause, errorCode, slot, http }: { observer: ObserverPort; trace: ResolvedTraceIds; outcome: string;
+    cause?: { error: unknown }; errorCode?: AppError['code']; slot?: ActiveSlot; http?: HttpDiagnostic }): void {
+    const diagnostic = http ?? (slot && /^(?:unavailable\.|5)/.test(outcome) ? { route: slotRoute(slot) } : undefined);
+    const why = cause ? failureCauseClass(cause) : errorCode;
+    try { observer.observe({ operation: 'server.http.request', outcome, correlationId: trace.correlationId, traceId: trace.traceId,
+        ...(diagnostic ? { http: diagnostic } : {}),
+        ...(why ? { vendorMessage: why } : {}) }); }
     catch { /* Diagnostics cannot turn a sent response into a failed operation. */ }
 }
 
 const failureEnvelope = z.strictObject({ ok: z.literal(false), error: appErrorSchema });
+
+/** The fixed error code of a 5xx reply that uses OM's envelope. Its message stays out of the log. */
+function serverErrorCode({ response }: { response: HttpResponse }): AppError['code'] | undefined {
+    if (response.status < 500) return undefined;
+    const failure = failureEnvelope.safeParse(response.body);
+    return failure.success ? failure.data.error.code : undefined;
+}
 
 /** All application 5xx replies carry a header, including routes with their own response format. */
 function stampIncident({ response, traceId }: { response: HttpResponse; traceId: string }): HttpResponse {
@@ -133,16 +154,26 @@ function stampIncident({ response, traceId }: { response: HttpResponse; traceId:
         body: failure.success ? { ok: false, error: { ...failure.data.error, incidentId: traceId } } : response.body };
 }
 
+async function replyUnavailable({ outgoing, traceId }: { outgoing: ServerResponse; traceId: string }): Promise<void> {
+    if (outgoing.headersSent) { outgoing.destroy(); return; }
+    const response = { status: 503, body: localFailure({ message: 'HTTP request unavailable' }) };
+    await sendResponse({ outgoing, response: stampIncident({ response, traceId }) });
+}
+
 /** Dispatch through an authenticated app handler and map opaque transport faults to typed replies. */
 async function dispatchRequest(required: {
     incoming: IncomingMessage; outgoing: ServerResponse; listener: NodeHttpListener;
-    handle: (required: HttpRequest) => Promise<HttpResponse>; observer: ObserverPort; trace: ResolvedTraceIds; signal: AbortSignal; guard: LocalRequestGuard;
+    handle: (required: HttpRequest) => Promise<HttpResponse>; observer: ObserverPort; trace: ResolvedTraceIds; signal: AbortSignal;
+    guard: LocalRequestGuard; slot: ActiveSlot;
 }): Promise<void> {
-    const { outgoing, trace } = required;
-    let outcome = 'unavailable';
+    const { outgoing, trace, slot } = required;
+    let outcome = 'unavailable.dispatch';
+    let cause: { error: unknown } | undefined;
+    let errorCode: AppError['code'] | undefined;
     try {
         const request = requestMetadata({ incoming: required.incoming, signal: required.signal });
         if (!request.ok) { outcome = '400'; await sendResponse({ outgoing, response: { status: 400, body: request } }); return; }
+        slot.request = { method: request.value.method, path: request.value.path };
         const origin = required.listener.origin({});
         const rejection = origin ? required.guard.reject({ request: request.value, origin }) : 403;
         if (rejection !== null) {
@@ -151,18 +182,18 @@ async function dispatchRequest(required: {
             await sendResponse({ outgoing, response: continuation ?? rejectedRequest({ status: rejection }) });
             return;
         }
+        slot.phase = 'handler';
         const response = await required.handle(request.value);
-        outcome = String(response.status);
+        slot.phase = 'response';
+        outcome = response.unavailableReason === 'stopping' ? 'unavailable.stopping' : String(response.status);
+        if (!response.unavailableReason) errorCode = serverErrorCode({ response });
         await sendResponse({ outgoing, response: stampIncident({ response, traceId: trace.traceId }) });
-    } catch {
-        outcome = 'unavailable';
-        if (outgoing.headersSent) outgoing.destroy();
-        else {
-            const response = { status: 503, body: localFailure({ message: 'HTTP request unavailable' }) };
-            await sendResponse({ outgoing, response: stampIncident({ response, traceId: trace.traceId }) });
-        }
+    } catch (error) {
+        cause = { error };
+        outcome = 'unavailable.dispatch';
+        await replyUnavailable({ outgoing, traceId: trace.traceId });
     } finally {
-        observeRequest({ ...required, outcome });
+        observeRequest({ ...required, outcome, cause, errorCode });
     }
 }
 
@@ -172,6 +203,8 @@ function rejectedRequest({ status }: { status: 403 | 415 }): HttpResponse {
 }
 
 const maxActiveRequests = 64;
+/** Jini's own gate. It counts a request until its handler settles and refuses the rest without calling OM. */
+const listenerMaxInFlight = 128;
 const overloadResponse: HttpResponse = {
     status: 503, headers: { 'retry-after': '1' },
     body: { ok: false, error: { code: 'limit_exceeded', message: 'Server busy. Retry shortly.', retryable: true } satisfies AppError },
@@ -180,28 +213,56 @@ const overloadResponse: HttpResponse = {
 type ListenerBinding = { ids: IdPort; observer: ObserverPort; guard: LocalRequestGuard; listener: NodeHttpListener;
     handle(required: HttpRequest): Promise<HttpResponse> };
 
+function slotRoute({ request }: Pick<ActiveSlot, 'request'>): string {
+    return request ? routeLabel(request) : 'unparsed';
+}
+
+function slotList({ slots }: { slots: ReadonlySet<ActiveSlot> }): NonNullable<HttpDiagnostic['slots']> {
+    return [...slots].map(({ traceId, request, phase }) => ({ traceId, route: slotRoute({ request }), phase }));
+}
+
+function overloadDiagnostic({ incoming, signal, active }: { incoming: IncomingMessage; signal: AbortSignal; active: ReadonlySet<ActiveSlot> }): HttpDiagnostic {
+    const request = requestMetadata({ incoming, signal });
+    return { route: request.ok ? routeLabel(request.value) : 'unparsed', slots: slotList({ slots: active }) };
+}
+
+/** Run one admitted request and record who holds Jini's slots when this one takes the last of them: nothing
+ * later reaches OM to say why. The newest holder's route labels the line. */
+async function runSlot(required: Parameters<typeof dispatchRequest>[0] & { unsettled: Set<ActiveSlot>; ids: IdPort }): Promise<void> {
+    const { unsettled, slot, trace } = required;
+    unsettled.add(slot);
+    try {
+        const pending = dispatchRequest(required);
+        // dispatchRequest has read this request's method and path by the time it first waits.
+        if (unsettled.size === listenerMaxInFlight) observeRequest({ observer: required.observer, trace, outcome: 'unavailable.listener-full',
+            http: { route: slotRoute(slot), slots: slotList({ slots: unsettled }) } });
+        await pending;
+    } finally { unsettled.delete(slot); }
+}
+
 /** Preserve OM's overload envelope within Jini's outer socket and request limits. */
 function bindRequestHandler(required: ListenerBinding): Parameters<typeof createNodeListener>[0]['dispatcher'] {
-    let active = 0;
+    const active = new Set<ActiveSlot>();
+    /** Also holds requests whose client left while the handler is still running. */
+    const unsettled = new Set<ActiveSlot>();
     return { async handle({ incoming, out }, { signal }) {
         const trace = resolveTraceIds(incoming.headers, { mint: () => required.ids.next({}) });
         out.setHeader(REQUEST_ID_HEADER, trace.requestId);
-        if (active >= maxActiveRequests) {
+        if (active.size >= maxActiveRequests) {
+            const http = overloadDiagnostic({ incoming, signal, active });
             await sendResponse({ outgoing: out, response: stampIncident({ response: overloadResponse, traceId: trace.traceId }) });
-            observeRequest({ ...required, trace, outcome: '503' });
+            observeRequest({ ...required, trace, outcome: 'unavailable.overloaded', http });
             return;
         }
-        active++;
-        let counted = true;
+        const slot: ActiveSlot = { traceId: trace.traceId, phase: 'admission' };
+        active.add(slot);
         const release = (): void => {
-            if (!counted) return;
-            counted = false;
-            active--;
+            active.delete(slot);
         };
         // Jini signals a disconnected response and keeps its own slot until dispatch settles.
         // Release OM's response slot even if the route is still unwinding or cancelling a stream.
         const disconnect = addAbortListener(signal, release);
-        try { await dispatchRequest({ ...required, incoming, outgoing: out, trace, signal }); }
+        try { await runSlot({ ...required, incoming, outgoing: out, trace, signal, slot, unsettled }); }
         finally { disconnect[Symbol.dispose](); release(); }
     } };
 }
@@ -225,7 +286,9 @@ export function createNodeHttpListener(required: {
             const dispatcher = bindRequestHandler({ ...required, guard, listener, handle });
             const ports = required.port === 0 && required.preferredPort ? [required.preferredPort, 0] : [required.port];
             for (const port of ports) {
-                owned = required.effects.createNodeListener({ host: required.host, port, dispatcher, limits: { maxInFlight: 128 } });
+                owned = required.effects.createNodeListener({ host: required.host, port, dispatcher,
+                    // Jini's 15 s default receive limit cuts off file uploads; headers keep their own short limit.
+                    limits: { maxInFlight: listenerMaxInFlight, requestTimeout: uploadRequestMaxMs } });
                 if (await startListener({ listener: owned })) return { ok: true, value: undefined };
             }
             owned = undefined;
@@ -244,7 +307,26 @@ export function createNodeHttpListener(required: {
 const contentTypes: Readonly<Record<string, string>> = {
     '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
     '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2',
+    '.ttf': 'font/ttf',
 };
+
+/** The build puts a content hash in these names, so a changed file always has a new address. */
+const hashedAsset = /^\/assets\/.+-[\w-]{8}\.[a-z0-9]+$/;
+/** Without this, the transport's no-store default makes every opening download the whole app again. */
+const keepForever = { 'cache-control': 'private, max-age=31536000, immutable', vary: 'accept-encoding' };
+const largestAssetBytes = 8388608;
+
+function acceptsBrotli({ request }: { request: HttpRequest }): boolean {
+    return (request.headers?.['accept-encoding'] ?? '').split(',').some(entry => /^\s*br\s*(?:;(?!\s*q=0(?:\.0*)?\s*$).*)?$/.test(entry));
+}
+
+/** A hashed file, as the copy the build compressed (development/scripts/compress-assets.mjs) when there is one and the browser takes it. */
+async function hashedFile({ request, fs, file }: { request: HttpRequest; fs: LocalFilesystem; file: string }): Promise<Pick<HttpResponse, 'body' | 'headers'>> {
+    const packed = acceptsBrotli({ request })
+        ? await readLocalFile({ fs, path: file + '.br', maxBytes: largestAssetBytes }).catch(() => { /* The compressed sidecar is optional. The plain asset remains available. */ return undefined; }) : undefined;
+    if (packed) return { body: packed, headers: { ...keepForever, 'content-encoding': 'br' } };
+    return { body: await readLocalFile({ fs, path: file, maxBytes: largestAssetBytes }), headers: keepForever };
+}
 
 /** Validate built index before readiness; missing output fails boot with a build instruction. */
 export async function prepareStudioAssets(required: { fs: LocalFilesystem; studioRoot: string }): Promise<Outcome<string>> {
@@ -255,8 +337,25 @@ export async function prepareStudioAssets(required: { fs: LocalFilesystem; studi
     } catch { return localFailure({ message: 'Built studio assets are unavailable; build @open-marketing/studio first' }); }
 }
 
+/** Changes whenever Studio is rebuilt, because the built index names content-hashed files. Open tabs compare it. */
+export async function serveBuildIdentity(required: { fs: LocalFilesystem; studioRoot: string }): Promise<HttpResponse> {
+    try {
+        const index = await readLocalFile({ fs: required.fs, path: join(required.studioRoot, 'index.html'), maxBytes: 1048576 });
+        return { status: 200, body: { buildIdentity: createHash('sha256').update(index).digest('hex') } };
+    } catch { return { status: 404, body: localFailure({ message: 'Built studio assets are unavailable' }) }; }
+}
+
+/** The file to serve: /assets paths name real built files. A page address is one with no extension, or a browser
+ * navigation whose dot does not name a file type this server serves (a page address may contain a dot). */
+function studioFile({ request, path }: { request: HttpRequest; path: string }): string {
+    const extension = extname(path);
+    if (path.startsWith('/assets/')) return path.slice(1);
+    const page = !extension || (!contentTypes[extension] && request.headers?.accept?.includes('text/html'));
+    return page ? 'index.html' : path.slice(1);
+}
+
 /** Reject encoded traversal and sensitive extensions; resolve symlinks before containment checks.
- * SPA routes serve index.html; /assets paths must name real built files. No directory listing.
+ * SPA routes serve index.html; the API namespace never does. No directory listing.
  * @returns HTML/bytes or a typed 404/400. @complexity O(b), b <=8 MiB per asset.
  */
 export async function serveStudioAsset(required: { request: HttpRequest; fs: LocalFilesystem; studioRoot: string }): Promise<HttpResponse> {
@@ -266,14 +365,13 @@ export async function serveStudioAsset(required: { request: HttpRequest; fs: Loc
         if (path.includes('\0') || path.includes('\\') || path.split('/').some(segment => segment === '..' || segment === '.')) {
             return { status: 400, body: localFailure({ code: 'invalid_input', message: 'Invalid static path' }) };
         }
-        const extension = extname(path);
-        const relativePath = path.startsWith('/assets/') || extension ? path.slice(1) : 'index.html';
-        const type = contentTypes[extname(relativePath)];
+        const relativePath = studioFile({ request: required.request, path });
+        const type = path === '/api' || path.startsWith('/api/') ? undefined : contentTypes[extname(relativePath)];
         if (!type) return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Asset not found' }) };
         const file = await required.fs.realpath(resolve(required.studioRoot, relativePath));
         const containment = relative(required.studioRoot, file);
         if (isAbsolute(containment) || containment.startsWith('..')) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Asset is outside studio' }) };
-        const bytes = await readLocalFile({ fs: required.fs, path: file, maxBytes: 8388608 });
-        return { status: 200, contentType: type, body: bytes };
+        if (hashedAsset.test(path)) return { status: 200, contentType: type, ...await hashedFile({ request: required.request, fs: required.fs, file }) };
+        return { status: 200, contentType: type, body: await readLocalFile({ fs: required.fs, path: file, maxBytes: largestAssetBytes }) };
     } catch { return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Asset not found' }) }; }
 }

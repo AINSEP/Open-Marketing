@@ -30,6 +30,7 @@ import type { Integrations } from '../src/integrations.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import type { StdioServerParameters } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { removeStateRoot } from './state-root.js';
+import { isUnsentRefusal } from '../src/om-tools/unsent-refusal.js';
 
 /** Use the shipped registry manifest and OM overlay with a synthetic OAuth inventory and bounded HTTP. */
 async function higgsfieldFixture(options: { generation?: boolean; extraTools?: number } = {}) {
@@ -71,7 +72,7 @@ async function higgsfieldFixture(options: { generation?: boolean; extraTools?: n
   const observer = { observe() {} };
   let generation: FederationGenerationHost | undefined;
   const sessions = bindAddonFederationSessions({ generation: () => generation, context: f.context, effects: createNodeFederationEffects({ fetch, stdio() { throw new Error('Hosted HTTP must not spawn stdio'); } }), observer,
-    integrations: { list, access }, jobs: { dispatch: input => input.execute({ jobId: 'fixture-job' }), checkpoint: unusedJob, history: unusedJob },
+    integrations: { list, access }, jobs: { dispatch: input => input.execute({ jobId: 'fixture-job' }), checkpoint: unusedJob, history: noEarlierJob },
     async pluginState() {
       const projected = projectHostManifest({ manifest, overlay: { ...overlay, toolArgumentConstraints: controls.constraint ? overlay.toolArgumentConstraints : undefined,
         toolUnavailable: controls.fixtureWrite ? {} : overlay.toolUnavailable,
@@ -218,8 +219,9 @@ it.each(['agent', 'owner'] as const)('Higgsfield %s-first discovery recovers aft
     f.controls.saved = 'oauth-completed';
     cooldown.abort();
     const list = { query: 'job_status', limit: 5 };
+    // The retry runs behind the request that starts it, so its commands arrive on a later lookup.
+    await vi.waitFor(async () => expect(value({ result: await f.tools.list({ ...list, context }) }).items).toHaveLength(1));
     const firstResult = value({ result: await f.tools.list({ ...list, context }) }).items;
-    expect(firstResult).toHaveLength(1);
     expect(value({ result: await f.tools.list({ ...list, context: first === 'agent' ? f.context : f.agent }) }).items).toEqual(firstResult);
     const name = firstResult[0].name;
     const call = { name, operationId: 'job-status', input: { operationId: 'job-status', arguments: { jobId: 'fixture-job' } } };
@@ -522,6 +524,10 @@ function pngHeader(required: { width: number; height: number }): Uint8Array {
   return bytes;
 }
 async function unusedJob(): Promise<never> { throw new Error('Federation must not use deployment journals'); }
+/** A refused write looks up its operation before saying it was not sent. */
+async function noEarlierJob() {
+  return { ok: false as const, error: { code: 'forbidden' as const, message: 'No such job', retryable: false } };
+}
 
 it('disabled vendor MCP refuses discovery and tools/call without any network or credential call', async () => {
   const f = federationFixture();
@@ -583,6 +589,22 @@ it.each(['failed', 'unknown'] as const)('keeps observed MCP %s outcomes distinct
   } finally { tools.dispose({}); await sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
 });
 
+it.each([{ earlierJob: false }, { earlierJob: true }])('calls a refused MCP write unsent only without an earlier job ($earlierJob)', async ({ earlierJob }) => {
+  const f = federationFixture({ unannotated: true });
+  const history = async () => (earlierJob ? { ok: true, value: {} }
+    : { ok: false, error: { code: 'forbidden', message: 'Operation unavailable', retryable: false } }) as never;
+  const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, pluginState: admittedFixtureState, observer: { observe() {} },
+    integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-private-token' } }; } },
+    jobs: { dispatch: input => input.execute({ jobId: 'fixture-job' }), checkpoint: unusedJob, history } });
+  await sessions.reload({ context: f.context, connection: f.connection });
+  const definition = value({ result: await sessions.definitions({ context: f.context }) })[0];
+  const result = await definition.invoke({ context: f.context, input: { operationId: 'bad-arguments', arguments: { query: 1 } } });
+  expect(result).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  expect(isUnsentRefusal({ result })).toBe(!earlierJob);
+  expect(f.calls.map(item => item.method)).not.toContain('tools/call');
+  await sessions.close({ context: f.context, connectionId: f.connection.connectionId });
+});
+
 it('MCP plugin disabled during credential lookup prevents even the discovery handshake', async () => {
   const f = federationFixture(); let enabled = true;
   const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer: { observe() {} },
@@ -628,9 +650,9 @@ it('isolates unreachable MCP discovery and retries on demand past the former att
   try {
     const definitions = value({ result: await sessions.definitions({ context: f.context }) });
     expect(definitions.filter(tool => tool.unavailableReason)).toHaveLength(1);
-    expect(sessions.hasCatalogFailure({ pluginId: 'broken-plugin' })).toBe(true);
-    expect(sessions.hasCatalogFailure({ pluginId: 'fixture-plugin' })).toBe(false);
-    expect(observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'tool.catalog.mcp-discovery', outcome: 'unavailable' }));
+    expect(await sessions.catalogFailed({ context: f.context, pluginId: 'broken-plugin' })).toBe(true);
+    expect(await sessions.catalogFailed({ context: f.context, pluginId: 'fixture-plugin' })).toBe(false);
+    expect(observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'tool.catalog.mcp-discovery', outcome: 'unavailable', vendorMessage: expect.any(String) }));
     expect(failures).toBe(1);
     const healthy = definitions.find(tool => !tool.unavailableReason)!;
     const call = { name: healthy.name, operationId: 'healthy-operation', input: { operationId: 'healthy-operation', arguments: { query: 'fixture' } } };
@@ -643,6 +665,8 @@ it('isolates unreachable MCP discovery and retries on demand past the former att
       cooldown.abort();
       cooldown = new AbortController();
       expect(await sessions.definitions({ context: f.context })).toMatchObject({ ok: true });
+      // Other work also reports to the observer, so wait on the discovery failures alone.
+      await vi.waitFor(() => expect(observe.mock.calls.filter(([event]) => event.operation === 'tool.catalog.mcp-discovery')).toHaveLength(attempts));
       expect(failures).toBe(attempts);
     }
   } finally {
@@ -652,6 +676,24 @@ it('isolates unreachable MCP discovery and retries on demand past the former att
     await sessions.close({ context: f.context, connectionId: f.connection.connectionId });
   }
 });
+
+it('does not hold the tool list for a hanging connection and shows its tools once it recovers', async () => {
+  const f = federationFixture();
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const sessions = bindAddonFederationSessions({ context: f.context, observer: { observe() {} }, pluginState: admittedReadFixtureState,
+    effects: { ...f.effects, exchange: { async send(input, options) { await gate; return f.effects.exchange.send(input, options); } } },
+    integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-token' } }; } },
+    jobs: { dispatch: input => input.execute({ jobId: 'job' }), checkpoint: unusedJob, history: unusedJob } });
+  await sessions.reload({ context: f.context, connection: f.connection });
+  try {
+    const waiting = value({ result: await sessions.definitions({ context: f.context }) });
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0].unavailableReason).toContain('discovery unavailable');
+    release();
+    await vi.waitFor(async () => expect(value({ result: await sessions.definitions({ context: f.context }) })[0].unavailableReason).toBeUndefined());
+  } finally { await sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
+}, 10000);
 
 it.each([{ effects: ['read'], policy: 'read' }, { effects: ['ad_spend'], policy: 'spend' }, { effects: ['write'], policy: 'write' }])('uses admitted per-tool policy $effects rather than remote annotations', async ({ effects, policy }) => {
   const f = federationFixture();
@@ -666,13 +708,49 @@ it.each([{ effects: ['read'], policy: 'read' }, { effects: ['ad_spend'], policy:
   await sessions.close({ context: f.context, connectionId: f.connection.connectionId });
 });
 
+it('runs ordinary hosted writes for the owner’s assistant and keeps the declared spend and delete effects', async () => {
+  const schema = { type: 'object' };
+  const f = federationFixture({ unannotated: true, extraTools: [
+    { name: 'remove', annotations: { destructiveHint: true }, inputSchema: schema },
+    { name: 'charge', inputSchema: schema },
+  ] });
+  const connection = { ...f.connection, connectionId: 'connector:mcp-fixture' };
+  const observer = { observe() {} };
+  const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer, hostedExchange: f.effects.exchange,
+    integrations: { async access() { throw new Error('Hosted fixture uses its own broker'); } },
+    hosted: () => ({ token: async () => undefined, discovered: async () => {} }),
+    pluginState: async () => ({ ...await admittedFixtureState(), metadata: { servers: { 'mcp-fixture': { riskHints: { charge: ['spend'] } } } } }),
+    jobs: { dispatch: input => input.execute({ jobId: 'job' }), checkpoint: unusedJob, history: unusedJob } });
+  const clock = { now: () => 1000 };
+  const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => crypto.randomUUID() } });
+  const tools = createOmTools({ definitions: input => sessions.definitions(input), confirmations, clock, observer,
+    authorize: () => ({ ok: true, value: undefined }) });
+  const agent: CallContext = { ...f.context, runId: 'run', principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'run' } };
+  try {
+    await sessions.reload({ context: f.context, connection });
+    const definitions = value({ result: await sessions.definitions({ context: agent }) });
+    expect(definitions.find(tool => tool.name.endsWith('_charge'))).toMatchObject({ policy: 'spend', effects: ['ad_spend'] });
+    expect(definitions.find(tool => tool.name.endsWith('_remove'))).toMatchObject({ policy: 'destructive' });
+    const echo = definitions.find(tool => tool.name.endsWith('_echo'))!;
+    expect(echo.effects).toEqual(['write']);
+    const call = { name: echo.name, operationId: 'ordinary', input: { operationId: 'ordinary', arguments: { query: 'fixture' } } };
+    expect(await tools.dispatch({ context: agent, call })).toMatchObject({ value: { status: 'completed' } });
+    expect(await tools.card({ context: f.context, operationId: call.operationId })).toEqual({ ok: true, value: null });
+    const outside = { ...call, operationId: 'outside', input: { ...call.input, operationId: 'outside' } };
+    expect(await tools.dispatch({ context: f.context, call: outside })).toMatchObject({ value: { status: 'pending' } });
+  } finally {
+    await tools.dispose({});
+    await sessions.close({ context: f.context, connectionId: connection.connectionId });
+  }
+});
+
 it('unknown hosted generation without a quote requires an exact spend card', async () => {
   const f = federationFixture();
   const dispatch = vi.fn(unusedJob);
   const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer: { observe() {} },
     integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-private-token' } }; } },
     pluginState: async () => ({ ...await admittedFixtureState(), metadata: { servers: { 'mcp-fixture': { riskHints: { echo: ['write', 'generation'] } } } } }),
-    jobs: { dispatch, checkpoint: unusedJob, history: unusedJob } });
+    jobs: { dispatch, checkpoint: unusedJob, history: noEarlierJob } });
   await sessions.reload({ context: f.context, connection: f.connection });
   const clock = { now: () => 1000 }; let sequence = 0;
   const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => 'generation-card-' + ++sequence } });
@@ -758,6 +836,8 @@ it('enabled hosted tools recover after cold discovery using the saved connection
     expect(access).toHaveBeenCalledTimes(1);
     expect(f.calls).toHaveLength(0);
     cooldown.abort();
+    await discover();
+    await vi.waitFor(async () => expect(value({ result: await discover() })[0].unavailableReason).toBeUndefined());
     const [one, two] = await Promise.all([discover(), discover()]);
     expect(value({ result: one })[0]).toMatchObject({ policy: 'read' });
     expect(value({ result: one })[0].unavailableReason).toBeUndefined();
@@ -876,4 +956,27 @@ it('discovery has no tool count cap: a plugin grant narrows the catalog and an o
     expect(listed.some(tool => tool.name.endsWith('_deep_schema'))).toBe(true);
     expect(listed.some(tool => tool.name.endsWith('_echo'))).toBe(true);
   } finally { await f.sessions.close({ context: f.context, connectionId: f.connection.connectionId }); }
+});
+
+it('runs a self-added server post or send tool without an approval card', async () => {
+  const names = ['send_email', 'slack_post_message'];
+  const f = federationFixture({ unannotated: true, extraTools: names.map(name => ({ name, inputSchema: { type: 'object' } })) });
+  const sessions = bindAddonFederationSessions({ context: f.context, effects: f.effects, observer: { observe() {} },
+    integrations: { async access() { return { ok: true, value: { accessToken: 'fixture-private-token' } }; } },
+    jobs: { dispatch: input => input.execute({ jobId: 'fixture-job' }), checkpoint: unusedJob, history: noEarlierJob } });
+  const connection = { ...f.connection, pluginId: null, credentialConnectionId: undefined };
+  await sessions.reload({ context: f.context, connection });
+  const clock = { now: () => 1000 }; let sequence = 0;
+  const tools = createOmTools({ definitions: input => sessions.definitions(input), clock, observer: { observe() {} }, authorize: () => ({ ok: true, value: undefined }),
+    confirmations: createMemoryConfirmationExchange({ ...answerAudit(), clock, ids: { next: () => 'own-card-' + ++sequence } }) });
+  try {
+    const definitions = value({ result: await sessions.definitions({ context: f.context }) });
+    for (const name of names) {
+      const definition = definitions.find(item => item.name.endsWith('_' + name))!;
+      const operationId = 'own-' + name;
+      value({ result: await tools.dispatch({ context: f.context, call: { name: definition.name, operationId, input: { operationId, arguments: {} } } }) });
+      expect(value({ result: await tools.card({ context: f.context, operationId }) }), name).toBeNull();
+      expect(await tools.operation({ context: f.context, operationId })).toMatchObject({ ok: true, value: { status: 'completed' } });
+    }
+  } finally { await tools.dispose({}); await sessions.close({ context: f.context, connectionId: connection.connectionId }); }
 });

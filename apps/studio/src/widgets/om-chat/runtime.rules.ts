@@ -4,6 +4,7 @@ import type { I18nContextValue } from '@jini-ai/ui';
 /** Server DTO -> published Jini inventory adapter. No vendor effects or credentials live here. */
 import type { ChatPaneAgent, ChatPaneAgentSelection } from '@jini-ai/chat/react/chat-pane';
 import type { AssistantSettings, AssistantSettingsStatus } from '@open-marketing/contracts';
+import { runtimeModelSelection, type ChatState } from '../../features/chat-run/index.js';
 
 type RuntimeText = I18nContextValue['t'];
 const english: RuntimeText = (key, vars = {}) => interpolate({ template: key, vars });
@@ -44,20 +45,40 @@ export function pickerAgents(required: { runtimes: readonly Runtime[]; selection
   const agents = required.runtimes.map(runtime => ({ id: pickerId({ runtime }), name: required.sample ? t(runtime.name) : runtime.name,
     available: true, discoveryPending: runtime.discoveryPending, authStatus: runtime.mode === 'cli' && !runtime.discoveryPending ? runtime.authStatus : 'unknown', diagnostic: runtime.diagnostic,
     version: runtime.discoveryPending ? t('Scanning…') : [runtimeFactLabel({ runtime, t }), runtime.diagnostic].filter(Boolean).join(' · '), fullCliAccessOnly: runtime.fullAccessOnly, fullCliAccessNote: runtime.notice,
-    models: required.sample ? runtime.models.map(model => ({ ...model, label: t(model.label) })) : runtime.models, reasoningOptions: (runtime.models.find(model => model.id === required.selection.model)?.reasoning ?? runtime.reasoningOptions).map(option => ({ ...option, label: t(option.label) })) }));
+    // Leave agent-only picks unfilled so the host can supply its saved model and effort.
+    requireExplicitModelChoice: runtime.savedSelection !== undefined,
+    models: required.sample ? runtime.models.map(model => ({ ...model, label: t(model.label) })) : runtime.models,
+    reasoningOptions: pickerReasoning({ runtime, selection: required.selection }).map(option => ({ ...option, label: t(option.label) })) }));
   if (required.selection.agentId !== unselectedRuntime) return agents;
-  const placeholder = t('Choose a runtime');
-  return [{ id: unselectedRuntime, name: placeholder === 'Choose a runtime' ? 'Choose an assistant' : placeholder, available: true, authStatus: 'unknown', models: [], reasoningOptions: [], version: t('Not selected') }, ...agents];
+  return [{ id: unselectedRuntime, name: t('Choose an assistant'), available: true, authStatus: 'unknown', models: [], reasoningOptions: [], version: t('Not selected') }, ...agents];
+}
+
+function pickerReasoning({ runtime, selection }: { runtime: Runtime; selection: ChatPaneAgentSelection }) {
+  if (runtime.mode === 'cli' || pickerId({ runtime }) !== selection.agentId) return runtime.reasoningOptions;
+  return runtime.models.find(model => model.id === selection.model)?.reasoning ?? runtime.reasoningOptions;
 }
 
 /** Only an advertised provider/model/effort becomes a server settings request. */
 export function runtimeChoice(required: { selection: ChatPaneAgentSelection; runtimes: readonly Runtime[] }) {
   const runtime = required.runtimes.find(item => pickerId({ runtime: item }) === required.selection.agentId);
-  const model = runtime?.models.find(item => item.id === required.selection.model);
-  if (!runtime || !model && (runtime.available || runtime.mode !== 'cli')) return null;
+  if (!runtime) return null;
+  if (runtime.mode === 'cli' && !required.selection.model) return cliSwitchChoice({ runtime });
+  const model = runtime.models.find(item => item.id === required.selection.model);
+  if (!model && (runtime.available || runtime.mode !== 'cli')) return null;
   const efforts = model?.reasoning ?? runtime.reasoningOptions;
   const effort = efforts.find(item => item.id === required.selection.reasoning)?.id ?? efforts[0]?.id;
   return { provider: runtime.id, model: model?.id ?? 'unavailable', ...(effort ? { effort } : {}) };
+}
+
+function cliSwitchChoice({ runtime }: { runtime: Runtime }) {
+  if (runtime.discoveryPending) return { provider: runtime.id, model: 'unavailable' };
+  const { model, effort } = runtimeModelSelection({ runtime });
+  return { provider: runtime.id, model: model ?? 'unavailable', ...(effort ? { effort } : {}) };
+}
+
+export function runtimePickerSelection({ runtime, saved }: { runtime: Runtime; saved?: { model?: string; effort?: string } }): ChatPaneAgentSelection {
+  const { model, effort } = runtimeModelSelection({ runtime, saved });
+  return { agentId: pickerId({ runtime }), ...(model ? { model } : {}), ...(effort ? { reasoning: effort } : {}) };
 }
 
 export interface ChatRecovery { readonly message: string; readonly retry?: () => void }
@@ -66,7 +87,7 @@ export interface ChatRecovery { readonly message: string; readonly retry?: () =>
  * @complexity O(r+m), bounded by the validated runtime catalogue. Pure; retry only invokes the caller's effect.
  */
 export function chatRecovery(required: {
-  outcome?: { readonly kind: 'empty' | 'failed' }; runtimes: readonly Runtime[]; selection: ChatPaneAgentSelection; settings?: AssistantSettings;
+  outcome?: ChatState['turnOutcome']; runtimes: readonly Runtime[]; selection: ChatPaneAgentSelection; settings?: AssistantSettings;
   lastPrompt?: string; resolveName?: ResolveAddonName; busy: boolean; sample?: boolean; retry?: (input: { choice: NonNullable<ReturnType<typeof runtimeChoice>>; text: string }) => void; t?: RuntimeText;
 }): ChatRecovery | undefined {
   const { outcome } = required;
@@ -75,12 +96,23 @@ export function chatRecovery(required: {
   const t = required.t ?? english;
   const current = required.runtimes.find(item => pickerId({ runtime: item }) === required.selection.agentId);
   const name = current ? runtimeDisplayName({ runtime: current, resolveName: required.resolveName }) : t('Assistant');
-  const message = outcome.kind === 'empty' ? t('{name} finished without a reply.', { name }) : t('{name} stopped before finishing.', { name });
+  const message = t(recoveryMessage({ outcome }), { name });
   const target = recoveryRuntime({ runtimes: required.runtimes, current, settings: required.settings });
   const choice = target && runtimeChoice({ selection: pickerSelection({ settings: null, runtimes: [target] }), runtimes: [target] });
   const text = required.lastPrompt;
   const retry = !required.busy && choice && text && required.retry ? () => required.retry!({ choice, text }) : undefined;
   return { message, ...(retry ? { retry } : {}) };
+}
+
+const serviceMessages = {
+  AGENT_AUTH_REQUIRED: '{name} needs sign-in.',
+  RATE_LIMITED: '{name} has reached its usage limit.',
+  UPSTREAM_UNAVAILABLE: '{name} is unavailable right now. Try again in a moment.',
+};
+
+function recoveryMessage({ outcome }: { outcome: NonNullable<ChatState['turnOutcome']> }): string {
+  if (outcome.service) return serviceMessages[outcome.service];
+  return outcome.kind === 'empty' ? '{name} finished without a reply.' : '{name} stopped before finishing.';
 }
 
 function runtimeDisplayName({ runtime, resolveName }: { runtime: Runtime; resolveName?: ResolveAddonName }): string {
@@ -122,10 +154,12 @@ export function pickerSelection(required: { settings: AssistantSettingsStatus | 
   if (settings?.mode === 'sandbox') return { agentId: unselectedRuntime };
   const provider = settings?.mode === 'cli' ? 'cli:' + settings.runtimeId : settings?.provider;
   const runtime = required.runtimes.find(item => item.id === provider) ?? localRuntimeTarget({ ...required, settings }) ?? required.runtimes.find(item => item.mode !== 'cli');
-  const model = runtime?.models.find(item => item.id === required.settings?.settings.model) ?? runtime?.models[0];
-  const efforts = model?.reasoning ?? runtime?.reasoningOptions ?? [];
-  const reasoning = efforts.find(item => item.id === required.settings?.settings.effort)?.id ?? efforts[0]?.id;
-  return { agentId: runtime ? pickerId({ runtime }) : unselectedRuntime, ...(model ? { model: model.id } : {}), ...(reasoning ? { reasoning } : {}) };
+  // Jini can accept a draft with an explicit model before the CLI catalog settles.
+  if (settings?.mode === 'cli' && runtime?.discoveryPending && runtime.id === provider && runtime.provider === settings.provider) {
+    return { agentId: pickerId({ runtime }), model: settings.model, reasoning: settings.effort };
+  }
+  if (!runtime) return { agentId: unselectedRuntime };
+  return runtimePickerSelection({ runtime, saved: runtime.id === provider ? settings : undefined });
 }
 
 /** Names the runtime and the runtime's own reason, never a specific replacement. */
@@ -137,7 +171,7 @@ function unrunnableNotice({ runtime, t }: { runtime: Runtime; t: RuntimeText }):
 
 /** A displayed fallback is not a persisted choice, and preview mode never implies vendor routing.
  * Runtime warnings live in the picker's tooltip; the footer only says why sending is blocked. */
-export function runtimeReadiness(required: { sample: boolean; status: AssistantSettingsStatus | null; selected?: Runtime; choice: ReturnType<typeof runtimeChoice>; t?: RuntimeText }) {
+export function runtimeReadiness(required: { sample: boolean; status: AssistantSettingsStatus | null; selected?: Runtime; choice: ReturnType<typeof runtimeChoice>; t?: RuntimeText }): { ready: boolean; checking?: boolean; scanFailed?: boolean; notice: string } {
   const t = required.t ?? english;
   if (required.sample) return { ready: true, notice: t('Sample · no vendor calls') };
   if (!required.status) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
@@ -161,7 +195,7 @@ function unconfiguredReadiness({ runtimes, t }: { runtimes: readonly Runtime[]; 
   const local = runtimes.filter(runtime => runtime.mode === 'cli');
   if (local.some(runtime => runtime.discoveryPending)) return { ready: false, checking: true, notice: t('Checking your AI tools…') };
   const scanFailed = local.some(runtime => runtime.diagnostic?.startsWith('Local CLI discovery is unavailable'));
-  return { ready: false, checking: false, notice: scanFailed ? t('Could not check local AI tools. Rescan to try again.')
+  return { ready: false, checking: false, scanFailed, notice: scanFailed ? t('Could not check local AI tools. Rescan to try again.')
     : t('No AI connected.') };
 }
 

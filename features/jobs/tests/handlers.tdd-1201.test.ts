@@ -198,7 +198,7 @@ describe("handler dispatch outcomes", () => {
             throw new Error("Settlement unavailable");
         } } });
         expect(await registry.dispatchClaim!(claimed))
-            .toEqual({ ok: false, error: { code: "unavailable", message: "Job handler attempt failed", retryable: false } });
+            .toEqual({ ok: false, error: { code: "unavailable", message: "Job handler attempt failed", cause: "Error", retryable: false } });
         expect(ledger).toEqual(["operation"]);
     });
 
@@ -286,7 +286,7 @@ describe("handler registry retirement contract", () => {
         const failing = attemptHandler({ async cleanup() { throw new Error("Private cleanup detail"); } });
         registry.register({ name: "write", handler: failing.handler });
         expect(await registry.unregister({ name: "write" }))
-            .toEqual({ ok: false, error: { code: "unavailable", message: "Job handler disposal failed", retryable: false } });
+            .toEqual({ ok: false, error: { code: "unavailable", message: "Job handler disposal failed", cause: "Error", retryable: false } });
         const fresh = attemptHandler();
         expect(registry.register({ name: "write", handler: fresh.handler })).toEqual({ ok: true, value: { registered: true } });
         expect(await registry.dispatch(request)).toEqual({ ok: true, value: { kind: "completed", jobId: "operation", state: "succeeded" } });
@@ -330,7 +330,7 @@ describe("handler registry retirement contract", () => {
         const failing = attemptHandler({ async cleanup() { throw new Error("Cleanup failed"); } });
         const resetRegistry = createJobHandlerRegistry({});
         resetRegistry.register({ name: "write", handler: failing.handler });
-        const error = { ok: false, error: { code: "unavailable", message: "Job handler disposal failed", retryable: false } };
+        const error = { ok: false, error: { code: "unavailable", message: "Job handler disposal failed", cause: "Error", retryable: false } };
         expect(await resetRegistry.reset({})).toEqual(error);
         const disposedRegistry = createJobHandlerRegistry({});
         disposedRegistry.register({ name: "write", handler: failing.handler });

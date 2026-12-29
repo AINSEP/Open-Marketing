@@ -26,7 +26,11 @@
     "docs": "docs",
     "slides": "slides",
     "spreadsheets": "spreadsheets",
-    "pdf": "pdf"
+    "pdf": "pdf",
+    "brand": "settings/brand",
+    "forms-settings": "settings/forms",
+    "messaging": "settings/messaging",
+    "inbox": "inbox"
   },
   "notGuideTopics": [
     "addons/agent-plugins",
@@ -36,11 +40,13 @@
     "automations",
     "connect",
     "connections",
-    "inbox",
     "marketplace/creators",
     "marketplace/freelancers",
     "marketplace/plugins",
     "marketplace/sponsorships",
-    "plugins"
+    "observability",
+    "plugins",
+    "vidcut",
+    "x-video"
   ]
 }

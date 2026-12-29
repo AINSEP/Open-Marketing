@@ -15,13 +15,11 @@ function receipt(required: { fixture: Fixture }) {
  return cliSessionSchema.parse(payload?.cliSession);
 }
 
-async function priorSession(required: { runtimeId?: string; cumulativeCostUsd?: number } = {}) {
+async function priorSession(required: { runtimeId?: string } = {}) {
  const f = await cliFixture({ adapter: 'structural', runtimeId: required.runtimeId });
  try {
   await f.runtime.startRun(f.request); await f.entered;
   await f.emitText({ text: 'First reply' });
-  if (required.cumulativeCostUsd !== undefined) await f.emitNative({ event: 'agent',
-   data: { type: 'usage', cumulativeCostUsd: required.cumulativeCostUsd, costSessionId: sessionRef } });
   await f.finish({ sessionRef }); await f.ended;
   return receipt({ fixture: f });
  } finally { await f.close(); }
@@ -70,6 +68,7 @@ describe('native resume', () => {
    await vi.waitFor(() => expect(next.prompts.join('')).toContain('user: ' + next.request.prompt));
    expect(next.prompts.join('')).not.toMatch(/History already held|Use OM tools|Studio screen context/);
    expect(next.prompts.join('')).toContain('Charts and tables you draw appear inline in chat.');
+   expect(next.prompts.join('')).toContain('Say a chart or table is visible only after the tool confirms it rendered.');
    const inventory = await next.cli.inventory({});
    expect(inventory).toMatchObject({ ok: true, value: { launches: [{ argv: expect.arrayContaining(['[native session]']) }] } });
    expect(JSON.stringify(inventory)).not.toContain(first.store);
@@ -139,8 +138,11 @@ describe('native resume', () => {
    const runId = f.request.runId + ':fresh';
    await f.lifecycle.emit({ runId, input: { event: 'agent', data: { type: 'text_delta', delta: 'Fresh reply' } } });
    await f.finish({ runId, sessionRef: 'replacement-thread' }); await f.ended;
-   expect(f.publications.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'ended']);
-   expect(f.publications.at(-1)?.payload).toMatchObject({ cliSession: { sessionRef: 'replacement-thread' } });
+   // The redactor holds a final "y" (a possible ya29. token) until the reply ends.
+   expect(f.publications.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'delta', 'ended']);
+   expect(f.publications.flatMap(event => event.kind === 'delta' ? [event.payload] : []))
+    .toEqual([{ text: 'Fresh repl' }, { text: 'y' }]);
+   expect(f.publications.at(-1)?.payload).toMatchObject({ cliSession: { sessionRef: 'replacement-thread' }, cliRun: { retries: 1 } });
   } finally { await f.close(); }
  });
 
@@ -154,7 +156,23 @@ describe('native resume', () => {
    await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
    await f.finish({ runId: f.request.runId + ':fresh', code: 2 }); await f.ended;
    expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'cli_failed',
-    detail: 'Saved thread unavailable' } });
+    detail: 'error (cli_failed): Saved thread unavailable' } });
+  } finally { await f.close(); }
+ });
+
+ it('shows the fresh retry\'s classified failure instead of the quiet resume error', async () => {
+  const f = await cliFixture({ adapter: 'structural' });
+  try {
+   Object.assign(f.context, { cliSession: await priorSession() });
+   await f.runtime.startRun(f.request); await f.entered;
+   await f.emitNative({ event: 'error', data: { message: 'Saved thread unavailable' } });
+   await f.finish({ code: 1 });
+   await vi.waitFor(() => expect(f.prompts).toHaveLength(2));
+   const runId = f.request.runId + ':fresh';
+   await f.lifecycle.emit({ runId, input: { event: 'error', data: { message: 'Free usage limit reached' } } });
+   await f.finish({ runId, code: 1 }); await f.ended;
+   expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { category: 'RATE_LIMITED',
+    detail: expect.stringContaining('Free usage limit reached') } });
   } finally { await f.close(); }
  });
 
@@ -164,7 +182,7 @@ describe('native resume', () => {
    Object.assign(f.context, { cliSession: await priorSession(), messages: history });
    await f.runtime.startRun(f.request); await f.entered;
    expect(await f.runtime.cancelRun({ protocolVersion: 1, runId: f.request.runId, reason: 'owner' })).toMatchObject({ ok: true });
-   await f.finish({ code: 1 }).catch(() => {});
+   await f.finish({ code: 1 }).catch(() => { /* The interruption is checked by the assertions below. */ });
    await vi.waitFor(async () => expect(await f.runtime.events({ runId: f.request.runId, after: 0, limit: 100 }))
     .toMatchObject({ ok: true, value: expect.arrayContaining([expect.objectContaining({ kind: 'cancelled' })]) }));
    expect(f.prepared()).toBe(1);
@@ -184,18 +202,18 @@ describe('native resume', () => {
   } finally { await f.close(); }
  });
 
- it('reports the change in cumulative cost without subtracting turn-local token counts', async () => {
+ it('resumes a session record saved by an older version and does not carry its cost on', async () => {
   const f = await cliFixture({ adapter: 'structural', runtimeId: 'claude' });
   try {
-   Object.assign(f.context, { cliSession: await priorSession({ runtimeId: 'claude', cumulativeCostUsd: 0.125 }) });
+   const saved = await priorSession({ runtimeId: 'claude' });
+   Object.assign(f.context, { cliSession: { ...saved, cumulativeCostUsdMicros: '125000' } });
    await f.runtime.startRun(f.request); await f.entered;
    await f.emitText({ text: 'Next reply' });
    await f.emitNative({ event: 'agent', data: { type: 'usage', usage: { input_tokens: 3, output_tokens: 2 }, cumulativeCostUsd: 0.2, costSessionId: sessionRef } });
    await f.finish({ sessionRef }); await f.ended;
-   expect(f.publications.at(-1)?.payload).toMatchObject({
-    usage: { inputTokens: 3, outputTokens: 2, costUsdMicros: '75000' },
-    cliSession: { sessionRef, cumulativeCostUsdMicros: '200000' },
-   });
+   expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 3, outputTokens: 2 }, cliSession: expect.objectContaining({ sessionRef }),
+    cliRun: { stages: expect.any(Array) } });
+   expect(f.publications.at(-1)?.payload).not.toHaveProperty('cliSession.cumulativeCostUsdMicros');
   } finally { await f.close(); }
  });
 

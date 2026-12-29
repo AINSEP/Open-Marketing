@@ -125,3 +125,14 @@ function ratio(required: { numerator: string | null | undefined; denominator: st
   if (required.denominator === "0") return { status: "zero_denominator" };
   return { status: "exact", numerator: (BigInt(required.numerator) * (required.scale ?? 1n)).toString(), denominator: required.denominator };
 }
+
+/** Why one account's results cannot be fetched: plain reasons only, never vendor text. */
+export const syncProblemSchema = z.strictObject({
+  pluginId: idSchema, connectionId: idSchema, accountId: idSchema,
+  reason: z.enum(['access_refused', 'sign_in_expired', 'platform_unreachable', 'fetch_failed']).describe('Why new results cannot be fetched.'),
+  since: epochSchema.nullable().describe('When fetching started to fail, when known.'),
+  lastSuccessAt: epochSchema.nullable().describe('When results last arrived, when they ever did.'),
+  retrying: z.boolean().describe('False when nothing is fetched until the connection is reconnected.'),
+});
+export type SyncProblem = z.infer<typeof syncProblemSchema>;
+export const syncProblemListSchema = z.strictObject({ problems: z.array(syncProblemSchema).max(100) });

@@ -1,3 +1,4 @@
+import { declaredLeadConsentSchema } from "../api/manual-lead.js";
 import { z } from "zod";
 import { isLoopbackHostname } from "@jini-ai/core/net";
 import { campaignKeySchema, digestSchema, epochSchema, idSchema, moneySchema, parseBoundary, scopeSchema, timeWindowSchema } from "../values/index.js";
@@ -5,7 +6,8 @@ import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome, Servic
 import { metricBatchSchema, metricDaysSchema, metricGrainSchema, metricValuesSchema } from "../metrics/index.js";
 export const effectCategorySchema = z.enum(["read", "write", "destructive", "ad_spend", "generation", "halt_stop", "conversion", "post", "publish", "send"]);
 export type EffectCategory = z.infer<typeof effectCategorySchema>;
-export const moneyExposureSchema = z.strictObject({ amount: moneySchema.describe("Total exposure for the reviewed window."), window: timeWindowSchema.describe("Time window covered by the exposure."), dailyCeiling: moneySchema.optional().describe("Maximum exposure on any one day, when supplied.") })
+export const moneyExposureSchema = z.strictObject({ amount: moneySchema.describe("Total exposure for the reviewed window."), window: timeWindowSchema.describe("Time window covered by the exposure."), dailyCeiling: moneySchema.optional().describe("Maximum exposure on any one day, when supplied."),
+  lifetimeBudget: z.literal(true).optional().describe("Set when the reviewed budget is one total that may be spent on any day.") })
   .refine(value => !value.dailyCeiling || (value.dailyCeiling.minorUnits > 0 && value.dailyCeiling.currency === value.amount.currency));
 export type MoneyExposure = z.infer<typeof moneyExposureSchema>;
 export const dailyLimitRequirementSchema = z.strictObject({ amount: moneySchema.describe("Required daily limit amount."), timezone: idSchema.describe("Provider account time zone for this limit."), semantics: z.enum(["hard_limit", "average_budget", "maximum_billed"]).describe("How the provider interprets or enforces this limit."), evidenceId: idSchema.describe("Verified evidence identifier for this limit.") });
@@ -66,16 +68,91 @@ export type TrackingTagOutput = z.infer<typeof trackingTagOutputSchema>;
 /** Vendor dry run of one exact deployment plan; the plugin owns the plan schema. */
 export const campaignValidateInputSchema = z.strictObject({ operationId: idSchema, plan: z.record(z.string(), z.unknown()) });
 /** Vendor rejection/uncertainty is a failed Outcome, never a status. */
-export const campaignValidateOutputSchema = z.strictObject({ status: z.literal("validated") });
+const campaignLevelSchema = z.enum(["campaign", "adset", "creative", "ad"]);
+/** A vendor may check only some levels; `unsupported` means nothing could be checked. */
+export const campaignValidateOutputSchema = z.strictObject({ status: z.enum(["validated", "unsupported"]),
+  validated: z.array(campaignLevelSchema).max(4).optional(), notValidated: z.array(campaignLevelSchema).max(4).optional() });
 export type CampaignValidateOutput = z.infer<typeof campaignValidateOutputSchema>;
 /** Card evidence; argumentsDigest equals the constituent envelope.argumentsDigest that dispatch rechecks. */
 export const campaignValidationEvidenceSchema = z.strictObject({ pluginDigest: digestSchema, schemaFingerprint: digestSchema,
   argumentsDigest: digestSchema, status: z.enum(["validated", "unsupported"]), evidenceDigest: digestSchema });
 export type CampaignValidationEvidence = z.infer<typeof campaignValidationEvidenceSchema>;
-export const capabilityIdSchema = z.enum(["report.metrics.v1", "campaign.status.v1", "tracking.tag.v1", "campaign.validate.v1", "campaign.deploy",
-  "campaign.activate-exact.v1", "campaign.cut.v1", "campaign.halt-stop.v1", "campaign.limit-readback.v1", "campaign.activation-evidence.v1", "brand.extract.v1", "organic.publish.v1", "audience.member.add.v1"]);
+const vendorText = z.string().min(1).max(500);
+export const leadFormsListOutputSchema = z.strictObject({
+  forms: z.array(z.strictObject({ formId: idSchema, formName: vendorText, pageId: idSchema, pageName: vendorText, status: vendorText.optional() })).max(2500),
+  complete: z.boolean(),
+});
+export const leadSubmissionsInputSchema = z.strictObject({ formId: idSchema.describe('Lead form ID from the form list.'),
+  after: z.string().min(1).max(2048).optional().describe('nextCursor from the previous page.') });
+export const leadSubmissionsOutputSchema = z.strictObject({
+  submissions: z.array(z.strictObject({ submissionId: idSchema, submittedAt: epochSchema, consent: declaredLeadConsentSchema,
+    name: z.string().max(500).optional(), email: z.string().max(500).optional(), phone: z.string().max(500).optional() })).max(100),
+  nextCursor: z.string().min(1).max(2048).optional(),
+});
+/** Names to pick from in a form, so nobody has to copy a platform ID. One bounded page; hasMore says it was cut short. */
+export const adChoicesInputSchema = z.strictObject({ kind: z.enum(['audience', 'campaign']).describe('Which list of the bound ad account to read.') });
+export const adChoicesOutputSchema = z.strictObject({
+  items: z.array(z.strictObject({ id: idSchema, label: z.string().min(1).max(500) })).max(100),
+  hasMore: z.boolean(),
+});
+/** Setup checks return bounded guidance only. Readiness requires positive evidence for every check. */
+export const setupCheckInputSchema = z.strictObject({ pageId: idSchema.optional().describe('Optional page ID when setup requires a selected page.') });
+export const setupCheckOutputSchema = z.strictObject({
+  checks: z.array(z.strictObject({ id: idSchema, status: z.enum(["pass", "blocked", "unknown"]), fix: z.string().max(500) }))
+    .min(1).max(32).refine(checks => new Set(checks.map(check => check.id)).size === checks.length),
+});
+export const setupCheckTargetsSchema = z.strictObject({
+  items: z.array(z.strictObject({ pluginId: idSchema, connectionId: idSchema, accountId: idSchema, label: z.string().min(1).max(500) })).max(100),
+  hasMore: z.boolean(), cursor: idSchema.optional(),
+});
+const summaryInput = z.strictObject({
+  window: timeWindowSchema.refine(({ start, end }) => end - start <= 366 * 86400000).describe("Reporting window in epoch milliseconds, at most 366 days."),
+  limit: z.number().int().min(1).max(50).optional().describe("Maximum number of detail rows to request."),
+});
+const summaryMetadata = z.strictObject({
+  complete: z.boolean(), truncated: z.boolean().optional(), timezone: metricBatchSchema.shape.timezone, observedAt: epochSchema,
+});
+const count = z.number().int().nonnegative();
+const trafficCounts = z.strictObject({ visitors: count, sessions: count.optional(), conversions: count.optional() });
+const trafficRow = trafficCounts.extend({ channel: z.string().min(1).max(80), detail: z.string().min(1).max(200).optional() });
+const trafficSummary = summaryMetadata.extend({
+  // Distinct visitors can appear in multiple channels, so use the provider's total.
+  totals: trafficCounts,
+  rows: z.array(trafficRow).max(50)
+    .refine(rows => new Set(rows.map(({ channel, detail }) => JSON.stringify([channel, detail]))).size === rows.length)
+    .refine(rows => rows.every((row, index) => index === 0 || rows[index - 1]!.visitors >= row.visitors)),
+});
+const amountMicros = metricValuesSchema.shape.spend.unwrap().unwrap();
+const salesAmounts = z.strictObject({
+  grossMicros: amountMicros, refundsMicros: amountMicros,
+  netMicros: z.string().regex(/^(0|-?[1-9]\d{0,37})$/),
+});
+const salesRow = salesAmounts.extend({
+  currency: moneySchema.shape.currency,
+  orders: count, refunds: count.optional(), newCustomers: count.optional(),
+}).refine(({ grossMicros, refundsMicros, netMicros }) => BigInt(grossMicros) - BigInt(refundsMicros) === BigInt(netMicros), {
+  when: payload => salesAmounts.loose().safeParse(payload.value).success,
+});
+const salesSummary = summaryMetadata.extend({
+  totals: z.array(salesRow).max(20).refine(rows => new Set(rows.map(row => row.currency)).size === rows.length),
+});
+const resultsSource = { name: z.string().min(1).max(256), connectionId: idSchema, accountId: idSchema };
+export const resultsProviderSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ ...resultsSource, kind: z.literal("traffic.summary.v1"), summary: trafficSummary.nullable() }),
+  z.strictObject({ ...resultsSource, kind: z.literal("sales.summary.v1"), summary: salesSummary.nullable() }),
+]);
+export type ResultsProvider = z.infer<typeof resultsProviderSchema>;
+
+export const capabilityIdSchema = z.enum(["traffic.summary.v1", "sales.summary.v1", "report.metrics.v1", "campaign.status.v1", "tracking.tag.v1", "campaign.validate.v1", "campaign.deploy",
+  "campaign.activate-exact.v1", "campaign.cut.v1", "campaign.halt-stop.v1", "campaign.limit-readback.v1", "campaign.activation-evidence.v1", "brand.extract.v1", "organic.publish.v1", "organic.publish-image.v1", "audience.member.add.v1", "lead.forms-list.v1", "lead.submissions-read.v1", "ad.choices.list.v1", "setup.check.v1"]);
 export type CapabilityId = z.infer<typeof capabilityIdSchema>;
 const readFloor = Object.freeze(["read"] as const);
+const organicPostInput = z.strictObject({
+  text: z.string().max(10000).refine(value => value.trim().length > 0).describe('Exact text of the organic post.'),
+  languageCode: z.string().regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/).optional().describe('Optional language tag for the post.'),
+});
+const organicPostOutput = z.strictObject({ status: z.enum(["published", "processing", "rejected", "unknown"]),
+  postId: idSchema.optional(), url: z.url({ protocol: /^https$/ }).max(2048).optional() });
 const configuredStatus = z.enum(["active", "paused", "other"]);
 const positiveMinor = moneySchema.shape.minorUnits.positive();
 const activationInput = z.strictObject({ campaignId: idSchema,
@@ -89,7 +166,7 @@ const activationEvidence = z.strictObject({ accountId: idSchema, campaignId: idS
   dailyCeiling: moneySchema.extend({ minorUnits: positiveMinor }), flightCeiling: moneySchema.extend({ minorUnits: positiveMinor }),
   accountLimit: z.strictObject({ scope: z.literal("account"), semantics: z.literal("resettable_cumulative"),
     cap: moneySchema.extend({ minorUnits: positiveMinor }), room: moneySchema, observedAt: epochSchema }),
-  materialDigest: digestSchema }).refine(evidence => {
+  budgetKind: z.literal("lifetime").optional(), materialDigest: digestSchema }).refine(evidence => {
     const { entities, campaignId } = evidence;
     const parents = new Map(entities.map(entity => [entity.entityId, entity.kind]));
     const root = entities.find(entity => entity.entityId === campaignId);
@@ -99,6 +176,8 @@ const activationEvidence = z.strictObject({ accountId: idSchema, campaignId: idS
   });
 /** Discovery declares effect floors, never admission or authority. Null schemas reserve an ID only. */
 export const capabilityCatalog = Object.freeze({
+  "traffic.summary.v1": Object.freeze({ requiredEffects: readFloor, input: summaryInput, output: trafficSummary }),
+  "sales.summary.v1": Object.freeze({ requiredEffects: readFloor, input: summaryInput, output: salesSummary }),
   "report.metrics.v1": Object.freeze({ requiredEffects: readFloor, input: reportMetricsInputSchema, output: metricBatchSchema }),
   "campaign.status.v1": Object.freeze({ requiredEffects: readFloor, input: campaignStatusInputSchema, output: campaignStatusOutputSchema }),
   "tracking.tag.v1": Object.freeze({ requiredEffects: readFloor, input: trackingTagInputSchema, output: trackingTagOutputSchema }),
@@ -122,8 +201,16 @@ export const capabilityCatalog = Object.freeze({
     output: z.strictObject({ evidenceId: digestSchema, amount: moneySchema, semantics: z.literal("hard_limit"), observedAt: epochSchema, window: timeWindowSchema }) }),
   "brand.extract.v1": Object.freeze({ requiredEffects: Object.freeze(["read", "generation"] as const), input: null, output: null }),
   "organic.publish.v1": Object.freeze({ requiredEffects: Object.freeze(["publish"] as const),
-    input: z.strictObject({ text: z.string().max(10000).refine(v => v.trim().length > 0).describe('Exact text of the organic post.'), languageCode: z.string().regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/).optional().describe('Optional language tag for the post.') }),
-    output: z.strictObject({ status: z.enum(["published", "processing", "rejected", "unknown"]), postId: idSchema.optional(), url: z.url({ protocol: /^https$/ }).max(2048).optional() }) }),
+    input: organicPostInput, output: organicPostOutput }),
+  "organic.publish-image.v1": Object.freeze({ requiredEffects: Object.freeze(["publish"] as const),
+    input: organicPostInput.extend({ image: z.strictObject({
+      assetId: idSchema.describe('The saved still-image asset ID.'),
+      sha256: digestSchema.describe('The image digest from the exact approval.'),
+    }).describe('The media asset and digest from the exact approval.') }), output: organicPostOutput }),
+  "lead.forms-list.v1": Object.freeze({ requiredEffects: readFloor, input: z.strictObject({}), output: leadFormsListOutputSchema }),
+  "lead.submissions-read.v1": Object.freeze({ requiredEffects: readFloor, input: leadSubmissionsInputSchema, output: leadSubmissionsOutputSchema }),
+  "setup.check.v1": Object.freeze({ requiredEffects: readFloor, input: setupCheckInputSchema, output: setupCheckOutputSchema }),
+  "ad.choices.list.v1": Object.freeze({ requiredEffects: readFloor, input: adChoicesInputSchema, output: adChoicesOutputSchema }),
   "audience.member.add.v1": Object.freeze({ requiredEffects: Object.freeze(["write"] as const),
     input: z.strictObject({ audienceId: idSchema, emailSha256: z.string().regex(/^[a-f0-9]{64}$/) }),
     output: z.strictObject({ audienceId: idSchema, status: z.enum(["accepted", "unknown"]) }) }),
@@ -157,6 +244,8 @@ export type PluginConnectionConfiguration = z.infer<typeof pluginConnectionConfi
  */
 export interface PluginCapabilityDependencies<C extends PluginConfiguration | PluginConnectionConfiguration = PluginConfiguration> {
   readonly fetch: typeof fetch;
+  /** Exact, verified bytes for a still-image publication only. */
+  readonly publicationImage?: { readonly bytes: Uint8Array; readonly contentType: string };
   readonly credentials: { access(required: { connectionId: string; accountId: C["accountId"] }, optional?: CallOptions): Promise<Outcome<{
     accessToken: string; expiresAt?: number; secrets?: Readonly<Record<string, string>>;
     /** Record verified expiry of this pasted credential version. */

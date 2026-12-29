@@ -55,7 +55,7 @@ describe("bounded reporting sync", () => {
     const fixture = setup(), error = { code: "not_implemented" as const, message: "No reporting", retryable: false };
     fixture.report.mockResolvedValue({ ok: false, error }); expect(await syncMetrics(fixture.input, fixture.options)).toEqual({ ok: false, error });
     fixture.report.mockRejectedValue(new Error("secret provider payload"));
-    expect(await syncMetrics(fixture.input, fixture.options)).toEqual({ ok: false, error: { code: "unavailable", message: "Reporting boundary failed", retryable: false } });
+    expect(await syncMetrics(fixture.input, fixture.options)).toEqual({ ok: false, error: { code: "unavailable", message: "Reporting boundary failed", retryable: false, cause: "Error" } });
   });
   it("fails a sync when persistence fails, and observers cannot undo a committed append", async () => {
     const fixture = setup(), error = { code: "unavailable" as const, message: "Storage unavailable", retryable: false };

@@ -90,7 +90,7 @@ test('SC16 cold durable receipt survives the 15-second client abort, reload and 
   });
   await f.submit();
   const pending = await until({ label: 'quick run receipt while the agent acknowledgement is held', check: async () => {
-    const dispatch = await f.read({ name: 'dispatch' }).catch(() => undefined);
+    const dispatch = await f.read({ name: 'dispatch' }).catch(() => { /* The dispatch marker can be absent while the fixture is stopped. */ return undefined; });
     return original && original === dispatch && f.records().find(row => row.id === dispatch && row.status === 'running');
   } });
   assert.equal(rows({ file: f.files.capture }).length, 0);

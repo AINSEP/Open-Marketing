@@ -55,6 +55,14 @@ describe('boundary conformance', () => {
   expect(edgeViolations({ ...edge, names: ['*'] })).toContain('server-agent-runtime');
   expect(edgeViolations({ ...edge, names: ['partsInTimezone', 'createRoutineService'] })).toContain('server-agent-runtime');
  });
+ it('allows only the routine service and store through server scheduler composition', () => {
+  const edge = { from: 'apps/server/src/composition/routines.ts', to: 'node_modules/@jini-ai/daemon', packages };
+  expect(edgeViolations({ ...edge, specifier: '@jini-ai/daemon', names: ['RoutineService', 'createRoutineCommands'] })).toEqual([]);
+  expect(edgeViolations({ ...edge, specifier: '@jini-ai/daemon/routines/sqlite' })).toEqual([]);
+  expect(edgeViolations({ ...edge, specifier: '@jini-ai/daemon', names: ['*'] })).toContain('server-agent-runtime');
+  expect(edgeViolations({ ...edge, specifier: '@jini-ai/daemon', names: ['RoutineService', 'createDaemonHost'] })).toContain('server-agent-runtime');
+  expect(edgeViolations({ ...edge, from: 'apps/server/src/runs.ts', specifier: '@jini-ai/daemon/routines/sqlite' })).toContain('server-agent-runtime');
+ });
  it('relocation changes one glob and leaves consumer spelling/graph unchanged', async () => {
   const root = mkdtempSync(join(tmpdir(),'om-relocate-'));
   try {
@@ -165,6 +173,17 @@ it('ratchets direct Studio writes and rejects unknown routes even when the total
  expect(checkStudioWriteBaseline({ occurrences: studioWriteOccurrences({ file, source: "request({ method: verb, path: '/api/business' })" }), baseline: {} })).toEqual([expect.stringContaining('unresolved')]);
  expect(checkStudioWriteBaseline({ occurrences: [], baseline })).toEqual([expect.stringContaining('Stale')]);
  expect(checkStudioWriteBaseline({ occurrences: [], baseline: {} })).toEqual([]);
+});
+
+it('allows the shared diagnostics client transport only while it is pinned to GET', () => {
+ const file = 'apps/studio/src/shared/api/http.ts';
+ const source = `function createHttpStudioApi() { return { diagnostics: createObservabilityClient({ baseUrl,
+   fetch: (url, init) => dependencies.fetch(url, { ...init, method: 'GET', credentials: 'same-origin', redirect: 'error' }) }) }; }`;
+ const flagged = [expect.objectContaining({ key: 'fetch ' + file + ' url' })];
+ expect(studioWriteOccurrences({ file, source })).toEqual([]);
+ expect(studioWriteOccurrences({ file, source: source.replace("method: 'GET', ", '') })).toEqual(flagged);
+ expect(studioWriteOccurrences({ file, source: source.replace("...init, method: 'GET'", "method: 'GET', ...init") })).toEqual(flagged);
+ expect(studioWriteOccurrences({ file, source: source.replace('diagnostics:', 'other:') })).toEqual(flagged);
 });
 
 it('keeps credential clears visible and reports direct Studio fetch calls', () => {

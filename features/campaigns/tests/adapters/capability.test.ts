@@ -45,7 +45,7 @@ describe("capability validation/transport contract", () => {
     const backend: CampaignBackendPort = { async invoke() { calls += 1; throw new Error("secret transport failure"); } };
     const adapter = createCampaignCapabilityAdapter({ backend });
     const input = { context, draft, campaignId: "campaign", permitId: "permit" };
-    expect(await adapter.createPaused(input)).toEqual({ ok: false, error: { code: "unavailable", message: "Campaign capability unavailable", retryable: false } });
+    expect(await adapter.createPaused(input)).toEqual({ ok: false, error: { code: "unavailable", message: "Campaign capability unavailable", retryable: false, cause: "Error" } });
     const controller = new AbortController();
     controller.abort();
     expect(await adapter.createPaused(input, { signal: controller.signal })).toMatchObject({ ok: false, error: { code: "cancelled" } });

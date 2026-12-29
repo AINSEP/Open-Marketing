@@ -3,7 +3,7 @@ import { chartProviderListSchema } from '@open-marketing/contracts';
 import type { ChartProviderDescriptor, Outcome } from '@open-marketing/contracts';
 import { createChartProviderRegistry } from '@jini-ai/ui/charts';
 import type { ChartProviderRegistry } from '@jini-ai/ui/charts';
-import type { ChartInstance, ChartProvider, ChartProviderEntry, ChartSpec } from '@jini-ai/core/contracts/charts';
+import { chartKindProblem, type ChartInstance, type ChartProvider, type ChartProviderEntry, type ChartSpec } from '@jini-ai/core/contracts/charts';
 import { loadChartProvider } from '@jini-ai/ui/charts/browser';
 
 export interface StudioChartDependencies {
@@ -105,6 +105,8 @@ function revocableProvider(required: { provider: ChartProvider<HTMLElement>; sig
 }
 
 export function unsupportedChartMessage({ id, spec }: { id: string; spec: ChartSpec }): string {
+    const problem = chartKindProblem({ spec });
+    if (problem !== undefined) return problem.charAt(0).toUpperCase() + problem.slice(1) + '.';
     const details = [spec.series.length + ' series'];
     if (spec.axes) details.push('axis settings');
     if (spec.format) details.push('number formatting');

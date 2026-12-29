@@ -15,7 +15,7 @@ function memoryHarness(): Harness {
     let busy = false;
     const pool: UnitOfWork = {
         async transaction({ work }) {
-            if (busy) throw new PgFoundationError({ code: 'connect_failed', message: 'Busy' });
+            if (busy) throw new PgFoundationError({ code: 'connection_busy', message: 'Busy' });
             busy = true;
             const before = [...rows];
             let active = true;
@@ -42,11 +42,12 @@ function memoryHarness(): Harness {
     return { pool, rows: () => [...rows], close() {} };
 }
 /** Real temporary SQLite exercises the same contract as the memory double. */
-function sqliteHarness(): Harness & { pool: ReturnType<typeof createSqlitePool> } {
+function sqliteHarness(): Harness & { pool: ReturnType<typeof createSqlitePool>; totalChanges(): number } {
     const database = new Database(':memory:');
     database.exec('CREATE TABLE items (value TEXT)');
     return {
         pool: createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) }),
+        totalChanges: () => Number(database.prepare('SELECT total_changes()').pluck().get()),
         rows: () => database.prepare('SELECT value FROM items ORDER BY rowid').all().map(row => (row as { value: string }).value),
         close: () => database.close(),
     };
@@ -121,7 +122,7 @@ function transactionSuite(required: { name: string; create: () => Harness }): vo
             try {
                 await fixture.pool.transaction({ work: async ({ session }) => {
                     retained = session;
-                    await expect(fixture.pool.transaction({ work: async () => 1 })).rejects.toMatchObject({ code: 'connect_failed' });
+                    await expect(fixture.pool.transaction({ work: async () => 1 })).rejects.toMatchObject({ code: 'connection_busy' });
                     return 2;
                 } });
                 expect(retained).toBeDefined();
@@ -166,6 +167,22 @@ describe('checked SQLite decoding', () => {
             await expect(pool.transaction({ work: ({ session }) => session.query({ text: 'SELECT $1 AS amount', values: [amount] }) })).rejects.toMatchObject({ code: 'transaction_failed', cause: { code: 'unsafe_integer' } });
         } finally { database.close(); }
     });
+});
+
+it('rejects script parameters before executing any statement and leaves the pool usable', async () => {
+    const fixture = sqliteHarness();
+    const text = "INSERT INTO items VALUES ('script')";
+    try {
+        await expect(withTransaction({ pool: fixture.pool, work: tx => tx.query({
+            text, script: true, values: ['unexpected'],
+        }) })).rejects.toMatchObject({ code: 'transaction_failed', cause: { code: 'invalid_parameter' } });
+        // Rolled-back inserts still count, so an empty table alone cannot prove early rejection.
+        expect(fixture.totalChanges()).toBe(0);
+        expect(fixture.rows()).toEqual([]);
+
+        await withTransaction({ pool: fixture.pool, work: tx => tx.query({ text, script: true }) });
+        expect(fixture.rows()).toEqual(['script']);
+    } finally { fixture.close(); }
 });
 
 describe('kernel ownership and cleanup', () => {
@@ -336,6 +353,44 @@ describe('kernel ownership and cleanup', () => {
             expect(await pool.transaction({ work: async () => 'available' })).toBe('available');
         } finally { spy.mockRestore(); database.close(); }
     });
+    it.each([false, true])('prevents writes after an automatic rollback (write already queued: %s)', async queued => {
+        const database = new Database(':memory:');
+        database.exec("CREATE TABLE items (value TEXT UNIQUE ON CONFLICT ROLLBACK); INSERT INTO items VALUES ('existing')");
+        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
+        try {
+            const result = await pool.transaction({ work: async ({ session }) => {
+                await session.query({ text: "INSERT INTO items VALUES ('before')" });
+                const conflict = expect(session.query({ text: "INSERT INTO items VALUES ('existing')" })).rejects.toMatchObject({
+                    code: 'query_failed', cause: { code: 'SQLITE_CONSTRAINT_UNIQUE' },
+                });
+                if (!queued) await conflict;
+                const write = session.query({ text: "INSERT INTO items VALUES ('after')" }).catch((error: unknown) => error);
+                await conflict;
+                const work = vi.fn(async () => 'joined');
+                const join = await session.transaction({ work }).catch((error: unknown) => error);
+                expect(work).not.toHaveBeenCalled();
+                return { ok: false, write: await write, join };
+            } });
+            expect(database.prepare('SELECT value FROM items ORDER BY value').all()).toEqual([{ value: 'existing' }]);
+            expect(result.write).toMatchObject({ code: 'connection_released' });
+            expect(result.join).toMatchObject({ code: 'connection_released' });
+            expect(await pool.transaction({ work: async () => 'available' })).toBe('available');
+        } finally { database.close(); }
+    });
+    it('rejects success after SQLite automatically rolls back and keeps the pool usable', async () => {
+        const database = new Database(':memory:');
+        database.exec("CREATE TABLE items (value TEXT UNIQUE ON CONFLICT ROLLBACK); INSERT INTO items VALUES ('existing')");
+        const pool = createSqlitePool({ database, kernel: sqliteKernel({ source: createCheckedSqliteClient({ database }) }) });
+        try {
+            await expect(pool.transaction({ work: async ({ session }) => {
+                await expect(session.query({ text: "INSERT INTO items VALUES ('existing')" })).rejects.toMatchObject({
+                    code: 'query_failed', cause: { code: 'SQLITE_CONSTRAINT_UNIQUE' },
+                });
+                return { ok: true };
+            } })).rejects.toMatchObject({ code: 'transaction_failed', cause: { code: 'connection_released' } });
+            expect(await pool.transaction({ work: async () => 'available' })).toBe('available');
+        } finally { database.close(); }
+    });
     it('retains COMMIT failure when the kernel rollback also fails', async () => {
         const database = new Database(':memory:');
         const nativeExec = database.exec.bind(database);
@@ -391,7 +446,7 @@ describe('single-handle contention (B3 regression)', () => {
                 order.push(value);
                 return value;
             } }));
-            expect(nested).toMatchObject({ code: 'connect_failed', cause: { code: 'connection_busy' } });
+            expect(nested).toMatchObject({ code: 'connection_busy', message: expect.stringContaining('already has a transaction') });
             expect(database.prepare('SELECT value FROM items').all()).toEqual([{ value: 'first' }]);
             gate.resolve();
             expect(await first).toMatchObject({ ok: false });
@@ -409,7 +464,7 @@ describe('single-handle contention (B3 regression)', () => {
             const queued = [pool.connect(), withTransaction({ pool, work: async () => 'never' })];
             client.release({ destroy: true });
             await expect(queued[0]).rejects.toMatchObject({ code: 'connection_unavailable' });
-            await expect(queued[1]).rejects.toMatchObject({ code: 'connect_failed', cause: { code: 'connection_unavailable' } });
+            await expect(queued[1]).rejects.toMatchObject({ code: 'connection_unavailable', message: 'SQLite handle is closed or quarantined' });
         } finally { database.close(); }
     });
 });
@@ -419,7 +474,11 @@ it('reports only an allowlisted underlying error class', async () => {
     const events: unknown[] = [];
     try {
         await expect(withTransaction({ pool: fixture.pool as PgPool, work: tx => tx.query({ text: 'SELECT * FROM nonexistent_secret_table' }) }, { observer: event => events.push(event) })).rejects.toMatchObject({ code: 'transaction_failed' });
-        expect(events).toContainEqual({ operation: 'query', status: 'failed', errorClass: 'SqliteError' });
+        expect(events).toContainEqual({ operation: 'query', status: 'failed', errorClass: 'SqliteError.SQLITE_ERROR' });
+        await expect(withTransaction({ pool: fixture.pool, work: tx => tx.query({ text: 'SELECT $1', values: [{}] }) },
+            { observer: event => events.push(event) })).rejects.toMatchObject({ cause: { code: 'invalid_parameter' } });
+        expect(events).toContainEqual({ operation: 'query', status: 'failed', errorClass: 'PgFoundationError.invalid_parameter' });
+        expect(events).toContainEqual({ operation: 'transaction', status: 'failed', errorClass: 'PgFoundationError.invalid_parameter' });
         expect(JSON.stringify(events)).not.toContain('nonexistent_secret_table');
     } finally { fixture.close(); }
 });

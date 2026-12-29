@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { epochSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
 import type { AppError, CallOptions, Outcome } from "@open-marketing/contracts";
 import { encodeKakaoCommand, invocationSchema } from "./commands.js";
@@ -94,7 +95,7 @@ export async function requestKakaoRead(required: { dependencies: Pick<KakaoDepen
     if (required.request.accountId !== null) headers.adAccountId = required.request.accountId;
     const response = await required.dependencies.fetch(required.request.url, { method: "GET", headers, redirect: "error", signal });
     if (response.status === 404) { await response.body?.cancel(); return { ok: true, value: { status: 404, body: null } }; }
-    const body = await readBody({ response });
+    const body = await readBody({ response, signal });
     if (response.status === 200) {
       if (!body.ok) return body;
       return { ok: true, value: { status: 200, body: body.value } };
@@ -114,25 +115,21 @@ function statusFailure(required: { status: number; body: Outcome<unknown> }): Ou
   }
 }
 
-/** Bound actual streamed bytes, not Content-Length. Always release the reader. @complexity O(b), b<=1MiB. */
-async function readBody(required: { response: Response }): Promise<Outcome<unknown>> {
-  if (!required.response.body) return failure({ code: "protocol_mismatch" });
-  const reader = required.response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
+/** Bound actual streamed bytes, not Content-Length; abort interrupts a stalled read. @complexity O(b), b<=1MiB. */
+async function readBody(required: { response: Response; signal: AbortSignal }): Promise<Outcome<unknown>> {
+  const { response, signal } = required;
+  if (!response.body) return failure({ code: "protocol_mismatch" });
+  let text: string;
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 1048576) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      chunks.push(chunk.value);
-    }
-    try {
-      const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
-      return { ok: true, value: JSON.parse(text) as unknown };
-    } catch { return failure({ code: "protocol_mismatch" }); }
-  } finally { reader.releaseLock(); }
+    ({ text } = await readFetchResponseText({ response, maxResponseBytes: 1048576, strictUtf8: true, result: "details", signal }));
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded" });
+    // Only the decoder's rejection is a protocol fault; stream and abort errors stay with the caller.
+    if (error instanceof TypeError && "code" in error && error.code === "ERR_ENCODING_INVALID_ENCODED_DATA") return failure({ code: "protocol_mismatch" });
+    throw error;
+  }
+  try { return { ok: true, value: JSON.parse(text) as unknown }; }
+  catch { return failure({ code: "protocol_mismatch" }); }
 }
 
 /** Reject entire mixed/duplicate pages. Provider additions are stripped, never followed.

@@ -14,16 +14,29 @@ const eventSchema = z.strictObject({
   identifiers: z.strictObject({ email: digest }), identifierDigests: z.strictObject({ email: digest }),
 });
 // Structurally matches measure's open definitionIds grant, without importing another feature.
+// Lead evidence can include phone and website fields. This destination only receives the email hash.
+const leadEventSchema = eventSchema.extend({
+  definitionId: z.enum(["qualified", "won"]),
+  identifiers: z.object({ email: digest }).catchall(z.string().max(2048)).transform(({ email }) => ({ email })),
+  identifierDigests: z.object({ email: digest }).catchall(digest).transform(({ email }) => ({ email })),
+});
 const grantSchema = z.strictObject({
   kind: z.literal("measurement"), grantId: idSchema, scope: scopeSchema,
   connectionId: idSchema, accountId: idSchema, definitionIds: z.array(idSchema).min(1).max(16),
   destination: idSchema, purpose: idSchema, payloadSchema: idSchema,
   payloadVersion: z.literal(1), expiresAt: epochSchema, revoked: z.boolean(),
 });
-const requestSchema = z.strictObject({ context: z.strictObject({ scope: scopeSchema, serviceId: idSchema, correlationId: idSchema, traceId: idSchema }), event: eventSchema, grant: grantSchema, deliveryId: idSchema });
+const requestSchema = z.strictObject({ context: z.strictObject({ scope: scopeSchema, serviceId: idSchema, correlationId: idSchema, traceId: idSchema }), event: z.union([eventSchema, leadEventSchema]), grant: grantSchema, deliveryId: idSchema });
 const conversionRules = z.record(idSchema, conversionUrn).refine(value => Object.keys(value).length > 0 && Object.keys(value).length <= 100);
 const capiConfigurationSchema = configurationSchema.pick({ scope: true, connectionId: true, accountId: true, pluginDigest: true }).extend({ destination: idSchema, purpose: idSchema, payloadSchema: idSchema, conversionRules });
-const conversionSettingsSchema = z.object({ conversionConfiguration: z.strictObject({ accountId: vendorIdSchema, purpose: idSchema, payloadSchema: idSchema, conversionRules }) });
+const savedMapping = z.strictObject({ accountId: vendorIdSchema, conversionRuleIds: z.record(idSchema, vendorIdSchema),
+  purpose: idSchema.optional() }).transform(({ accountId, conversionRuleIds, purpose }) => ({
+  accountId, purpose: purpose ?? "measurement", payloadSchema: "om.conversion",
+  conversionRules: Object.fromEntries(Object.entries(conversionRuleIds).map(([stage, id]) => [stage, "urn:lla:llaPartnerConversion:" + id])),
+}));
+const conversionSettingsSchema = z.object({ conversionConfiguration: z.union([
+  z.strictObject({ accountId: vendorIdSchema, purpose: idSchema, payloadSchema: idSchema, conversionRules }), savedMapping,
+]) });
 /** Server maps open OM definitions to account-owned, enabled CONVERSIONS_API rules. */
 export type LinkedInCapiConfiguration = z.infer<typeof capiConfigurationSchema>;
 /** Transient contacts email hash plus its committed internal digest. No hashing or raw PII here. */

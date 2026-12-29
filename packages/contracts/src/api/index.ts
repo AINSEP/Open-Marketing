@@ -2,7 +2,6 @@ import { themePackCapability } from './theme-packs.js';
 import { z } from "zod";
 import { appErrorSchema, digestSchema, epochSchema, idSchema, localeSchema } from "../values/index.js";
 import { effectCategorySchema } from "../capabilities/index.js";
-import { metricValuesSchema } from "../metrics/index.js";
 export const navigationTargetSchema = z.enum(["workspaces", "creative", "media-library", "campaigns", "measure", "connections", "plugins", "activity", "settings"]);
 /** Additive Studio routes; legacy navigation and exhaustive snapshot records stay unchanged. */
 export const addonNavigationTargetSchema = z.enum(["/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/addons/integrations"]);
@@ -12,11 +11,17 @@ export const marketplaceNavigationTargetSchema = z.enum(["/marketplace/creators"
 export type MarketplaceNavigationTarget = z.infer<typeof marketplaceNavigationTargetSchema>;
 /** Every page a user can open; assistant navigation accepts exactly this set (one schema, no second list). */
 /** Pages the sidebar shows before they open: each renders a layout sketch and a Soon note. */
-export const plannedNavigationTargetSchema = z.enum(["/connect", "/inbox", "/automations"]);
+export const plannedNavigationTargetSchema = z.enum(["/connect", "/vidcut"]);
 export type PlannedNavigationTarget = z.infer<typeof plannedNavigationTargetSchema>;
 
-export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents"), z.literal("/calendar"), z.literal("/slides"), z.literal("/docs"), z.literal("/spreadsheets"), z.literal("/pdf"), z.literal("/notes"), z.literal("/audience"), z.literal("/reports"), z.enum(["/settings/forms", "/settings/brand", "/settings/messaging"])]);
+export const studioNavigationTargetSchema = z.union([navigationTargetSchema, addonNavigationTargetSchema, marketplaceNavigationTargetSchema, plannedNavigationTargetSchema, z.literal("appearance"), z.literal("observability"), z.literal("browser"), z.literal("playground"), z.literal("/chat"), z.literal("/ai-agents"), z.literal("/calendar"), z.literal("/automations"), z.literal("/slides"), z.literal("/docs"), z.literal("/spreadsheets"), z.literal("/pdf"), z.literal("/notes"), z.literal("/audience"), z.literal("/inbox"), z.literal("/reports"), z.enum(["/settings/forms", "/settings/brand", "/settings/messaging"])]);
 export type StudioNavigationTarget = z.infer<typeof studioNavigationTargetSchema>;
+/** The Scheduler agent plugin's trusted fragment, shown as the Automations page. */
+export const schedulerPageSchema = z.strictObject({
+  html: z.string().max(1_048_576),
+  assets: z.array(z.string().regex(/^\/api\/addons\/v1\/scheduler-assets\/[A-Za-z0-9_./-]{1,300}$/).refine(path => !path.split("/").includes(".."), "Asset paths stay inside the plugin")).max(32),
+});
+export type SchedulerPage = z.infer<typeof schedulerPageSchema>;
 /** The Calendar agent plugin's trusted fragment: inert HTML plus the asset URLs the server will serve for it. */
 export const calendarPageSchema = z.strictObject({
   html: z.string().max(1_048_576),
@@ -31,12 +36,13 @@ export const officePageSchema = z.strictObject({
   assets: z.array(z.string().regex(/^\/api\/addons\/v1\/office-assets\/[A-Za-z0-9_./-]{1,300}$/).refine(path => !path.split("/").includes(".."), "Asset paths stay inside the plugin")).max(64),
 });
 export type OfficePage = z.infer<typeof officePageSchema>;
-/** One read from an Office page, including local preview bytes. Saved edits run through the Office tools. */
+/** Reads, version restores and spreadsheet save parts from the authenticated Office page. */
 export const officeCommandSchema = z.strictObject({
-  name: z.enum(["deck.get", "deck.list", "deck.open", "deck.present", "deck.save", "deck.preview", "deck.capture", "deck.image", "deck.chart", "deck.export", "doc.list", "doc.get", "sheet.list", "sheet.get", "pdf.read", "pdf.inspect", "pdf.preview", "pdf.viewerAsset", "note.list", "note.get", "note.links", "note.backlinks", "office.library"]),
+  name: z.enum(["deck.get", "deck.list", "deck.history", "deck.restore", "deck.open", "deck.present", "deck.save", "deck.preview", "deck.capture", "deck.image", "deck.chart", "deck.export", "doc.list", "doc.get", "sheet.list", "sheet.get", "sheet.patch_part", "pdf.read", "pdf.inspect", "pdf.preview", "pdf.viewerAsset", "pdf.find", "note.list", "note.get", "note.links", "note.backlinks", "office.library"]),
   input: z.record(z.string(), z.unknown()),
 });
 export type OfficeCommand = z.infer<typeof officeCommandSchema>;
+export const officePayloadMaxBytes = 64 * 1024 * 1024;
 /** A command's result: plain data, or an image or exported file as base64. */
 export const officeReplySchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("value"), value: z.unknown() }),
@@ -63,14 +69,17 @@ export const approvalReviewCopySchema = z.object({
     reviewFacts: z.array(z.strictObject({ label: z.string().trim().min(1).max(60), value: z.string().trim().min(1).max(2048) })).max(6).optional(),
 });
 export const confirmationCardSchema = z.strictObject({ cardId: idSchema, operationId: idSchema, argumentsDigest: digestSchema, arguments: z.record(z.string(), z.json()), allowedChoices: z.array(approvalChoiceSchema).min(1).max(4), expiresAt: epochSchema, classification: z.enum(["write", "destructive", "spend", "generation"]),
- decision: z.enum(["approved", "denied"]).optional() }).extend(approvalReviewCopySchema.shape);
+ decision: z.enum(["approved", "denied"]).optional(),
+ /** Presentation only: what the action does cannot be taken back. Approval rules never read it. */
+ irreversible: z.boolean().optional() }).extend(approvalReviewCopySchema.shape);
 export const approvalResponseSchema = z.strictObject({ cardId: idSchema, operationId: idSchema, argumentsDigest: digestSchema, choice: approvalChoiceSchema });
 export type ConfirmationCard = z.infer<typeof confirmationCardSchema>;
 export type ApprovalResponse = z.infer<typeof approvalResponseSchema>;
 export const mcpRequestSchema = z.strictObject({ jsonrpc: z.literal("2.0"), id: z.union([idSchema, z.number().int()]), method: z.enum(["initialize", "tools/list", "tools/call", "resources/list", "resources/read"]), params: z.record(z.string(), z.json()).default({}) });
-const micros = metricValuesSchema.shape.spend.unwrap().unwrap();
-/** Flat usage projection. USD as canonical integer micros strings; absent money is unknown, never zero. */
-export const assistantUsageSchema = z.strictObject({ kind: z.literal('usage'), inputTokens: z.number().int().nonnegative().optional(), outputTokens: z.number().int().nonnegative().optional(), costUsdMicros: micros.optional(), durationMs: z.number().nonnegative().optional(), totalCostUsdMicros: micros.optional(), complete: z.boolean(), costBasis: z.enum(['estimated', 'reported', 'unavailable']) });
+/** Token counts and duration of one reply; a count the AI did not report stays absent.
+ * Not strict on purpose: records saved by older versions carry more fields, which are dropped here. */
+export const assistantUsageSchema = z.object({ kind: z.literal('usage'), inputTokens: z.number().int().nonnegative().optional(),
+ outputTokens: z.number().int().nonnegative().optional(), durationMs: z.number().nonnegative().optional() });
 export type AssistantUsage = z.infer<typeof assistantUsageSchema>;
 export const assistantProviderSchema = idSchema;
 export type AssistantProvider = z.infer<typeof assistantProviderSchema>;
@@ -78,16 +87,27 @@ export type AssistantProvider = z.infer<typeof assistantProviderSchema>;
 export const modelProtocolSchema = z.enum(['anthropic', 'openai', 'google', 'azure']);
 export type ModelProtocol = z.infer<typeof modelProtocolSchema>;
 const reasoningOptionSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80) });
+export const cliProviderEnvNameSchema = z.string().max(128).refine(name => cliProviderEnvAllowed({ name }), 'Not an allowed provider credential name');
+export const cliProviderIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+/** A provider key a CLI declaration accepts and whether the owner shares it. Names only, never values. */
+const cliProviderKeyStatusSchema = z.strictObject({ provider: cliProviderIdSchema, env: cliProviderEnvNameSchema, shared: z.boolean() });
 export const assistantModelSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80), reasoning: z.array(reasoningOptionSchema).max(8).optional() });
-const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), nativeBrowserLabel: z.string().min(1).max(80).optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional() });
+export const assistantCliSelectionSchema = z.strictObject({ model: idSchema, effort: idSchema.optional() });
+const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), nativeBrowserLabel: z.string().min(1).max(80).optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional(), providerKeys: z.array(cliProviderKeyStatusSchema).max(16).optional(), savedSelection: assistantCliSelectionSchema.optional() });
 export const addonPackageMaxBytes = 32 * 1024 * 1024;
 export const addonZipExtension = /\.zip$/i;
 export const addonAttachmentNameSchema = z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/);
 export const chatImageMaxBytes = 25 * 1024 * 1024;
 export const chatDocumentMaxBytes = 100 * 1024 * 1024;
-export const chatMaxImages = 4;
-export const chatMaxAttachments = 10;
-export const chatMaxAttachmentBytes = chatMaxImages * chatImageMaxBytes + (chatMaxAttachments - chatMaxImages) * chatDocumentMaxBytes;
+/** Longest one upload may take. The server's receive limit and the Studio's deadline share it. */
+export const uploadRequestMaxMs = 15 * 60_000;
+/** Per message. 100 images is the most a provider takes in one request; byte limits bound the rest. */
+export const chatMaxImages = 100;
+export const chatMaxAttachments = 200;
+/** All images of one message together. They travel to the agent as base64 in one JSON reply, so bytes,
+ * not the count, are the bound. */
+export const chatImagesMaxBytes = 4 * chatImageMaxBytes;
+export const chatMaxAttachmentBytes = chatMaxAttachments * chatDocumentMaxBytes;
 export const modelBrokerMaxBytes = 8 * 1024 * 1024;
 export const chatDocumentExtension = /\.(pdf|csv|tsv|xls|xlsx|docx|pptx|txt|md|markdown|json)$/i;
 export function chatUploadKind(required: { name: string; kind?: string }): 'media' | 'document' | 'zip' {
@@ -112,8 +132,17 @@ export const mediaDetailsSchema = z.strictObject({ title: z.string().trim().min(
 export type MediaItem = z.infer<typeof mediaItemSchema>;
 export type MediaPage = z.infer<typeof mediaPageSchema>;
 export type MediaDetails = z.infer<typeof mediaDetailsSchema>;
+export const chatToolStepSchema = z.discriminatedUnion('kind', [
+ z.strictObject({ kind: z.literal('request'), operationId: idSchema, name: idSchema }),
+ z.strictObject({ kind: z.literal('result'), operationId: idSchema, status: z.enum(['completed', 'failed', 'unknown']) }),
+]);
+export type ChatToolStep = z.infer<typeof chatToolStepSchema>;
+/** Why a saved reply failed, so reopening the chat says what the live run said. */
+// The agent contract imports this module, so the run failure's category and detail bounds are restated here.
+export const chatFailureSchema = z.strictObject({ category: z.string().regex(/^[A-Za-z_]{1,40}$/).optional(), detail: z.string().min(1).max(500).optional() });
+export type ChatFailure = z.infer<typeof chatFailureSchema>;
 export const chatMessageSchema = z.strictObject({ id: idSchema, role: z.enum(["user", "assistant"]), text: z.string().max(65536), attachments: chatAttachmentsSchema.optional(), usage: assistantUsageSchema.optional(), createdAt: epochSchema.optional(), startedAt: epochSchema.optional(), endedAt: epochSchema.optional(),
- approvalCardIds: z.array(idSchema).max(50).optional(), runId: idSchema.optional(), runStatus: z.enum(['queued', 'running', 'succeeded', 'failed', 'canceled']).optional() });
+ toolSteps: z.array(chatToolStepSchema).max(100).optional(), approvalCardIds: z.array(idSchema).max(50).optional(), runId: idSchema.optional(), runStatus: z.enum(['queued', 'running', 'succeeded', 'failed', 'canceled']).optional(), failure: chatFailureSchema.optional() });
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
 
@@ -182,8 +211,6 @@ export function cliProviderEnvValue(required: { value: unknown }): string | unde
  const { value } = required;
  return typeof value === 'string' && value.trim() !== '' && value.length <= 4096 && !/[\0\r\n]/.test(value) ? value : undefined;
 }
-export const cliProviderEnvNameSchema = z.string().max(128).refine(name => cliProviderEnvAllowed({ name }), 'Not an allowed provider credential name');
-export const cliProviderIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 /** Names only per runtime, as the inventory query `opencode:SUBQ_API_KEY,opencode:OTHER_API_KEY`. Values never travel. */
 export function cliProviderEnvQuery(required: { providerEnv: Readonly<Record<string, readonly string[]>> }): string {
  return Object.entries(required.providerEnv).flatMap(([runtimeId, names]) => names.map(name => runtimeId + ':' + name)).join(',');
@@ -251,11 +278,31 @@ export const assistantSettingsSchema = z.strictObject({ mode: z.enum(["sandbox",
  provider: assistantProviderSchema.optional().describe("Provider configured for the selected runtime."),
  effort: idSchema.optional().describe("Supported reasoning effort setting for the selected model."),
  fullCliAccess: z.boolean().optional().describe("Owner preference for full native CLI access."),
+ chatBehavior: z.strictObject({
+  stopOnClose: z.boolean().optional().describe('Stop the current reply when the chat dock closes. Default off.'),
+  alwaysOn: z.boolean().optional().describe('Keep supported CLI chat sessions available between replies. Default on.'),
+  compactHistory: z.boolean().optional().describe('Compact finished chat history at server startup. Default on.'),
+  multipleAgents: z.boolean().optional().describe('Use subagents when the runtime and owner permissions allow it. Default on.'),
+  showContactEmails: z.boolean().optional().describe('Show contact email addresses in the owner audience table. Default off.'),
+ }).optional().describe('Chat behavior preferences. Supply only the ones to change.'),
  cliCapabilities: nativeCliCapabilities.partial().optional().describe("Per-capability owner preferences for native CLI tools."),
  nativeBrowserExtensions: boundedJsonSchema.pipe(z.record(idSchema, z.boolean())).optional().describe("Saved native browser extension settings keyed by runtime."),
  cliProviderKeys: boundedJsonSchema.pipe(z.record(idSchema, z.array(cliProviderIdSchema).max(16))).optional().describe("Owner opt-ins listing provider names per runtime. Values are names only.") }).refine(value => value.mode !== 'cli' || Boolean(value.runtimeId && value.provider && value.connectionId === null), "CLI identity required");
 export type AssistantSettings = z.infer<typeof assistantSettingsSchema>;
+
+/** The Audience page can display up to 100 leads and 100 contacts. */
+const audienceEmailLimit = 200;
+export const audienceEmailQuerySchema = z.strictObject({ subjectIds: z.array(idSchema).max(audienceEmailLimit) });
+export const audienceEmailRowsSchema = z.array(z.strictObject({ subjectId: idSchema, email: z.string().min(1).max(254) })).max(audienceEmailLimit);
+export const audienceEmailsSchema = z.discriminatedUnion('enabled', [
+ z.strictObject({ enabled: z.literal(false) }),
+ z.strictObject({ enabled: z.literal(true), items: audienceEmailRowsSchema }),
+]);
+export type AudienceEmails = z.infer<typeof audienceEmailsSchema>;
 /** Server-configured model choices; optional for compatibility with existing settings responses. */
+export const assistantHelperStatusSchema = z.strictObject({ state: z.enum(['running', 'restarting', 'stopped']) });
+export type AssistantHelperStatus = z.infer<typeof assistantHelperStatusSchema>;
+
 export const assistantSettingsStatusSchema = z.strictObject({ settings: assistantSettingsSchema, ready: z.boolean(), status: z.enum(["sandbox", "ready", "reconnect_required", "disconnected", "unavailable"]), models: z.array(assistantModelSchema).max(64).optional(), runtimes: z.array(assistantRuntimeSchema).max(32).optional() });
 export type AssistantSettingsStatus = z.infer<typeof assistantSettingsStatusSchema>;
 /** Durable media references only; bytes are delivered through the grant-scoped run context. */
@@ -270,6 +317,8 @@ export const studioScreenSchema = z.strictObject({ page: studioNavigationTargetS
  activeTab: idSchema.optional(), assetId: idSchema.optional(), brandRevision: epochSchema.optional(),
  selection: z.strictObject({ kind: z.enum(['lightbox', 'addon', 'dialog', 'row']), id: idSchema.regex(/^[A-Za-z0-9][A-Za-z0-9_.:@-]*$/) }).optional() });
 export type StudioScreen = z.infer<typeof studioScreenSchema>;
+/** The person's chat setting for this turn; the agent turns it into model instructions. */
+export const replyLengthSchema = z.enum(['short', 'normal', 'detailed']);
 export const conversationNavigationSchema = z.strictObject({ kind: z.literal('open-conversation'), conversationId: idSchema.describe('Saved conversation ID from the chat list.') });
 export const chatDisplayActionHandle = 'chat-display-set';
 export const chatDisplaySchema = z.strictObject({ tools: z.enum(['show', 'collapsed', 'hidden']), done: z.boolean(), thinking: z.boolean() });
@@ -278,7 +327,9 @@ export const watchPreferenceSchema = z.enum(['auto', 'watch', 'background']);
 /** Read the current Jini attachment token at send time; it is never stored in chat history. */
 export const assistantRunRequestSchema = z.strictObject({ prompt: z.string({ error: promptError }).max(maxPromptBytes, promptError)
  .pipe(z.string().refine(value => value.trim().length > 0 && new TextEncoder().encode(value).length <= maxPromptBytes, promptError)),
- attachments: chatAttachmentsSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), conversationId: idSchema.optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), watch: z.boolean().optional(), screen: studioScreenSchema.optional() });
+ attachments: chatAttachmentsSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), conversationId: idSchema.optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), watch: z.boolean().optional(), screen: studioScreenSchema.optional(), replyLength: replyLengthSchema.optional(),
+ /** What the person typed, when `prompt` also carries composer hints. This is what the chat saves and shows. */
+ typed: z.string().max(maxPromptBytes).optional() });
 export type AssistantRunRequest = z.infer<typeof assistantRunRequestSchema>;
 
 /** Owner-scoped history DTOs; scope is bound by the authenticated server, never supplied here. */
@@ -286,6 +337,9 @@ export const conversationDispositionSchema = z.enum(['archived', 'trashed']);
 export type ConversationDisposition = z.infer<typeof conversationDispositionSchema>;
 export const conversationMoveSchema = z.strictObject({ conversationId: idSchema.describe('ID of the saved chat to move.'), move: z.enum(['archive', 'restore_archive', 'restore_trash']).describe('Archive the chat or restore it from its current disposition.') });
 export type ConversationMove = z.infer<typeof conversationMoveSchema>;
+/** What a chat split from another one starts with. */
+export const conversationSeedSchema = z.strictObject({ title: z.string().trim().min(1).max(200).describe('Title of the new chat.'),
+ summary: z.string().min(1).max(60_000).describe('Earlier excerpts the new chat starts with.') });
 export const conversationSummarySchema = z.strictObject({ conversationId: idSchema, title: z.string().max(200), createdAt: epochSchema, updatedAt: epochSchema, messageCount: z.number().int().nonnegative().optional() });
 export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 // Jini SQL chat cursors encode the owner scope and page anchor as an opaque token.
@@ -298,20 +352,26 @@ export type Conversation = z.infer<typeof conversationSchema>;
 export const conversationReadSchema = z.strictObject({ conversationId: idSchema, limit: z.number().int().min(1).max(100), cursor: conversationCursorSchema.optional() });
 /** Internal native continuation receipt. Only the scoped agent context can read it back. */
 export const cliSessionRefSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}$/);
-export const cliSessionSchema = z.strictObject({ sessionRef: cliSessionRefSchema, sessionKey: digestSchema, systemDigest: digestSchema, screenDigest: digestSchema,
- cumulativeCostUsdMicros: micros.optional() });
+/** Not strict: receipts saved by older versions carry fields that are dropped here. */
+export const cliSessionSchema = z.object({ sessionRef: cliSessionRefSchema, sessionKey: digestSchema, systemDigest: digestSchema, screenDigest: digestSchema });
 export type CliSession = z.infer<typeof cliSessionSchema>;
 const workspaceTimeSchema = z.strictObject({
  nowIso: z.iso.datetime(), nowEpochMs: epochSchema, timeZone: z.string().min(1).max(64),
  localDate: z.iso.date(), localWeekday: z.enum(['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']),
 });
 
-/** Text context stays within 40 messages/128 KiB; four current-turn images add at most 100 MB. */
-export const assistantContextSchema = z.strictObject({ settings: assistantSettingsSchema, cliLaunch: cliLaunchSchema.optional(), protocol: modelProtocolSchema.optional(), messages: z.array(chatMessageSchema).max(40),
+/** Saved history sent with a turn. The server sends `assistantHistoryBytes` unless its host sets
+ * another budget, up to the context ceiling; images are bounded by their own limits. */
+export const assistantHistoryMessages = 500;
+export const assistantHistoryBytes = 512 * 1024;
+export const assistantContextMaxBytes = 4 * 1024 * 1024;
+export const assistantContextSchema = z.strictObject({ settings: assistantSettingsSchema, cliLaunch: cliLaunchSchema.optional(), protocol: modelProtocolSchema.optional(), messages: z.array(chatMessageSchema).max(assistantHistoryMessages),
+ /** Older saved messages were left out of `messages` to fit the limits. */
+ earlierOmitted: z.literal(true).optional(),
  locale: localeSchema.optional(), workspaceTime: workspaceTimeSchema.optional(), attachments: chatAttachmentsSchema.optional(), cliSession: cliSessionSchema.optional(),
  images: z.array(z.strictObject({ mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
   data: z.string().min(4).max(4 * Math.ceil(chatImageMaxBytes / 3)).regex(/^[A-Za-z0-9+/]+={0,2}$/).refine(value => value.length % 4 === 0) })).max(chatMaxImages).optional() })
- .refine(value => new TextEncoder().encode(JSON.stringify({ ...value, images: undefined, cliSession: undefined })).length <= 131072, "Context exceeds 128 KiB");
+ .refine(value => new TextEncoder().encode(JSON.stringify({ ...value, images: undefined, cliSession: undefined })).length <= assistantContextMaxBytes, "Context exceeds 4 MiB");
 export type AssistantContext = z.infer<typeof assistantContextSchema>;
 
 /** Discovery data only; effects are classified and authority is rechecked by the server. */
@@ -354,3 +414,4 @@ export const toolOperationSchema = z.discriminatedUnion("status", [
  z.strictObject({ status: z.literal("unknown"), operationId: idSchema, error: appErrorSchema }),
 ]);
 export type ToolOperation = z.infer<typeof toolOperationSchema>;
+export * from './budget-alerts.js';

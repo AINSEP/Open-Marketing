@@ -104,7 +104,7 @@ const stop = browserCase({
     { do: 'visible', target: { role: 'heading', name: 'Stopped' } },
     { do: 'prompt', text: 'Try to open the blocked fixture tab while stopped.' },
     browserButton({ name: 'Resume browser actions' }),
-    { do: 'visible', target: { role: 'heading', name: 'Running' } },
+    { do: 'visible', target: { role: 'heading', name: 'Ready to use' } },
     { do: 'newChat' },
     { do: 'prompt', text: 'Only open the second fixture task tab and list the tabs in this chat.' },
     { do: 'taskTabIsolation' },

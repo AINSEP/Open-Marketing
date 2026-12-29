@@ -2,6 +2,7 @@
  * Wire: to desktop {om:"browser",t:"connect"|"cmd"|"open"|"close"|"focus",id,...}; from desktop {om:"browser",seq,t:"res"|"tab"|"cdp"|"gone"|"download",...}.
  * Replies and events are dispatched synchronously and in order: the backend's CDP shim depends on it.
  * Construction is inert: nothing is sent or subscribed until a relay is opened. */
+import { isAbsolute } from 'node:path';
 import type { Outcome } from '@open-marketing/contracts';
 import { localFailure } from './local-auth.js';
 
@@ -19,7 +20,7 @@ export type CdpRelayEvent = { t: 'tab'; tabId: number; opener?: number } | { t: 
 export type CdpRelayReply = { error?: Error; result?: unknown };
 /** One live relay. `call` answers through a synchronous callback (no promise hop). */
 export interface CdpRelay {
-    readonly hello: { chrome: string; userAgent: string };
+    readonly hello: { chrome: string; userAgent: string; storagePath?: string };
     readonly artifactsDir: string;
     call(required: { command: CdpRelayCommand; callback: (reply: CdpRelayReply) => void }): void;
     on(required: { listener: (event: CdpRelayEvent) => void }): () => void;
@@ -49,6 +50,10 @@ function deliver(required: { state: RelayState; message: Wire }): void {
     const event = message as unknown as CdpRelayEvent;
     if (state.listeners.size === 0) state.buffered.push(event);
     for (const listener of state.listeners) listener(event);
+}
+
+function relayStorage({ path }: { path: unknown }): { storagePath?: string } {
+    return typeof path === 'string' && path.length <= 4096 && isAbsolute(path) ? { storagePath: path } : {};
 }
 
 /** Opens one relay at a time; opening another closes the previous one. A sequence gap closes the relay (fail closed).
@@ -110,7 +115,9 @@ export function createDesktopBridge(required: { channel?: DesktopChannel; artifa
                 clearTimeout(timer);
                 const value = reply.result as Partial<CdpRelay['hello']> | undefined;
                 resolve(reply.error || typeof value?.chrome !== 'string' || typeof value.userAgent !== 'string'
-                    ? localFailure({ code: 'unavailable', message: desktopOnly }) : { ok: true, value: { chrome: value.chrome, userAgent: value.userAgent } });
+                    ? localFailure({ code: 'unavailable', message: desktopOnly }) : { ok: true, value: {
+                        chrome: value.chrome, userAgent: value.userAgent, ...relayStorage({ path: value.storagePath }),
+                    } });
             });
             state.connectId = state.nextId++;
             channel.send({ message: { om: tag, t: 'connect', id: state.connectId } });
