@@ -3,6 +3,9 @@
 :root { --om-action-fill:var(--jini-accent-strong); --om-action-ink:var(--jini-accent-ink) }
 /* Dark themes make the strong accent pale; white text needs the deeper fill there. */
 :root[data-color-scheme="dark"] { --om-action-fill:var(--jini-accent) }
+/* A hovered, focused or chosen card gets a stronger neutral edge, mixed from the text colour so it is never tinted.
+ * A theme may set its own. */
+:root { --jini-card-emphasis:color-mix(in srgb, var(--jini-text) 40%, transparent) }
 
 /* Cards: one regular card from the theme's card tokens, never grey and never outlined in the accent.
  * A theme without those tokens (Glass, theme packs) keeps its own panel. Flat sections stay flat. */
@@ -14,7 +17,7 @@
 }
 :root .settings-card .settings-card { background:transparent; box-shadow:none }
 :root .operation-review > .approval-card { box-shadow:none }
-:root .jini-agent-card.is-selected { border:2px solid var(--jini-accent-strong); box-shadow:none }
+:root .jini-agent-card.is-selected { border:2px solid var(--jini-card-emphasis); box-shadow:none }
 /* Settings and form cards stay readable; tables, reports and cards holding other cards keep the full width. */
 :root .settings-card:where(:not([data-page="addons-packages"], .reports-page):not(:has(table, [role="grid"], canvas, .settings-card))) { max-width:40rem }
 :root .settings-card .mail-provider-fields { display:grid; grid-template-columns:minmax(0, 26.25rem); gap:var(--jini-space-3); margin-top:var(--jini-space-3) }
@@ -65,8 +68,8 @@
   text-decoration:underline
 }
 
-/* A link standing where a row's button would be, or at the end of a sentence in the text colour, still reads as a link. */
-.package-connect > a, .save-failure > a, .card-status > a { color:var(--jini-accent-strong); text-decoration:underline }
+/* A link standing where a row's button would be, or in a sentence in the text colour, still reads as a link. */
+:root .workspace-main p > a:not([class]), .package-connect > a, .save-failure > a, .card-status > a { color:var(--jini-accent-strong); text-decoration:underline }
 
 /* Headings carry no margin of their own, so a section under a form's status lines sets its gap. */
 .settings-card .record-storage { margin-block-start:var(--jini-space-5) }
@@ -145,7 +148,7 @@
 /* A dropdown looks like the text fields beside it, not a grey slab. */
 :root .jini-select-trigger:not(:disabled) { background:var(--jini-bg) }
 :root .jini-settings-language-tile { background:var(--jini-card-bg, var(--jini-bg)); border-color:var(--jini-card-border, var(--jini-panel-border)); box-shadow:var(--jini-card-shadow, var(--jini-panel-shadow)) }
-:root .jini-settings-language-tile:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], .is-active, .is-selected) { background:color-mix(in srgb, var(--jini-accent) 12%, var(--jini-bg)); border-color:var(--jini-accent-strong) }
+:root .jini-settings-language-tile:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], .is-active, .is-selected) { background:color-mix(in srgb, var(--jini-accent) 12%, var(--jini-bg)); border-color:var(--jini-card-emphasis) }
 
 /* Jini's export and service settings: one left-aligned column, a plain list, real fields in the dialog. */
 :root .settings-card form.jini-obs-form { flex-direction:column; flex-wrap:nowrap; align-items:flex-start; padding-inline:0 }

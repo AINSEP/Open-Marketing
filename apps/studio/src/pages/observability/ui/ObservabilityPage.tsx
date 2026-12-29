@@ -36,11 +36,11 @@ function HostTimingDetails({ scope }: Header) {
   return <TimingDetails {...use(DiagnosticHost)!} scope={scope} />;
 }
 
-/** The shared tab says recording is off; this says which recording that is. */
+/** The shared tab says whether events are recorded; this says where they are kept and where they go. */
 function UsageNote() {
   const t = useT();
   return <p className="observability-help">
-    {t('Open Marketing keeps no usage events on this computer, so this tab stays empty. Timing is recorded separately. Usage sharing sends events to a connected analytics service.')}
+    {t('Usage events are saved on this computer for up to 60 days. If you connect an analytics service, they are also sent there.')}
     {' '}<a href="#settings?tab=usage-sharing">{t('Usage data settings')}</a>
   </p>;
 }
