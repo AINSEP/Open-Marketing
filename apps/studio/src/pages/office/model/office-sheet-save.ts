@@ -30,6 +30,12 @@ function wirePatch({ patch, whole }: { patch: SheetPatch; whole?: () => SheetPat
     return text;
 }
 
+function saveError({ error }: { error: unknown }) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code !== 'conflict' && code !== 'invalid_input') return error;
+    return failure({ code: code === 'conflict' ? 'stale-revision' : 'invalid-data', message: (error as Error).message });
+}
+
 /** A grid capture is immutable after the grid closes. Only its final part changes the workbook. */
 export function createSheetSave(connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal'>) {
     let attempt: Save | undefined;
@@ -45,11 +51,7 @@ export function createSheetSave(connection: Pick<PieceConnection, 'api' | 'runti
             attempt = undefined;
             return saved;
         } catch (error) {
-            const code = (error as { code?: unknown } | null)?.code;
-            if (code === 'conflict' || code === 'invalid_input') {
-                throw failure({ code: code === 'conflict' ? 'stale-revision' : 'invalid-data', message: (error as Error).message });
-            }
-            throw error;
+            throw saveError({ error });
         }
     };
 }
