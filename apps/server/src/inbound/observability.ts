@@ -41,6 +41,10 @@ async function recordSpans({ request, service }: { request: HttpRequest; service
     return respond({ outcome: { ok: true, value: service.record(batch.value) }, schema: browserSpanReceiptSchema });
 }
 
+function isOwner({ context }: { context?: CallContext }): boolean {
+    return context?.principal.kind === 'owner' && context.principal.ownerId === context.scope.ownerId;
+}
+
 export async function handleObservabilityRequest(required: Input): Promise<HttpResponse> {
     const { request } = required;
     const service = required.services.observability;
@@ -50,6 +54,8 @@ export async function handleObservabilityRequest(required: Input): Promise<HttpR
     if (matchesRoute({ request, route: 'GET /api/observability/summary' })) return readSummary({ request, service });
     if (matchesRoute({ request, route: 'GET /api/observability/traces/:traceId' }, { path: tracePath })) return readTrace({ request, service });
     if (matchesRoute({ request, route: 'POST /api/observability/browser-spans' })) return recordSpans({ request, service });
+    // Deleting recorded data is the owner's own write; the assistant asks through its tool and card.
+    if (matchesRoute({ request, route: 'POST /api/observability/data/clear' }) && !isOwner({ context: required.context })) return { status: 403, body: localFailure({ code: 'forbidden', message: 'Owner access is required' }) };
     const diagnostic = await service.readDiagnostics?.({ request });
     if (diagnostic) return diagnostic;
     return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Unknown observability route' }) };

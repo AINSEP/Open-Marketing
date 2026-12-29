@@ -106,6 +106,7 @@ export const omInputExamples: Readonly<Record<string, CommandDefinition['example
     "om_diagnostic_export_set": {"enabled":true,"target":{"endpoint":"https://collector.example.test","credentialRef":null},"kinds":["span"],"aiFields":{"model":false,"toolNames":false,"tokens":false}},
     "om_media_import": {"request": {"sourceUrl": "https://example.com/image.png","operationId": "record_123","provenance": {"operationId": "record_123","source": "owner-supplied","prompt": null,"model": null,"seed": null,"cost": null,"vendorTerms": null,"rights": {"evidenceId": "record_123","license": "owner-approved","permittedUses": ["marketing"]}}}},
     "om_media_purge": {"assetId": "example-asset"},
+    "om_observability_clear_trace": {},
     "om_media_record_provenance": {"link": {"assetId": "example-asset","provenance": {"operationId": "record_123","source": "owner-supplied","prompt": null,"model": null,"seed": null,"cost": null,"vendorTerms": null,"rights": {"evidenceId": "record_123","license": "owner-approved","permittedUses": ["marketing"]}}}},
     "om_media_restore": {"assetId": "example-asset"},
     "om_media_trash": {"assetId": "example-asset"},

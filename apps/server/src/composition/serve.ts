@@ -35,7 +35,7 @@ import { createWebReader } from './web-reader.js';
 import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
 import { installServerCrashRecorder, keepDesktopCrashes, nodeCrashMonitor, recordStartupWindow } from './crash-channel.js';
 import { processChannel } from './desktop-bridge.js';
-import { serveSignInLinks, stopWithLauncher } from './sign-in-channel.js';
+import { serveSignInLinks, stopOnDesktopRequest, stopWithLauncher } from './sign-in-channel.js';
 import { localFailure, localStateRoot, parseLocalEnvironment, readLocalFile, type LocalFilesystem } from './local-auth.js';
 import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
 /** The bundled Jini Calendar, loaded through this file's URL import; absent unless OM declares it. */
@@ -210,6 +210,13 @@ function desktopDiagnosticPaths({ env }: { env: NodeJS.ProcessEnv }) {
     return { logs: absoluteDesktopPath({ path: env.OM_DESKTOP_LOGS }), crashDumps: absoluteDesktopPath({ path: env.OM_DESKTOP_CRASH_DUMPS }), cacheRoots };
 }
 
+/** SIGHUP arrives when a terminal closes. Unhandled, it ends the process with no clean stop. */
+function listenForStopSignals({ process, stop }: { process: NodeJS.Process; stop: () => void }): () => void {
+    const signals = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const;
+    for (const signal of signals) process.on(signal, stop);
+    return () => { for (const signal of signals) process.off(signal, stop); };
+}
+
 /** Own process lifetime, installing signals before boot so shutdown during startup still cleans up.
  * Time/randomness/stdout/process access is limited to this executable composition boundary.
  */
@@ -231,12 +238,15 @@ async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.P
         stopStartupWindow();
         const result = await owned.stop({});
         if (!result.ok) { process.stderr.write(result.error.message + '\n'); process.exitCode = 1; }
-        process.off('SIGTERM', onSignal);
-        process.off('SIGINT', onSignal);
+        stopListening();
     }
     function onSignal() { void stop(); }
-    process.on('SIGTERM', onSignal);
-    process.on('SIGINT', onSignal);
+    const stopSignals = listenForStopSignals({ process, stop: onSignal });
+    let stopDesktopRequests: (() => void) | undefined;
+    function stopListening() {
+        stopSignals();
+        stopDesktopRequests?.();
+    }
     const launcher = process.env.OM_SIGNIN_CHANNEL === 'launcher';
     const devUrl = studioDevUrl({ env: process.env });
     if (!devUrl.ok) { process.stderr.write(devUrl.error.message + '\n'); process.exitCode = 1; return; }
@@ -248,14 +258,14 @@ async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.P
     const channel = processChannel({ process });
     // The browser launcher uses the channel for sign-in links only; it has no in-app browser to drive.
     const desktop = launcher ? undefined : channel;
+    stopDesktopRequests = stopOnDesktopRequest({ channel: desktop, stop: onSignal });
     const result = await bootServer({ env, io: { ...io, databaseBackup: createDatabaseBackup,
         diagnosticRetention: input => createDiagnosticRetention({ ...input, desktop: desktopDiagnosticPaths({ env }),
             reportError: ({ policyId }) => { logs.write('Local storage cleanup could not complete (' + (policyId ?? 'pass') + ')\n'); } }),
         calendar: await bundledCalendar({ projectRoot: io.projectRoot }), routines: await bundledScheduler({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
         { desktop });
     if (!result.ok) {
-        process.off('SIGTERM', onSignal);
-        process.off('SIGINT', onSignal);
+        stopListening();
         process.stderr.write(result.error.message + '\n');
         process.exitCode = result.error.message === newerDatabaseMessage ? newerDatabaseExitCode : 1;
         return;

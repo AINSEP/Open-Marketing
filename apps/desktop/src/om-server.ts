@@ -235,10 +235,21 @@ async function waitGone(required: { owned: Owned; effects: ServerEffects; timeou
  }
 }
 
+/** Windows has no SIGTERM: signalling the group ends it at once, before the server can record a clean stop.
+ * So the server is first asked over its channel. True when it then ended by itself. */
+async function stoppedWhenAsked(required: { owned: Owned; effects: ServerEffects; graceMs: number }): Promise<boolean> {
+ const channel = childChannel({ child: required.owned.child });
+ if (required.effects.platform !== "win32" || !channel || !required.owned.child.connected) return false;
+ channel.send({ message: { om: "stop" } });
+ const gone = await waitGone({ ...required, timeoutMs: required.graceMs });
+ return gone.ok && gone.value;
+}
+
 /** SIGTERM group, grace, SIGKILL group, then verify/reap. Cleanup failures stay explicit. */
 async function stopOwned(required: { owned: Owned; effects: ServerEffects; graceMs: number }): Promise<Outcome<void>> {
  required.owned.watch.cancel();
  if (required.owned.child.pid === undefined) return success;
+ if (await stoppedWhenAsked(required)) return success;
  const term = signalOwned({ effects: required.effects, pid: required.owned.child.pid, signal: "SIGTERM" });
  if (!term.ok) return term;
  const graceful = await waitGone({ ...required, timeoutMs: required.graceMs });

@@ -336,3 +336,26 @@ it("redacts server log lines whole, even when a secret is split across chunks", 
  expect(written[3]!.length).toBeLessThanOrEqual(100);
  expect(written[4]).toBe("last line");
 });
+
+/** Windows ends a process tree by force, so a server must be asked to stop before it is forced. */
+describe("stopping the server on Windows", () => {
+ function windows(input: { answers: boolean }) {
+  const adapter = fake({ platform: "win32", autoReady: true });
+  const send = vi.fn(() => { if (input.answers) queueMicrotask(() => { adapter.setAbsent(); adapter.child.exit({ code: 0 }); }); });
+  Object.assign(adapter.child, { connected: true, send });
+  return { ...adapter, sent: () => send.mock.calls.map(call => (call as unknown[])[0]) };
+ }
+ it("asks over the channel and forces nothing when the server stops", async () => {
+  const adapter = windows({ answers: true });
+  await adapter.supervisor.start({ child: "server" });
+  expect(await adapter.supervisor.stop({ child: "server" })).toEqual(success);
+  expect(adapter.sent()).toEqual([{ om: "stop" }]);
+  expect(adapter.signals.filter(signal => signal !== 0)).toEqual([]);
+ });
+ it("forces a server that does not answer", async () => {
+  const adapter = windows({ answers: false });
+  await adapter.supervisor.start({ child: "server" });
+  expect(await adapter.supervisor.stop({ child: "server" })).toEqual(success);
+  expect(adapter.signals).toContain("SIGTERM");
+ });
+});
