@@ -68,7 +68,7 @@ function RecordStorage({ status }: { status: RecordStorageView }) {
       <td>{formatStorageSize({ ...row, mb, kb })}{protectedTables.has(row.name) && <> · {t('Protected records exceed this limit.')}</>}</td>
     </tr>);
   }
-  return <div>
+  return <div className="record-storage">
     <h3>{t('Database storage')}</h3>
     <dl>
       <dt>{t('Database allocation')}</dt><dd>{formatStorageSize({ bytes: status.databaseBytes, mb, kb })}</dd>

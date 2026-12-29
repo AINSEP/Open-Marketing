@@ -51,3 +51,8 @@ it('keeps text to four sizes and removes browser-default form boxes', () => {
 it('lines the pause and limit buttons up: the explanation sits above the controls', () => {
   expect(global).toMatch(/\.account-controls > form > :is\(div, p\) \{ flex-basis:100%; order:-1 \}/);
 });
+
+it('draws the sign-in links as links, and keeps the database storage block off the line above it', () => {
+  expect(shared).toMatch(/\.save-failure > a, \.card-status > a \{ color:var\(--jini-accent-strong\); text-decoration:underline \}/);
+  expect(shared).toMatch(/\.settings-card \.record-storage \{ margin-block-start:var\(--jini-space-5\) \}/);
+});
