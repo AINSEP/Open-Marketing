@@ -212,8 +212,8 @@ function WorkspacePage({ shell, host }: { shell: ReturnType<typeof useShell>; ho
   if (shell.canvasTarget === 'workspaces') return <Overview snapshot={shell.snapshot} api={host.api} runtime={host.runtime} storage={host.appearance?.storage}
     settings={shell.session.settings} onPrompt={shell.openPrompt} />;
   const limits = shell.mode === 'connected' && host.api.tool;
+  /* The daily generation limit is changed in Settings > Allowance; beside this button it read as an ad limit. */
   const controls = shell.canvasTarget === 'campaigns' && limits ? {
-    allowanceAction: <GenerationLimit api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} />,
     haltAction: <PauseAllAds api={host.api} runtime={host.runtime} onHalted={shell.refreshSnapshot} />,
   } : {};
   return <WorkspaceCanvas target={shell.canvasTarget} watch={host.watch} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} {...controls} />;
