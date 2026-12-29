@@ -35,6 +35,8 @@ afterEach(() => {
   cleanup();
   // An earlier case's open dock must not carry over to the next one.
   sessionStorage.removeItem(DOCK_OPEN_KEY);
+  // Nor may the tab it left AI Agents on.
+  sessionStorage.removeItem('om-page-tab:/ai-agents');
   for (const dispose of disposed.splice(0)) dispose();
   window.history.replaceState(null, '', '#workspaces');
 });
@@ -87,9 +89,13 @@ it('opens the inventory deep link and exposes the advertised runtimes even after
   expect(screen.getByText('Sign in using this CLI on the agent host, then rescan.')).toBeDefined();
   expect(screen.getByText('Installation unknown')).toBeDefined();
   expect(screen.getByText('Requires Full CLI access')).toBeDefined();
-  expect(screen.getByText('Connection status unknown')).toBeDefined();
-  expect(screen.getByText('Disconnected', { exact: true })).toBeDefined();
   expect(screen.getByText('Scanning…')).toBeDefined();
+  // A provider's connection state is on its chip; only the shown provider spells out an unknown one.
+  fireEvent.click(screen.getByRole('tab', { name: 'API' }));
+  expect(screen.getByRole('tab', { name: 'Disconnected provider' }).title).toBe('Disconnected provider — Disconnected');
+  fireEvent.click(screen.getByRole('tab', { name: 'Unknown provider' }));
+  expect(screen.getByText('Connection status unknown')).toBeDefined();
+  fireEvent.click(screen.getByRole('tab', { name: 'CLI' }));
   fireEvent.click(screen.getByRole('button', { name: /show.*not installed/i }));
   expect(await screen.findByText('OpenCode', { exact: true })).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: '↻ Rescan' }));

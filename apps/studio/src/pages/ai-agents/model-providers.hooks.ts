@@ -67,7 +67,7 @@ export function useModelKeys({ runtimes, chosen, host }: { runtimes: readonly Ru
     } catch { if (!controller.signal.aborted) setNotice({ id, ok: false, message: 'Save could not be confirmed. Reload the page to check status.' }); }
     finally { if (!controller.signal.aborted) { saving.current = null; setBusy(false); } }
   };
-  const configured = new Set(runtimes.filter(item => item.authStatus !== 'missing').map(item => item.id));
+  const configured = new Set(runtimes.filter(item => item.authStatus === 'ok').map(item => item.id));
   if (current?.key?.saved && id) configured.add(id);
   const show = (preset: ProviderPreset): void => setShownId(preset.id);
   const presets = runtimes.map(runtime => providerPreset({ runtime }));

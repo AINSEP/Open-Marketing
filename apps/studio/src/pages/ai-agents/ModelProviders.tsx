@@ -24,6 +24,7 @@ export function ModelProviders({ page, host }: { page: Page; host: ModelKeysHost
   return <div className="ai-api">
     <ProviderChipGroup label={t('Provider')} presets={keys.presets} selectedPresetId={shown.id} configuredPresetIds={keys.configured}
       onSelect={keys.show} configuredLabel={t('Connected')} unsetLabel={t('Disconnected')} agentHandle="ai-agents-provider" />
+    {shown.authStatus === 'unknown' && <p className="muted">{t('Connection status unknown')}</p>}
     {keys.loading && <p role="status">{t('Loading connection options…')}</p>}
     {keys.failed && <LoadFailureNotice message={t('API keys could not be loaded.')} retryLabel={t('Try again')} retryingLabel={t('Trying again…')} onRetry={keys.retry} />}
     {keys.key === null && !keys.failed && <p><a href={pluginSetupHref(shown)}><RemixIcon name="settings-3-line" size={16} /> {t('Manage')}</a></p>}
