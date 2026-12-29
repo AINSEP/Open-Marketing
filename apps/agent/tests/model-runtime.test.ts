@@ -868,6 +868,12 @@ it("keeps a reply that stopped at the model's output limit and says it is incomp
     expect(reply.events.at(-1)?.kind).toBe('ended');
 });
 
+it('explains why the model stopped at the tool-step limit before writing an answer', async () => {
+    const reply = await replyFrom({ pieces: [] }, { stopReason: 'max_tool_turns' });
+    expect(reply.saved.trim()).toBe('The assistant reached its tool-step limit. Ask it to continue.');
+    expect(reply.events.at(-1)?.kind).toBe('ended');
+});
+
 it('keeps the held text of a cancelled run ahead of its cancelled event', async () => {
     const f = await fixture({ transport: 'memory' });
     const streamed = Promise.withResolvers<void>();

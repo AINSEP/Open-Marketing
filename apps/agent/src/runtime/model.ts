@@ -11,7 +11,7 @@ import { errorEventDetail, errorEventFailure, redactCliDetail } from './cli-fail
 import { replyGuidance } from './reply-language.js';
 import { savedToolRequest, savedToolResult } from './saved-tool-result.js';
 import { createReplyFilter } from './reply-filter.js';
-import { createReplyLimit, outputLimitNotice } from './reply-limit.js';
+import { createReplyLimit, outputLimitNotice, toolStepLimitNotice, toolStepLimitReason } from './reply-limit.js';
 import { missingChartNotice, toolDrewChart } from './chart-claim.js';
 import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
 
@@ -376,6 +376,11 @@ async function performModelTurn(required: Turn): Promise<void> {
     if (result.stopReason === 'output_limit') {
         flushRedactor(required);
         appendText({ ...required, text: outputLimitNotice });
+        return;
+    }
+    if (result.stopReason === toolStepLimitReason) {
+        markTextBoundary(required);
+        providerEvent({ ...required, event: { type: 'text_delta', delta: toolStepLimitNotice } });
         return;
     }
     if (result.stopReason !== 'stop') throw new Error('Model turn interrupted');

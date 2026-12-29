@@ -37,7 +37,9 @@ export function createStudioDevProxy(required: { devUrl: string; fetch: typeof f
         if (request.method !== 'GET') return { status: 405, body: localFailure({ code: 'invalid_input', message: 'Static assets require GET' }) };
         const url = new URL(request.path, origin);
         if (url.origin !== origin) return { status: 400, body: localFailure({ code: 'invalid_input', message: 'Invalid static path' }) };
-        for (const [key, value] of Object.entries(request.query ?? {})) url.searchParams.set(key, value);
+        // Vite's bare flags require the original search string: URLSearchParams turns ?worker into ?worker=.
+        if (request.rawQuery !== undefined) url.search = request.rawQuery;
+        else for (const [key, value] of Object.entries(request.query ?? {})) url.searchParams.set(key, value);
         const headers = Object.fromEntries(forwardedHeaders.flatMap(name => request.headers?.[name] ? [[name, request.headers[name]]] : []));
         try {
             const response = await required.fetch(url, { headers, redirect: 'manual', signal: request.signal });

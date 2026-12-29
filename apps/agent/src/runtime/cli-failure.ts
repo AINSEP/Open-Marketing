@@ -1,12 +1,29 @@
+import { StringDecoder } from 'node:string_decoder';
 import { stripVTControlCharacters } from 'node:util';
 import { classifyAgentServiceFailure } from '@jini-ai/agent-runtime';
-import { redactSecrets } from '@jini-ai/core/redaction';
+import { createStreamingRedactor, redactSecrets, type StreamingRedactor } from '@jini-ai/core/redaction';
 import { assistantFailureDetailMaxChars } from '@open-marketing/contracts';
 import type { CliFailure, ServiceFailure } from '@open-marketing/contracts';
 import { z } from 'zod';
 
 export type Failure = Pick<CliFailure, 'category' | 'detail'>;
 export type Failed = (required: Failure) => void;
+
+/** Keep credentials scoped to the active attempt, including its bridge token once prepared. */
+export function createCliFailureSecrets() {
+ const values = new Map<string, readonly string[]>();
+ return {
+  readExactSecrets({ runId }: { runId: string }): readonly string[] {
+   const owned = values.get(runId);
+   if (!owned) throw new Error('Run diagnostic redaction values are unavailable');
+   return owned;
+  },
+  retain({ runId, exactSecrets }: { runId: string; exactSecrets: readonly string[] }): () => void {
+   values.set(runId, exactSecrets);
+   return () => { if (values.get(runId) === exactSecrets) values.delete(runId); };
+  },
+ };
+}
 
 const tailBytes = 2048;
 const nativeErrorSchema = z.object({ message: z.string(), code: z.string().regex(/^[A-Z0-9_]{1,64}$/u).optional().catch(undefined) });
@@ -76,17 +93,26 @@ function diagnosticText({ text }: { text: string }): string {
  return stripVTControlCharacters(text).replace(/\p{Cc}/gu, ' ');
 }
 
-/** Bound raw stderr in bytes across writes so credentials split between chunks can still be scrubbed. */
+/** Mask exact values across writes before retaining a bounded diagnostic tail. */
 export function nativeProcessFailure({ exactSecrets }: { exactSecrets: readonly (string | undefined)[] }) {
+ const decoder = new StringDecoder('utf8');
+ let redactor: StreamingRedactor | undefined;
  let stderr = Buffer.alloc(0);
  let clipped = false;
  let exit: string | undefined;
+ function keep({ text }: { text: string }) {
+  const bytes = Buffer.from(text);
+  clipped ||= stderr.length + bytes.length > tailBytes;
+  stderr = bytes.length >= tailBytes ? Buffer.from(bytes.subarray(-tailBytes))
+   : Buffer.concat([stderr.subarray(Math.max(0, stderr.length + bytes.length - tailBytes)), bytes]);
+ }
  return {
   stderr({ chunk }: { chunk: Buffer | string }) {
-   const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-   clipped ||= stderr.length + bytes.length > tailBytes;
-   stderr = bytes.length >= tailBytes ? Buffer.from(bytes.subarray(-tailBytes))
-    : Buffer.concat([stderr.subarray(Math.max(0, stderr.length + bytes.length - tailBytes)), bytes]);
+   redactor ??= createStreamingRedactor({ policy: 'exact-only', exactSecrets });
+   keep({ text: redactor.push(decoder.write(typeof chunk === 'string' ? Buffer.from(chunk) : chunk)) });
+  },
+  endStderr() {
+   if (redactor) keep({ text: redactor.push(decoder.end()) + redactor.flush() });
   },
   exited({ code, signal }: { code: number | null; signal: string | null }) {
    exit ??= signal ? 'Signal ' + signal : code ? 'Exit code ' + code : undefined;

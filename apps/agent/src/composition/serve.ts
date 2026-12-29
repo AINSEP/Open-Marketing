@@ -7,6 +7,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAgentRuntimeBindings, createNativeAgentRuntime, getRuntimeModelDiscoveryDeps } from '@jini-ai/agent-runtime';
 import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from '@jini-ai/daemon';
+import { createCliFailureSecrets } from '../runtime/cli-failure.js';
 import type { AgentExecutorRuntimePorts } from '@jini-ai/daemon/ports/runtime';
 import { createAtomicWriterPort, createFileLockPort } from '@jini-ai/node-adapters/fs';
 import { createProcessControlPort, nodeCommandShell, nodeSpawnPort } from '@jini-ai/node-adapters/process';
@@ -124,7 +125,8 @@ async function main(): Promise<void> {
     const externalDriver = agentRuntime.externalDriver && createExternalDriverTurn({ driver: agentRuntime.externalDriver });
     native.state.discoveryDeps = { ...getRuntimeModelDiscoveryDeps({ state: native.state }), clock: { now: () => clock.now({}) } };
     const eventLog = createInMemoryEventLog({}, { now: () => clock.now({}), maxRuns: 32, maxEntriesPerRun: 8192, terminalRetentionMs: 1000 });
-    const lifecycle = createRunLifecycle({ eventLog }, { maxTerminalRuns: 32, terminalRetentionMs: 1000, slowRunThresholdMs: null, dropEventsOnEviction: true, onInternalError() {} });
+    const { retain: retainFailureSecrets, readExactSecrets } = createCliFailureSecrets();
+    const lifecycle = createRunLifecycle({ eventLog }, { readExactSecrets, maxTerminalRuns: 32, terminalRetentionMs: 1000, slowRunThresholdMs: null, dropEventsOnEviction: true, onInternalError() {} });
     await lifecycle.rehydrate({});
     const modelClient = createOmModelClient({ serverOrigin: config.value.OM_AGENT_SERVER_URL, fetch, observer,
         deadline({ timeoutMs }) { const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -135,7 +137,7 @@ async function main(): Promise<void> {
         install: installOwnedJsonAgent, files: { fileLock: executorRuntime.fileLock, writer: executorRuntime.writer } });
     const executors = createCliExecutors({ native, lifecycle, createExecutor: createAgentExecutor, agentRuntime, executorRuntime, stdioRegistration,
         injectRunStop: process.env.OM_AGENT_FAULT === 'run-stop' });
-    const cli = createCliRuntime({ native, lifecycle, attachmentFiles: files, cwd: join(dirname(config.value.OM_AGENT_CODEX_STORE), 'cli-workspaces'), system: modelClient.system,
+    const cli = createCliRuntime({ native, lifecycle, retainFailureSecrets, attachmentFiles: files, cwd: join(dirname(config.value.OM_AGENT_CODEX_STORE), 'cli-workspaces'), system: modelClient.system,
         observer, exitDeadline: modelClient.deadline, executors, stdioRegistration,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
         providerEnvSource,

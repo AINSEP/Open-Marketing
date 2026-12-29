@@ -30,3 +30,10 @@ describe('a chat whose older messages were left out', () => {
  });
 
 });
+
+it('explains when the current message cannot fit in the CLI prompt', () => {
+ expect(() => nativePrompt({ ...turn, messages, userTurn: '😀'.repeat(20), maxBytes: 64 })).toThrow(expect.objectContaining({
+  code: 'unavailable', category: 'cli_failed',
+  detail: 'This message and its context are too large for the selected runtime. Shorten the message, remove attachments, or choose another runtime.',
+ }));
+});

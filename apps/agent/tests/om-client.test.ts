@@ -11,6 +11,12 @@ const run: StartRunRequest = { protocolVersion: 1, agentInstanceId: 'agent', con
     grant: { protocolVersion: 1, grantId: 'grant', agentInstanceId: 'agent', conversationId: 'conversation', runId: 'run',
         scope: { ownerId: 'owner', workspaceId: 'workspace' }, capabilities: ['context', 'events', 'model', 'tools'], expiresAt: 10000, authenticationEpoch: 1000, revoked: false } };
 
+it('tells the assistant to wait for a reply when asked to confirm an ordinary change first', () => {
+    const client = createOmModelClient({ serverOrigin: 'http://127.0.0.1:31000', fetch: vi.fn(), observer: { observe() {} },
+        deadline: () => ({ signal: new AbortController().signal, dispose() {} }) });
+    expect(client.system).toMatch(/unless the user asks you to confirm first\. For an ordinary change .* wait for their reply before calling the tool\./);
+});
+
 for (const scenario of [
     { name: 'document page above the old cap', output: 'x'.repeat(200000), accepted: true },
     { name: 'payload exceeds the document response limit', output: 'x'.repeat(fileToolOutputMaxBytes - 1), accepted: false },
