@@ -1,9 +1,7 @@
 import type { IconName } from '@jini-ai/ui';
 import type { OfficeProblem } from './office-problem.hooks.js';
 
-/** Jini has no undo icon, so the tab row draws that one itself. */
-export type OfficeIcon = IconName | 'undo';
-export type OfficeHeaderAction = { id: string; label: string; icon: OfficeIcon; disabled?: boolean; run(): void };
+export type OfficeHeaderAction = { id: string; label: string; icon: IconName; disabled?: boolean; run(): void };
 /** What the open file puts in the tab row above its editor. */
 export type OfficeHeader = {
     title: string;
@@ -17,7 +15,7 @@ export type OfficeHeader = {
 };
 export type PublishHeader = (header: OfficeHeader) => void;
 
-type PageButton = { id: string; icon: OfficeIcon; selector: string; group: 'icons' | 'menu' };
+type PageButton = { id: string; icon: IconName; selector: string; group: 'icons' | 'menu' };
 
 /** Shows the page's own buttons in the tab row, so each keeps the page's wording, state and behaviour. */
 export function mirrorPageButtons({ root, signal, title, buttons, publish }: {
