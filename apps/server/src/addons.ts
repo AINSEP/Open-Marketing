@@ -8,7 +8,9 @@ export { addonBoundary, addonFailure } from '@open-marketing/plugins';
 export type { PluginService as Addons, AddonDependencies, AddonRepository, AddonPackageAdapter, AddonDescription, PreparedAddon } from '@open-marketing/plugins';
 
 /** Internal lifecycle projection; admission is read from installed manifest/capabilities, never chat. */
-export type AgentPluginState = { displayName?: string; enabled: boolean; bundled: boolean; admitted?: boolean; revision: string; metadata: Record<string, unknown>; entryUrl?: string; capabilities?: unknown; effects?: string[] };
+export type AgentPluginState = { displayName?: string; enabled: boolean; bundled: boolean; admitted?: boolean; revision: string; metadata: Record<string, unknown>; entryUrl?: string; capabilities?: unknown; effects?: string[];
+    /** Only the effects the package itself names; `effects` adds a plain write when it names none. */
+    declaredEffects?: string[] };
 
 /** Fixed-scope SQL repository. Parameterized statements never persist paths, config or credentials.
  * @example const repo = createSqlAddonRepository({ db });

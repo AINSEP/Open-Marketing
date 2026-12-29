@@ -67,6 +67,18 @@ async function readKeysRow(required: { addons: KeysApi; signal: AbortSignal; plu
   return { ok: true, row };
 }
 
+/** One plugin's pasted-key card and whether a key is saved; `null` when it declares none. */
+export async function readApiKeyCard(required: { addons: KeysApi; pluginId: string; signal: AbortSignal }): Promise<KeyCard | null> {
+  const status = await required.addons.oauthStatus({ query: { pluginId: required.pluginId }, signal: required.signal });
+  if (!status.ok || !('credentialCards' in status.value)) throw new Error('Credential status unavailable.');
+  const { credentialCards, configured } = status.value;
+  const card = credentialCards.find(item => item.pluginId === required.pluginId && item.saveKind === 'api-key');
+  if (!card) return null;
+  const connections = await readConnections({ ...required, status: status.value });
+  const matches = cardConnections({ card, cards: credentialCards, connections });
+  return { card, connections: matches, saved: credentialSaved({ card, matches, configured, secretSaved: null }) };
+}
+
 /** Reuse the scoped status page; only overflow needs the paginated inventory. */
 async function readConnections({ addons, status, pluginId, signal }: { addons: KeysApi; status: PluginStatus; pluginId: string; signal: AbortSignal }): Promise<IntegrationSummary[]> {
   const all = status.connectionsCursor

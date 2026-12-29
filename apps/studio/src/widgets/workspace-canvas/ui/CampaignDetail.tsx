@@ -17,7 +17,7 @@ export function CampaignDetail({ row, api, runtime, refresh, startEditing }: Pro
   const model = useCampaignDetail({ row, api, runtime, refresh, startEditing });
   const deployed = !!row.deploymentOperationId;
   const missing = model.missing;
-  return <div className="canvas-card-body">
+  return <div className="canvas-card-body campaign-detail">
     <a href={campaignsHref}>{t('Back to campaigns')}</a>
     <h3>{row.title}</h3><CampaignStatus status={row.status} deployed={deployed} />
     {deployed && <p>{t('Sent to the ad platform. Duplicate it to make a changed copy.')}</p>}

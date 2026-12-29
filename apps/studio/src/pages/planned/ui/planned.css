@@ -1,7 +1,7 @@
 .om-planned { display: grid; gap: var(--jini-space-3); max-width: 720px }
 .om-planned .settings-ui-inert-note {
   padding: var(--jini-space-3); border: var(--jini-border-width) dashed var(--jini-panel-border);
-  border-radius: var(--jini-radius-sm); background: var(--jini-surface); color: var(--jini-panel-text);
+  border-radius: var(--jini-radius-sm); background: var(--jini-bg); color: var(--jini-panel-text);
 }
 .om-planned .jini-coming-soon-panel { display: grid; gap: var(--jini-space-3) }
 .om-planned-bar { display: block; background: var(--jini-panel-border) }

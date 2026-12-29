@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi, type Mock } from "vitest";
 import type { BrowserContext, Dialog, Page } from "playwright-core";
 import { plan, perform } from "../src/actions.js";
 import type { Live, TabState } from "../src/connection.js";
@@ -186,4 +186,26 @@ it("a failed download click does not wait out the download timeout", async () =>
   expect(settled).toBe(true);
   const receipt = await running;
   expect(receipt.ok && receipt.value.status).toBe("unknown");
+});
+
+function refTab(required: { holdsFocus: boolean; press: Mock }): TabState {
+  const locator = { count: async () => 1, focus: async () => undefined, evaluate: async () => required.holdsFocus, press: required.press };
+  const tab = fakeTab();
+  tab.page = { ...tab.page, locator: () => locator } as unknown as Page;
+  tab.refs.set("e1", { role: "button", name: "Fixture" });
+  return tab;
+}
+
+it.each(["Enter", "Space", "Shift+Space", "NumpadEnter", "Control+Enter"])("presses %s only when the referenced control takes focus", async key => {
+  const press = vi.fn();
+  const action = { kind: "press" as const, ref: "1.e1", key };
+  expect((await plan({ tab: refTab({ holdsFocus: false, press }), action })).ok).toBe(false);
+  await (await planned({ tab: refTab({ holdsFocus: true, press }), action })).run();
+  expect(press.mock.calls.map(([sent]) => sent)).toEqual([key]);
+});
+
+it("presses other keys without a focus check", async () => {
+  const press = vi.fn();
+  await (await planned({ tab: refTab({ holdsFocus: false, press }), action: { kind: "press", ref: "1.e1", key: "Escape" } })).run();
+  expect(press.mock.calls.map(([sent]) => sent)).toEqual(["Escape"]);
 });

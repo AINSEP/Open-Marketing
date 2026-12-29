@@ -13,13 +13,12 @@ export function FormsSettings(props: SettingsHost) {
     { key: 'responses', header: t('Responses'), cell: responseCount },
     { key: 'edit', headerLabel: t('Actions'), cell: renderActions }];
   if (forms.loading && !forms.error) return <Spinner label={t('Loading forms…')} />;
-  if (forms.error) return <section className="settings-card" aria-label={t('Published lead forms')}>
+  if (forms.error) return <section className="settings-card" data-shell-surface="card" aria-label={t('Published lead forms')}>
     <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t(forms.error)} retrying={forms.loading} onRetry={forms.retry} />
   </section>;
   if (forms.slug) return <FormEditor key={forms.slug} {...props} slug={forms.slug} close={forms.close} />;
-  return <section className="settings-card" aria-label={t('Published lead forms')}>
+  return <section className="settings-card" data-shell-surface="card" aria-label={t('Published lead forms')}>
     <p>{t('A form collects sign-ups and enquiries from visitors. Their answers are kept with the form and show up as leads in Activity.')}</p>
-    <p>{t('To put a form on your website, copy its website code and paste it into your page. To send it to someone, copy its link.')}</p>
     {forms.localOnly && <Notice tone="warning">{t('These links work only on this computer. To put a form on your website, your workspace needs a public web address.')}</Notice>}
     <NewForm {...props} takenSlugs={forms.takenSlugs} created={forms.reload} />
     <DataTable rows={forms.rows} rowKey={formKey} columns={columns} empty={<p>{t('No lead forms have been published yet.')}</p>} />
@@ -61,15 +60,15 @@ function FormActions({ row }: { row: FormRow }) {
   return <>
     <Button variant="secondary" onPress={row.copyLink} attrs={{ 'aria-label': t('Copy link for {form}', { form: row.title }) }}>{t('Copy link')}</Button>
     {row.copyCode && <Button variant="secondary" onPress={row.copyCode} attrs={{ 'aria-label': t('Copy website code for {form}', { form: row.title }) }}>{t('Copy website code')}</Button>}
-    <Button onPress={row.edit} attrs={{ 'aria-label': t('Edit {form}', { form: row.title }) }}>{t('Edit')}</Button>
+    <Button variant="secondary" onPress={row.edit} attrs={{ 'aria-label': t('Edit {form}', { form: row.title }) }}>{t('Edit')}</Button>
   </>;
 }
 
 function FormEditor(props: SettingsHost & { slug: string; close(): void }) {
   const t = useT();
   const form = useFormEditor(props);
-  return <section className="settings-card" aria-label={form.title}>
-    <Button variant="secondary" onPress={props.close} disabled={form.operation.waiting}>{t('Back to forms')}</Button>
+  return <section className="settings-card" data-shell-surface="card" aria-label={form.title}>
+    <Button variant="secondary" className="om-minor-action" onPress={props.close} disabled={form.operation.waiting}>{t('Back to forms')}</Button>
     <h2>{form.title}</h2>
     {form.loading && <Spinner label={t('Opening form…')} />}
     {form.error && <Notice tone="danger">{t(form.error)}</Notice>}

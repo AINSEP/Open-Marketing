@@ -12,7 +12,7 @@ import type { AddonNavigationTarget, StudioNavigationTarget } from "@open-market
 import { NAV_ICONS, WORKSPACE_CANVAS_HANDLE, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
 import { BrandMark, type PageSection } from "../../shared/ui/index.js";
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
-import { alertChatOpener, useOperationReview, useRouteMounted, useShell } from "./Shell.hooks.js";
+import { alertChatOpener, modelProviderIds, useOperationReview, useRouteMounted, useShell } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { TopBar } from "./TopBar.js";
 import { StaleBuildNotice } from "@jini-ai/ui/build-identity";
@@ -29,7 +29,7 @@ import {
   MarketplacePage, MarketplaceLink, AgentRuntimes, PlannedPage, CalendarPage, AutomationsPage,
   OfficePage, InboxPage, AudiencePage, ReportsPage, ObservabilityPage, TrackingPage,
   LeadsPage, MeasurePage, ResultsOverview, SyncNotices, Playground, BrowserPage,
-  AdSpendCapSettings, BudgetAlertSettings, FormsSettings, PrivacySettings,
+  AdSpendCapSettings, BudgetAlertSettings, FormsSettings,
   WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, PauseAllAds, Overview, BrandProfile,
   AgentBehaviorSettings, LocalAccessSettings, DiagnosticExportSettings, DiagnosticServices, UsageSharingSettings, DiagnosticRetentionSettings,
   DatabaseBackupSettings, Events, ChartProviderPicker,
@@ -52,16 +52,16 @@ export function Shell(props: ShellProps) {
   const [parts] = useState(createPendingParts);
   const officeSaves = useOfficeSaveNotice();
   const { fullPageChat } = shell.chatRoute;
-  return <div className="shell" data-chat-open={shell.chatOpen} data-rail={shell.sidebar.rail}>
+  return <div className="shell" data-shell-region="layout" data-chat-open={shell.chatOpen} data-rail={shell.sidebar.rail}>
     <TooltipLayer />
     <StaleBuildNotice source="/build-identity" />
     <a className="skip-link" href="#workspace-canvas">{t('Skip to workspace canvas')}</a>
     <Sidebar shell={shell} api={props.api} />
-    <main id={WORKSPACE_CANVAS_HANDLE} className="workspace-main" inert={review.card !== null} tabIndex={-1} aria-label={t('Workspace canvas')}
+    <main id={WORKSPACE_CANVAS_HANDLE} className="workspace-main" data-shell-region="main" inert={review.card !== null} tabIndex={-1} aria-label={t('Workspace canvas')}
       {...agentHandle({ handle: WORKSPACE_CANVAS_HANDLE }, { role: "region", page: shell.target })}>
       <TopBar history={shell.history} connection={shell.connection} settingsActive={shell.target === "settings"} settingsRef={shell.settingsRef} openSettings={shell.openSettings} api={props.api} appearance={shell.appearance} toggleRef={toggleSlot.ref} notice={officeSaves.notice}
         heading={{ label: shell.page.label, description: shell.page.description, ref: shell.headingRef }} />
-      <div className="canvas-content">
+      <div className="canvas-content" data-shell-region="page">
         {shell.error && shell.snapshot && <p role="alert" className="error-notice">{shell.error}</p>}
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
         <PendingPartsContext.Provider value={parts}><Suspense fallback={<p role="status">{t('Opening your workspace…')}</p>}>
@@ -180,7 +180,6 @@ function ShellSettings({ shell, host, chartPreference }: {
   const contributions: PageSection[] = [{
     id: 'local-access', label: t('Local access'), content: <LocalAccessSettings api={host.api} runtime={host.runtime} />,
   }];
-  contributions.push({ id: 'privacy', label: t('Privacy'), content: <PrivacySettings api={host.api} runtime={host.runtime} openPrompt={shell.openPrompt} /> });
   contributions.push(...storageSettings({ host, connected: shell.mode === 'connected', t }));
   if (host.api.audienceEmails) contributions.push({
     id: 'agent-behavior', label: t('Agent behavior'), content: <AgentBehaviorSettings session={host.session} projections={host.api.projections} />,
@@ -207,14 +206,14 @@ function WorkspaceRoute({ shell, host }: { shell: ReturnType<typeof useShell>; h
 function WorkspacePage({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
   const t = useT();
   if (shell.target === '/ai-agents') return <AiAgents shell={shell} host={host} />;
-  if (shell.addonTarget) return <AddonPage onOpenChat={shell.openChat} target={shell.addonTarget} api={host.api} runtime={host.runtime} online={host.online} quietReconnectVersion={host.quietReconnectVersion} reconnectVersion={host.addonRevision ?? host.reconnectVersion} />;
+  if (shell.addonTarget) return <AddonPage modelProviderIds={modelProviderIds(shell.session)} onOpenChat={shell.openChat} target={shell.addonTarget} api={host.api} runtime={host.runtime} online={host.online} quietReconnectVersion={host.quietReconnectVersion} reconnectVersion={host.addonRevision ?? host.reconnectVersion} />;
   if (!shell.canvasTarget || ['measure', 'settings', 'activity'].includes(shell.canvasTarget)) return null;
   if (!shell.snapshot) return <p role="status">{t('Opening your workspace…')}</p>;
   if (shell.canvasTarget === 'workspaces') return <Overview snapshot={shell.snapshot} api={host.api} runtime={host.runtime} storage={host.appearance?.storage}
     settings={shell.session.settings} onPrompt={shell.openPrompt} />;
   const limits = shell.mode === 'connected' && host.api.tool;
+  /* The daily generation limit is changed in Settings > Allowance; beside this button it read as an ad limit. */
   const controls = shell.canvasTarget === 'campaigns' && limits ? {
-    allowanceAction: <GenerationLimit api={host.api} runtime={host.runtime} onSaved={shell.refreshSnapshot} />,
     haltAction: <PauseAllAds api={host.api} runtime={host.runtime} onHalted={shell.refreshSnapshot} />,
   } : {};
   return <WorkspaceCanvas target={shell.canvasTarget} watch={host.watch} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} {...controls} />;
@@ -224,12 +223,13 @@ function AiAgents({ shell, host }: { shell: ReturnType<typeof useShell>; host: S
   if (!shell.snapshot) return <p role="status">{t('Opening your workspace…')}</p>;
   return <AgentRuntimes session={host.session} state={shell.session} inventory={shell.inventory} available={shell.chatAvailable}
     sample={shell.mode === 'sample'} sampleSelection={shell.chatRoute.sampleSelection} openChat={shell.chatRoute.openChat} isCurrent={shell.chatRoute.isCurrent}
+    keys={{ api: host.api, runtime: host.runtime }}
     addons={<InstalledAgentAddons api={host.api} runtime={host.runtime} catalog={shell.installedAddons} revision={host.addonRevision ?? host.reconnectVersion} />} />;
 }
 /** Local shell chrome follows Tovu's grouped sidebar without taking over OM routing. */
 function Sidebar(props: { shell: ReturnType<typeof useShell>; api: StudioApiPort }) {
   const t = useT();
-  return <nav id="studio-sidebar" className="sidebar" aria-label={t('Features')} data-connection-state={props.shell.connection.state}><div className="sidebar-inner">
+  return <nav id="studio-sidebar" className="sidebar" data-shell-region="nav" aria-label={t('Features')} data-connection-state={props.shell.connection.state}><div className="sidebar-inner">
     <a className="brand" href="#workspaces" aria-label={t('{brand} dashboard', { brand: 'Open Marketing' })}><span className="brand-mark" aria-hidden="true"><BrandMark /></span><span className="brand-label">Open Marketing</span></a>
     <div className="nav-groups"><ul className="nav-links nav-top" data-dashboard-navigation>{props.shell.sidebar.primary.map(renderPrimaryLink)}</ul>{props.shell.sidebar.groups.map(renderNavGroup)}</div>
     <div className="sidebar-footer">
@@ -255,7 +255,7 @@ function NavIcon(props: { markup: string }) {
   return <svg className="nav-icon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: props.markup }} />;
 }
 /** App composition mounts pages through their public entry; widgets never import upward. */
-function AddonPage({ target, ...props }: Pick<ShellProps, 'api' | 'runtime' | 'online' | 'quietReconnectVersion' | 'reconnectVersion'> & { readonly target: AddonNavigationTarget; readonly onOpenChat: () => void }) {
+function AddonPage({ target, ...props }: Pick<ShellProps, 'api' | 'runtime' | 'online' | 'quietReconnectVersion' | 'reconnectVersion'> & { readonly target: AddonNavigationTarget; readonly onOpenChat: () => void; readonly modelProviderIds?: readonly string[] }) {
   switch (target) {
     case '/addons/plugins': return <><MarketplaceLink tab="plugins" /><PluginsPage {...props} /></>;
     case '/addons/agent-plugins':

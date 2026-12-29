@@ -1,6 +1,6 @@
 /** Package page state and native upload boundary; components contain markup only. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { packageTree } from './package-tree.rules.js';
+import { openingPath, packageTree, skillFiles } from './package-tree.rules.js';
 import { useFileDropzone, useI18n, useT } from '@jini-ai/ui';
 import type { ReactNode } from 'react';
 import type { OAuthVendorProps, useIntegrations, useMailProvider } from './integrations.hooks.js';
@@ -16,7 +16,7 @@ import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { goToRoute } from '../../../shared/ui/route-location.js';
 import { useRereadFailedCatalog, useRetryRecoveredRead, type AddonReadConnection } from './read-recovery.hooks.js';
 
-export interface PackagePageProps extends AddonReadConnection { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; hasOtherSkills?: boolean; otherError?: string; retryOther?: () => void; onOpenChat?: () => void; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider> }
+export interface PackagePageProps extends AddonReadConnection { api: StudioApiPort; runtime: StudioRuntime; kind: AddonKind; hasOtherSkills?: boolean; otherError?: string; retryOther?: () => void; onOpenChat?: () => void; reconnectVersion?: number; integrations?: ReturnType<typeof useIntegrations>; mail?: ReturnType<typeof useMailProvider>; modelProviderIds?: readonly string[] }
 export interface PackageRowProps { connection?: OAuthVendorProps; connectionRows?: ReturnType<typeof useIntegrations>['rows']; connectionLogo?: ReactNode; connectionBadge?: ReactNode; connectionButton?: ReactNode; connectionDetails?: ReactNode; connectionExpanded?: boolean; addon: AddonSummary; busy: boolean; retryCatalog?(): void; setEnabled?(required: { addon: AddonSummary }): Promise<void>; uninstall?(required: { addon: AddonSummary }): Promise<void>; inspect(required: { addon: AddonSummary }): void }
 
 /** Read native files only after count/aggregate bounds; the server owns format/root validation.
@@ -193,6 +193,12 @@ function orderPackages(required: { items: readonly AddonSummary[]; previous: rea
     || Number(b.enabled) - Number(a.enabled)
     || addonName(a).localeCompare(addonName(b)));
 }
+/** A Manage link names one add-on: bring its row to the top, or its setup opens far below the screen. */
+export function useShowNamedRow({ named }: { named: boolean }) {
+  const row = useRef<HTMLLIElement>(null);
+  useEffect(() => { if (named) row.current?.scrollIntoView?.({ block: 'start' }); }, [named]);
+  return row;
+}
 /** React/native click wrappers bind one row, never define callbacks inside TSX. */
 export function usePackageRow(required: PackageRowProps) {
   const [expanded, setExpanded] = useState(false);
@@ -201,15 +207,20 @@ export function usePackageRow(required: PackageRowProps) {
 }
 
 /** One abortable read per selected package; closing or changing pages discards late responses. */
+export interface InspectedSkill { id: string; title: string }
+
 export function usePackageInspection(required: Pick<PackagePageProps, 'api' | 'runtime'> & { revision?: number }) {
   const t = useT();
-  const [addon, setAddon] = useState<AddonSummary | null>(null);
+  /* The named skill travels with its plugin, so one value says what is open. */
+  const [addon, setAddon] = useState<(AddonSummary & { inspectedSkill?: InspectedSkill }) | null>(null);
   const [listing, setListing] = useState<AddonPackageFiles | null>(null);
   const [status, setStatus] = useState('');
   const [selected, setSelected] = useState('');
   const [wrap, setWrap] = useState(true);
   const toggleWrap = (): void => { setWrap(value => !value); };
-  const tree = useMemo(() => packageTree({ paths: listing?.files.map(file => file.relativePath) ?? [] }), [listing]);
+  const skill = addon?.inspectedSkill;
+  const shown = useMemo(() => skill ? skillFiles({ files: listing?.files ?? [], skill: skill.id }) : listing?.files ?? [], [listing, skill]);
+  const tree = useMemo(() => packageTree({ paths: shown.map(file => file.relativePath) }), [shown]);
   useEffect(() => {
     if (!addon) return;
     const controller = required.runtime.abort();
@@ -217,14 +228,15 @@ export function usePackageInspection(required: Pick<PackagePageProps, 'api' | 'r
     void readPackageFiles({ api: required.api, addon, signal: controller.signal }).then(result => {
       if (controller.signal.aborted) return;
       if (!result.ok) { setStatus('Package files could not be loaded. Close and try again.'); return; }
-      setListing(result.value); setSelected(result.value.files[0]?.relativePath ?? ''); setStatus('No visible package files.');
+      setListing(result.value); setSelected(openingPath({ files: addon.inspectedSkill ? skillFiles({ files: result.value.files, skill: addon.inspectedSkill.id }) : result.value.files })); setStatus('No visible package files.');
     });
     return () => controller.abort();
   }, [addon, required.api, required.runtime, required.revision]);
-  const open = (input: { addon: AddonSummary }): void => { setAddon(input.addon); };
+  /** Naming a skill shows that skill's folder alone, not the rest of its plugin. */
+  const open = (input: { addon: AddonSummary }, options: { skill?: InspectedSkill } = {}): void => { setAddon({ ...input.addon, inspectedSkill: options.skill }); };
   const close = (): void => { setAddon(null); setListing(null); };
   const select = (event: MouseEvent<HTMLButtonElement>): void => { setSelected(event.currentTarget.value); };
-  return { addon, listing, status: t(status), open, close, select, selected, tree, wrap, toggleWrap, file: listing?.files.find(file => file.relativePath === selected) };
+  return { addon, listing, status: t(status), open, close, select, selected, skill, tree, wrap, toggleWrap, file: shown.find(file => file.relativePath === selected) };
 }
 
 /** Uses the authenticated API port; a host without inspection fails visibly. */

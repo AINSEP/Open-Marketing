@@ -17,14 +17,14 @@ type CardProps = ApprovalCardProps & { preview?: Preview; titleId?: string };
 export function ApprovalCard(props: CardProps) {
   const t = useApprovalText();
   const card = useApprovalCard(props);
-  if (props.card.decision) return <details className="approval-card om-chat-approval">
+  if (props.card.decision) return <details className="approval-card om-chat-approval" data-shell-surface="card">
     <summary>{t(props.card.decision === 'approved' ? 'Approved' : 'Denied')} · {card.reviewTitle ?? props.preview?.title ?? card.title}</summary>
     {props.preview?.description && <p>{props.preview.description}</p>}
     {card.picture && <PicturePost picture={card.picture} />}
     {card.reviewFacts && <dl className="approval-review-facts">{card.reviewFacts.map(renderReviewFact)}</dl>}
     <ReviewDetails card={card} />
   </details>;
-  if (card.plain) return <article className="approval-card" aria-label={card.title}>
+  if (card.plain) return <article className="approval-card" data-shell-surface="card" aria-label={card.title}>
     <h3 id={props.titleId}>{card.title}</h3>
     <Choices card={card} />
     <DecisionStatus card={card} />
@@ -40,7 +40,7 @@ function ExactReview({ card, props }: { card: Card; props: CardProps }) {
   const handle = 'approval-card-' + agentHandleSegment({ value: props.card.cardId });
   const title = launch ? t('Send paused to ad platforms') : props.preview?.title ?? card.title;
   const className = props.preview ? 'approval-card om-chat-approval' : 'approval-card';
-  return <article className={className} aria-label={title} {...(!props.preview && agentHandle({ handle }, { label: title, role: 'region' }))}>
+  return <article className={className} data-shell-surface="card" aria-label={title} {...(!props.preview && agentHandle({ handle }, { label: title, role: 'region' }))}>
     <ReviewHeading title={title} titleId={props.titleId} classification={props.preview ? undefined : card.classification}
       description={launch ? undefined : props.preview?.description} />
     <ReviewBody card={card} preview={props.preview} launch={launch} activation={activation} />
@@ -54,7 +54,7 @@ function ReviewHeading({ title, titleId, classification, description }: { title:
 
 function ReadableReview({ card, titleId }: { card: Card; titleId?: string }) {
   const title = card.reviewTitle ?? card.title;
-  return <article className="approval-card om-chat-approval" aria-label={title}>
+  return <article className="approval-card om-chat-approval" data-shell-surface="card" aria-label={title}>
     <ReviewHeading title={title} titleId={titleId} />
     {card.picture && <PicturePost picture={card.picture} />}
     {card.reviewFacts && <dl className="approval-review-facts">{card.reviewFacts.map(renderReviewFact)}</dl>}

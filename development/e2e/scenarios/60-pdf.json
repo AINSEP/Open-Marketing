@@ -26,9 +26,9 @@
     {"do": "prompt", "text": "Put the appendix first in the turned agreement, then drop the payment page."},
     {"do": "navigate", "route": "/pdf"},
     {"do": "click", "target": {"css": ".jini-office-pdfs-row a[href$='/{{rotated.libraryId}}']"}},
-    {"do": "visible", "target": {"css": ".jini-office-pdfs-open-head h1:has-text('Creator agreement.pdf')"}},
+    {"do": "visible", "target": {"css": ".om-office__tabs [role=tab][aria-selected=true]:has-text('Creator agreement.pdf')"}},
     {"do": "reload"},
-    {"do": "visible", "target": {"css": ".jini-office-pdfs-open-head h1:has-text('Creator agreement.pdf')"}}
+    {"do": "visible", "target": {"css": ".om-office__tabs [role=tab][aria-selected=true]:has-text('Creator agreement.pdf')"}}
   ],
   "modelTurns": [
     {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_pdf_list", "input": {}}}]},

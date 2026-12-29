@@ -64,6 +64,11 @@ const addonDestinations: Partial<Record<StudioNavigationTarget, StudioNavigation
 function addonDestination({ target }: { target: StudioNavigationTarget }): StudioNavigationTarget {
   return addonDestinations[target] ?? target;
 }
+/** Model runtimes are keyed on AI Agents, so their add-on rows link there. */
+export function modelProviderIds({ settings }: ChatState) {
+  return settings?.runtimes?.filter(item => item.mode !== 'cli').map(item => item.id);
+}
+
 /** App owns shared routing and boot data; widgets receive only downward ports and state. */
 export function useShell(required: ShellProps) {
   const t = useT();
@@ -160,14 +165,20 @@ function useWorkspaceAssistant({ api, runtime, session, online, addonRevision, r
 /** Route changes request focus independently of dock toggles and preserve the mounted draft. */
 function useChatRoute({ target, navigation }: { target: StudioNavigationTarget; navigation: NavigationController }) {
   const fullPageChat = target === '/chat';
-  const [dockOpen, setChatOpen] = useDockOpen({ initial: target === 'playground' });
+  const [dockOpen, setChatOpen] = useDockOpen();
   const [focusRequest, requestFocus] = useState(0);
   const [sampleSelection, setSampleSelection] = useState(() => pickerSelection({ settings: null, runtimes: runtimeInventory({ sample: true, settings: null }) }));
   const focusChat = useCallback(() => { requestFocus(current => current + 1); }, []);
+  // Entering /chat leaves the dock open behind it. No other page opens a closed assistant: the person closed it,
+  // and Playground has its own button for it. Adjusted during render, so there is no extra effect pass.
+  const [wasFullPageChat, setWasFullPageChat] = useState(false);
+  if (wasFullPageChat !== fullPageChat) {
+    setWasFullPageChat(fullPageChat);
+    if (fullPageChat) setChatOpen(true);
+  }
   useEffect(() => {
     if (fullPageChat) focusChat();
-    if (fullPageChat || target === 'playground') setChatOpen(true);
-  }, [target, fullPageChat, focusChat]);
+  }, [fullPageChat, focusChat]);
   const openChat = ({ sampleSelection }: { sampleSelection?: ChatPaneAgentSelection }): void => {
     if (sampleSelection) setSampleSelection(sampleSelection);
     navigation.select({ target: '/chat' });
@@ -216,7 +227,7 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
   useEffect(() => workspace ? rememberChatHistory({ session, storage, workspace }) : undefined, [session, storage, workspace]);
   useEffect(() => {
     const controller = runtime.abort();
-    const deadline = runtime.timers.schedule({ delayMs: 10000, callback: () => { controller.abort(timeoutReason()); setRetrying(false); setError("Workspace request timed out. No external action is implied."); } });
+    const deadline = runtime.timers.schedule({ delayMs: 10000, callback: () => { controller.abort(timeoutReason()); setRetrying(false); setError("Workspace request timed out."); } });
     const load = async (): Promise<void> => {
       const result = await api.snapshot({ signal: controller.signal });
       runtime.timers.cancel({ handle: deadline });

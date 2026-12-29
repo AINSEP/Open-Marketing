@@ -49,11 +49,29 @@ export function createBrowserActions(required: Dependencies) {
   async function preflight(input: { target: Target; action: BrowserAction; strictSubmit: boolean }, options: CallOptions): Promise<Outcome<CommitClass>> {
     const { action, target: t } = input;
     if (action.kind === "type") return refuseSecrets({ target: t, refs: [action.ref] }, options);
-    if (action.kind === "fill_form") return refuseSecrets({ target: t, refs: action.fields.filter(f => f.text !== undefined).map(f => f.ref) }, options);
+    if (action.kind === "fill_form") return checkForm({ target: t, action, strictSubmit: input.strictSubmit }, options);
     if (action.kind === "dialog") return ok({ value: t.tab.dialog?.fromCommit ? "none" : classifyCommit({ action, dialogMessage: t.tab.dialog?.message }) });
-    if ((action.kind !== "click" && action.kind !== "press") || !action.ref) return ok({ value: classifyCommit({ action }) });
-    const element = await readElement({ target: t, ref: action.ref }, options);
-    return element.ok ? ok({ value: classifyCommit({ action, element: element.value, strictSubmit: input.strictSubmit }) }) : element;
+    const targeted = action.kind === "click" || action.kind === "press" || action.kind === "download" || action.kind === "check";
+    if (!targeted || !action.ref) return ok({ value: classifyCommit({ action }) });
+    return classifyTarget({ target: t, action, ref: action.ref, strictSubmit: input.strictSubmit }, options);
+  }
+
+  async function classifyTarget(input: { target: Target; action: BrowserAction; ref: string; strictSubmit: boolean }, options: CallOptions): Promise<Outcome<CommitClass>> {
+    const element = await readElement({ target: input.target, ref: input.ref }, options);
+    return element.ok ? ok({ value: classifyCommit({ action: input.action, element: element.value, strictSubmit: input.strictSubmit }) }) : element;
+  }
+
+  /** Secret fields refuse typing; each checkbox in the form is judged like a `check` of its own. */
+  async function checkForm(input: { target: Target; action: Extract<BrowserAction, { kind: "fill_form" }>; strictSubmit: boolean }, options: CallOptions): Promise<Outcome<CommitClass>> {
+    const { target, action, strictSubmit } = input;
+    const secrets = await refuseSecrets({ target, refs: action.fields.filter(f => f.text !== undefined).map(f => f.ref) }, options);
+    if (!secrets.ok) return secrets;
+    for (const { ref, checked } of action.fields) {
+      if (checked === undefined) continue;
+      const result = await classifyTarget({ target, action: { kind: "check", ref, checked }, ref, strictSubmit }, options);
+      if (!result.ok || result.value !== "none") return result;
+    }
+    return secrets;
   }
 
   function actRefusal(input: { commitClass: CommitClass; allowOrdinarySubmit?: boolean }): Outcome<never> | null {

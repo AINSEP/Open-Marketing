@@ -25,7 +25,7 @@ const failedStates: ReadonlySet<Completion['state']> = new Set(['failed', 'denie
 /** Only the claim knows how long a job was due before a worker took it, and which try this is.
  * The worker runs one job at a time, so the latest claim is the one being handled. */
 export function noteClaims({ dispatcher, clock }: { dispatcher: JobDispatchPort; clock: ClockPort }) {
-    let latest: (JobClaim & { operationId: string; jobId: string; settled?: Completion['state'] }) | undefined;
+    let latest: (JobClaim & { operationId: string; settled?: Completion['state'] }) | undefined;
     const noted: JobDispatchPort = { ...dispatcher,
         async dispatchClaim(claim, options) {
             latest = { operationId: claim.job.operationId, jobId: claim.lease.id, attempt: claim.lease.attempts,

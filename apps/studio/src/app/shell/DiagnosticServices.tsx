@@ -42,7 +42,7 @@ export function DiagnosticServices(props: ServicesHost) {
     <p>{t('Nothing is sent to a service until its key is saved here.')}</p>
     {failed && <LoadFailureNotice message={t('Could not load diagnostic services.')} retryLabel={t('Try again')} retryingLabel={t('Trying again…')}
       onRetry={reload} />}
-    <ul>{services?.map(renderRow.bind(null, { setUp: setOpen, turnOff }))}</ul>
+    <ul className="diagnostic-services">{services?.map(renderRow.bind(null, { setUp: setOpen, turnOff }))}</ul>
     {open && <ServiceDialog {...props} service={open} close={close} saved={saved} />}
   </section>;
 }

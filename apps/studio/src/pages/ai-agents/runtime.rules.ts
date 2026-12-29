@@ -59,3 +59,8 @@ export function modelStatusLabel({ runtime, t }: RuntimeLabels) {
 export function pluginSetupHref({ id }: { id: string }) {
   return '#/addons/agent-plugins?tab=installed&setup=' + encodeURIComponent(id);
 }
+
+/** A runtime's models as picker options. The sample preview also translates their labels. */
+export function modelOptions({ models, t }: { models: Runtime['models']; t?: I18nContextValue['t'] }) {
+  return models.map(model => ({ value: model.id, label: t ? t(model.label) : model.label }));
+}

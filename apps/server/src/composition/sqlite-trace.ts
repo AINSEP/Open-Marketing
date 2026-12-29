@@ -9,6 +9,7 @@ import { z } from 'zod';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import { createFanOutAiTraceSink, type AiTraceSink } from '@jini-ai/core/contracts/ai-trace';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import type { ObservabilitySignalSink } from '@jini-ai/core/contracts/observability-module';
 import type { PluginSdk } from '@jini-ai/core/contracts/plugin-sdk';
 import { createErrorCatalog } from '@jini-ai/core/errors/catalog';
 import { mintToolErrorId } from '@jini-ai/core/errors/error-id';
@@ -127,7 +128,7 @@ type TraceInput = NonNullable<Extract<ReturnType<typeof traceConfiguration>, { o
 interface SqliteTrace {
     tracker: Tracker; assistant: AssistantTraceHost; dispose(): Promise<void>;
     /** The local store itself, for spans recorded with their own ids and times. */
-    local: { port: ObservabilityPort; overrides: SpanOverrides; path: string; failedAt(): number | null; clear: ClearTrace };
+    local: { port: ObservabilityPort; overrides: SpanOverrides; signals?: ObservabilitySignalSink; path: string; failedAt(): number | null; clear: ClearTrace };
 }
 
 type TraceBinding = {
@@ -199,6 +200,9 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
     const overrides = createSpanOverrides({ now: () => required.clock.now({}) });
     let ai: PluginProviderLease | undefined;
     let obs: PluginProviderLease | undefined;
+    // The Jobs, Start-up and Pages tables are written only through this sink.
+    let signals: ObservabilitySignalSink | undefined;
+    const onSignalSink = (sink: ObservabilitySignalSink) => { signals = sink; };
     async function dispose() {
         await Promise.allSettled([ai?.dispose({}), obs?.dispose({})]);
         await providerHost.dispose({});
@@ -207,7 +211,7 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
         ai = await providerHost.initialize({ contract: 'ai_trace', id: providerId, input },
             { factoryOptions: { ...factoryOptions, resourceSampling: memorySampling } });
         obs = await providerHost.initialize({ contract: 'observability', id: providerId, input },
-            { factoryOptions: { ...factoryOptions, ...overrides.factoryOptions } });
+            { factoryOptions: { ...factoryOptions, ...overrides.factoryOptions, onSignalSink } });
         if (!ai || !obs) throw new Error('SQLite trace provider leases unavailable');
         const sink = required.aiSink ? createFanOutAiTraceSink({ sinks: [ai.port as AiTraceSink, required.aiSink] },
             { onSinkError: error => onFailure({ error }) }) : ai.port as AiTraceSink;
@@ -224,7 +228,7 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
             recordStage: runStageRecorder({ port: local, overrides }) });
         const flush = async () => { await (ai!.port as AiTraceSink).flush?.(); };
         return { tracker, assistant, dispose, local: { port: local, overrides, path: resolve(path), failedAt: () => failedAt,
-            clear: bindTraceClear({ path: resolve(path), scenario, commit, open, flush, onFailure }) } };
+            clear: bindTraceClear({ path: resolve(path), scenario, commit, open, flush, onFailure }), ...(signals ? { signals } : {}) } };
     } catch (error) {
         await dispose();
         throw error;

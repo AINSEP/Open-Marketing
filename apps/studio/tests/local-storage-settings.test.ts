@@ -1,0 +1,51 @@
+/** @vitest-environment jsdom */
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { Outcome } from '@open-marketing/contracts';
+import { createElement } from 'react';
+import { afterEach, expect, it } from 'vitest';
+import { DatabaseBackupSettings } from '../src/app/shell/DatabaseBackupSettings.js';
+import { DiagnosticRetentionSettings } from '../src/app/shell/DiagnosticRetentionSettings.js';
+import { renderWithStudioUi as render } from './support/render.js';
+import { testRuntime } from './support/runtime.js';
+
+afterEach(cleanup);
+
+const signedOut = { ok: false, error: { code: 'unauthenticated', message: 'Sign in required', retryable: false } } as const;
+const broken = { ok: false, error: { code: 'unavailable', message: 'Server response unavailable', retryable: true } } as const;
+const cleanup30 = { enabled: true, days: 30, traceRestartRequired: false };
+const backup7 = { enabled: true, keep: 7, status: 'waiting', lastBackupDay: null } as const;
+
+/** Both screens save through the same owner-signed server gate. */
+const screens = [
+  { name: 'Local cleanup', save: 'Save cleanup settings', mount({ answer }: { answer: () => Outcome<never> }) {
+    const api = { read: async () => ({ ok: true as const, value: cleanup30 }), write: async () => answer() };
+    render(createElement(DiagnosticRetentionSettings, { api, runtime: testRuntime().runtime }));
+  } },
+  { name: 'Database backups', save: 'Save backup settings', mount({ answer }: { answer: () => Outcome<never> }) {
+    const api = { read: async () => ({ ok: true as const, value: backup7 }), write: async () => answer() };
+    render(createElement(DatabaseBackupSettings, { api, runtime: testRuntime().runtime }));
+  } },
+];
+
+it.each(screens)('$name says the browser is not signed in and offers the sign-in link', async ({ save, mount }) => {
+  mount({ answer: () => signedOut });
+  fireEvent.click(await screen.findByRole('button', { name: save }));
+
+  const link = await screen.findByRole('link', { name: 'Sign in' });
+  expect(link.getAttribute('href')).toBe('/signin');
+  expect(screen.getByRole('alert').textContent).toBe("Not saved. This browser isn't signed in. Sign in");
+  expect(screen.queryByText('Not saved. Try again.')).toBeNull();
+});
+
+it.each(screens)('$name keeps the plain retry line for any other failed save, without a sign-in link', async ({ save, mount }) => {
+  let answer: Outcome<never> = signedOut;
+  mount({ answer: () => answer });
+  fireEvent.click(await screen.findByRole('button', { name: save }));
+  await screen.findByRole('link', { name: 'Sign in' });
+
+  answer = broken;
+  fireEvent.click(screen.getByRole('button', { name: save }));
+
+  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Not saved. Try again.'));
+  expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull();
+});

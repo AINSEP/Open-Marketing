@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ObservabilityGroup, TraceSpan } from '@open-marketing/contracts';
-import { duration, spanTitle, tableRows, visibleGroups, waterfall } from '../src/pages/observability/model/observability.rules.js';
+import { addressRoute, duration, exampleKeys, kindNote, namedGroups, pageAddress, spanTitle, tableRows, visibleGroups, waterfall, windowOf } from '../src/pages/observability/model/observability.rules.js';
+import type { useT } from '@jini-ai/ui';
 
 const group = ({ name, label, p95Ms }: { name: string; label: string; p95Ms: number }): ObservabilityGroup =>
   ({ name, label, count: 1, failures: 0, p50Ms: 1, p90Ms: 1, p95Ms, p99Ms: p95Ms, slowest: [] });
@@ -36,5 +37,40 @@ describe('observability screen rules', () => {
     const rows = waterfall({ spans: [span({ spanId: 'child', parentSpanId: 'root', startedAt: 50, durationMs: 50 }),
       span({ spanId: 'root', parentSpanId: null, startedAt: 0, durationMs: 100 })] });
     expect(rows.map(row => [row.span.spanId, row.depth, row.left, row.width])).toEqual([['root', 0, 0, 100], ['child', 1, 50, 50]]);
+  });
+  const t: ReturnType<typeof useT> = key => key;
+  it('lists start-up steps under Start-up, not Jobs', () => {
+    const groups = [group({ name: 'job.run', label: 'report', p95Ms: 1 }), group({ name: 'server.boot', label: '', p95Ms: 2 }),
+      group({ name: 'server.boot.phase', label: 'server ready', p95Ms: 3 }), group({ name: 'server.startup', label: '', p95Ms: 4 })];
+    expect(visibleGroups({ groups, view: 'jobs', sort: 'p95Ms' }).map(item => item.name)).toEqual(['job.run']);
+    expect(visibleGroups({ groups, view: 'startup', sort: 'p95Ms' }).map(item => item.name)).toEqual(['server.startup', 'server.boot.phase', 'server.boot']);
+  });
+  it('does not repeat a name in the grey note beside it', () => {
+    expect([spanTitle({ name: 'server.startup', label: '', t }), kindNote({ name: 'server.startup', label: '', t })]).toEqual(['First 40 seconds', '']);
+    expect([spanTitle({ name: 'server.boot', label: '', t }), kindNote({ name: 'server.boot', label: '', t })]).toEqual(['Startup', '']);
+    expect(kindNote({ name: 'server.boot.phase', label: 'server ready', t })).toBe('Startup step');
+  });
+  it('writes a connected tool and an unlisted address in plain words', () => {
+    expect(spanTitle({ name: 'server.plugin.call', label: 'mcp_0123456789abcdef_balance', t })).toBe('balance');
+    expect(spanTitle({ name: 'http', label: 'GET unmatched', t })).toBe('GET (other address)');
+  });
+  it('tells apart rows that would read the same', () => {
+    const groups = [group({ name: 'http', label: 'GET /a', p95Ms: 1 }), group({ name: 'server.plugin.call', label: 'mcp_0123456789abcdef_list', p95Ms: 1 }),
+      group({ name: 'server.plugin.call', label: 'mcp_fedcba9876543210_list', p95Ms: 1 })];
+    expect(namedGroups({ groups, t }).map(row => [row.title, ...row.notes])).toEqual([['GET /a', 'Server request'],
+      ['list', 'Plugin', 'mcp_0123456789abcdef_list'], ['list', 'Plugin', 'mcp_fedcba9876543210_list']]);
+  });
+  it('gives every slow example its own key, even within one trace', () => {
+    const entry = { traceId: 'a', startedAt: 1 };
+    expect(new Set(exampleKeys({ entries: [entry, entry, { traceId: 'a', startedAt: 2 }] })).size).toBe(3);
+  });
+  it('reads the open tab from the address and keeps it there', () => {
+    expect(pageAddress({ route: '#observability' })).toBe('overview');
+    expect(pageAddress({ route: '#observability?tab=database' })).toBe('recorded-timings');
+    expect(pageAddress({ route: '#observability?view=errors&tab=database' })).toBe('errors');
+    expect(addressRoute({ route: '#observability?view=recorded-timings&tab=jobs', address: 'errors' })).toBe('observability?view=errors');
+  });
+  it('accepts every time range of the shared page header', () => {
+    expect(['1h', '24h', '7d', '30d', 'all', 'year'].map(rangeId => windowOf({ rangeId }))).toEqual(['1h', '24h', '7d', '30d', 'all', undefined]);
   });
 });

@@ -16,6 +16,7 @@ import { createStudioObservability, tracedFetch } from "./shared/observability/i
 import "@fontsource-variable/space-grotesk";
 import "@fontsource-variable/dm-sans";
 import "./styles.css";
+import "./ui-standard.css";
 
 // Process font URLs through Vite and mark the override before any Jini icon mounts.
 const remixiconStyle = document.createElement("style");

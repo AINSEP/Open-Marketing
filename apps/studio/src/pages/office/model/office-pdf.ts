@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 import { pdfUiSlots } from '../ui/PdfUiSlots.js';
 import { officePageAsset } from './office-assets.js';
+import { mirrorPageButtons } from './office-header.js';
+import { forgetOpenFile } from './office-tabs.hooks.js';
 import { librarySignals, listLibraryFiles, uploadLibraryFiles } from './office-library.js';
 import {
     downloadOfficeFile, failure, openOfficeRecord, readOfficePiece, runOfficeTool,
@@ -34,11 +36,21 @@ export async function connectPdf(connection: PieceConnection) {
             const open = z.function({ input: [z.string(), z.string(), z.object({ id: z.string().optional(), ref: z.string().optional() }).optional()] })
                 .implement((_piece, view, params) => openOfficeRecord({ piece: 'pdf', ref: params?.id ?? params?.ref, view }));
             const release = await page.mount({ ...scope, open });
+            const unmirror = scope.route.view === 'list' || !connection.onHeader ? undefined
+                : mirrorPageButtons({ root: scope.root, signal: scope.signal, publish: connection.onHeader, buttons: pdfButtons,
+                    title: () => scope.root.querySelector('.jini-office-pdfs-open-head h1')?.textContent ?? '' });
             const unwatch = watchChatWrites({ session: connection.session, changes: pdfListWrites, refresh: changed.emit });
-            return () => { unwatch(); if (typeof release === 'function') release(); };
+            return () => { unmirror?.(); unwatch(); if (typeof release === 'function') release(); };
         },
     };
 }
+
+/** The open PDF's own buttons. Jini labels them in words that differ by language, so they are known by their icons. */
+const pdfButtons = [
+    { id: 'rename', icon: 'pencil', selector: '.jini-office-pdfs-tools button:has(.ri-edit-line)', group: 'icons' },
+    { id: 'download', icon: 'download', selector: '.jini-office-pdfs-tools button:has(.ri-download-2-line)', group: 'icons' },
+    { id: 'trash', icon: 'trash', selector: '.jini-office-pdfs-tools button:has(.ri-delete-bin-line)', group: 'menu' },
+] as const;
 
 /** Page counts survive leaving the page; library ids are unique and a file's pages never change. */
 const countedPages = new Map<string, number>();
@@ -224,6 +236,7 @@ function pdfToolTransport({ connection, bridge, changed }: { connection: PieceCo
         }),
         trashLibraryFile: z.function({ input: [z.string()] }).implementAsync(async id => {
             await run({ name: 'om_media_trash', input: { assetId: id } });
+            forgetOpenFile({ piece: 'pdf', ref: id });
             changed.emit();
         }),
     };

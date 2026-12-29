@@ -141,22 +141,19 @@
     {
       "do": "click",
       "target": {
-        "role": "checkbox",
-        "name": "Spring banner"
+        "css": ".media-batch-choice label:has-text('Spring banner')"
       }
     },
     {
       "do": "click",
       "target": {
-        "role": "checkbox",
-        "name": "Summer banner"
+        "css": ".media-batch-choice label:has-text('Summer banner')"
       }
     },
     {
       "do": "click",
       "target": {
-        "role": "checkbox",
-        "name": "Autumn banner"
+        "css": ".media-batch-choice label:has-text('Autumn banner')"
       }
     },
     {

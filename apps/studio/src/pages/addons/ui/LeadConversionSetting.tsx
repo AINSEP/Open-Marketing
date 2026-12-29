@@ -7,7 +7,7 @@ import { useLeadConversionSetting } from '../model/lead-conversion-setting.hooks
 export function LeadConversionSetting(props: Pick<IntegrationsPageProps, 'api' | 'runtime'>) {
   const t = useT();
   const { setting, waiting, failed, toggle } = useLeadConversionSetting(props);
-  return <section className="settings-card">
+  return <section className="settings-card" data-shell-surface="card">
     <Switch label={t('Share qualified and won lead conversions')} checked={setting?.enabled ?? false}
       disabled={waiting || !setting} onCheckedChange={toggle} />
     {setting && !setting.hasAccountAccess && <p role="status">{t('Connect an ad account and grant conversion access before leads can be shared.')}</p>}

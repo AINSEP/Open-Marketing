@@ -28,7 +28,6 @@ export const BrowserPage = lazy(() => import('../../pages/browser/index.js').the
 export const AdSpendCapSettings = lazy(() => import('../../pages/workspace-settings/index.js').then(module => ({ default: module.AdSpendCapSettings })));
 export const BudgetAlertSettings = lazy(() => import('../../pages/workspace-settings/index.js').then(module => ({ default: module.BudgetAlertSettings })));
 export const FormsSettings = lazy(() => import('../../pages/workspace-settings/index.js').then(module => ({ default: module.FormsSettings })));
-export const PrivacySettings = lazy(() => import('../../pages/workspace-settings/index.js').then(module => ({ default: module.PrivacySettings })));
 export const WorkspaceCanvas = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.WorkspaceCanvas })));
 export const AlertsFeed = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.AlertsFeed })));
 export const GenerationLimit = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.GenerationLimit })));
