@@ -52,17 +52,17 @@ header.om-office__controls { margin-block-end: 0 }
 }
 
 /* An open file gets the whole canvas. Its name is on a tab, so the page title above is for screen readers only. */
-.workspace-main:has(.om-office[data-view='editor']) { display: flex; flex-direction: column; overflow: hidden }
-.workspace-main:has(.om-office[data-view='editor']) .page-heading { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%) }
-.workspace-main:has(.om-office[data-view='editor']) .topbar { min-block-size: 0; padding-block: var(--jini-space-2, 8px) }
-.workspace-main:has(.om-office[data-view='editor']) .topbar-actions { margin-inline-start: auto }
-.workspace-main:has(.om-office[data-view='editor']) > .canvas-content { display: flex; flex-direction: column; flex: 1; inline-size: 100%; min-inline-size: 0; min-block-size: 0; max-inline-size: none; margin: 0; padding: 0; overflow: auto }
-.om-office[data-view='editor'] { display: flex; flex-direction: column; flex: 1; min-inline-size: 0; min-block-size: 20rem; gap: 0 }
+.workspace-main:has(.om-office[data-view='editor'], .jini-office-slides-editor) { display: flex; flex-direction: column; overflow: hidden }
+.workspace-main:has(.om-office[data-view='editor'], .jini-office-slides-editor) .page-heading { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%) }
+.workspace-main:has(.om-office[data-view='editor'], .jini-office-slides-editor) .topbar { min-block-size: 0; padding-block: var(--jini-space-2, 8px) }
+.workspace-main:has(.om-office[data-view='editor'], .jini-office-slides-editor) .topbar-actions { margin-inline-start: auto }
+.workspace-main:has(.om-office[data-view='editor'], .jini-office-slides-editor) > .canvas-content { display: flex; flex-direction: column; flex: 1; inline-size: 100%; min-inline-size: 0; min-block-size: 0; max-inline-size: none; margin: 0; padding: 0; overflow: auto }
+.om-office:is([data-view='editor'], :has(.jini-office-slides-editor)) { display: flex; flex-direction: column; flex: 1; min-inline-size: 0; min-block-size: 20rem; gap: 0 }
 /* Each box between the canvas and the editor passes the remaining height down, so the editor's bottom bar stays on screen. */
-.om-office[data-view='editor'] :is(.om-office__plugin, .om-office__plugin > div, .jini-office, .jini-office-content, .jini-office-page, .jini-office-docs, .jini-office-docs-editor, .jini-office-spreadsheets):not([hidden]) {
+.om-office:is([data-view='editor'], :has(.jini-office-slides-editor)) :is(.om-office__plugin, .om-office__plugin > div, .jini-office, .jini-office-content, .jini-office-page, .jini-office-docs, .jini-office-docs-editor, .jini-office-spreadsheets, .jini-office-slides-editor):not([hidden]) {
   display: flex; flex-direction: column; flex: 1; min-inline-size: 0; min-block-size: 0; margin: 0;
 }
-.om-office[data-view='editor'] :is(.jini-office, .jini-office-docs, .jini-office-spreadsheets) { gap: 0; padding: 0; border: 0; border-radius: 0; max-inline-size: none }
+.om-office:is([data-view='editor'], :has(.jini-office-slides-editor)) :is(.jini-office, .jini-office-docs, .jini-office-spreadsheets) { gap: 0; padding: 0; border: 0; border-radius: 0; max-inline-size: none }
 .om-office[data-view='editor'] .jini-office-docs-title,
 .om-office[data-view='editor'] .jini-office-spreadsheets__header { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%) }
 .om-office[data-view='editor'] .jini-office-docs-actions:not(:has(> :not([hidden], .is-in-menu-row))) { display: none }
@@ -89,3 +89,17 @@ header.om-office__controls { margin-block-end: 0 }
 .om-office__rename { inline-size: 16rem; max-inline-size: 40vw }
 .om-office__message { color: var(--jini-text-muted); font-size: 0.8125rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 16rem }
 .om-office__bar .jini-header-actions-menu-item-label { white-space: nowrap }
+
+/* Jini's deck editor: one header row, and the filmstrip, slide and details share the rest of the height. */
+.om-office .jini-office-slides-editor :is(.jini-office-slide-session, .jini-office-slide-session-content) { flex: 1; min-block-size: 0; min-inline-size: 0 }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--jini-space-2, 8px); padding-inline: var(--jini-space-3, 12px); border-block-end: 1px solid var(--jini-border) }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar :is(.jini-office-slide-menubar, .jini-office-slide-menus, .jini-office-chrome-menu-row) { display: contents }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-spacer { display: none }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-status { margin-inline-start: auto }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar-title { flex: 1 1 10rem; min-inline-size: 0; max-inline-size: 30rem }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-toolbar { border: 0; background: transparent; padding-inline: 0; min-inline-size: 0 }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-slide-actions { order: 1 }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-menu-row > button:last-child { order: 2 }
+.om-office .jini-office-slides-editor .jini-office-slide-workspace { flex: 1; block-size: auto; min-block-size: 0; grid-template-rows: minmax(0, 1fr) }
+.om-office .jini-office-slides-editor .jini-office-slide-workspace > * { min-block-size: 0; max-block-size: none }
+.om-office .jini-office-slides-editor .jini-office-slide-stage { align-self: stretch; block-size: auto; justify-content: safe center }
