@@ -119,9 +119,7 @@ header.om-office__controls { margin-block-end: 0 }
 .om-office [data-om-toasted],
 .om-office .jini-office-spreadsheets__message[data-om-toasted] ~ :is([data-action='retry'], [data-action='latest']) { display: none }
 .om-office__toast { position: absolute; z-index: 20; inset-inline: var(--jini-space-4, 16px); inset-block-end: 3.5rem; display: flex; justify-content: center; pointer-events: none }
-/* White, not the grey surface; dark mode keeps the raised surface. */
-.om-office__toast > .connection-toast { pointer-events: auto; background: var(--jini-bg) }
-:root[data-color-scheme="dark"] .om-office__toast > .connection-toast { background: var(--jini-surface) }
+.om-office__toast > .connection-toast { pointer-events: auto }
 /* The error tone's cross reads as a second close button, so the red edge alone marks the failure. */
 .om-office__toast .jini-toast-icon { display: none }
 .om-office__toast .jini-toast-action { flex: none; block-size: 1.75rem; min-block-size: 0; padding: 0 var(--jini-space-3, 12px); border: var(--jini-border-width, 1px) solid var(--jini-control-border); border-radius: var(--jini-radius-sm); background: var(--jini-control-bg); color: var(--jini-text); font-size: inherit; white-space: nowrap; cursor: pointer }
