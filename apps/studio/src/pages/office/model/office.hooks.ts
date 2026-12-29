@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useT } from '@jini-ai/ui';
 import type { Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
@@ -6,6 +6,7 @@ import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 import type { PluginPageChat } from '../../../shared/api/plugin-page.js';
 import { currentRoute } from '../../../shared/ui/route-location.js';
 import type { OfficePiece } from './office-piece.js';
+import type { OfficeHeader, PublishHeader } from './office-header.js';
 import type { SheetChartSource } from './office-sheet-charts.js';
 import { defaultSiteChartProvider, type StudioChartHost } from '../../../features/chart-providers/index.js';
 import { mountOfficePiece } from './office-mount.js';
@@ -33,27 +34,35 @@ export interface OfficePageProps {
     /** Reports edits that failed to save after the owner left the page. Keep it stable: a new function reopens the page. */
     readonly onSaveFailed?: OnSaveFailed;
 }
-type OpenInput = Omit<OfficePageProps, 'revision'> & { container: HTMLElement; signal: AbortSignal; release: (() => void)[]; translate: OfficeTranslation; charts?: SheetChartSource };
+type OpenInput = Omit<OfficePageProps, 'revision'> & { container: HTMLElement; signal: AbortSignal; release: (() => void)[]; translate: OfficeTranslation; charts?: SheetChartSource; onHeader: PublishHeader };
 
 /** Mount the plugin fragment once per page visit. Jini's page follows the deck address in the URL by itself. */
 export function useOfficePage(props: OfficePageProps) {
     const container = useRef<HTMLDivElement>(null);
     const [view, setView] = useState<OfficeView>({ kind: 'loading' });
+    // Kept with its address, so one file's commands are never shown on the next one while it loads.
+    const [shown, setShown] = useState<{ address: string; header: OfficeHeader } | null>(null);
     const { api, runtime, session, host, revision, locale, piece, onSaveFailed, chartHost, siteProvider } = props;
     const ask = useRef(props.onAsk);
     ask.current = props.onAsk;
     const [attempt, setAttempt] = useState(0);
+    const retry = useCallback(() => setAttempt(count => count + 1), []);
     const t = useT();
     const translate = useRef(t);
     translate.current = t;
     const address = useSyncExternalStore(piece ? watchOfficeAddress : ignoreOfficeAddress, piece ? currentRoute : emptyOfficeAddress);
+    const addressNow = useRef(address);
+    addressNow.current = address;
     useEffect(() => {
         const element = container.current;
         if (!element) return;
+        const shownAt = addressNow.current;
         const controller = runtime.abort();
         const release: (() => void)[] = [];
         setView({ kind: 'loading' });
+        setShown(null);
         void openOffice({ api, runtime, session, locale, host, piece, onSaveFailed, container: element, signal: controller.signal, release, translate,
+            onHeader: header => { if (!controller.signal.aborted) setShown({ address: shownAt, header }); },
             charts: chartHost ? { host: chartHost, siteProvider: siteProvider || defaultSiteChartProvider } : undefined,
             onAsk: ask.current && (input => ask.current?.(input)) })
             .catch((error: unknown) => officeBroken({ message: error instanceof Error ? error.message : String(error) }))
@@ -64,7 +73,7 @@ export function useOfficePage(props: OfficePageProps) {
             });
         return () => { controller.abort(); for (const remove of release.reverse()) remove(); element.replaceChildren(); };
     }, [api, runtime, session, host, revision, locale, piece, address, onSaveFailed, chartHost, siteProvider, attempt]);
-    return { container, view, retry: () => setAttempt(count => count + 1) };
+    return { container, view, address, header: shown?.address === address ? shown.header : null, retry };
 }
 
 /** The app shows this notice, because the Office page is gone by the time a save made on leaving can fail. */

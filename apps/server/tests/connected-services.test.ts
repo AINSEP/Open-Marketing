@@ -145,7 +145,8 @@ it('sends nothing to Sentry, Langfuse, PostHog or an OpenTelemetry collector unt
 
         const listed = (await get({ path: '/api/addons/v1/packages?kind=agent-plugin&limit=100' })).value.items as { id: string; provides?: string[] }[];
         expect(Object.fromEntries(listed.filter(item => item.provides).map(item => [item.id, item.provides]))).toEqual({
-            langfuse: ['ai-tracing'], opentelemetry: ['observability', 'tracing'], posthog: ['product-analytics'], sentry: ['error-tracking', 'observability'] });
+            langfuse: ['ai-tracing'], opentelemetry: ['observability', 'tracing'], posthog: ['product-analytics'], sentry: ['error-tracking', 'observability'],
+            anthropic: ['model'], google: ['model'], openai: ['model'] });
         // The Sentry SDK prints a DSN it cannot read, key and all, so it is refused before it is saved.
         const mistyped = await fetch(origin + '/api/addons/v1/integrations/token', { method: 'POST', headers, body: JSON.stringify({ pluginId: 'sentry', connectionId: 'sentry',
             plaintext: JSON.stringify({ dsn: 'http://mis-typed-key@127.0.0.1:' + sentry.port + '/1' }) }) });

@@ -14,7 +14,7 @@ export function InboxPage({ openPrompt }: { openPrompt: Parameters<typeof inboxA
 
 function InboxCheck({ action, label }: { action: () => void; label: string }) {
   const t = useT();
-  return <div className="settings-card">
+  return <div className="settings-card" data-shell-surface="card">
     <p>{t('The assistant checks this in your browser.')}</p>
     <Button variant="primary" onPress={action}>{label}</Button>
   </div>;

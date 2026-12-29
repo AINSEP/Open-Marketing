@@ -19,13 +19,44 @@ function savedAttributes({ attributes }: { attributes: NonNullable<OperationTrac
         [name, isLabelName({ name }) ? String(value).replace(/\s/gu, savedSpace).slice(0, 128) : value]));
 }
 
+type Operation = OperationTrackingInput;
+type Tracked = ReturnType<ObservabilityPort['trackOperation']>;
+
+/** OM times a request and a query as operations, for every destination. The store's Server and Database
+ * tabs read its own request and query kinds, so those two are saved through the matching calls. */
+function requestRow({ port, input }: { port: ObservabilityPort; input: Operation }): Tracked | undefined {
+    const method = input.attributes?.['http.method'];
+    if (!input.name.startsWith('http ') || typeof method !== 'string') return undefined;
+    // `http GET /api/status`; an unmatched request has no route.
+    const target = input.name.split(' ')[2] ?? '';
+    const route = target.startsWith('/') ? target : '';
+    const tracked = port.trackRequest({ method, path: route }, input.traceparent ? { traceparent: input.traceparent } : {});
+    return { run: work => tracked.run ? tracked.run(work) : work(), end({ failed, attributes = {} }) {
+        const status = attributes['http.status_code'];
+        tracked.end({ statusCode: typeof status === 'number' ? status : failed ? 500 : 200, routePattern: route,
+            attributes: { 'db.query_count': Number(attributes['om.db.count'] ?? 0), 'db.query_time_ms': Number(attributes['om.db.ms'] ?? 0) } });
+    } };
+}
+
+/** The query already ran, so it is saved with its own duration, under the request it ran in. */
+function queryRow({ port, input }: { port: ObservabilityPort; input: Operation }): Tracked | undefined {
+    const { 'db.operation': operation, 'db.table': table, 'om.duration_ms': durationMs } = input.attributes ?? {};
+    const recordFinished = port.recordFinished?.bind(port);
+    if (input.name !== 'db.query' || operation === undefined || typeof durationMs !== 'number' || !recordFinished) return undefined;
+    const startedAt = Date.now() - durationMs;
+    const traceparent = port.activeTraceparent?.();
+    return { run: work => work(), end: ({ outcome, failed }) => recordFinished({ kind: 'db.query', name: 'db', startedAt, durationMs,
+        outcome, failed, attributes: { 'db.system': 'sqlite', 'db.operation': operation, ...(table === undefined ? {} : { 'db.table': table }) },
+        ...(traceparent ? { traceparent } : {}) }) };
+}
+
 /** What the local store needs from its caller. Labels are put in a form it keeps. Errors must already be
  * masked, and the run's keys are not passed on: the store would then blank every later AI row of that
  * trace, because the AI records are written by a second store that never learns those keys. */
 export function forLocalStore({ port }: { port: ObservabilityPort }): ObservabilityPort {
     return { ...port,
-        trackOperation: input => port.trackOperation(input.attributes
-            ? { ...input, attributes: savedAttributes({ attributes: input.attributes }) } : input),
+        trackOperation: input => requestRow({ port, input }) ?? queryRow({ port, input })
+            ?? port.trackOperation(input.attributes ? { ...input, attributes: savedAttributes({ attributes: input.attributes }) } : input),
         reportError: ({ error, context }) => port.reportError({ error, context: { ...context, exactSecrets: [] } }),
     };
 }

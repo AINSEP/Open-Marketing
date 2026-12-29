@@ -20,7 +20,7 @@
   --jini-tab-bg: var(--jini-surface); --jini-tab-active-bg: var(--jini-accent); --jini-tab-active-text: var(--jini-accent-ink); --jini-tab-radius: 999px;
   --jini-border-width: 1px; --jini-radius: 6px; --jini-radius-sm: 6px; --jini-radius-lg: 6px; --jini-radius-nav: 6px; --jini-radius-pill: 999px; --jini-radius-circle: 50%;
   --jini-font-body: "DM Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --jini-font-heading: "Space Grotesk Variable", var(--jini-font-body); --jini-font-mono: "SF Mono", Menlo, Consolas, monospace;
+  --jini-font-heading: var(--jini-font-body); --jini-font-mono: "SF Mono", Menlo, Consolas, monospace;
   --jini-font-size-xs: .6875rem; --jini-font-size-sm: .8125rem; --jini-font-size-base: .875rem; --jini-font-size-lg: 1rem; --jini-font-size-xl: 1.65rem; --jini-font-size-metric: 2rem;
   --jini-font-weight-heading: 600; --jini-font-weight-metric: 400; --jini-tracking-heading: -.025em; --jini-tracking-eyebrow: .1em;
   --jini-density: 1; --jini-space-gutter: 44px; --jini-space-panel: 24px; --jini-sidebar-width: 232px; --jini-sidebar-rail-width: 60px;
@@ -50,7 +50,7 @@
   --jini-tab-bg: var(--jini-surface); --jini-tab-active-bg: var(--jini-accent); --jini-tab-active-text: var(--jini-accent-ink); --jini-tab-radius: 999px;
   --jini-border-width: 1px; --jini-radius: 6px; --jini-radius-sm: 6px; --jini-radius-lg: 6px; --jini-radius-nav: 6px; --jini-radius-pill: 999px; --jini-radius-circle: 50%;
   --jini-font-body: "DM Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --jini-font-heading: "Space Grotesk Variable", var(--jini-font-body); --jini-font-mono: "SF Mono", Menlo, Consolas, monospace;
+  --jini-font-heading: var(--jini-font-body); --jini-font-mono: "SF Mono", Menlo, Consolas, monospace;
   --jini-font-size-xs: .6875rem; --jini-font-size-sm: .8125rem; --jini-font-size-base: .875rem; --jini-font-size-lg: 1rem; --jini-font-size-xl: 1.65rem; --jini-font-size-metric: 2rem;
   --jini-font-weight-heading: 600; --jini-font-weight-metric: 400; --jini-tracking-heading: -.025em; --jini-tracking-eyebrow: .1em;
   --jini-density: 1; --jini-space-gutter: 44px; --jini-space-panel: 24px; --jini-sidebar-width: 232px; --jini-sidebar-rail-width: 60px;

@@ -466,6 +466,17 @@ it.each([true, false])('seeds enabled model-only data without capabilities.json 
     } finally { await f.dispose(); }
 });
 
+it('still lists what a model package provides after it is switched off', async () => {
+    const f = await fixture({});
+    try {
+        await writeBundledFixture({ root: f.root, files: { 'plugin.json': JSON.stringify(bundledModelManifest({ admitted: true })) } });
+        value({ result: await f.binding.start() });
+        value({ result: await f.binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: 'fixture-agent', enabled: false } }) });
+        expect(value({ result: await f.binding.addons.list({ context, query: { limit: 100 } }) }).items[0])
+            .toMatchObject({ enabled: false, provides: ['model'] });
+    } finally { await f.dispose(); }
+});
+
 it('reads the installed catalog once for each assistant settings request and observes a later disable', async () => {
     const f = await fixture({});
     const pluginId = 'fixture-agent';

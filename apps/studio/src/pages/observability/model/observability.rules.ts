@@ -1,11 +1,11 @@
 /** Pure shaping of the observability answers: page names, sort order, durations and the waterfall. */
 import type { useT } from '@jini-ai/ui';
-import type { ObservabilityGroup, TraceSpan } from '@open-marketing/contracts';
+import { observabilityWindowSchema, type ObservabilityGroup, type ObservabilityWindow, type TraceSpan } from '@open-marketing/contracts';
 import { pageLabel } from '../../../shared/observability/index.js';
 import { ROUTES } from '../../../shared/navigation/index.js';
 
-export type View = 'pages' | 'requests' | 'database' | 'jobs' | 'assistant-runs';
-export type SortKey = 'p50Ms' | 'p90Ms' | 'p95Ms' | 'p99Ms' | 'count' | 'failures';
+export type View = 'pages' | 'requests' | 'database' | 'jobs' | 'startup' | 'assistant-runs';
+export type SortKey = 'p50Ms' | 'p95Ms' | 'count' | 'failures';
 export interface WaterfallRow { readonly span: TraceSpan; readonly depth: number; readonly left: number; readonly width: number }
 
 /** The sidebar names, keyed the way `page.open` labels pages. */
@@ -14,23 +14,98 @@ const pageNames = new Map(Object.entries(ROUTES).map(([route, page]) => [pageLab
 const kinds: Readonly<Record<string, string>> = {
   'page.open': 'Page load', 'api.call': 'App request', http: 'Server request', 'server.tool.call': 'Assistant action',
   'server.tool.step': 'Before an assistant action', 'server.plugin.call': 'Plugin', 'db.query': 'Database', 'outbound.call': 'Outside service', 'server.boot': 'Startup',
-  'server.boot.phase': 'Startup step', 'server.assistant.stage': 'Startup step', 'job.run': 'Background task', 'agent.run': 'AI run',
+  'server.boot.phase': 'Startup step', 'server.startup': 'First 40 seconds', 'server.assistant.stage': 'Startup step', 'job.run': 'Background task', 'agent.run': 'AI run',
 };
 
 /** Translation key of the kind of work a span measured. */
 export function kindName(required: { name: string }): string { return kinds[required.name] ?? required.name; }
 
-/** A page shows its sidebar name (translated); everything else its fixed label, or its kind when none was recorded. */
+/** A connected service's tool is stored under a prefix made for that connection; its own name is what reads. */
+const connectionPrefix = /^(?:mcp_[0-9a-f]{16}_|io\.github\.ainsep\.openmarketing\.[0-9a-f]{16}\.)/u;
+/** A request to an address the server does not list carries no path. */
+const unlisted = ' unmatched';
+
+function plainLabel(required: { label: string; t: ReturnType<typeof useT> }): string {
+  const name = required.label.replace(connectionPrefix, '');
+  return name.endsWith(unlisted) ? name.slice(0, -unlisted.length) + ' ' + required.t('(other address)') : name;
+}
+
+/** A page shows its sidebar name (translated); everything else its label in plain words, or its kind when none was recorded. */
 export function spanTitle(required: { name: string; label: string; t: ReturnType<typeof useT> }): string {
   const page = required.name === 'page.open' ? pageNames.get(required.label) : undefined;
-  return page || !required.label ? required.t(page ?? kindName(required)) : required.label;
+  return page || !required.label ? required.t(page ?? kindName(required)) : plainLabel(required);
+}
+
+/** The grey words beside a name: its kind, unless the name already says it. A page's kind is its table's. */
+export function kindNote(required: { name: string; label: string; t: ReturnType<typeof useT> }): string {
+  const kind = required.name === 'page.open' ? '' : required.t(kindName(required));
+  return kind === spanTitle(required) ? '' : kind;
 }
 
 export function groupKey(required: { group: ObservabilityGroup }): string { return required.group.name + ' ' + required.group.label; }
 
+export interface NamedGroup { readonly group: ObservabilityGroup; readonly title: string; readonly notes: readonly string[] }
+
+/** Each row's name and grey notes. Rows that would read the same also show the label they are stored under. */
+export function namedGroups(required: { groups: readonly ObservabilityGroup[]; t: ReturnType<typeof useT> }): NamedGroup[] {
+  const named = required.groups.map(group => {
+    const span = { name: group.name, label: group.label, t: required.t };
+    const title = spanTitle(span);
+    const note = kindNote(span);
+    return { group, title, note, shown: title + '\n' + note };
+  });
+  const counts = new Map<string, number>();
+  for (const { shown } of named) counts.set(shown, (counts.get(shown) ?? 0) + 1);
+  return named.map(({ group, title, note, shown }) => ({ group, title,
+    notes: [note, counts.get(shown)! > 1 ? group.label : ''].filter(Boolean) }));
+}
+
+/** One key per example. Several of one group can come from the same trace, so the trace ID alone is not one. */
+export function exampleKeys(required: { entries: readonly { readonly traceId: string; readonly startedAt: number }[] }): string[] {
+  const seen = new Map<string, number>();
+  return required.entries.map(({ traceId, startedAt }) => {
+    const moment = traceId + ' ' + startedAt;
+    const earlier = seen.get(moment) ?? 0;
+    seen.set(moment, earlier + 1);
+    return moment + ' ' + earlier;
+  });
+}
+
+/** Slow examples with their keys, in the order given. */
+export function keyedExamples<T extends { readonly traceId: string; readonly startedAt: number }>(required: { entries: readonly T[] }): { id: string; entry: T }[] {
+  return exampleKeys(required).map((id, index) => ({ id, entry: required.entries[index]! }));
+}
+
+/** Rows and steps shown at once; "Show more" adds as many again. */
+export const rowsAtOnce = 20;
+export const stepsAtOnce = 50;
+
+/** The Details views a `?tab=` address can name. */
+const detailViews: readonly string[] = ['pages', 'requests', 'database', 'jobs', 'startup', 'assistant-runs'] satisfies View[];
+export const detailsAddress = 'recorded-timings';
+
+/** The tab of the shared page a route asks for: `view` names it, and `tab` alone names a table under Details. */
+export function pageAddress(required: { route: string }): string {
+  const query = new URLSearchParams(required.route.split('?')[1]);
+  return query.get('view') ?? (detailViews.includes(query.get('tab') ?? '') ? detailsAddress : 'overview');
+}
+
+/** The route that keeps the open tab. `tab` belongs to Details, so another tab drops it. */
+export function addressRoute(required: { route: string; address: string }): string {
+  const query = new URLSearchParams(required.route.split('?')[1]);
+  query.set('view', required.address);
+  if (required.address !== detailsAddress) query.delete('tab');
+  return 'observability?' + query.toString();
+}
+
+/** The read window for a range chosen in the shared page's header; undefined for one the timings do not have. */
+export function windowOf(required: { rangeId: string | undefined }): ObservabilityWindow | undefined {
+  return observabilityWindowSchema.safeParse(required.rangeId).data;
+}
+
 /** Which table each kind of span belongs to; anything else is a request. */
 const views: Readonly<Record<string, View>> = {
-  'page.open': 'pages', 'db.query': 'database', 'job.run': 'jobs', 'server.boot': 'jobs', 'server.boot.phase': 'jobs',
+  'page.open': 'pages', 'db.query': 'database', 'job.run': 'jobs', 'server.boot': 'startup', 'server.boot.phase': 'startup', 'server.startup': 'startup',
   'agent.run': 'assistant-runs', 'server.tool.call': 'assistant-runs', 'server.tool.step': 'assistant-runs', 'server.plugin.call': 'assistant-runs',
   'server.assistant.stage': 'assistant-runs',
 };
@@ -49,6 +124,15 @@ export function tableRows(required: { groups: readonly ObservabilityGroup[]; col
   const largest = new Map(columns.map(({ key }) => [key, Math.max(...groups.map(group => group[key]))]));
   return groups.map(group => ({ group, cells: columns.map(({ key }) => ({ key, text: key === 'count' || key === 'failures'
     ? group[key].toLocaleString(locale) : columnDuration({ ms: group[key], largest: largest.get(key)!, locale }) })) }));
+}
+
+export type NamedRow = NamedGroup & TableRow;
+
+/** A table's rows with their names and values. Values share one unit per column over all of them, so a search does not change them. */
+export function namedRows(required: { groups: readonly ObservabilityGroup[]; columns: readonly { readonly key: SortKey }[]; locale: string;
+  t: ReturnType<typeof useT> }): NamedRow[] {
+  const values = tableRows(required);
+  return namedGroups(required).map((named, index) => ({ ...named, cells: values[index]!.cells }));
 }
 
 const columnScales = [{ from: 36_000_000, size: 3_600_000, unit: 'hour' }, { from: 600_000, size: 60_000, unit: 'minute' },

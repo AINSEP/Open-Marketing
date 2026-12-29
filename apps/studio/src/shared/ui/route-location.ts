@@ -18,14 +18,15 @@ function movedRoute({ route }: { route: string }): string {
   return /^#?\/?settings\?(?:[^#]*&)?tab=observability(?:&|$)/u.test(route) ? '#observability' : route;
 }
 
-/** The Diagnostics page keeps its route name, `observability`, so saved timings stay one row; only its address changed. */
-const renamed = { route: '/observability', address: '/diagnostics' } as const;
+/** Addresses that open another page: Observability was called Diagnostics for a while, and Forms sits under Settings. */
+const movedPaths: Readonly<Record<string, string>> = { '/diagnostics': '#observability', '/forms': '#/settings/forms' };
 
-/** The route of an address to rewrite: an old #route fragment, or a renamed page's former path. */
+/** The route of an address to rewrite: an old #route fragment, or a path that now opens another page. */
 function staleRoute({ location }: ReadHost): string | null {
   const { hash, pathname, search } = location;
   if (hash.length > 1) return hash;
-  return pathname === renamed.route ? '#observability' + search : null;
+  const moved = movedPaths[pathname];
+  return moved === undefined ? null : moved + search;
 }
 
 /** The page route in hash form ('#campaigns?tab=x', '#/ai-agents'), read from the clean URL path.
@@ -36,8 +37,9 @@ export function currentRoute(optional: { host?: ReadHost } = {}): string {
   const { hash, pathname, search } = (optional.host ?? hostWindow()).location;
   if (hash.length > 1) return movedRoute({ route: hash });
   if (pathname === '/' || pathname === '') return '';
-  const path = pathname === renamed.address ? renamed.route : pathname;
-  return movedRoute({ route: '#' + (routePath({ path }) ?? path.slice(1)) + search });
+  const moved = movedPaths[pathname];
+  if (moved !== undefined) return moved + search;
+  return movedRoute({ route: '#' + (routePath({ path: pathname }) ?? pathname.slice(1)) + search });
 }
 
 /** The URL ('/campaigns?tab=x') for a route in hash form, or null for an in-page anchor such as #main. */
@@ -45,8 +47,7 @@ export function routeUrl(required: { route: string }): string | null {
   const [path = '', query] = movedRoute(required).replace(/^#/u, '').split('?');
   if (!path) return '/' + (query ? '?' + query : '');
   if (routePath({ path }) === null) return null;
-  const page = '/' + path.replace(/^\//u, '');
-  return (page === renamed.route ? renamed.address : page) + (query ? '?' + query : '');
+  return '/' + path.replace(/^\//u, '') + (query ? '?' + query : '');
 }
 
 /** The path of a saved record below its page. A record may name a view inside it, as in <deck>/present/presenter/<slide>. */

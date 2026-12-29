@@ -105,6 +105,12 @@ async function consentClientScript(): Promise<HttpResponse> {
     catch { consentClient = undefined; return { status: 503, body: localFailure({ message: 'Consent client unavailable' }) }; }
 }
 const hostedFormPageHead = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
+/** The visitor's form. The studio's preview uses the same rules (FormResponses.tsx); change both together. */
+const hostedFormStyles = 'main{max-width:640px;margin:0 auto}'
+  + 'body{margin:16px;font:16px/1.5 system-ui,sans-serif;color:#1c2421;background:#fff}form label{display:block}form .jini-form-field{margin:0 0 12px}'
+  + 'form input:not([type=checkbox],[type=radio],[type=hidden]),form select,form textarea{display:block;box-sizing:border-box;width:100%;max-width:420px;margin-top:4px;padding:8px 10px;font:inherit;border:1px solid #7b8a84;border-radius:8px}'
+  + 'form .jini-form-field:has(>input[type=checkbox]){display:flex;flex-wrap:wrap;align-items:center;gap:8px}form .jini-form-field>input[type=checkbox]{order:-1;margin:0}'
+  + 'form button{padding:8px 18px;font:inherit;font-weight:600;color:#fff;background:#007a52;border:0;border-radius:8px}';
 // Wildcards alone keep the API default. Only an explicit HTML preference selects the browser page.
 function prefersFormPage(request: HttpRequest): boolean {
     let html = 0;
@@ -144,7 +150,7 @@ async function formGet(required: PublicInput & { slug: string }): Promise<HttpRe
     const nonce = required.consent.ids();
     const banner = omConsentBanner({ mode: 'jini' }, { nonce });
     return { status: 200, contentType: 'text/html; charset=utf-8',
-        body: `${hostedFormPageHead}<title>${title}</title>${banner.head}</head><body><main><h1>${title}</h1>${rendered.value.html}</main><script src="/web-events.js" defer></script>${banner.body}</body></html>`,
+        body: `${hostedFormPageHead}<title>${title}</title><style nonce="${nonce}">${hostedFormStyles}</style>${banner.head}</head><body><main><h1>${title}</h1>${rendered.value.html}</main><script src="/web-events.js" defer></script>${banner.body}</body></html>`,
         headers: { 'referrer-policy': 'same-origin', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'nonce-" + nonce + "'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" } };
 }
 /** Unique URL-encoded fields from transport; immutable descriptors define the answer allowlist.

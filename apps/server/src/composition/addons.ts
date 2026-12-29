@@ -38,7 +38,6 @@ import { createPluginService, createReadCache, addonBoundary, addonFailure } fro
 import type { AddonDependencies, PluginAuditPort } from '@open-marketing/plugins';
 import type { AddonDescription, AddonPackageAdapter, PreparedAddon } from '@open-marketing/plugins';
 import { addonAgentArchiveReader, decodeAddonUpload } from '../addon-upload.js';
-import type { AddonFiles } from '../addon-upload.js';
 import { createExecutablePluginHost, executablePackageRoot } from '../plugin-host.js';
 import { createExternalMcpStore, mcpSessionUnavailable, parseAgentPluginRoster } from '../external-mcp.js';
 import type { ExternalMcpConnection, ExternalMcpSessions } from '../external-mcp.js';
@@ -605,9 +604,10 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         if (capabilities.some(id => id?.startsWith('campaign.'))) accountKinds.push('ad');
         if (capabilities.some(id => id?.startsWith('organic.') || id?.startsWith('social.'))) accountKinds.push('social');
         const skillDescriptions = await readSkillDescriptions({ plugin, names: input.catalog?.skills ?? [] });
-        const linked = providerLinkSchema.safeParse(declarations.metadata);
+        const offer = offerSchema.safeParse(declarations.metadata);
+        const provides = offer.success && (offer.data.providerPlugin !== undefined || offer.data.provides.includes('model')) ? offer.data.provides : undefined;
         return { hasCredentialCards: cards.ok && cards.value.credentialCards.length > 0, accountKinds, skillDescriptions,
-            ...(linked.success ? { provides: linked.data.provides } : {}) };
+            ...(provides ? { provides } : {}) };
     }
 
     /** Each skill's description from its own file, for display. A skill whose file gives none is left out. */
@@ -1096,8 +1096,9 @@ const packageSourceSchema = z.strictObject({ registryPackage: z.string().max(128
     includeMcp: z.boolean().optional(),
     runtimePaths: z.array(z.string().min(1).max(128)).min(1).max(16).optional(),
     stdioEntry: z.string().min(1).max(128).regex(/\/[^/]+\.cjs$/).optional() });
-/** What a package backed by a Jini provider plugin says it provides. */
-const providerLinkSchema = z.looseObject({ providerPlugin: z.string(), provides: z.array(z.string().min(1).max(128)).max(8) });
+/** What a package says it provides. Listed for packages backed by a Jini provider plugin and for model
+ * packages, switched on or not, because Studio places their connection controls by it. */
+const offerSchema = z.looseObject({ providerPlugin: z.string().optional(), provides: z.array(z.string().min(1).max(128)).max(8) });
 const bundledArtifacts = new Set(['node_modules', 'dist', 'build', '.git', '.cache', '.turbo', '.vite', 'coverage']);
 // The packer counts directory depth from a root of zero, so 15 admits files 16 segments deep.
 const bundledLimits = { maxEntries: 8192, maxDepth: 15, maxFiles: 2048, maxFileBytes: 16_777_216, maxTotalBytes: 33_554_432,

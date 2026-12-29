@@ -24,7 +24,7 @@ export function CreativeMediaCanvas(props: { readonly model: CreativeMediaModel;
 }
 function GenerationCard(props: { readonly item: GenerationView }): ReactElement {
   const t = useT();
-  return <article className="canvas-card" aria-label={props.item.title}><div className="canvas-card-body">
+  return <article className="canvas-card" data-shell-surface="card" aria-label={props.item.title}><div className="canvas-card-body">
     <span className="row-status">{t('Outcome: {status}', { status: t(generationStatuses[props.item.status]) })}</span><h3>{props.item.title}</h3><p>{props.item.brief}</p>
     <dl className="domain-facts"><div><dt>{t("Quote")}</dt><dd>{props.item.quoteText}</dd></div><div><dt>{t("Estimated cost")}</dt><dd>{props.item.estimatedText}</dd></div><div><dt>{t("Actual cost")}</dt><dd>{props.item.actualText}</dd></div></dl>
     <p>{props.item.costEvidence}</p><p>{props.item.classificationText}</p>
@@ -33,7 +33,7 @@ function GenerationCard(props: { readonly item: GenerationView }): ReactElement 
 }
 function AssetCard(props: { readonly item: AssetView }): ReactElement {
   const t = useT();
-  return <article className="canvas-card" aria-label={props.item.title}><div className="canvas-card-body">
+  return <article className="canvas-card" data-shell-surface="card" aria-label={props.item.title}><div className="canvas-card-body">
     <span className="row-status">{props.item.originalId ? t("Crop rendition") : t("Original")}</span><h3>{props.item.title}</h3>
     <dl className="domain-facts"><div><dt>{t("Dimensions")}</dt><dd>{props.item.dimensions}</dd></div><div><dt>{t("Original")}</dt><dd>{props.item.originalTitle}</dd></div><div><dt>{t("Observed cost")}</dt><dd>{props.item.costText}</dd></div></dl>
     {props.item.crop && <p>{props.item.crop}</p>}

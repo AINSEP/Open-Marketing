@@ -10,7 +10,7 @@ import { selectChange } from '../../../shared/ui/select-change.js';
 export function MessageComposer(props: MessageComposerProps) {
   const t = useT();
   const composer = useMessageComposer(props);
-  return <section className="settings-card" aria-label={t('Send a message')}><h2>{t('Send a message')}</h2>
+  return <section className="settings-card" data-shell-surface="card" aria-label={t('Send a message')}><h2>{t('Send a message')}</h2>
     {props.connectionsError && <p role="status" className="error-notice">{props.connectionsError}</p>}
     {!props.connections.length && !props.connectionsError && <p className="muted">{t('No messaging connection is available. Save credentials and bind the account first.')}</p>}
     <form {...agentHandle({ handle: 'message-submit' })} onSubmit={composer.submit}><fieldset disabled={composer.locked}>

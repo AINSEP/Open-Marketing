@@ -133,7 +133,7 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/ai-agents": { label: "AI Agents", description: "Choose which AI does the work and see your installed add-ons.", icon: NAV_ICONS.assistant },
   playground: { label: "Playground", description: "Explore your marketing data with charts and tables.", icon: NAV_ICONS.playground },
   creative: { label: "Creative", description: "Turn a brief into creative worth testing.", icon: NAV_ICONS.creative },
-  "media-library": { label: "Media", description: "", icon: NAV_ICONS.media },
+  "media-library": { label: "Media", description: "Your pictures, videos and files.", icon: NAV_ICONS.media },
   campaigns: { label: "Campaigns", description: "Draft first. Review every spend call before it runs.", icon: NAV_ICONS.campaigns },
   measure: { label: "Measure", description: "Understand results with clearly attributed evidence.", icon: NAV_ICONS.measure },
   connections: { label: "Connectors", description: "Find apps to connect and manage the ones you use.", icon: NAV_ICONS.connections },
@@ -144,7 +144,7 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/settings/brand": { label: "Brand", description: "Set your business name, logo, colours and how you want to sound.", icon: NAV_ICONS.brand },
   "/settings/messaging": { label: "Messaging", description: "See who sends your messages and how people can opt out.", icon: NAV_ICONS.messaging },
   appearance: { label: "Appearance", description: "Theme, light or dark, and accent for this device.", icon: NAV_ICONS.appearance },
-  observability: { label: "Diagnostics", description: "See how long pages and requests take on this computer, and whether recording is on.", icon: NAV_ICONS.observability },
+  observability: { label: "Observability", description: "See how long pages and requests take on this computer, and whether recording is on.", icon: NAV_ICONS.observability },
   browser: { label: "Browser", description: "Control what the assistant does in a web browser, or stop it.", icon: NAV_ICONS.browser },
   "/addons/plugins": { label: "Plugins", description: "Upload and manage your workspace plugins.", icon: NAV_ICONS.plugins },
   "/addons/agent-plugins": { label: "Agent Plugins", description: "Manage assistant capabilities and their skills.", icon: NAV_ICONS.agentPlugins },
@@ -215,5 +215,5 @@ export const navGroupToggleHandles = NAV_GROUPS.map(({ label }) => navGroupToggl
 /** Pages that are not open yet or not finished: grayed in the sidebar with a Soon tag, still clickable.
  * The owner decides when a page leaves this list (12-20: unfinished pages must not look done). */
 export const SOON_TARGETS: ReadonlySet<StudioNavigationTarget> = new Set(["/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins", ...plannedNavigationTargetSchema.options.filter(target => target !== "/connect"),
-  "creative", "campaigns", "measure", "activity", "browser"]);
+  "creative", "measure", "activity", "browser"]);
 

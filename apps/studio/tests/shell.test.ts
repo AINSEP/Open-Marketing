@@ -468,7 +468,7 @@ it("offers one Appearance picker with live theme previews and keyboard-operated 
     await user.selectOptions(screen.getByRole("combobox", { name: "Appearance" }), "dark");
     expect(view.container.querySelector('[data-theme-preview="glass"]')?.getAttribute("data-scheme")).toBe("dark");
     expect(root.getAttribute("data-color-scheme")).toBe("dark");
-    await user.click(screen.getByRole("radio", { name: "Mono" })); expect(root.hasAttribute("data-accent")).toBe(false);
+    await user.click(screen.getByRole("radio", { name: "Modern" })); expect(root.hasAttribute("data-accent")).toBe(false);
     await user.click(screen.getByRole("radio", { name: "Glass" })); expect(root.getAttribute("data-accent")).toBe("violet");
     await user.click(screen.getByRole("radio", { name: "Theme default" })); expect(root.hasAttribute("data-accent")).toBe(false);
     expect(view.container.querySelectorAll('[data-theme-preview]')).toHaveLength(THEMES.length);
@@ -651,7 +651,7 @@ it("executes every composed theme/accent page handle and renders its actual prev
   try {
     await f.startRun();
     // Begin away from Modern so each theme click changes the native checked state.
-    const initial = await f.invoke({ handle: "appearance-theme-mono" });
+    const initial = await f.invoke({ handle: "appearance-theme-glass" });
     expect(await f.response({ invocationId: initial })).toMatchObject({ ok: true });
     for (const theme of THEMES) {
       const themeAction = await f.invoke({ handle: "appearance-theme-" + theme.id });
@@ -679,7 +679,7 @@ it("executes every composed theme/accent page handle and renders its actual prev
       const denied = await f.invoke({ handle });
       expect(await f.response({ invocationId: denied })).toMatchObject({ ok: false, message: expect.stringContaining("No live run") });
     }
-    expect(f.root.getAttribute("data-admin-theme")).toBe("om-ink"); expect(f.root.getAttribute("data-accent")).toBe("violet");
+    expect(f.root.getAttribute("data-admin-theme")).toBe("glass"); expect(f.root.getAttribute("data-accent")).toBe("violet");
     expect([...f.values]).toEqual(saved); expect(f.storage.setItem).toHaveBeenCalledTimes(writes);
     for (const theme of THEMES) expectThemePreview({ container: f.container, theme, scheme: "dark", accent: "violet" });
   } finally { await f.dispose(); }
@@ -893,6 +893,18 @@ it("opens the full-page assistant from the collapsed sidebar and hides the dock"
     expect(view.container.firstElementChild?.getAttribute("data-chat-open")).toBe("false");
     expect(screen.queryByRole("button", { name: /^(Open|Close) assistant$/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeDefined();
+  } finally { host.dispose(); }
+});
+
+// B12: opening Playground reopened an assistant the person had closed, and it stayed open on every later page.
+it('leaves a closed assistant closed when Playground opens', async () => {
+  const host = testStudio();
+  try {
+    const user = userEvent.setup();
+    const view = render(createElement(Shell, host.props));
+    await user.click(screen.getByRole('link', { name: 'Playground' }));
+    expect(host.route()).toBe('playground');
+    expect(view.container.firstElementChild?.getAttribute('data-chat-open')).toBe('false');
   } finally { host.dispose(); }
 });
 

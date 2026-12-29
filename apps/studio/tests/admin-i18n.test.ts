@@ -27,6 +27,7 @@ const awaitingTranslation = [
   'Control what the assistant does in a web browser, or stop it.',
   'Turn raw video into a clean cut, without the pauses and mistakes.',
   'VidCut',
+  'Your pictures, videos and files.',
 ];
 
 it('covers the English source labels provided by the route and appearance registries', () => {
@@ -34,7 +35,7 @@ it('covers the English source labels provided by the route and appearance regist
   const routeKeys = Object.values(ROUTES).flatMap(route => [route.label, route.description]).filter(Boolean);
   const missing = [...routeKeys, ...NAV_GROUPS.map(group => group.label)].filter(key => !Object.hasOwn(words, key));
   expect(missing.sort()).toEqual([...awaitingTranslation].sort());
-  const appearanceKeys = [...THEMES.filter(theme => theme.id !== 'om-ink'), ...Object.values(ACCENTS)].map(choice => choice.label);
+  const appearanceKeys = [...THEMES, ...Object.values(ACCENTS)].map(choice => choice.label);
   expect(appearanceKeys.every(key => Object.hasOwn(words, key))).toBe(true);
 });
 
@@ -76,7 +77,8 @@ it('switches the shell, page heading, settings tabs and appearance names in plac
   fireEvent.click(screen.getByRole('link', { name: 'Apparence' }));
   expect(await screen.findByRole('heading', { name: 'Apparence', level: 1 })).toBeTruthy();
   expect(screen.getByRole('radio', { name: 'Moderne' })).toBeTruthy();
-  expect(screen.getByRole('radio', { name: 'OM Ink' })).toBeTruthy();
+  expect(screen.getByRole('radio', { name: 'Verre' })).toBeTruthy();
+  expect(screen.queryByRole('radio', { name: 'OM Ink' })).toBeNull();
   navigation.dispose();
   studio.dispose();
 });

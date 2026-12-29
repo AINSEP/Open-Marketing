@@ -9,7 +9,7 @@ import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
 /** Three named routes share the owner package list and upload controls. */
 import { createPortal } from 'react-dom';
-import { usePackages, usePackageRow, usePackageModal, usePackageInspection } from '../model/packages.hooks.js';
+import { usePackages, usePackageRow, usePackageModal, usePackageInspection, useShowNamedRow } from '../model/packages.hooks.js';
 import type { InstalledAddons } from '../../../shared/api/installed-addons.hooks.js';
 import { addonDescriptionKey, addonName } from '../model/presentation.rules.js';
 import type { PackagePageProps, PackageRowProps } from '../model/packages.hooks.js';
@@ -20,12 +20,12 @@ import { usePluginSkills } from '../model/plugin-skills.hooks.js';
 export function PackagePage(props: PackagePageProps) {
   const t = useT();
   const page = usePackages(props);
-  return <section className="settings-card" data-page="addons-packages" aria-label={t('Installed add-ons')}>
+  return <section className="settings-card" data-shell-surface="card" data-page="addons-packages" aria-label={t('Installed add-ons')}>
     {page.busy && <p role="status">{t('Updating add-ons…')}</p>}
     <PackageErrors message={page.error || props.integrations?.error || props.otherError} onRetry={page.refresh} />
     {page.notice && <p role="status">{page.notice}</p>}
     <PageTabs key={props.kind} page={packageRoutes[props.kind]} tabs={[
-      { id: 'installed', label: t('Installed'), icon: <PageTabIcon path="m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5" />, content: <InstalledPackages page={page} kind={props.kind} integrations={props.integrations} onOpenChat={props.onOpenChat} hasOtherSkills={props.hasOtherSkills} /> },
+      { id: 'installed', label: t('Installed'), icon: <PageTabIcon path="m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5" />, content: <InstalledPackages page={page} kind={props.kind} integrations={props.integrations} onOpenChat={props.onOpenChat} hasOtherSkills={props.hasOtherSkills} modelProviderIds={props.modelProviderIds} /> },
       ...(props.integrations && props.mail ? [{ id: 'advanced', label: t('Advanced'), icon: <RemixIcon name="settings-3-line" />, content: <AdvancedIntegrations {...props} page={props.integrations} mail={props.mail} /> }] : []),
       { id: 'add', label: t('Add'), icon: <PageTabIcon path="M12 3v12 M7 8l5-5 5 5 M4 15v6h16v-6" />, content: <AddPackage page={page} kind={props.kind} /> },
     ]} />
@@ -41,10 +41,10 @@ function PackageErrors({ message, onRetry }: { message?: string; onRetry: () => 
 }
 
 const packageRoutes = { plugin: '/addons/plugins', 'agent-plugin': '/addons/agent-plugins', skill: '/addons/skills' };
-type PackagePanelProps = { page: ReturnType<typeof usePackages>; kind: PackagePageProps['kind']; integrations?: PackagePageProps['integrations']; onOpenChat?: () => void; hasOtherSkills?: boolean };
+type PackagePanelProps = { page: ReturnType<typeof usePackages>; kind: PackagePageProps['kind']; integrations?: PackagePageProps['integrations']; onOpenChat?: () => void; hasOtherSkills?: boolean; modelProviderIds?: readonly string[] };
 
 /** Search stays beside the installed list when there are packages to browse. */
-function InstalledPackages({ page, kind, integrations, onOpenChat, hasOtherSkills }: PackagePanelProps) {
+function InstalledPackages({ page, kind, integrations, onOpenChat, hasOtherSkills, modelProviderIds }: PackagePanelProps) {
   const t = useT();
   return <section className="package-panel" aria-label={t('Installed add-ons list')}>
     {page.accountSetup && <div className="section-heading"><h2>{t(page.accountSetup.label)}</h2><a href="#/addons/agent-plugins?tab=installed">{t('Show all add-ons')}</a></div>}
@@ -53,7 +53,7 @@ function InstalledPackages({ page, kind, integrations, onOpenChat, hasOtherSkill
     {page.accountSetup && !page.accountItems.length && !page.loading && !page.cursor && <p>{t('No accounts of this type are available.')}</p>}
     {!page.accountSetup && !hasOtherSkills && !page.items.length && !page.loading && !page.error && <div className="package-empty">{kind === 'skill' ? <><h2>{t('No skills installed')}</h2><p>{t('Add a skill to give the assistant reusable instructions. Enable it, then select it from the chat composer when you need it.')}</p><button type="button" onClick={page.addSkill} data-agent-element="skills-empty-add">{t('Add a skill')}</button></> : <p>{t('Installed add-ons will appear here. Upload a ZIP or folder to add one.')}</p>}</div>}
     {page.accountItems.length > 0 && !page.rows.length && <p>{t('No matching add-ons. Try another search.')}</p>}
-    <ul className="package-list">{page.rows.map(renderPackageRow)}</ul>
+    <ul className="package-list">{renderPackageRows({ rows: page.rows, modelProviderIds })}</ul>
     {integrations?.cursor && <button type="button" onClick={integrations.next} disabled={integrations.busy} data-agent-element="addons-next-connections" data-action="integrations_list">{t('Next connections page')}</button>}
     {page.cursor && <button type="button" onClick={page.next} disabled={page.busy} data-action="addons_list">{t('Next page')}</button>}
   </section>;
@@ -78,13 +78,29 @@ function AddPackage({ page, kind }: PackagePanelProps) {
     <p className="muted">{t('Upload your own add-on. New installations start enabled.')}</p>
   </section>;
 }
-function renderPackageRow(row: PackageRowProps) { return row.connection ? <ConnectedPackageRow key={row.addon.id} {...row} connection={row.connection} /> : <PackageRow key={row.addon.id} {...row} />; }
+function renderPackageRows({ rows, modelProviderIds }: { rows: readonly PackageRowProps[]; modelProviderIds?: readonly string[] }) {
+  const shown = [];
+  for (const row of rows) shown.push(renderPackageRow({ row, modelProviderIds }));
+  return shown;
+}
+function renderPackageRow({ row, modelProviderIds }: { row: PackageRowProps; modelProviderIds?: readonly string[] }) {
+  if (!row.connection) return <PackageRow key={row.addon.id} {...row} />;
+  // The server says which packages bring a model, switched on or not; the id list covers an older server.
+  const keyOnAiAgents = row.addon.provides?.includes('model') || modelProviderIds?.includes(row.addon.id);
+  return <ConnectedPackageRow key={row.addon.id} {...row} connection={row.connection} keyOnAiAgents={keyOnAiAgents} />;
+}
 /** Skills-only plugins declare no credential cards, so they show no connection controls. */
-function ConnectedPackageRow(props: PackageRowProps & { connection: NonNullable<PackageRowProps['connection']> }) {
+function ConnectedPackageRow(props: PackageRowProps & { connection: NonNullable<PackageRowProps['connection']>; keyOnAiAgents?: boolean }) {
   const t = useT();
   const setup = useHashSelection({ page: '/addons/agent-plugins', key: 'setup' });
   const plugin = useOAuthVendor({ ...props.connection, hasCredentialCards: props.addon.hasCredentialCards, openSetup: setup === props.addon.id });
   if (!plugin.offersConnection) return <PackageRow {...props} />;
+  // A model provider's key is entered on AI Agents > API, so its row only shows and removes what is saved.
+  if (props.keyOnAiAgents) return <PackageRow {...props}
+    connectionLogo={<PluginLogo name={props.addon.name} asset={plugin.logo} />}
+    connectionBadge={<span className="integration-status">{plugin.connectionStatus}</span>}
+    connectionButton={props.addon.enabled ? <a href={'#/ai-agents?tab=models&provider=' + encodeURIComponent(props.addon.id)}>{t('API key')}</a> : undefined}
+    connectionDetails={<PluginConnectionDetails plugin={plugin} rows={props.connectionRows ?? []} keysElsewhere />} />;
   return <PackageRow {...props} connectionExpanded={plugin.expanded}
     connectionLogo={<PluginLogo name={props.addon.name} asset={plugin.logo} />}
     connectionBadge={<span className="integration-status">{plugin.connectionStatus}</span>}
@@ -95,10 +111,12 @@ type InstalledRowProps = PackageRowProps & { manageHref?: string };
 function PackageRow(props: InstalledRowProps) {
   const t = useT();
   const row = usePackageRow(props);
+  const setup = useHashSelection({ page: '/addons/agent-plugins', key: 'setup' });
+  const rowRef = useShowNamedRow({ named: setup === props.addon.id });
   const expanded = row.expanded || props.connectionExpanded;
   const lead = addonDescriptionKey({ description: props.addon.description });
   const description = t(lead.key, lead.values);
-  return <li className="package-row" data-enabled={props.addon.enabled && !props.addon.catalogFailed} aria-label={props.addon.name} data-agent-selection={expanded ? 'addon' : 'row'} data-agent-selection-id={props.addon.id}>
+  return <li ref={rowRef} className="package-row" data-enabled={props.addon.enabled && !props.addon.catalogFailed} aria-label={props.addon.name} data-agent-selection={expanded ? 'addon' : 'row'} data-agent-selection-id={props.addon.id}>
     <PackageGlyph addon={props.addon} connectionLogo={props.connectionLogo} />
     <PackageDetail addon={props.addon} connectionBadge={props.connectionBadge} description={description} expanded={row.expanded} expand={row.expand} />
     {props.connectionButton && <div className="package-connect">{props.connectionButton}</div>}
@@ -161,7 +179,9 @@ export function AgentPluginsPage(props: Omit<PackagePageProps, 'kind'>) {
 export function SkillsPage(props: Omit<PackagePageProps, 'kind'>) {
   const plugin = usePluginSkills(props);
   const tab = useHashSelection({ page: packageRoutes.skill, key: 'tab' });
-  return <><PackagePage {...props} kind="skill" hasOtherSkills={plugin.loading || plugin.plugins.length > 0} otherError={plugin.error} retryOther={plugin.refresh} />{tab !== 'add' && <PluginSkills {...plugin} />}</>;
+  const inspection = usePackageInspection({ api: props.api, runtime: props.runtime, revision: props.reconnectVersion });
+  return <><PackagePage {...props} kind="skill" hasOtherSkills={plugin.loading || plugin.plugins.length > 0} otherError={plugin.error} retryOther={plugin.refresh} />{tab !== 'add' && <PluginSkills {...plugin} inspect={inspection.open} />}
+    {inspection.addon && <PackageFiles inspection={inspection} />}</>;
 }
 
 /** The AI Agents page reuses package rows and inspection with management links. */
@@ -169,7 +189,7 @@ export function InstalledAgentAddons({ catalog, api, runtime, revision }: Pick<P
   const t = useT();
   const inspection = usePackageInspection({ api, runtime, revision });
   const rows = renderInstalledAgentAddons({ catalog, inspect: inspection.open });
-  return <section className="settings-card package-panel installed-agent-addons" aria-label={t('Installed add-ons')}>
+  return <section className="settings-card package-panel installed-agent-addons" data-shell-surface="card" aria-label={t('Installed add-ons')}>
     <h2>{t('Installed add-ons')}</h2>
     {catalog.error && <p role="alert" className="error-notice">{t(catalog.error)}</p>}
     {catalog.loading && <p role="status">{t('Updating add-ons…')}</p>}
@@ -203,8 +223,9 @@ function PackageFiles(props: { inspection: ReturnType<typeof usePackages>['inspe
   const { addon } = files;
   if (!addon) return null;
   // On the body, so a card with blur or transform cannot trap the fixed dialog inside itself.
+  const label = files.skill ? t('Skill files') : t('Package files');
   return createPortal(<div ref={modal.ref} onKeyDown={modal.keyDown} data-agent-selection="dialog" data-agent-selection-id={addon.id}>
-    <PreviewModalShell useTHook={useT} className="package-files-modal" title={t('{name} package files', { name: addon.name })} onClose={files.close} headerExtras={<CodeWrapToggle wrap={files.wrap} onToggle={files.toggleWrap} t={t} agentHandleId="addons-file-wrap" />} views={[{ id: 'files', label: t('Package files'), custom:
+    <PreviewModalShell useTHook={useT} className="package-files-modal" title={files.skill?.title ?? t('{name} package files', { name: addon.name })} onClose={files.close} headerExtras={<CodeWrapToggle wrap={files.wrap} onToggle={files.toggleWrap} t={t} agentHandleId="addons-file-wrap" />} views={[{ id: 'files', label, custom:
       <PackageFileBrowser files={files} showSkills={props.showSkills && addon.kind === 'agent-plugin'} /> }]} />
   </div>, document.body);
 }
@@ -213,7 +234,7 @@ function PackageFileBrowser({ files, showSkills }: { files: ReturnType<typeof us
   const t = useT();
   const skills = showSkills ? bundledSkillPaths({ files: files.listing?.files ?? [] }) : [];
   return <div className="package-file-browser">
-    <nav aria-label={t('Package files')}>{files.listing?.truncated && <p role="note">{t('Some files were omitted because the package reached the inspection limit.')}</p>}
+    <nav aria-label={files.skill ? t('Skill files') : t('Package files')}>{files.listing?.truncated && <p role="note">{t('Some files were omitted because the package reached the inspection limit.')}</p>}
       {files.listing?.secretFile && <p role="alert" className="error-notice">{t('This plugin contains what looks like a secret in {file}. Secrets belong in the Secrets store.', { file: files.listing.secretFile })}</p>}
       {skills.length > 0 && <><h3>{t('Bundled skills')}</h3><ul>{renderSkillPaths({ paths: skills })}</ul></>}
       {packageFileNodes({ nodes: files.tree, files })}

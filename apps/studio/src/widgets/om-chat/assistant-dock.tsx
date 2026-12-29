@@ -178,9 +178,10 @@ function StudioStatus() {
   const setupStatus = (!runtime.scanNotice && modeText) || t('No AI connected.');
   return <>
     <div className="om-chat-status" role="status">
-      {watch.status && <p>{t(watch.status)}{watch.destination && <> · {t(watch.destination)}</>}</p>}
-      {watch.status === 'This action is available in background.' && <Button onPress={watch.background} agentHandle="chat-watch-background">{t('Run in background')}</Button>}
-      {watch.status === 'Watch paused' && <Button onPress={watch.resume} agentHandle="chat-watch-resume" attrs={{ 'data-watch-resume': '' }}>{t('Resume watch')}</Button>}
+      {/* The owner sees the work happen; watching needs no caption under the composer. */}
+      {watch.status && watch.status !== 'Working on screen' && <p>{t(watch.status)}{watch.destination && <> · {t(watch.destination)}</>}</p>}
+      {watch.status === 'This action is available in background.' && <Button variant="secondary" onPress={watch.background} agentHandle="chat-watch-background">{t('Run in background')}</Button>}
+      {watch.status === 'Watch paused' && <Button variant="secondary" onPress={watch.resume} agentHandle="chat-watch-resume" attrs={{ 'data-watch-resume': '' }}>{t('Resume watch')}</Button>}
       {attachmentNotice && <div className="jini-chat-pane__error" role="alert">{attachmentNotice}</div>}
       {recovery && <Toast className="om-chat-recovery" role="alert" tone="error" ttlMs={0} message={recovery.message}
         onDismiss={runtime.dismissRecovery} onAction={recovery.retry} actionLabel={t('Try again with another AI')} />}

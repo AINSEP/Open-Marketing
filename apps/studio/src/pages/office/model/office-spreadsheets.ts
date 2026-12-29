@@ -2,11 +2,12 @@ import { z } from 'zod';
 import type { SheetPatch } from '@jini-ai/office/spreadsheets';
 import type { mountSheetGrid } from '@jini-ai/office/spreadsheets/univer';
 import {
-    downloadOfficeFile, importOfficePage, lastingSignal, officeAction, officeImport, officeLibraryPicker, listOfficeFiles,
+    downloadOfficeFile, importOfficePage, lastingSignal, officeImport, officeLibraryPicker, listOfficeFiles,
     officeListNavigation, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool, type PieceAdapter, type PieceConnection, type PieceScope,
 } from './office-piece.js';
 import { sheetCharts } from './office-sheet-charts.js';
 import { createSheetSave } from './office-sheet-save.js';
+import { mirrorPageButtons } from './office-header.js';
 import type { OfficeTranslation } from './office-module.js';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 
@@ -32,10 +33,10 @@ export async function connectSpreadsheets(connection: PieceConnection) {
             if (scope.route.view === 'editor') await import('@jini-ai/office/spreadsheets/styles.css');
             const port = spreadsheetBindings({ ...connection, signal: scope.signal, root: scope.root, ref: scope.route.params?.ref });
             const page = createSpreadsheetPageAdapter({ ...port, ...editorAdditions({ connection, scope }) });
-            const controls = await spreadsheetControls({ scope, connection });
+            const controls = scope.route.view === 'editor' ? undefined : await importControls({ scope, connection });
             const release = await page.mount({ ...scope, ...navigation });
-            scope.root.prepend(controls);
-            if (scope.route.view === 'editor') return release;
+            if (scope.route.view === 'editor') return editorRelease({ scope, connection, release });
+            if (controls) scope.root.prepend(controls);
             const unwatch = watchChatWrites({ session: connection.session, changes: sheetWrites, refresh: () => reloadList({ root: scope.root }) });
             return () => { unwatch(); if (typeof release === 'function') release(); };
         },
@@ -148,14 +149,34 @@ function rememberCaptures({ grid, captures }: { grid: ReturnType<MountGrid>; cap
     } };
 }
 
-async function spreadsheetControls({ scope, connection }: { scope: PieceScope; connection: PieceConnection }) {
-    const { root, route, signal, t } = scope;
+/** The page's own buttons move to the tab row; its header is hidden by office.css. */
+const sheetButtons = [
+    { id: 'undo', icon: 'undo', selector: '[data-action="undo"]', group: 'icons' },
+    { id: 'ask', icon: 'sparkles', selector: '[data-action="ask"]', group: 'icons' },
+    { id: 'pick', icon: 'folder', selector: '[data-action="pick"]', group: 'icons' },
+    { id: 'xlsx', icon: 'download', selector: '[data-action="xlsx"]', group: 'menu' },
+    { id: 'csv', icon: 'download', selector: '[data-action="csv"]', group: 'menu' },
+] as const;
+
+function editorRelease({ scope, connection, release }: {
+    scope: PieceScope; connection: PieceConnection; release: Awaited<ReturnType<PieceAdapter['mount']>>;
+}) {
+    const publish = connection.onHeader;
+    if (!publish) return release;
+    const { root, signal } = scope;
+    const unmirror = mirrorPageButtons({ root, signal, publish, buttons: sheetButtons,
+        title: () => root.querySelector('[data-title]')?.textContent ?? '' });
+    return () => {
+        unmirror();
+        if (typeof release === 'function') release();
+    };
+}
+
+/** Above the spreadsheet list: open a sheet file from the Library. */
+async function importControls({ scope, connection }: { scope: PieceScope; connection: PieceConnection }) {
+    const { root, signal, t } = scope;
     const toolbar = root.ownerDocument.createElement('div');
     toolbar.className = 'om-office__controls';
-    if (route.params?.ref) {
-        toolbar.append(officeAction({ root, label: t('All spreadsheets'), run: () => openOfficeRecord({ piece: 'spreadsheet' }) }));
-        return toolbar;
-    }
     const library = await officeLibraryPicker({ root, label: t('Spreadsheet from Library'), connection, kind: 'sheet' });
     const status = root.ownerDocument.createElement('p');
     status.setAttribute('role', 'status');

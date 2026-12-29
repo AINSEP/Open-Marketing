@@ -28,7 +28,7 @@ export interface TopBarProps {
 export function TopBar(props: TopBarProps) {
   const t = useT();
   const toast = useConnectionToast(props.connection);
-  return <div className="topbar" role="group" aria-label={t('Top bar')}>
+  return <div className="topbar" data-shell-region="topbar" role="group" aria-label={t('Top bar')}>
     <div className="history-nav" role="group" aria-label={t('History')}>
       <button className="topbar-button history-button" type="button" onClick={props.history.back} disabled={!props.history.canBack} aria-label={t('Back')} data-agent-element={HISTORY_BACK_HANDLE} data-agent-label={t('Back')} data-agent-role="button"><TopBarIcon markup={NAV_ICONS.back} /></button>
       <button className="topbar-button history-button" type="button" onClick={props.history.forward} disabled={!props.history.canForward} aria-label={t('Forward')} data-agent-element={HISTORY_FORWARD_HANDLE} data-agent-label={t('Forward')} data-agent-role="button"><TopBarIcon markup={NAV_ICONS.forward} /></button>

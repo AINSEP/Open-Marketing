@@ -5,6 +5,7 @@ import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { appErrorSchema } from '@open-marketing/contracts';
 import { exportSafeName, redactSecrets } from '@jini-ai/core/redaction';
 import { errorClass } from './errors.js';
+import { plainErrorLine } from './plain-error.js';
 
 type MaskOptions = { exactSecrets?: readonly string[]; home?: string };
 type ErrorOptions = MaskOptions & { includeText?: false };
@@ -76,11 +77,28 @@ function fullStack({ error }: { error: unknown }): string | undefined {
     return [own ?? `${errorClass({ error })}: ${messageOf({ error })}`, ...causes].join('\n');
 }
 
-function maskedCopy({ error, name, code }: { error: unknown; name: string; code?: string }, options: ErrorOptions): Error {
-    const saved = options.includeText === false ? new Error() : new Error(maskErrorText({ text: messageOf({ error }) }, options));
-    const stack = options.includeText === false ? undefined : fullStack({ error });
-    if (stack) saved.stack = maskErrorText({ text: stack }, options);
+/** The stack, plus the whole message when the saved one is only its plain line: the error's detail view shows both. */
+function detail({ error, shortened }: { error: unknown; shortened: boolean }): string | undefined {
+    const stack = fullStack({ error });
+    const whole = messageOf({ error });
+    if (!shortened || stack?.includes(whole)) return stack;
+    return [stack, `Full message: ${whole}`].filter(Boolean).join('\n');
+}
+
+/** An error that holds the masked message and stack, for this computer only. */
+function describedCopy({ error }: { error: unknown }, options: MaskOptions): Error {
+    const clean = ({ text }: { text: string }) => maskErrorText({ text }, options);
+    const line = plainErrorLine({ text: messageOf({ error }), clean });
+    const saved = new Error(line ?? clean({ text: messageOf({ error }) }));
+    const stack = detail({ error, shortened: line !== undefined });
+    if (stack) saved.stack = clean({ text: stack });
     else delete saved.stack;
+    return saved;
+}
+
+function maskedCopy({ error, name, code }: { error: unknown; name: string; code?: string }, options: ErrorOptions): Error {
+    const saved = options.includeText === false ? new Error() : describedCopy({ error }, options);
+    if (options.includeText === false) delete saved.stack;
     return Object.defineProperties(saved, {
         name: { value: name, writable: true, configurable: true },
         ...(code ? { code: { value: code, writable: true, configurable: true } } : {}),

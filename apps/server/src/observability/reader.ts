@@ -7,7 +7,8 @@ import type Database from 'better-sqlite3';
 import type { ObservabilityGroup, ObservabilitySummary, ObservabilityWindow, TraceDetail, TraceSpan } from '@open-marketing/contracts';
 import { isLabelName, shownLabel } from './local-store.js';
 
-const windows: Readonly<Record<ObservabilityWindow, number>> = { '1h': 3_600_000, '24h': 86_400_000, '7d': 604_800_000 };
+const windows: Readonly<Record<ObservabilityWindow, number>> = { '1h': 3_600_000, '24h': 86_400_000, '7d': 604_800_000,
+    '30d': 2_592_000_000, all: Number.MAX_SAFE_INTEGER };
 const pageSize = 5000;
 const maxRows = 200_000;
 const maxGroups = 500;
@@ -42,11 +43,20 @@ export function spanKey(required: { kind: string; name: string; attributes: Trac
     const { kind, name, attributes } = required;
     // A folded row keeps its name and `http.route`, not OM's own label or the host's attribute.
     const label = String(attributes['om.label'] ?? attributes['http.route'] ?? '');
+    // The store keeps a request's method and route pattern only, also on a row it folded repeats into.
+    if (kind === 'http.request') return { name: 'http', label: `${String(attributes['http.method'] ?? '')} ${String(attributes['http.route'] ?? 'unmatched')}` };
+    // Rows saved by earlier versions, until retention removes them.
     if (name.startsWith('http ')) return { name: 'http', label: label || name.slice('http '.length) };
     if (kind === 'http.outbound') return { name: 'outbound.call', label: String(attributes['server.address'] ?? name.split(' ')[1] ?? '') };
-    if (kind === 'db.query') return { name: 'db.query', label: String(attributes['db.operation'] ?? '') };
+    if (kind === 'db.query') return { name: 'db.query', label: [attributes['db.operation'], attributes['db.table']].filter(Boolean).join(' ') };
     if (kind === 'agent.run') return { name: 'agent.run', label };
     return { name: name.slice(0, 128), label: label.slice(0, 256) };
+}
+
+/** Every add-on is copied in a start-up step of its own; one summary row stands for them all, and a trace still names each. */
+function summaryKey(required: { name: string; label: string }): { name: string; label: string } {
+    const copy = required.name === 'server.boot.phase' && required.label.startsWith('add-on copy: ');
+    return copy ? { name: required.name, label: 'add-on copies' } : required;
 }
 
 const total = ({ values }: { values: readonly number[] }): number => values.reduce((sum, value) => sum + value, 0);
@@ -92,7 +102,7 @@ function timing({ row, attributes }: { row: Row; attributes: TraceSpan['attribut
 function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): void {
     for (const row of rows) {
         const attributes = attributesOf({ text: row.attributes });
-        const key = spanKey({ kind: row.kind, name: row.name, attributes });
+        const key = summaryKey(spanKey({ kind: row.kind, name: row.name, attributes }));
         const id = key.name + '\n' + key.label;
         const entry = groups.get(id) ?? { key, samples: [] };
         groups.set(id, entry);

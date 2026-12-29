@@ -58,7 +58,7 @@ it.skipIf(!existsSync(executablePath))('keeps the entire focus ring inside the s
     await active.focus();
     const stripStyle = await page.getByRole('tablist', { name: 'Page sections' }).evaluate(element => getComputedStyle(element).borderBottomWidth);
     expect(stripStyle).toBe('1px');
-    expect(await active.evaluate(element => getComputedStyle(element).borderBottomWidth)).toBe('2px');
+    expect(await active.evaluate(element => getComputedStyle(element).borderBottomWidth)).toBe('3px');
     const ring = await active.evaluate(element => {
       const style = getComputedStyle(element);
       const bounds = element.getBoundingClientRect();
@@ -169,21 +169,22 @@ it.skipIf(!existsSync(executablePath))('wraps long media titles above the Share 
   } }) });
 }, 60_000);
 
-it.skipIf(!existsSync(executablePath))('wraps a long runtime name and its connection link inside the row', async () => {
+it.skipIf(!existsSync(executablePath))('wraps a long provider name inside the API tab', async () => {
   const name = 'W'.repeat(80);
   const snapshot = sampleSnapshot({ clock: testRuntime().runtime.clock });
   await withStudio({ async verify({ page }) {
     await page.setViewportSize({ width: 800, height: 850 });
     await page.getByRole('link', { name: 'AI Agents', exact: true }).click();
-    await page.getByRole('tab', { name: 'Server models' }).click();
-    const link = page.getByRole('link', { name: 'Connect ' + name });
-    await link.waitFor({ timeout: 8000 });
+    await page.getByRole('tab', { name: 'API' }).click();
+    const chip = page.getByRole('tab', { name });
+    await chip.waitFor({ timeout: 8000 });
     for (const width of [800, 1280]) {
       await page.setViewportSize({ width, height: 850 });
-      const widths = await link.evaluate(element => {
-        const row = element.closest('li')!;
-        return { available: row.parentElement!.clientWidth, content: Math.max(row.offsetWidth, row.scrollWidth) };
+      const widths = await chip.evaluate(element => {
+        const panel = element.closest('.ai-api')!;
+        return { available: panel.clientWidth, chip: element.getBoundingClientRect().width, content: panel.scrollWidth };
       });
+      expect(widths.chip).toBeLessThanOrEqual(widths.available);
       expect(widths.content).toBeLessThanOrEqual(widths.available);
     }
   } }, { async setup(input) {
@@ -217,10 +218,20 @@ it.skipIf(!existsSync(executablePath))('keeps inactive Marketplace tab text at t
   } });
 }, 60_000);
 
-it.skipIf(!existsSync(executablePath))('shows the Chat page title in the top bar', async () => {
+it.skipIf(!existsSync(executablePath))('keeps the Chat page title for screen readers and shows the chat title on the top bar line', async () => {
   await withStudio({ async verify({ page }) {
     await page.getByRole('link', { name: 'Chat', exact: true }).click();
-    const heading = page.getByRole('group', { name: 'Top bar' }).getByRole('heading', { name: 'Chat', level: 1 });
-    await heading.waitFor({ timeout: 3000 });
+    const bar = page.getByRole('group', { name: 'Top bar' });
+    const heading = bar.getByRole('heading', { name: 'Chat', level: 1 });
+    // Chat has one header: the page title is clipped away on screen but stays in the accessibility tree.
+    await heading.waitFor({ state: 'attached', timeout: 3000 });
+    const title = page.locator('.om-jini-chat.chat-page').getByRole('heading', { level: 2 });
+    await title.waitFor();
+    // The chat's stylesheet arrives with the chat, so the title is in place once the heading is clipped.
+    await expect.poll(async () => (await heading.boundingBox())?.width).toBeLessThanOrEqual(1);
+    const shown = (await title.boundingBox())!;
+    const history = (await bar.getByRole('group', { name: 'History' }).boundingBox())!;
+    expect(Math.abs((shown.y + shown.height / 2) - (history.y + history.height / 2))).toBeLessThanOrEqual(2);
+    expect(shown.x).toBeGreaterThanOrEqual(history.x + history.width);
   } });
 }, 60_000);

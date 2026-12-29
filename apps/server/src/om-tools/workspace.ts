@@ -27,7 +27,7 @@ Fails when: Unexpected arguments are supplied to this zero-input lookup (invalid
     ];
 }
 
-const observabilityToolInput = z.strictObject({ window: observabilityWindowSchema.optional().describe('How far back to summarize: 1h, 24h (default) or 7d.'),
+const observabilityToolInput = z.strictObject({ window: observabilityWindowSchema.optional().describe('How far back to summarize: 1h, 24h (default), 7d, 30d or all kept records.'),
     traceId: traceIdSchema.optional().describe('Trace ID of one slow example, to see that request step by step.') });
 
 /** The owner routes and tools share the same scoped language binding and boot-local buffer. */
@@ -72,10 +72,10 @@ Fails when: The local memory diagnostics view is unavailable (unavailable) or it
             } }),
             search: { keywords: ['slow', 'RAM', 'CPU', 'memory usage'],
                 queries: ['Why is this app using so much memory?', 'How much CPU is the assistant using?'] } },
-        { ...serviceDefinition({ name: 'om_observability_summary', capability: `Show how long pages, requests, database queries and jobs took: the speed and errors on the Diagnostics page.
+        { ...serviceDefinition({ name: 'om_observability_summary', capability: `Show how long pages, requests, database queries and jobs took: the speed and errors on the Observability page.
 Use when: Someone says a page or action is slow, or asks for response times, percentiles or failures.
 Don't use when: You need current memory or CPU readings — use om_diagnostics_memory_get instead.
-Arguments: window is 1h, 24h (default) or 7d. Pass traceId from a slow example to see that one request step by step.
+Arguments: window is 1h, 24h (default), 7d, 30d or all. Pass traceId from a slow example to see that one request step by step.
 Returns: Groups with count, failures, p50Ms, p90Ms, p95Ms, p99Ms and slowest trace ids, slowest p95 first; or one trace's spans.
 Side effects: None; read-only.
 Fails when: The timing records are not available (unavailable)`, policy: 'read', schema: observabilityToolInput,
@@ -86,7 +86,7 @@ Fails when: The timing records are not available (unavailable)`, policy: 'read',
                 // The tool answer stays small enough to read; the screen shows every group.
                 return parseBoundary({ schema: observabilitySummarySchema, input: { ...summary, groups: summary.groups.slice(0, 50) } });
             } }),
-            search: { keywords: ['diagnostics', 'speed', 'errors', 'slow', 'performance', 'response time', 'latency', 'p95', 'trace'],
+            search: { keywords: ['observability', 'diagnostics', 'speed', 'errors', 'slow', 'performance', 'response time', 'latency', 'p95', 'trace'],
                 queries: ['Why is this page so slow?', 'How long do my pages take to load?'] } },
         { ...serviceDefinition({ name: 'om_dev_events_list', capability: `Show recent local developer events.
 Use when: You want to see what just happened in the app or check recent diagnostic events.

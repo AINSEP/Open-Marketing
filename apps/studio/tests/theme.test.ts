@@ -129,7 +129,7 @@ it("uses only Jini tokens outside the one chart compatibility block", () => {
     if (value === 'none') {
       const opening = css.lastIndexOf('{', declaration.index);
       const selector = css.slice(css.lastIndexOf('}', opening) + 1, opening).trim();
-      expect(['.settings-card input[type=radio],.settings-card input[type=checkbox]', '.settings-card[data-page=addons-packages]', '.settings-card .package-actions button', '.settings-card .package-expand', '.topbar-button, .topbar .chat-fab', '.operation-review>.approval-card', '.group-toggle']).toContain(selector);
+      expect(['.settings-card input[type=radio],.settings-card input[type=checkbox]', '.settings-card[data-page=addons-packages]', '.settings-card .package-actions button', '.settings-card .package-expand', '.topbar-button, .topbar .chat-fab', '.operation-review>.approval-card', '.group-toggle', '[role=tab]']).toContain(selector);
     } else expect(value).toMatch(/^var\(--jini-/);
   }
 });
@@ -192,4 +192,9 @@ it('keeps appearance previews on a responsive grid with a visible selected theme
   const styles = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
   expect(styles).toMatch(/\.appearance-theme-grid \{[^}]*display:grid/);
   expect(styles).toMatch(/\.appearance-theme-choice:has\(input:checked\) \{[^}]*outline/);
+});
+
+it('lets a month day grow so a second event and "+1 more" are never clipped', () => {
+  const calendar = readFileSync(new URL('../src/pages/calendar/ui/calendar.css', import.meta.url), 'utf8');
+  expect(calendar).toMatch(/\[data-view="month"\] \.jini-calendar__day \{[^}]*block-size: auto[^}]*overflow: visible/);
 });

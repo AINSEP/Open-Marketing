@@ -2,13 +2,16 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { defaultRecordTableLimitMb, defaultRecordTotalLimitMb, type DiagnosticRetentionSettings, type Outcome } from '@open-marketing/contracts';
 import type { StudioRuntime } from '../../shared/api/index.js';
 
+/** The server takes these writes only from a signed-in owner, so that refusal needs its own words: trying again cannot help. */
+export type SaveFailureReason = 'signed_out' | 'failed';
+
 export function useLocalStorageSettings<T extends { enabled: boolean }, V>({ api, runtime }: {
   api: { read(input: { signal: AbortSignal }): Promise<Outcome<V>>; write(input: T): Promise<Outcome<V>> };
   runtime: StudioRuntime;
 }) {
   const [view, setView] = useState<V>();
   const [failedAttempt, setFailedAttempt] = useState<number>();
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [saveFailure, setSaveFailure] = useState<SaveFailureReason>();
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -24,12 +27,12 @@ export function useLocalStorageSettings<T extends { enabled: boolean }, V>({ api
 
   async function save(settings: T) {
     setBusy(true);
-    setSaveFailed(false);
+    setSaveFailure(undefined);
     try {
       const result = await api.write(settings);
       if (result.ok) setView(result.value);
-      else setSaveFailed(true);
-    } catch { setSaveFailed(true); }
+      else setSaveFailure(result.error.code === 'unauthenticated' ? 'signed_out' : 'failed');
+    } catch { setSaveFailure('failed'); }
     finally { setBusy(false); }
   }
 
@@ -38,7 +41,7 @@ export function useLocalStorageSettings<T extends { enabled: boolean }, V>({ api
   }
 
   // A failure belongs to the read that hit it, so a refresh clears it.
-  return { view, loadFailed: failedAttempt === attempt, saveFailed, busy, save, refresh };
+  return { view, loadFailed: failedAttempt === attempt, saveFailure, busy, save, refresh };
 }
 
 export function useAgeSettings({ view, save }: { view: DiagnosticRetentionSettings; save(input: DiagnosticRetentionSettings): Promise<void> }) {

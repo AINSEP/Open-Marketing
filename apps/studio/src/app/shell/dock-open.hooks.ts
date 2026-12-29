@@ -9,8 +9,8 @@ function readDock(): boolean {
 }
 
 /** Whether the chat dock is open survives a reload of this tab. */
-export function useDockOpen({ initial }: { initial: boolean }) {
-  const [open, setOpen] = useState(() => initial || readDock());
+export function useDockOpen() {
+  const [open, setOpen] = useState(readDock);
   useEffect(() => {
     try { window.sessionStorage.setItem(DOCK_OPEN_KEY, String(open)); }
     catch { /* Restricted storage does not disable the dock. */ }

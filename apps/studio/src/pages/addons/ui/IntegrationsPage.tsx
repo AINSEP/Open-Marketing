@@ -33,7 +33,7 @@ export function AdvancedIntegrations(props: IntegrationsPageProps & { page: Retu
 function renderConversionTools(props: OAuthVendorProps) { return <ConversionTools key={props.pluginId} {...props} />; }
 function ConversionTools(props: OAuthVendorProps) {
   const t = useT();
-  return <section className="settings-card" aria-label={t('{name} conversion sharing', { name: props.label })} data-agent-element="integration-conversion-advanced"><h2>{t('{name} conversion sharing', { name: props.label })}</h2>
+  return <section className="settings-card" data-shell-surface="card" aria-label={t('{name} conversion sharing', { name: props.label })} data-agent-element="integration-conversion-advanced"><h2>{t('{name} conversion sharing', { name: props.label })}</h2>
     <p>{t('Ask the assistant to configure conversion settings for this service.')}</p>
     <button type="button" onClick={props.onOpenChat} disabled={!props.onOpenChat} data-agent-element="integration-conversion-settings">{t('Ask the assistant to configure conversions')}</button>
   </section>;
@@ -46,7 +46,7 @@ export function MailProviderCard({ mail, showEmpty, embedded }: { mail: ReturnTy
   const t = useT();
   if (!showEmpty && !mail.loadFailed && !mail.hasSavedSettings && !mail.settings?.candidates.length) return null;
   // Inside the Email sender card it is a plain group: no second card, and no heading repeating the field label.
-  return <section className={embedded ? 'mail-provider-fields' : 'settings-card mail-provider-fields'} aria-label={t('Mail provider')} {...agentHandle({ handle: 'mail-provider' }, { label: t('Mail provider'), role: 'region' })}>{!embedded && <h2>{t('Mail provider')}</h2>}
+  return <section className={embedded ? 'mail-provider-fields' : 'settings-card mail-provider-fields'} data-shell-surface={embedded ? undefined : 'card'} aria-label={t('Mail provider')} {...agentHandle({ handle: 'mail-provider' }, { label: t('Mail provider'), role: 'region' })}>{!embedded && <h2>{t('Mail provider')}</h2>}
     {mail.loadFailed ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load the mail provider.')} retrying={mail.busy} onRetry={mail.refresh} /> : <MailProviderFields mail={mail} />}
   </section>;
 }
@@ -58,7 +58,7 @@ function MailProviderFields({ mail }: { mail: ReturnType<typeof useMailProvider>
     <TextField label={t('From address')} type="email" value={mail.alertFrom} onValueChange={mail.changeFrom} placeholder={t('Default from plugin')}
       ref={applyMailFromLimit} attrs={{ 'aria-describedby': 'mail-from-hint' }} disabled={mail.busy || !mail.settings} />
     <p id="mail-from-hint" className="muted">{t('Leave empty to use the sender address that comes with the provider.')}</p>
-    <Button variant="secondary" onPress={mail.resetFrom} disabled={mail.busy || !mail.settings}>{t('Use plugin default')}</Button>
+    <Button variant="secondary" className="om-minor-action" onPress={mail.resetFrom} disabled={mail.busy || !mail.settings}>{t('Use plugin default')}</Button>
     <div className="integration-actions"><Button onPress={mail.save} disabled={mail.busy || !mail.canSave}>{t('Save mail provider')}</Button>
       <Button variant="secondary" onPress={mail.refresh} disabled={mail.busy}>{t('Refresh mail providers')}</Button></div>
     <AddonApproval operation={mail.operation} />
@@ -82,11 +82,11 @@ function Webhook({ webhook }: { webhook: ReturnType<typeof useConnectionRow>['we
   return <p data-agent-private="true">{t('Inbound webhook URL')} <code>{webhook.url}</code> <button type="button" onClick={webhook.copy}>{t('Copy webhook URL')}</button></p>;
 }
 /** Existing credential cards and connection actions, now inside their Agent Plugin row. */
-export function PluginConnectionDetails(props: { plugin: ReturnType<typeof useOAuthVendor>; rows: readonly ConnectionRowProps[] }) {
+export function PluginConnectionDetails(props: { plugin: ReturnType<typeof useOAuthVendor>; rows: readonly ConnectionRowProps[]; keysElsewhere?: boolean }) {
   const t = useT();
   return <div className="package-connection-details">
-    {props.plugin.cardRows.map(renderCard)}
-    {!props.plugin.cardRows.length && (props.plugin.busy ? <p role="status">{t('Loading connection options…')}</p> : <p>{t('Ask the assistant to help connect this service. Connection options are not available yet.')}</p>)}
+    {!props.keysElsewhere && props.plugin.cardRows.map(renderCard)}
+    {!props.keysElsewhere && !props.plugin.cardRows.length && (props.plugin.busy ? <p role="status">{t('Loading connection options…')}</p> : <p>{t('Ask the assistant to help connect this service. Connection options are not available yet.')}</p>)}
     <ul>{props.rows.map(renderConnection.bind(null, props.plugin.logo))}</ul>
     {props.plugin.notice && <p role="status">{props.plugin.notice}</p>}{props.plugin.error && <p role="alert" className="error-notice">{props.plugin.error}</p>}
   </div>;

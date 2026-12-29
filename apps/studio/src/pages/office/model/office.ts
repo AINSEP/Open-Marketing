@@ -97,9 +97,11 @@ export function deckDeletion(required: DeckTools) {
  * @example saveFailureText({ failure: { code: 'conflict', message: 'This file changed.', title: 'Brief' }, t }) // Brief: Your last changes were not saved. This file changed.
  */
 export function saveFailureText({ failure, t }: { failure: OfficeSaveFailure; t: ReturnType<typeof useT> }): string {
+    // Only a conflict's message is written for people. Other failures carry technical text.
+    const why = ['conflict', 'stale-revision', 'revision-conflict'].includes(failure.code) ? ' ' + failure.message : '';
     const reason = failure.code === 'OFFICE_SAVE_TIMEOUT'
         ? t('Saving took too long, so your last changes may be missing.')
-        : (t('Your last changes were not saved.') + ' ' + failure.message).trim();
+        : (t('Your last changes were not saved.') + why).trim();
     return failure.title ? failure.title + ': ' + reason : reason;
 }
 

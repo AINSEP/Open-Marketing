@@ -7,7 +7,7 @@ import { useAdSpendCap } from './ad-spend-cap.hooks.js';
 export function AdSpendCapSettings(props: SettingsHost) {
   const t = useT();
   const cap = useAdSpendCap(props);
-  return <section className="settings-card allowance-card" aria-label={t('Ad spend caps')}>
+  return <section className="settings-card allowance-card" data-shell-surface="card" aria-label={t('Ad spend caps')}>
     <h2>{t('Ad spend caps')}</h2>
     {cap.loadFailed && <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t('Could not load ad spend caps.')} retrying={cap.reading} onRetry={cap.reload} />}
     {cap.loading && <Spinner label={t('Loading ad spend caps…')} />}

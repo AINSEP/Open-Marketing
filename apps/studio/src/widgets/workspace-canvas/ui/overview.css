@@ -31,7 +31,7 @@
 .overview .viewer-empty { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--jini-space-3); }
 .overview .viewer-empty p { margin:0; }
 .overview-media { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%, 8rem),1fr)); gap:var(--jini-space-3); }
-.overview-media a { position:relative; display:grid; overflow:hidden; text-decoration:none; border:1px solid var(--jini-border); border-radius:var(--jini-radius-md); background:var(--jini-panel-bg); }
+.overview-media a { position:relative; display:grid; overflow:hidden; text-decoration:none; border:1px solid var(--jini-border); border-radius:var(--jini-radius-md); background:var(--jini-panel-bg); color:var(--jini-text); }
 .overview-media a:hover { border-color:var(--jini-accent-strong); }
 .overview-media img, .overview-media video { width:100%; aspect-ratio:4/3; object-fit:cover; background:var(--jini-accent-soft); }
 .overview-media span { position:absolute; inset:var(--jini-space-2) auto auto var(--jini-space-2); display:grid; place-items:center; background:var(--jini-panel-bg); border-radius:var(--jini-radius-pill); }

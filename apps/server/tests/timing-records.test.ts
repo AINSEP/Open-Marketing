@@ -162,6 +162,27 @@ describe('reader', () => {
         reader.close();
     });
 
+    it('gives the add-on copy steps one summary row, and names each one in its trace', async () => {
+        const db = spans();
+        const add = db.prepare("INSERT INTO spans VALUES (?,?,NULL,'operation','server.boot.phase',1000,?,'ok',0,?)");
+        for (const [index, label] of ['add-on copy: alpha', 'add-on copy: beta'].entries())
+            add.run(traceId, String(index).padStart(16, 'a'), 1010, JSON.stringify({ 'om.label': label }));
+        const reader = createTraceReader({ open: () => db, now: () => 2000 });
+        const groups = (await reader.summary({ window: '1h' })).groups.filter(group => group.name === 'server.boot.phase');
+        expect(groups).toEqual([expect.objectContaining({ label: 'add-on copies', count: 2 })]);
+        expect(reader.trace({ traceId }).spans.map(span => span.label)).toEqual(expect.arrayContaining(['add-on copy: alpha', 'add-on copy: beta']));
+        reader.close();
+    });
+
+    it('reads as far back as the shared page header asks', async () => {
+        const db = spans();
+        const reader = createTraceReader({ open: () => db, now: () => 40 * 86_400_000 });
+        expect((await reader.summary({ window: '30d' })).groups).toEqual([]);
+        expect(observabilitySummarySchema.parse(await reader.summary({ window: 'all' }))).toMatchObject({ window: 'all', from: 0,
+            groups: [expect.objectContaining({ label: 'GET /api/status', count: 100 })] });
+        reader.close();
+    });
+
     it('reports a failed write until a newer record is stored', async () => {
         const db = spans();
         let failedAt: number | null = null;
@@ -247,7 +268,7 @@ describe('boot steps', () => {
         await expect(phases.step({ name: 'add-on copy: fixture', run: async () => { throw new Error('no'); } })).rejects.toThrow('no');
         expect(phases.steps()).toEqual([
             { name: 'add-ons: charts', startedAt: 1, endedAt: 2, counts: { 'om.addons.revisions': 2 } },
-            { name: 'add-on copy: fixture', startedAt: 3, endedAt: 4 },
+            { name: 'add-on copy: fixture', startedAt: 3, endedAt: 4, failed: true },
         ]);
     });
 });

@@ -64,7 +64,9 @@ function MountedReportFrame({ spec, providers, siteProvider, loading }: Inventor
         if (mounted.current?.signature === signature) return;
         element.setAttribute('aria-busy', 'true');
         if (loading) return;
-        const model = providerSpec({ spec });
+        // Renderers draw the description as one canvas line and squeeze a long one until it cannot be read.
+        const { description: _description, ...drawn } = spec;
+        const model = providerSpec({ spec: drawn as ChartSpec });
         const previous = mounted.current;
         failures.current.clear();
         // OM formats totals after Jini presents the provider or its fallback.
@@ -83,7 +85,8 @@ function MountedReportFrame({ spec, providers, siteProvider, loading }: Inventor
     });
     return createElement('div', { className: 'om-report' },
         createElement('div', { ref, className: 'jini-chart-host' }),
-        createElement(Skeleton, { className: 'om-chart-loading', height: 'var(--jini-chart-height, 17.5rem)', width: '100%' }));
+        createElement(Skeleton, { className: 'om-chart-loading', height: 'var(--jini-chart-height, 17.5rem)', width: '100%' }),
+        spec.description ? createElement('p', { className: 'om-chart-description' }, spec.description) : null);
 }
 
 type FailureScope = { spec: ChartSpec; providers: ChartProviderRegistry; preference: string; failures: ReadonlyMap<string, string>; drawFailed: string };

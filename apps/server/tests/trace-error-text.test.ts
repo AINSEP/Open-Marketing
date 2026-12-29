@@ -141,3 +141,50 @@ it('writes the error number, step and class of an incident to the server log, ne
     for (const part of ['no account', 'person@', 'trace-error-text']) expect(written).not.toContain(part);
     expect(seen).toHaveLength(1);
 });
+
+const refusal = JSON.stringify({ vendorError: { httpStatus: 403, code: 200, message: '(#200) Ad account owner has NOT grant ads permission, '
+    + 'refer to https://vendor.example.test/docs#permissions for details.' } });
+
+function savedError({ error }: { error: Error }): Error {
+    const { port, seen } = sink();
+    maskedErrors({ port }, { exactSecrets: ['owner-token-value'], home: '/Users/example' })
+        .reportError({ error, context: { operation: 'job.run' } });
+    return seen[0]!.error as Error;
+}
+
+it('saves a service refusal as one plain line and keeps the whole reply with the details', () => {
+    const error = new Error(refusal);
+    error.name = 'JobError';
+    delete error.stack;
+    const saved = savedError({ error });
+    expect(saved.message).toBe('Ad account owner has NOT grant ads permission (403)');
+    expect(saved.stack).toBe('Full message: ' + refusal);
+});
+
+it.each([
+    { text: 'unavailable: {"error":{"message":"Try again later. Contact support.","status":503}}', line: 'unavailable: Try again later (503)' },
+    { text: '{"vendorError":{"httpStatus":400,"message":"[redacted]"}}', line: 'The service refused the request (400)' },
+    { text: '{"vendorError":{"message":"refused owner-token-value"}}', line: 'refused [REDACTED:exact_secret]' },
+    { text: '{"error":{"message":"Nothing to see"}}', line: 'Nothing to see' },
+])('shortens a service reply to one line: $line', ({ text, line }) => {
+    expect(savedError({ error: new Error(text) }).message).toBe(line);
+});
+
+it.each(['Fixture refusal', 'Unexpected {brace', '{"count":2}'])('leaves other error text as it is: %s', text => {
+    expect(savedError({ error: new Error(text) }).message).toBe(text);
+});
+
+it('cuts a very long reply line after masking it', () => {
+    const saved = savedError({ error: new Error(JSON.stringify({ error: { message: 'word '.repeat(100) } })) });
+    expect(saved.message).toHaveLength(160);
+    expect(saved.message.endsWith('…')).toBe(true);
+});
+
+it('masks a reply message before cutting it, so no part of a secret is left on the plain line', () => {
+    const { port, seen } = sink();
+    maskedErrors({ port }, { exactSecrets: ['fixture-head. fixture-tail'] }).reportError({
+        error: new Error(JSON.stringify({ error: { message: 'refused fixture-head. fixture-tail for this account' } })),
+        context: { operation: 'job.run' },
+    });
+    expect((seen[0]!.error as Error).message).toBe('refused [REDACTED:exact_secret] for this account');
+});

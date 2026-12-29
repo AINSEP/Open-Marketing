@@ -19,7 +19,7 @@ export function PaidSendingLimit(props: Omit<GenerationLimitProps, 'kind'>) {
 export function PaidSendingCard(props: Omit<GenerationLimitProps, 'kind'>) {
   const t = useT();
   const limit = useGenerationLimit({ ...props, kind: 'paid-sending' });
-  return <section className="settings-card allowance-card" aria-label={t('Paid sending')}>
+  return <section className="settings-card allowance-card" data-shell-surface="card" aria-label={t('Paid sending')}>
     <h2>{t('Paid sending')}</h2>
     <p>{t('The most money Open Marketing may spend each day on sending paid messages for you.')}</p>
     {limit.current && <dl><div><dt>{t('Daily allowance')}</dt><dd>{t('{amount}/day', { amount: limit.current })}</dd></div></dl>}
