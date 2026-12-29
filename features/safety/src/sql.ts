@@ -22,11 +22,14 @@ async function sqlChange<T>(required: { context: CallContext; change: StateChang
  const key = scopeKey(required);
  const result = await required.session.query({ text: "SELECT version, payload FROM safety_state WHERE scope_key = $1", values: [key] });
  const loaded = readState({ rows: result.rows, ownerTimezone: required.ownerTimezone });
+ // Compare validated state so reading an older JSON representation does not rewrite it.
+ const priorPayload = result.rows.length > 0 ? JSON.stringify(loaded.state) : undefined;
  const priorJournal = loaded.state.journal.length;
  const outcome = required.change({ state: loaded.state });
  if (!outcome.ok) return outcome;
  if (loaded.state.journal.length > 10_000) return failure({ code: "limit_exceeded", message: "Safety accounting capacity reached; archive required" });
  const payload = JSON.stringify(loaded.state);
+ if (payload === priorPayload) return outcome;
  if (payload.length > 4_194_304) return failure({ code: "limit_exceeded", message: "Safety aggregate storage bound exceeded" });
  await required.session.query({ text: "INSERT INTO safety_state (scope_key, version, payload) VALUES ($1, 0, $2) ON CONFLICT (scope_key) DO NOTHING", values: [key, JSON.stringify(initialState(required))] });
  const update = await required.session.query({ text: "UPDATE safety_state SET version = version + 1, payload = $1 WHERE scope_key = $2 AND version = $3 RETURNING version", values: [payload, key, loaded.version] });
