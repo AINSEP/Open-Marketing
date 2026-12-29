@@ -43,6 +43,8 @@
 .ai-api-save { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jini-space-3); margin-block-start: var(--jini-space-2); }
 .ai-api > .jini-field { justify-items: start; }
 .ai-api > .ai-agents-actions { justify-content: flex-start; flex-wrap: wrap; }
+/* The model and Start chat sit under the key card, so they share its inner left edge (padding plus border). */
+.ai-api:has(> .ai-api-key) > :is(.jini-field, .ai-agents-actions) { padding-inline-start: calc(var(--jini-space-4) + 1px); }
 .ai-runtime-status { color: var(--jini-muted); font-size: .925em; }
 .ai-runtime-status[data-ready="true"] { color: var(--jini-text); }
 .ai-runtime-action {
