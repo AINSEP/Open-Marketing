@@ -55,7 +55,9 @@
   text-align: start;
   overflow-wrap: anywhere;
 }
-.playground-drawn-surface [data-stacked] :is(tbody, tfoot) :is(th, td)::before { content: attr(data-label); color: var(--jini-muted); font-weight: var(--jini-font-weight-medium) }
+/* The second `content` gives the drawn column name empty alt text: the restated table roles already announce the
+   column from its header, so it must not become part of the cell's own name. */
+.playground-drawn-surface [data-stacked] :is(tbody, tfoot) :is(th, td)::before { content: attr(data-label); content: attr(data-label) / ""; color: var(--jini-muted); font-weight: var(--jini-font-weight-medium) }
 /* The first cell names the row, so it heads the card on its own line. */
 .playground-drawn-surface [data-stacked] .jini-ui-data-table :is(tbody, tfoot) tr > :first-child { grid-template-columns: minmax(0, 1fr); font-weight: var(--jini-font-weight-heading) }
 .playground-drawn-surface [data-stacked] :is(tbody, tfoot) tr > :first-child::before { content: none }
