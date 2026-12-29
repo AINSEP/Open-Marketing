@@ -35,7 +35,7 @@ const plainLabels = new Map([
 
 function plainLabel(required: { name: string; label: string; t: ReturnType<typeof useT> }): string {
   const { name, label, t } = required;
-  if (name === 'http' && label.endsWith(' unmatched')) return t('Request to an unlisted address');
+  if ((name === 'http' || name === 'api.call') && label.endsWith(' unmatched')) return t('Request to an unlisted address');
   const plain = plainLabels.get(label);
   return plain ? t(plain) : label.replace(connectionPrefix, '');
 }

@@ -53,6 +53,7 @@ describe('observability screen rules', () => {
   it('writes a connected tool and an unlisted address in plain words', () => {
     expect(spanTitle({ name: 'server.plugin.call', label: 'mcp_0123456789abcdef_balance', t })).toBe('balance');
     expect(spanTitle({ name: 'http', label: 'GET unmatched', t })).toBe('Request to an unlisted address');
+    expect(spanTitle({ name: 'api.call', label: 'GET unmatched', t })).toBe('Request to an unlisted address');
   });
   it('names the assistant run and its milestones in plain language', () => {
     expect(spanTitle({ name: 'server.assistant.run', label: '', t })).toBe('Assistant run');
