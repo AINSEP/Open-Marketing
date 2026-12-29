@@ -76,6 +76,8 @@ header.om-office__controls { margin-block-end: 0 }
 /* Undo is in the tab row, so this row is only for suggestions waiting to be accepted. */
 .om-office[data-view='editor'] .jini-office-spreadsheets[data-suggested='false'] [data-review],
 .om-office[data-view='editor'] .jini-office-spreadsheets [data-review] [data-action='undo'] { display: none }
+/* The menu row has undo and redo for the same edit history, so the grid toolbar's own pair is hidden. */
+.om-office header :is(span:has(> span > [data-u-command='univer.command.undo']), span:has(> span > [data-u-command='univer.command.redo'])) { display: none }
 .om-office[data-view='editor'] .jini-office-spreadsheets__grid:not([hidden]) { flex: 1; block-size: auto; min-block-size: 16rem }
 
 /* One header row: File, Edit and Insert at the start and the tools at the end. Jini draws them as two rows. The tools
