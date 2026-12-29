@@ -1,0 +1,83 @@
+import { useEffect, useState, type KeyboardEvent } from 'react';
+import { z } from 'zod';
+import type { OfficeHeader } from './office-header.js';
+import { openOfficeRecord, type OfficePiece } from './office-piece.js';
+
+const openFile = z.object({ piece: z.enum(['docs', 'spreadsheet', 'pdf']), ref: z.string(), title: z.string() });
+export type OpenOfficeFile = z.infer<typeof openFile>;
+const storageKey = 'om.office.open-files';
+const most = 8;
+
+export const officeFileKey = ({ piece, ref }: Pick<OpenOfficeFile, 'piece' | 'ref'>) => piece + ':' + ref;
+
+const allFiles = 'all';
+
+/** The tab row's state. The files opened in this browser tab share one row: documents, spreadsheets and PDFs together. */
+export function useOfficeFileBar({ piece, file, header }: { piece: OfficePiece; file: string; header: OfficeHeader | null }) {
+    const [, setClosed] = useState(0);
+    const [renaming, setRenaming] = useState(false);
+    const files = withOpenFile({ files: readOpenFiles(), piece, ref: file, title: header?.title });
+    useEffect(() => { storeOpenFiles(files); });
+    const open = (next: OpenOfficeFile | undefined) => openOfficeRecord(next ? { piece: next.piece, ref: next.ref } : { piece });
+    const redraw = () => setClosed(count => count + 1);
+    const stopRename = () => setRenaming(false);
+    return {
+        files,
+        allFiles,
+        active: officeFileKey({ piece, ref: file }),
+        renaming,
+        startRename: () => setRenaming(true),
+        stopRename,
+        /** Enter saves a changed name; Escape or leaving the field keeps the old one. */
+        renameKey: (event: KeyboardEvent<HTMLInputElement>) => {
+            if (event.key === 'Escape') stopRename();
+            if (event.key !== 'Enter') return;
+            const next = event.currentTarget.value.trim();
+            if (next && next !== header?.title) header?.rename?.(next);
+            stopRename();
+        },
+        activate: (key: string) => open(files.find(item => officeFileKey(item) === key)),
+        close: (key: string) => {
+            const index = files.findIndex(item => officeFileKey(item) === key);
+            const rest = storeOpenFiles(files.filter(item => officeFileKey(item) !== key));
+            if (key === officeFileKey({ piece, ref: file })) open(rest[Math.min(index, rest.length - 1)]);
+            else redraw();
+        },
+        reorder: (from: string, to: string) => {
+            const moved = files.find(item => officeFileKey(item) === from);
+            const target = files.findIndex(item => officeFileKey(item) === to);
+            if (!moved || target < 0) return;
+            const rest = files.filter(item => item !== moved);
+            rest.splice(target, 0, moved);
+            storeOpenFiles(rest);
+            redraw();
+        },
+    };
+}
+
+/** A file keeps its place and last known name while its editor is still loading. */
+export function withOpenFile({ files, piece, ref, title }: { files: OpenOfficeFile[]; piece: OfficePiece; ref: string; title?: string }) {
+    const key = officeFileKey({ piece, ref });
+    if (files.some(item => officeFileKey(item) === key)) {
+        return title === undefined ? files : files.map(item => officeFileKey(item) === key ? { piece, ref, title } : item);
+    }
+    return [...files, { piece, ref, title: title ?? '' }].slice(-most);
+}
+
+function readOpenFiles(): OpenOfficeFile[] {
+    try {
+        return z.array(openFile).parse(JSON.parse(window.sessionStorage.getItem(storageKey) ?? '[]'));
+    } catch {
+        // Blocked or unreadable storage only costs the remembered tabs.
+        return [];
+    }
+}
+
+function storeOpenFiles(files: OpenOfficeFile[]) {
+    try {
+        window.sessionStorage.setItem(storageKey, JSON.stringify(files));
+    } catch {
+        // The tabs still work until the page closes.
+    }
+    return files;
+}

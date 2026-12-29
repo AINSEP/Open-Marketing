@@ -8,6 +8,7 @@ import { exported, type OfficeTranslation, type StudioOfficeHost } from './offic
 import { officePageAsset } from './office-assets.js';
 import { officeValue } from './office.js';
 import type { SheetChartSource } from './office-sheet-charts.js';
+import type { PublishHeader } from './office-header.js';
 
 const officePaths = { docs: '/docs', spreadsheet: '/spreadsheets', pdf: '/pdf' } as const;
 export type OfficePiece = keyof typeof officePaths;
@@ -16,7 +17,9 @@ export type PieceScope = { root: HTMLElement; route: PieceRoute; signal: AbortSi
 export type PieceAdapter = { mount(input: PieceScope & Record<string, unknown>): Promise<(() => void) | void> | (() => void) | void };
 export type PieceConnection = { host: StudioOfficeHost; api: StudioApiPort; runtime: StudioRuntime; signal: AbortSignal; page: OfficePage; session: PluginPageChat;
     /** Spreadsheets only: chart plugins, the chat box and the current translation. */
-    charts?: SheetChartSource; onAsk?: (input: { text: string }) => void; translate?: OfficeTranslation };
+    charts?: SheetChartSource; onAsk?: (input: { text: string }) => void; translate?: OfficeTranslation;
+    /** Shows the open file's name and commands in the tab row above its editor. */
+    onHeader?: PublishHeader };
 export function officePieceRoute({ piece, hash }: { piece: OfficePiece; hash: string }): PieceRoute {
     const [route, ref, action] = hash.replace(/^#\/?/u, '').split('?')[0]!.split('/');
     const declaredPiece = officePaths[piece].slice(1);
@@ -95,16 +98,6 @@ export function downloadOfficeFile({ file, root }: { file: unknown; root: HTMLEl
     link.href = path;
     link.download = name;
     link.click();
-}
-
-export function officeField({ root, label, name }: { root: HTMLElement; label: string; name: string }, { maxLength = 200 }: { maxLength?: number } = {}) {
-    const wrapper = root.ownerDocument.createElement('label');
-    const input = root.ownerDocument.createElement('input');
-    input.name = name;
-    input.maxLength = maxLength;
-    input.required = true;
-    wrapper.append(label, input);
-    return { wrapper, input };
 }
 
 export function officeAction({ root, label, run }: { root: HTMLElement; label: string; run(): void }) {
