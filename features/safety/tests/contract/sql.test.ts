@@ -19,6 +19,24 @@ it('balance reads do not insert state, change versions, or append financial jour
   expect(await harness.repo.getGenerationAllowanceView({ context })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
  } finally { harness.close(); }
 });
+it("reads generation settings, assessments, and reservations without persisting state", async () => {
+ const harness = createHarness({ backend: "sql" });
+ try {
+  const rows = harness.sqlite!.db.prepare("SELECT version, payload FROM safety_state");
+  const input = { context, ...generationRequest().generation };
+  unwrap({ outcome: await harness.repo.getGenerationAllowance({ context }) });
+  unwrap({ outcome: await harness.repo.assessGeneration(input) });
+  expect(rows.all()).toEqual([]);
+
+  const reservation = unwrap({ outcome: await harness.repo.reserveGeneration({ ...input, expectedKind: "normal_write", expectedRevision: 0 }) });
+  const before = rows.all();
+  harness.time.setNow({ now: harness.time.clock.now({}) + 3 * 86400000 });
+  unwrap({ outcome: await harness.repo.getGenerationAllowance({ context }) });
+  unwrap({ outcome: await harness.repo.assessGeneration(input) });
+  expect(unwrap({ outcome: await harness.repo.getGenerationReservation({ context, reservationId: reservation.reservationId }) })).toEqual(reservation);
+  expect(rows.all()).toEqual(before);
+ } finally { harness.close(); }
+});
 it("rolls back state and financial journal together on SQLite append failure", async () => {
  const harness = createHarness({ backend: "sql" });
  harness.sqlite!.setJournalFailure({ fail: true });
@@ -41,7 +59,7 @@ it("reopening the SQL adapter preserves defaults, setting history and halt", asy
 });
 it("corrupt durable financial state fails closed rather than resetting allowance", async () => {
  const harness = createHarness({ backend: "sql" });
- unwrap({ outcome: await harness.repo.getGenerationAllowance({ context }) });
+ unwrap({ outcome: await harness.repo.halt({ context, adAccountId: "account" }) });
  harness.sqlite!.db.prepare("UPDATE safety_state SET payload = ?").run('{"settings":{}}');
  expect(await harness.repo.getGenerationAllowance({ context })).toMatchObject({ ok: false, error: { code: "unavailable" } });
  harness.close();

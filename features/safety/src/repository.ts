@@ -179,12 +179,12 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
   },
   async getGenerationAllowance(input) {
    if (!validContext(input)) return failure({ code: "invalid_input", message: "Invalid context" });
-   return required.store.transact({ context: input.context, change: ({ state }) => success({ value: state.settings }) });
+   return required.store.read({ context: input.context, change: ({ state }) => success({ value: state.settings }) });
   },
   async setGenerationAllowance(input) { return editAllowance({ input, dependencies: required }); },
   async assessGeneration(input) {
    if (!generationAssessmentSchema.safeParse(input).success || !validContext(input)) return failure({ code: "invalid_input", message: "Invalid generation request" });
-   return required.store.transact({ context: input.context, change: ({ state }) => success({ value: assessInState({ ...input, state, calendar: required.calendar, now: required.clock.now({}) }) }) });
+   return required.store.read({ context: input.context, change: ({ state }) => success({ value: assessInState({ ...input, state, calendar: required.calendar, now: required.clock.now({}) }) }) });
   },
   async reserveGeneration(input) {
    if (!validContext(input) || !generationAssessmentSchema.safeParse({ context: input.context, request: input.request, quote: input.quote }).success) return failure({ code: "invalid_input", message: "Invalid reservation" });
@@ -197,7 +197,7 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
   },
   async getGenerationReservation(input) {
    if (!validContext(input)) return failure({ code: "invalid_input", message: "Invalid context" });
-   return required.store.transact({ context: input.context, change: ({ state }) => {
+   return required.store.read({ context: input.context, change: ({ state }) => {
     const record = Object.values(state.generations).find(value => value.reservation.reservationId === input.reservationId);
     return record ? success({ value: record.reservation }) : failure({ message: "No generation reservation in scope" });
    } });
