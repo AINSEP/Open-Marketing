@@ -368,6 +368,28 @@ it('reports the end of stderr with the exit code and redacts a run token split a
  } finally { await f.close(); }
 });
 
+it('masks known values before keeping bounded failure diagnostics', async () => {
+ const reference = 'fixture-one ' + 'note '.repeat(410) + 'fixture-two';
+ const f = await cliFixture({ adapter: 'jini', providerEnvSource: () => ({ TEST_PROVIDER_API_KEY: reference }) });
+ const recorded: unknown[] = [];
+ Object.assign(f.context.cliLaunch, { providerEnv: ['TEST_PROVIDER_API_KEY'] });
+ try {
+  expect(await f.runtime.startRun(f.request)).toMatchObject({ ok: true }); await f.entered;
+  const stream = await f.lifecycle.stream({ runId: f.request.runId, onEvent(event) {
+   if (event.kind === 'stderr') recorded.push(event.payload);
+  } });
+  expect(stream.kind).toBe('ok');
+  f.child.stderr.write('Report: ' + reference.slice(0, 1000));
+  f.child.stderr.write(reference.slice(1000) + ' Final diagnostic.');
+  await f.finish({ code: 7 }); await f.ended;
+  if (stream.kind === 'ok') stream.unsubscribe();
+  const { detail } = cliFailureSchema.parse(f.publications.at(-1)?.payload);
+  expect(detail).toContain('[REDACTED:exact_secret] Final diagnostic.');
+  expect(JSON.stringify(recorded)).toContain('[REDACTED:exact_secret] Final diagnostic.');
+  expect(JSON.stringify([recorded, detail])).not.toMatch(/fixture-(one|two)/u);
+ } finally { await f.close(); }
+});
+
 it('keeps the end of long stderr and reports the signal that stopped the CLI', async () => {
  const f = await cliFixture({ adapter: 'jini' });
  try {
