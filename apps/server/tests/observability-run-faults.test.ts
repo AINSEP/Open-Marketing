@@ -57,13 +57,15 @@ async function fixtureEnvironment({ directory, mode }: { directory: string; mode
 
 async function writeFakeCli({ bin }: { bin: string }) {
     const entry = fileURLToPath(new URL('./fixtures/failed-tool-agy.mjs', import.meta.url));
+    await fs.symlink(process.execPath, join(bin, 'node'));
+    await fs.symlink(entry, join(bin, 'failed-tool-agy.mjs'));
     const script = [
         '#!/bin/sh',
         'case "$1" in',
         '  --version) printf "%s\\n" "agy 1.6.2" ;;',
         '  --help) printf "%s\\n" "--no-server" ;;',
         '  models) printf "%s\\t%s\\n" "gemini-4-neon-high" "Gemini 4 Neon (High)" ;;',
-        '  *) exec ' + JSON.stringify(process.execPath) + ' ' + JSON.stringify(entry) + ' "$@" ;;',
+        '  *) exec "${0%/*}/node" "${0%/*}/failed-tool-agy.mjs" "$@" ;;',
         'esac',
         '',
     ].join('\n');
