@@ -1,3 +1,4 @@
+import { helperEventForChat } from '../assistant-helper-status.js';
 import { diagnosticRetentionPath, diagnosticRetentionSettingsSchema, diagnosticRetentionViewSchema } from '@open-marketing/contracts';
 import type { DiagnosticRetention } from '../composition/diagnostic-retention.js';
 import { databaseBackupPath, databaseBackupSettingsSchema, databaseBackupViewSchema } from '@open-marketing/contracts';
@@ -647,7 +648,9 @@ async function runRequest(required: OwnerInput): Promise<HttpResponse> {
 async function pollRun(required: OwnerInput & { runs: OwnerRunPort; runId: string }): Promise<HttpResponse> {
     const query = parseBoundary({ schema: z.strictObject({ after: z.string().regex(/^\d{1,16}$/).default('0').transform(Number).pipe(z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)) }), input: required.request.query ?? {} });
     if (!query.ok) return respond({ outcome: query, schema: routes.runEvents.schema });
-    return respond({ outcome: await required.runs.events({ context: required.context, runId: required.runId, after: query.value.after }), schema: routes.runEvents.schema });
+    const page = await required.runs.events({ context: required.context, runId: required.runId, after: query.value.after });
+    const outcome = page.ok ? { ok: true as const, value: { ...page.value, events: page.value.events.map(event => helperEventForChat({ event })) } } : page;
+    return respond({ outcome, schema: routes.runEvents.schema });
 }
 
 async function cancelRun(required: OwnerInput & { runs: OwnerRunPort; runId: string }): Promise<HttpResponse> {

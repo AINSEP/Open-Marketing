@@ -361,7 +361,12 @@ it('a killed real child interrupts its runs, is replaced after backoff, and the 
         const page = value({ result: await f.agent.owner.events({ context: f.context, runId: receipt.runId, after: 0 }) });
         expect(page.status).toBe('interrupted'); expect(page.events.some(event => event.kind === 'ended')).toBe(false);
         expect((await f.agent.owner.start({ context: f.context, prompt: 'again' })).ok).toBe(false);
-        expect(page.events.at(-1)).toMatchObject({ kind: 'error', payload: { category: 'helper_stopped' } });
+        const terminal = page.events.at(-1)!;
+        expect(terminal).toMatchObject({ kind: 'error', payload: { category: 'helper_stopped' } });
+        const terminalPage = await handleOwnerRequest({ context: f.context, services: { runs: f.agent.owner } as OwnerServices,
+            request: { method: 'GET', path: '/api/runs/' + receipt.runId + '/events', query: { after: String(terminal.sequence - 1) } } });
+        expect(terminalPage.status).toBe(200);
+        expect(terminalPage.body).toEqual({ ok: true, value: { ...page, events: [{ ...terminal, payload: { code: 'unavailable' } }] } });
         const dead = f.credentials();
         await vi.waitFor(() => expect(f.agent.state({})).toBe('running'), { timeout: 15_000 });
         replacementPid = f.agent.pid({});

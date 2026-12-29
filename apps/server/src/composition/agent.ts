@@ -8,7 +8,6 @@ import * as fs from 'node:fs/promises';
 import { withFileLock, withOwnedTempRoot } from '@jini-ai/platform/fs';
 import { agentScratchPrefix, agentScratchRoot, verifyScratchRoot } from './diagnostic-files.js';
 import { join } from 'node:path';
-import { createTimeoutScheduler } from '@jini-ai/daemon/scheduler';
 import { createKeyedSerializer } from '@jini-ai/sidecar/supervisor';
 import { z } from 'zod';
 import type { CallContext, ChatFailure, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata, StartRunRequest } from '@open-marketing/contracts';
@@ -317,10 +316,11 @@ function dispatchFailure(input: { text: string; exactSecrets: readonly string[] 
     return detail ? { detail } : undefined;
 }
 
-function nodeRestartScheduler(): RestartScheduler {
-    const { schedule } = createTimeoutScheduler({});
-    return ({ delayMs, run }) => schedule({ delayMs, callback: () => { void run(); } });
-}
+const scheduleNodeRestart: RestartScheduler = ({ delayMs, run }) => {
+    const timer = setTimeout(() => { void run(); }, delayMs);
+    timer.unref();
+    return () => clearTimeout(timer);
+};
 
 /** Server-owned token map, grants, cancellation and bounded run projection. The local child
  * can be replaced after a crash. Jini persistence owns the durable run history.
@@ -339,7 +339,7 @@ export function createLocalAgent(required: {
     const runs = new Map<string, LocalRun>();
     const tokens = new Map<string, LocalRun>();
     const writes = createKeyedSerializer({});
-    const restartPolicy = createRestartPolicy({ now: () => required.clock.now({}), schedule: required.scheduleRestart ?? nodeRestartScheduler() });
+    const restartPolicy = createRestartPolicy({ now: () => required.clock.now({}), schedule: required.scheduleRestart ?? scheduleNodeRestart });
     let child: AgentChild | undefined;
     let launchId: string | undefined;
     let running: RunningAgent | undefined;

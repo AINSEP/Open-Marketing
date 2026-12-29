@@ -9,7 +9,7 @@ import type { A2uiSurfacePayload, ClockPort, ChatToolStep, AssistantUsage, Assis
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import type { Integrations } from './integrations.js';
 import { readModelProviders, readProvider, selectedModel } from './model-providers.js';
-import type { AssistantHelperState } from './assistant-helper-status.js';
+import { helperFailureForChat, type AssistantHelperState } from './assistant-helper-status.js';
 import { readCliRuntimes, selectedCli, type CliInventoryReader, type CliCatalog } from './cli-runtimes.js';
 import { discoverAgentPlugins, type AgentPluginDiscovery } from './agent-plugin-discovery.js';
 import type { AssistantEventReads } from './assistant-event-reads.js';
@@ -32,7 +32,7 @@ function savedFailure({ message }: { message: { events?: readonly unknown[] } })
  if (!event) return {};
  let value: unknown;
  try { value = JSON.parse(event.detail); } catch { return {}; }
- const failure = chatFailureSchema.safeParse(value).data;
+ const failure = helperFailureForChat({ failure: chatFailureSchema.safeParse(value).data });
  return failure ? { failure } : {};
 }
 
