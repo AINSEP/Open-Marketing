@@ -9,6 +9,15 @@
 .observability-module .jini-obs-bar-row > .jini-obs-tabs { flex-wrap:wrap; overflow:visible; mask-image:none; -webkit-mask-image:none }
 .observability-module .jini-obs-bar-row > .jini-obs-tabs > button { border-block-end-width:3px; border-radius:0; box-shadow:none }
 .observability-module .jini-obs .jini-obs-bar-row > .jini-obs-tabs > button[aria-selected="true"] { border-block-end-color:var(--jini-accent-strong) }
+/* TEMPORARY override of the shared Jini fields; remove it once @jini-ai/observability ships this look.
+ * They were grey and 16px round unlike other OM fields, and a label's text ran into its field. */
+.observability-module .jini-obs { --jini-observability-radius:var(--jini-radius-sm) }
+.observability-module .jini-obs :is(.jini-obs-filters input:not([type="checkbox"], [type="radio"]), .jini-obs-field input) { box-sizing:border-box; min-block-size:var(--jini-control-h, 36px); background-color:var(--jini-app-bg); border-color:var(--jini-control-border) }
+.observability-module .jini-obs .jini-obs-filters { align-items:flex-end; gap:var(--jini-space-3, 12px) }
+.observability-module .jini-obs .jini-obs-filters label { display:flex; flex-direction:column; align-items:flex-start; gap:var(--jini-space-1, 4px); font-size:var(--jini-font-size-sm) }
+.observability-module .jini-obs .jini-obs-filters label input { inline-size:11rem }
+.observability-module .jini-obs .jini-obs-filters label input[type="number"] { inline-size:7rem }
+.observability-module .jini-obs .jini-obs-filters > button { min-block-size:var(--jini-control-h, 36px) }
 /* A row's name stays on one line, so an old long error message cannot fill the list; opening the row shows it all. */
 .observability-module .jini-obs-table tbody th .jini-obs-name > :first-child { display:inline-block; min-inline-size:0; max-inline-size:min(36rem, 55cqi); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; vertical-align:middle; text-align:start }
 /* The second row is a segmented control: one bordered track with the chosen view filled.

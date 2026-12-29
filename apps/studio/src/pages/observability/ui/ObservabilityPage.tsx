@@ -1,7 +1,7 @@
 import { ObservabilityPage as DiagnosticsModule } from '@jini-ai/observability/react';
 import '@jini-ai/observability/react/styles.css';
 import { createContext, use } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, MouseEvent, ReactNode } from 'react';
 import { Button, IconButton, Notice, Select, Spinner } from '@jini-ai/ui-kit/react';
 import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import { InfoTip } from '@jini-ai/ui/admin-widgets';
@@ -48,6 +48,12 @@ function UsageNote() {
 const addedPanels = [{ tab: 'overview', id: 'recording-status', Panel: HostRecordingStatus },
   { tab: 'product-usage', id: 'usage-note', Panel: UsageNote }];
 
+/** A pointer click leaves no focus on a tab, so a later key press (Shift for a screenshot) cannot box it.
+ * Keyboard activation reports detail 0 and keeps its ring. TEMPORARY until the shared Jini tab row does this. */
+function releasePointerFocus(event: MouseEvent<HTMLElement>) {
+  if (event.detail > 0) (event.target as Element).closest<HTMLElement>('[role="tab"]')?.blur();
+}
+
 export function ObservabilityPage(props: ObservabilityHost) {
   const { locale, t } = useI18n();
   const data = props.api.diagnostics;
@@ -58,7 +64,7 @@ export function ObservabilityPage(props: ObservabilityHost) {
   ];
   if (!data) return <TimingDetails {...host} />;
   return <DiagnosticHost value={host}>
-    <section className="observability-module" aria-label={t('Observability')}>
+    <section className="observability-module" aria-label={t('Observability')} onClickCapture={releasePointerFocus}>
       <DiagnosticsModule data={data} locale={locale} slots={{ translate: t }} addedPanels={addedPanels} addedTabs={addedTabs}
         activeTab={page.address} onTabChange={page.openAddress} />
     </section>

@@ -19,3 +19,14 @@ it('draws the second tab row as one bordered track with the chosen view filled',
 it('keeps each row name on one line with an ellipsis', () => {
   expect(css).toMatch(/\.jini-obs-name > :first-child \{[^}]*overflow:hidden; white-space:nowrap; text-overflow:ellipsis/);
 });
+
+it('leaves no focus on a pointer-clicked tab, so a later key press cannot box it', () => {
+  expect(page).toMatch(/onClickCapture=\{releasePointerFocus\}/);
+  expect(page).toMatch(/event\.detail > 0\) \(event\.target as Element\)\.closest<HTMLElement>\('\[role="tab"\]'\)\?\.blur\(\)/);
+});
+
+it('stacks each filter label over a short field drawn like other fields', () => {
+  expect(css).toMatch(/\.jini-obs \{ --jini-observability-radius:var\(--jini-radius-sm\) \}/);
+  expect(css).toMatch(/\.jini-obs-field input\) \{[^}]*background-color:var\(--jini-app-bg\)/);
+  expect(css).toMatch(/\.jini-obs-filters label \{[^}]*flex-direction:column/);
+});
