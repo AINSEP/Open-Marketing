@@ -75,9 +75,9 @@ function fullStack({ error }: { error: unknown }): string | undefined {
     return [own ?? `${errorClass({ error })}: ${messageOf({ error })}`, ...causes].join('\n');
 }
 
-function maskedCopy({ error }: { error: unknown }, options: MaskOptions): Error {
+function maskedCopy({ error, name }: { error: unknown; name: string }, options: MaskOptions): Error {
     const saved = new Error(maskErrorText({ text: messageOf({ error }) }, options));
-    saved.name = errorClass({ error });
+    saved.name = name;
     const stack = fullStack({ error });
     if (stack) saved.stack = maskErrorText({ text: stack }, options);
     else delete saved.stack;
@@ -90,8 +90,9 @@ export function maskedErrors({ port }: { port: ObservabilityPort }, { exactSecre
     return { ...port, reportError: ({ error, context }) => {
         const secrets = [...exactSecrets, ...(context.exactSecrets ?? [])];
         const code = codeOf({ error });
-        const attributes = { 'om.error': errorClass({ error }), ...(code ? { 'om.code': code } : {}), ...context.attributes };
-        return port.reportError({ error: maskedCopy({ error }, { exactSecrets: secrets, ...(home ? { home } : {}) }),
+        const name = errorClass({ error }, { exactSecrets: secrets });
+        const attributes = { 'om.error': name, ...(code ? { 'om.code': code } : {}), ...context.attributes };
+        return port.reportError({ error: maskedCopy({ error, name }, { exactSecrets: secrets, ...(home ? { home } : {}) }),
             context: { ...context, attributes } });
     } };
 }

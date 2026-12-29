@@ -50,6 +50,15 @@ it('saves the code, masked message and masked stack on this computer', () => {
     expect(report!.context.attributes).toEqual({ 'om.error': 'TypeError', 'om.code': 'ENOENT' });
 });
 
+it('reports a credential-like error name as Error', () => {
+    const { port, seen } = sink();
+    const error = new Error('fixture failure');
+    error.name = 'AIza' + 'A'.repeat(30) + 'Error';
+    maskedErrors({ port }).reportError({ error, context: { operation: 'job.run' } });
+    expect(seen[0]?.error).toMatchObject({ name: 'Error' });
+    expect(seen[0]?.context.attributes).toEqual({ 'om.error': 'Error' });
+});
+
 it('keeps the masked message and code of a thrown application failure', () => {
     const { port, seen } = sink();
     const error = { code: 'conflict', message: 'Already saved for owner-token-value', retryable: false };
