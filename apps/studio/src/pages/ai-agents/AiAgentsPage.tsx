@@ -8,7 +8,7 @@ import { pickerId, type Runtime } from '../../widgets/om-chat/index.js';
 import { useAgentRuntimes, type AgentRuntimeProps } from './ai-agents.hooks.js';
 import { ModelProviders } from './ModelProviders.js';
 import type { ModelKeysHost } from './model-providers.hooks.js';
-import { cliDiagnostic, modelStatusLabel, readinessLabel } from './runtime.rules.js';
+import { cliDiagnostic, modelOptions, modelStatusLabel, readinessLabel } from './runtime.rules.js';
 import './ai-agents.css';
 
 const idleTest = { status: 'idle' } as const;
@@ -24,7 +24,6 @@ export function AgentRuntimes(props: AgentRuntimeProps & { addons: ReactNode; ke
   const settings = props.state.settings?.settings;
   const unknown = renderUnknownRuntimes({ runtimes: page.unknown, settings });
   const models = props.sample ? renderModelRuntimes({ page }) : [];
-  const refresh = () => { void props.session.refreshRuntime({ rescan: false }); };
   const start = <StartChat page={page} />;
   return <section className="ai-agents" aria-busy={props.inventory.scanningAgents} aria-label={t('AI runtimes')}>
     <PageTabs page="/ai-agents" tabs={[
@@ -43,7 +42,7 @@ export function AgentRuntimes(props: AgentRuntimeProps & { addons: ReactNode; ke
           {start}
         </> : <>
           <p className="muted">{t('Runs through the server.')}</p>
-          <ModelProviders page={page} host={{ ...props.keys, refresh }} />
+          <ModelProviders page={page} host={{ ...props.keys, refresh: page.refresh }} />
         </>}
       </div> },
       { id: 'addons', label: t('Installed add-ons'), content: props.addons },
@@ -87,11 +86,11 @@ function ModelRuntime({ runtime, page }: { runtime: Runtime; page: RuntimeDetail
   const t = useT();
   const selected = page.selectedModelRuntime === runtime;
   const select = page.choose.bind(null, { id: pickerId({ runtime }) });
-  const options = runtime.models.map(model => ({ value: model.id, label: t(model.label) }));
+  const options = modelOptions({ models: runtime.models, t });
   const name = t(runtime.name);
   return <li className="ai-runtime-row ai-model-row">
     {runtime.available ? <button type="button" className="ai-model-name" aria-pressed={selected} onClick={select}>{name}</button> : <strong>{name}</strong>}
     <Badge className="row-status ai-model-status">{modelStatusLabel({ runtime, t })}</Badge>
-    {selected && options.length > 0 && <Select label={t('Model')} agentHandle={false} value={page.selectionFor({ runtime }).model ?? ''} onValueChange={({ value }) => page.chooseModel({ runtime, model: value })} options={options} />}
+    {selected && options.length > 0 && <Select label={t('Model')} agentHandle={false} value={page.selectionFor({ runtime }).model ?? ''} onValueChange={page.chooserFor({ runtime })} options={options} />}
   </li>;
 }

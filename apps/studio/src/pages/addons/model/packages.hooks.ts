@@ -193,13 +193,13 @@ function orderPackages(required: { items: readonly AddonSummary[]; previous: rea
     || Number(b.enabled) - Number(a.enabled)
     || addonName(a).localeCompare(addonName(b)));
 }
-/** React/native click wrappers bind one row, never define callbacks inside TSX. */
 /** A Manage link names one add-on: bring its row to the top, or its setup opens far below the screen. */
-export function useShowNamedRow(named: boolean) {
+export function useShowNamedRow({ named }: { named: boolean }) {
   const row = useRef<HTMLLIElement>(null);
   useEffect(() => { if (named) row.current?.scrollIntoView?.({ block: 'start' }); }, [named]);
   return row;
 }
+/** React/native click wrappers bind one row, never define callbacks inside TSX. */
 export function usePackageRow(required: PackageRowProps) {
   const [expanded, setExpanded] = useState(false);
   return { expanded, expand: () => setExpanded(value => !value), inspect: () => required.inspect({ addon: required.addon }),

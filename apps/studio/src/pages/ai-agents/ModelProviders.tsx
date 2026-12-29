@@ -5,7 +5,7 @@ import type { ByokConfig } from '@jini-ai/core/contracts/execution';
 import type { Runtime } from '../../widgets/om-chat/index.js';
 import type { useAgentRuntimes } from './ai-agents.hooks.js';
 import { providerPreset, useModelKeys, type ModelKeysHost } from './model-providers.hooks.js';
-import { pluginSetupHref } from './runtime.rules.js';
+import { modelOptions, pluginSetupHref } from './runtime.rules.js';
 import '@jini-ai/ui/settings-dialog.css';
 
 const noDiscovery = { status: 'idle' } as const;
@@ -21,9 +21,8 @@ export function ModelProviders({ page, host }: { page: Page; host: ModelKeysHost
   const keys = useModelKeys({ runtimes: page.models, chosen: page.selectedModelRuntime, host });
   const shown = keys.shown;
   if (!shown) return <p className="muted">{t('Installed add-ons will appear here. Upload a ZIP or folder to add one.')}</p>;
-  const presets = page.models.map(item => providerPreset({ runtime: item }));
   return <div className="ai-api">
-    <ProviderChipGroup label={t('Provider')} presets={presets} selectedPresetId={shown.id} configuredPresetIds={keys.configured}
+    <ProviderChipGroup label={t('Provider')} presets={keys.presets} selectedPresetId={shown.id} configuredPresetIds={keys.configured}
       onSelect={keys.show} configuredLabel={t('Connected')} unsetLabel={t('Disconnected')} agentHandle="ai-agents-provider" />
     {keys.loading && <p role="status">{t('Loading connection options…')}</p>}
     {keys.failed && <LoadFailureNotice message={t('API keys could not be loaded.')} retryLabel={t('Try again')} retryingLabel={t('Trying again…')} onRetry={keys.retry} />}
@@ -39,7 +38,7 @@ function ProviderKey({ page, shown, keys }: { page: Page; shown: Runtime; keys: 
   const config: ByokConfig = { protocol: preset.protocol, providerId: shown.id, baseUrl: '', apiKey: keys.draft, model: page.selectionFor({ runtime: shown }).model ?? '' };
   const saved = keys.key?.saved === true;
   return <form className="ai-api-key" onSubmit={keys.save} data-agent-private="true">
-    <ByokProviderForm config={config} preset={preset} onConfigChange={next => keys.setDraft(next.apiKey)}
+    <ByokProviderForm config={config} preset={preset} onConfigChange={keys.changeDraft}
       modelDiscovery={noDiscovery} connectionTest={noTest} onTestConnection={noConnectionTest} showMaxTokensField={false} deferMissingFeedback
       apiKeyStoredExternally={saved} apiKeyPlaceholder={saved ? t('Saved. Paste a new key to replace it.') : undefined}
       apiKeyFooter={<div className="ai-api-save">
@@ -52,13 +51,14 @@ function ProviderKey({ page, shown, keys }: { page: Page; shown: Runtime; keys: 
 function ModelChoice({ page, shown }: { page: Page; shown: Runtime }) {
   const t = useT();
   const selection = page.selectionFor({ runtime: shown });
-  const options = shown.models.map(model => ({ value: model.id, label: model.label }));
+  const options = modelOptions({ models: shown.models });
+  const start = page.startWith.bind(null, { runtime: shown });
   return <>
     {options.length > 0 && <Select label={t('Model')} agentHandle={false} value={selection.model ?? ''}
-      onValueChange={({ value }) => page.chooseModel({ runtime: shown, model: value })} options={options} />}
+      onValueChange={page.chooserFor({ runtime: shown })} options={options} />}
     <div className="ai-agents-actions">
-      {page.error && <LoadFailureNotice message={page.error} retryLabel={t('Try again')} retryingLabel={t('Trying again…')} onRetry={() => page.startWith({ runtime: shown })} />}
-      <button type="button" className="primary-button" data-agent-element="ai-agents-start-chat" disabled={!page.canStart({ selection })} onClick={() => page.startWith({ runtime: shown })}>{t('Start chat')}</button>
+      {page.error && <LoadFailureNotice message={page.error} retryLabel={t('Try again')} retryingLabel={t('Trying again…')} onRetry={start} />}
+      <button type="button" className="primary-button" data-agent-element="ai-agents-start-chat" disabled={!page.canStart({ selection })} onClick={start}>{t('Start chat')}</button>
     </div>
   </>;
 }

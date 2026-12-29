@@ -12,7 +12,7 @@ import type { AddonNavigationTarget, StudioNavigationTarget } from "@open-market
 import { NAV_ICONS, WORKSPACE_CANVAS_HANDLE, SIDEBAR_RAIL_HANDLE, navGroupToggleHandle } from "../../shared/navigation/index.js";
 import { BrandMark, type PageSection } from "../../shared/ui/index.js";
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
-import { alertChatOpener, useOperationReview, useRouteMounted, useShell } from "./Shell.hooks.js";
+import { alertChatOpener, modelProviderIds, useOperationReview, useRouteMounted, useShell } from "./Shell.hooks.js";
 import type { ShellProps, NavLink, NavGroup } from "./Shell.hooks.js";
 import { TopBar } from "./TopBar.js";
 import { StaleBuildNotice } from "@jini-ai/ui/build-identity";
@@ -206,7 +206,7 @@ function WorkspaceRoute({ shell, host }: { shell: ReturnType<typeof useShell>; h
 function WorkspacePage({ shell, host }: { shell: ReturnType<typeof useShell>; host: ShellProps }) {
   const t = useT();
   if (shell.target === '/ai-agents') return <AiAgents shell={shell} host={host} />;
-  if (shell.addonTarget) return <AddonPage modelProviderIds={shell.session.settings?.runtimes?.filter(item => item.mode !== 'cli').map(item => item.id)} onOpenChat={shell.openChat} target={shell.addonTarget} api={host.api} runtime={host.runtime} online={host.online} quietReconnectVersion={host.quietReconnectVersion} reconnectVersion={host.addonRevision ?? host.reconnectVersion} />;
+  if (shell.addonTarget) return <AddonPage modelProviderIds={modelProviderIds(shell.session)} onOpenChat={shell.openChat} target={shell.addonTarget} api={host.api} runtime={host.runtime} online={host.online} quietReconnectVersion={host.quietReconnectVersion} reconnectVersion={host.addonRevision ?? host.reconnectVersion} />;
   if (!shell.canvasTarget || ['measure', 'settings', 'activity'].includes(shell.canvasTarget)) return null;
   if (!shell.snapshot) return <p role="status">{t('Opening your workspace…')}</p>;
   if (shell.canvasTarget === 'workspaces') return <Overview snapshot={shell.snapshot} api={host.api} runtime={host.runtime} storage={host.appearance?.storage}

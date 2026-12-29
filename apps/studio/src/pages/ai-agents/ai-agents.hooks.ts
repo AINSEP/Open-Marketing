@@ -104,11 +104,13 @@ export function useAgentRuntimes(required: AgentRuntimeProps) {
   const start = () => startSelection(current);
   const startWith = ({ runtime }: { runtime: Runtime }) => startSelection(selectionFor({ runtime }));
   const canStart = ({ selection: picked }: { selection: ChatPaneAgentSelection }): boolean => !starting && required.available && !!startChoice({ state, sample, selection: picked });
+  const chooserFor = ({ runtime }: { runtime: Runtime }) => ({ value }: { value: string }): void => chooseModel({ runtime, model: value });
+  const refresh = (): void => { void session.refreshRuntime({ rescan: false }); };
   const rescan = required.available ? () => { void inventory.rescanAgents(); } : undefined;
   const cli = runtimes.filter(runtime => runtime.mode === 'cli');
   const cards = cli.filter(runtime => runtime.installed !== undefined).map(runtime => cliCard({ runtime, t, settings: state.settings?.settings }));
   const selectedModelRuntime = runtimes.find(runtime => runtime.mode !== 'cli' && pickerId({ runtime }) === current.agentId);
-  return { cards, rescan, config: cliConfig({ cli, current, drafts }), select, choose, changeModel, changeReasoning, chooseModel, selectionFor, start, startWith, canStart,
+  return { cards, rescan, config: cliConfig({ cli, current, drafts }), select, choose, changeModel, changeReasoning, chooseModel, chooserFor, refresh, selectionFor, start, startWith, canStart,
     unknown: cli.filter(runtime => runtime.installed === undefined), models: runtimes.filter(runtime => runtime.mode !== 'cli'),
     selectedModelRuntime, error: t(error), scan: scanState({ state, inventory, t }),
     disabled: !canStart({ selection: current }) };

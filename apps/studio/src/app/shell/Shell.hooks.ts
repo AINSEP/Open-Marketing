@@ -64,6 +64,11 @@ const addonDestinations: Partial<Record<StudioNavigationTarget, StudioNavigation
 function addonDestination({ target }: { target: StudioNavigationTarget }): StudioNavigationTarget {
   return addonDestinations[target] ?? target;
 }
+/** Model runtimes are keyed on AI Agents, so their add-on rows link there. */
+export function modelProviderIds({ settings }: ChatState) {
+  return settings?.runtimes?.filter(item => item.mode !== 'cli').map(item => item.id);
+}
+
 /** App owns shared routing and boot data; widgets receive only downward ports and state. */
 export function useShell(required: ShellProps) {
   const t = useT();

@@ -53,7 +53,7 @@ function InstalledPackages({ page, kind, integrations, onOpenChat, hasOtherSkill
     {page.accountSetup && !page.accountItems.length && !page.loading && !page.cursor && <p>{t('No accounts of this type are available.')}</p>}
     {!page.accountSetup && !hasOtherSkills && !page.items.length && !page.loading && !page.error && <div className="package-empty">{kind === 'skill' ? <><h2>{t('No skills installed')}</h2><p>{t('Add a skill to give the assistant reusable instructions. Enable it, then select it from the chat composer when you need it.')}</p><button type="button" onClick={page.addSkill} data-agent-element="skills-empty-add">{t('Add a skill')}</button></> : <p>{t('Installed add-ons will appear here. Upload a ZIP or folder to add one.')}</p>}</div>}
     {page.accountItems.length > 0 && !page.rows.length && <p>{t('No matching add-ons. Try another search.')}</p>}
-    <ul className="package-list">{page.rows.map(row => renderPackageRow({ row, modelProviderIds }))}</ul>
+    <ul className="package-list">{renderPackageRows({ rows: page.rows, modelProviderIds })}</ul>
     {integrations?.cursor && <button type="button" onClick={integrations.next} disabled={integrations.busy} data-agent-element="addons-next-connections" data-action="integrations_list">{t('Next connections page')}</button>}
     {page.cursor && <button type="button" onClick={page.next} disabled={page.busy} data-action="addons_list">{t('Next page')}</button>}
   </section>;
@@ -77,6 +77,11 @@ function AddPackage({ page, kind }: PackagePanelProps) {
     <div className="package-toolbar"><button type="button" onClick={page.install} disabled={page.busy || !page.staged.length} data-agent-element="addons-install" data-action="addons_install">{t('Install')}</button>{page.staged.length > 0 && <button type="button" onClick={page.clearStage} disabled={page.busy} data-agent-element="addons-clear-stage">{t('Clear selection')}</button>}</div>
     <p className="muted">{t('Upload your own add-on. New installations start enabled.')}</p>
   </section>;
+}
+function renderPackageRows({ rows, modelProviderIds }: { rows: readonly PackageRowProps[]; modelProviderIds?: readonly string[] }) {
+  const shown = [];
+  for (const row of rows) shown.push(renderPackageRow({ row, modelProviderIds }));
+  return shown;
 }
 function renderPackageRow({ row, modelProviderIds }: { row: PackageRowProps; modelProviderIds?: readonly string[] }) {
   if (!row.connection) return <PackageRow key={row.addon.id} {...row} />;
@@ -107,7 +112,7 @@ function PackageRow(props: InstalledRowProps) {
   const t = useT();
   const row = usePackageRow(props);
   const setup = useHashSelection({ page: '/addons/agent-plugins', key: 'setup' });
-  const rowRef = useShowNamedRow(setup === props.addon.id);
+  const rowRef = useShowNamedRow({ named: setup === props.addon.id });
   const expanded = row.expanded || props.connectionExpanded;
   const lead = addonDescriptionKey({ description: props.addon.description });
   const description = t(lead.key, lead.values);

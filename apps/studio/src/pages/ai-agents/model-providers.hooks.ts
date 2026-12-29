@@ -33,7 +33,7 @@ export function useModelKeys({ runtimes, chosen, host }: { runtimes: readonly Ru
   // Typed text belongs to the provider it was typed for, so switching chips never carries it across.
   const [typed, setTyped] = useState<{ id: string; value: string }>();
   const draft = typed && typed.id === id ? typed.value : '';
-  const setDraft = (value: string): void => { if (id) setTyped({ id, value }); };
+  const changeDraft = ({ apiKey = '' }: ByokConfig): void => { if (id) setTyped({ id, value: apiKey }); };
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>();
   const [attempt, setAttempt] = useState(0);
@@ -70,6 +70,7 @@ export function useModelKeys({ runtimes, chosen, host }: { runtimes: readonly Ru
   const configured = new Set(runtimes.filter(item => item.authStatus !== 'missing').map(item => item.id));
   if (current?.key?.saved && id) configured.add(id);
   const show = (preset: ProviderPreset): void => setShownId(preset.id);
-  return { shown, key: current?.key, loading: !!host.api.addons && !current, failed: !host.api.addons || !!current?.failed,
-    retry: () => { setLoaded(undefined); setAttempt(count => count + 1); }, draft, setDraft, save, busy, notice: notice?.id === id ? notice : undefined, configured, show };
+  const presets = runtimes.map(runtime => providerPreset({ runtime }));
+  return { shown, presets, key: current?.key, loading: !!host.api.addons && !current, failed: !host.api.addons || !!current?.failed,
+    retry: () => { setLoaded(undefined); setAttempt(count => count + 1); }, draft, changeDraft, save, busy, notice: notice?.id === id ? notice : undefined, configured, show };
 }
