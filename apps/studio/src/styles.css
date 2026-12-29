@@ -708,7 +708,10 @@ select.jini-select.jini-input {
 }
 .integration-status { display:inline-flex; align-self:flex-start; border:1px solid var(--jini-panel-border); border-radius:var(--jini-radius-pill); padding:3px 8px; font-size:var(--jini-font-size-xs); color:var(--jini-panel-muted) }
 .email-drafts > button { margin-block:var(--jini-space-2) }
-.email-drafts li > button { width:100%; justify-content:flex-start; text-align:start }
+/* Drafts are a list to open, so a row reads as a link and not as a text field. */
+.settings-card.email-drafts li { padding-block:var(--jini-space-2) }
+.settings-card.email-drafts li > button { width:100%; margin:0; padding-inline:0; justify-content:flex-start; text-align:start; border-color:transparent; background:transparent; color:var(--jini-link); font-weight:var(--jini-font-weight-normal); text-decoration:underline }
+.settings-card.email-drafts li > button[aria-pressed=true] { font-weight:var(--jini-font-weight-semibold) }
 .email-drafts > a { display:inline-block; margin-block:var(--jini-space-2); color:var(--jini-link); text-decoration:underline }
 .mail-provider-fields { display:grid; justify-items:start; gap:var(--jini-space-3) }
 .mail-provider-fields > :not(p, button) { justify-self:stretch }
@@ -1034,7 +1037,7 @@ select.jini-select.jini-input {
 
 .workspace-main[data-agent-page="settings"] .om-tabpanel,.workspace-main[data-agent-page^="/addons/"] .om-tabpanel { padding:var(--jini-space-5) 0 0; border:0; border-radius:0; background:none }
 
-.package-dropzone { border:var(--jini-border-width) dashed var(--jini-control-border); border-radius:var(--jini-radius-sm); padding:var(--jini-space-5) }
+.package-dropzone { border:var(--jini-border-width) dashed var(--jini-control-border); border-radius:var(--jini-radius-sm); padding:var(--jini-space-5); max-inline-size:40rem }
 .package-dropzone[data-drag-over=true] { border-color:var(--jini-accent-strong); background:var(--jini-accent-soft) }
 .package-dropzone>p { margin-bottom:var(--jini-space-4) }
 .package-empty { gap:var(--jini-space-3); padding:var(--jini-space-6); max-width:60ch; margin-inline:auto }
