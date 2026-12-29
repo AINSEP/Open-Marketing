@@ -1,8 +1,8 @@
 {
-  "comment": "Bytes in the built Studio, before compression. firstLoadBytes is what index.html names. The largest script is the spreadsheet editor (7.19 MB), loaded only when a spreadsheet opens. The server refuses files over 8388608 bytes.",
+  "comment": "Bytes in the built Studio, before compression. firstLoadBytes is what index.html names. The largest script is the spreadsheet editor (7.19 MB), loaded only when a spreadsheet opens. The server refuses files over 8388608 bytes. All scripts rose from 25.35 MB to 25.45 MB on 2026-12-28: Observability Details, provider keys on the API tab and opening a skill to read it added about 10 KB, and page code among them already loads when first opened.",
   "limits": {
     "firstLoadBytes": 4150000,
     "largestScriptBytes": 7250000,
-    "allScriptBytes": 25350000
+    "allScriptBytes": 25450000
   }
 }
