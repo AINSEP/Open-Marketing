@@ -1,5 +1,5 @@
-import type { TabStrip } from '@jini-ai/ui/tab-strip';
-import { useEffect, useState, type ComponentProps, type KeyboardEvent } from 'react';
+import { revealActiveTab, type TabStrip } from '@jini-ai/ui/tab-strip';
+import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type WheelEvent } from 'react';
 import { z } from 'zod';
 import type { OfficeHeader } from './office-header.js';
 import { openOfficeRecord, type OfficePiece } from './office-piece.js';
@@ -22,6 +22,7 @@ export function useOfficeFileBar({ piece, file, header }: { piece: OfficePiece; 
     const [renaming, setRenaming] = useState(false);
     const files = withOpenFile({ files: readOpenFiles(), piece, ref: file, title: header?.title || undefined });
     useEffect(() => { storeOpenFiles({ files }); });
+    const barRef = useRevealedTab();
     const open = (next: OpenOfficeFile | undefined) => openOfficeRecord(next ? { piece: next.piece, ref: next.ref } : { piece });
     const redraw = () => setClosed(count => count + 1);
     const stopRename = () => setRenaming(false);
@@ -44,6 +45,8 @@ export function useOfficeFileBar({ piece, file, header }: { piece: OfficePiece; 
         },
     };
     return {
+        barRef,
+        scrollTabs,
         files,
         allFiles,
         active: officeFileKey({ piece, ref: file }),
@@ -60,6 +63,29 @@ export function useOfficeFileBar({ piece, file, header }: { piece: OfficePiece; 
         },
         ...tabEvents,
     };
+}
+
+/** The tabs stay on one line and scroll. The selected one is brought back into view when it, the tabs or the space change. */
+function useRevealedTab() {
+    const barRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const strip = barRef.current?.querySelector<HTMLElement>('[role="tablist"]');
+        // Measuring needs a browser that lays the page out; without one there is nothing to scroll.
+        if (!strip || typeof ResizeObserver === 'undefined') return undefined;
+        const reveal = () => revealActiveTab({ strip });
+        const space = new ResizeObserver(reveal);
+        const tabs = new MutationObserver(reveal);
+        space.observe(strip);
+        tabs.observe(strip, { subtree: true, childList: true, characterData: true, attributeFilter: ['aria-selected'] });
+        return () => { space.disconnect(); tabs.disconnect(); };
+    }, []);
+    return barRef;
+}
+
+/** A mouse wheel has no sideways turn, so turning it over the tabs moves them sideways. */
+function scrollTabs(event: WheelEvent<HTMLElement>) {
+    const strip = event.currentTarget.querySelector('[role="tablist"]');
+    if (strip && Math.abs(event.deltaY) > Math.abs(event.deltaX)) strip.scrollLeft += event.deltaY;
 }
 
 /** A file keeps its place and last known name while its editor is still loading. */

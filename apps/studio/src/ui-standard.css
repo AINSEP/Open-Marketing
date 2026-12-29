@@ -239,8 +239,8 @@
 :root .workspace-main .audience-detail { max-width:40rem; padding:var(--jini-space-4); border:1px solid var(--jini-card-border, var(--jini-panel-border)); border-radius:var(--jini-radius-sm) }
 /* Cards drawn by their own components take the same border and shadow. The calendar keeps its
  * background: that colour draws its grid lines. */
-:root .workspace-main :is(li.package-row, .overview-tile, button.jini-btn.overview-tile, ul.overview-campaigns, .jini-calendar__grid, a.jini-office-slide-tile, ul.jini-office-pdfs-rows, .audience-detail, .measure-table-scroll) { border-color:var(--jini-card-border, var(--jini-panel-border)); box-shadow:var(--jini-card-shadow, var(--jini-panel-shadow)) }
-:root .workspace-main :is(li.package-row, ul.overview-campaigns, a.jini-office-slide-tile, ul.jini-office-pdfs-rows, .audience-detail) { background-color:var(--jini-card-bg, var(--jini-panel-bg)) }
+:root .workspace-main :is(li.package-row, .overview-tile, button.jini-btn.overview-tile, ul.overview-campaigns, .jini-calendar__grid, a.jini-office-slide-tile, ul.jini-office-pdfs-rows, ul.jini-office-files, .audience-detail, .measure-table-scroll) { border-color:var(--jini-card-border, var(--jini-panel-border)); box-shadow:var(--jini-card-shadow, var(--jini-panel-shadow)) }
+:root .workspace-main :is(li.package-row, ul.overview-campaigns, a.jini-office-slide-tile, ul.jini-office-pdfs-rows, ul.jini-office-files, .audience-detail) { background-color:var(--jini-card-bg, var(--jini-panel-bg)) }
 /* New deck is the page's main action, as "New" is on Docs. */
 :root .workspace-main .jini-office-slide-toolbar > button.jini-office-default-icon-button:last-child { flex:0 0 36px; width:36px; height:36px; background:var(--om-action-fill); color:var(--om-action-ink); border-radius:var(--jini-radius-sm) }
 /* The package viewer's full-screen button sits inside the file pane's corner; its inline position must be overridden. */
