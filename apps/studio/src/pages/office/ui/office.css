@@ -78,6 +78,32 @@ header.om-office__controls { margin-block-end: 0 }
 .om-office[data-view='editor'] .jini-office-spreadsheets [data-review] [data-action='undo'] { display: none }
 .om-office[data-view='editor'] .jini-office-spreadsheets__grid:not([hidden]) { flex: 1; block-size: auto; min-block-size: 16rem }
 
+/* One header row: File, Edit and Insert at the start and the tools at the end. Jini draws them as two rows. The tools
+   take the width that is left, so Jini moves those that do not fit into "More tools". */
+.om-office[data-view='editor'] .jini-office-spreadsheets [data-menu]:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; min-inline-size: 0 }
+.om-office[data-view='editor'] .jini-office-spreadsheets [data-menu] > .jini-office-chrome-menu-row { flex: none }
+/* A see-through page colour, as in Glass, would paint the menus as a second box inside the row. */
+.om-office[data-view='editor'] :is(.jini-office-spreadsheets [data-menu], .jini-office-docs-word-processor) > .jini-office-chrome-menu-row { background: transparent }
+.om-office[data-view='editor'] .jini-office-spreadsheets [data-menu] > [role='alert'] { flex-basis: 100% }
+.om-office[data-view='editor'] :is(.jini-office-spreadsheets [data-menu], .jini-office-docs-word-processor) > .jini-office-chrome-toolbar {
+  flex: 1 1 10rem; min-inline-size: 0; block-size: 2.5rem; padding-inline-end: var(--jini-space-3, 12px); background: transparent;
+}
+.om-office[data-view='editor'] .jini-office-spreadsheets [data-menu] > .jini-office-chrome-toolbar { border: 0 }
+.om-office[data-view='editor'] :is(.jini-office-spreadsheets [data-menu], .jini-office-docs-word-processor) > .jini-office-chrome-toolbar > * { margin-inline-start: 0 }
+.om-office[data-view='editor'] :is(.jini-office-spreadsheets [data-menu], .jini-office-docs-word-processor) > .jini-office-chrome-toolbar > :first-child { margin-inline-start: auto }
+/* The document editor has no box around its two rows, so a grid puts them side by side. Viewing mode has no tools. */
+.om-office[data-view='editor'] .om-office__plugin .jini-office-docs-word-processor:has(> .jini-office-chrome-toolbar):not([hidden]) {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.om-office[data-view='editor'] .jini-office-docs-word-processor > * { grid-column: 1 / -1 }
+.om-office[data-view='editor'] .jini-office-docs-word-processor > [role='alert'] { grid-row: 2 }
+.om-office[data-view='editor'] .jini-office-docs-word-processor > .jini-office-docs-word-body { grid-row: 3 }
+.om-office[data-view='editor'] .jini-office-docs-word-processor > .jini-office-docs-word-status { grid-row: 4 }
+.om-office[data-view='editor'] .jini-office-docs-word-processor > .jini-office-chrome-menu-row { grid-area: 1 / 1; block-size: 2.5rem; border-block-end: 1px solid var(--jini-border) }
+.om-office[data-view='editor'] .jini-office-docs-word-processor > .jini-office-chrome-toolbar { grid-area: 1 / 2 }
+/* Suggestion and viewing mode stay beside the menus, with or without the tools next to them. */
+.om-office[data-view='editor'] .jini-office-docs-word-processor > .jini-office-chrome-menu-row > .jini-office-chrome-spacer { flex: 0 0 var(--jini-space-2, 8px) }
+
 .om-office__bar { display: flex; align-items: center; gap: var(--jini-space-2, 8px); min-block-size: 2.5rem; padding-inline: var(--jini-space-3, 12px); border-block-end: 1px solid var(--jini-border) }
 .om-office__tabs { display: flex; flex: 1; align-self: stretch; min-inline-size: 0; overflow-x: auto; scrollbar-width: none }
 .om-office__tabs .jini-tab-strip-item { display: flex; align-items: center; gap: var(--jini-space-1, 4px); padding-inline: var(--jini-space-3, 12px); border-block-end: 2px solid transparent; color: var(--jini-text-muted); cursor: pointer; white-space: nowrap }
