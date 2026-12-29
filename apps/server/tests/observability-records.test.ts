@@ -185,7 +185,10 @@ it('clears through the assistant tool only after its approval card', async () =>
     const answered = await fetch(origin + '/api/safety/approvals/' + cardId + '/answer', { method: 'POST', headers: signedIn,
         body: JSON.stringify({ cardId, operationId, argumentsDigest, choice: 'allow' }) });
     expect(answered.status).toBe(200);
-    await vi.waitFor(() => { expect(eventsUpTo({ file: server.usage, at: server.seeded })).toBe(0); }, { timeout: 20000 });
+    // The answer returns before the clear has run, and the crash notes are removed after the saved events.
+    await vi.waitFor(async () => {
+        for (const name of ['server-crash.json', 'agent-crash.json']) await expect(access(join(server.fixture.stateRoot, name))).rejects.toThrow();
+    }, { timeout: 20000 });
     await expectCleared(server);
 }, 120000);
 
