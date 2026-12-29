@@ -86,10 +86,14 @@ describe('CLI run lifecycle', () => {
                 { sequence: 2, kind: 'agent_plugins', payload: { type: 'agent_plugins', conversationId: 'chat', state: { decision: null, excluded: [] }, plugins: [] } },
             ] });
             expect(await f.runtime.events({ runId, after: 2, limit: 1 })).toMatchObject({ ok: true, value: [
-                { sequence: 3, kind: 'delta', payload: { text: 'Offline reply' } },
+                { sequence: 3, kind: 'delta', payload: { text: 'Offline repl' } },
             ] });
-            expect(await f.runtime.events({ runId, after: 3, limit: 1 })).toMatchObject({ ok: true, value: [{ sequence: 4, kind: 'ended' }] });
-            expect(await f.runtime.events({ runId, after: 4, limit: 1 })).toEqual({ ok: true, value: [] });
+            // A final "y" could begin a ya29. Google token, so it is released when the reply ends.
+            expect(await f.runtime.events({ runId, after: 3, limit: 1 })).toMatchObject({ ok: true, value: [
+                { sequence: 4, kind: 'delta', payload: { text: 'y' } },
+            ] });
+            expect(await f.runtime.events({ runId, after: 4, limit: 1 })).toMatchObject({ ok: true, value: [{ sequence: 5, kind: 'ended' }] });
+            expect(await f.runtime.events({ runId, after: 5, limit: 1 })).toEqual({ ok: true, value: [] });
         } finally { await f.close(); }
     });
 
@@ -103,7 +107,8 @@ describe('CLI run lifecycle', () => {
             await f.finish({ code: 7 });
             await f.ended;
             expect(await events(f)).toMatchObject({ ok: true, value: [
-                { kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'delta', payload: { text: 'Partial reply' } },
+                { kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'delta', payload: { text: 'Partial repl' } },
+                { kind: 'delta', payload: { text: 'y' } },
                 { kind: 'error', payload: { code: 'unavailable', category: 'cli_failed' } },
             ] });
             expect(f.bridgeClosed()).toBe(1);
@@ -143,7 +148,8 @@ describe('CLI run lifecycle', () => {
             expect(await f.runtime.cancelRun(stopRequest)).toMatchObject({ ok: true, value: { status: 'cancelled' } });
             release.resolve();
             await new Promise<void>(resolve => setImmediate(resolve));
-            expect(await events(f)).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' }, { kind: 'delta' }, { kind: 'cancelled' }] });
+            expect(await events(f)).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' },
+                { kind: 'delta', payload: { text: 'Final repl' } }, { kind: 'delta', payload: { text: 'y' } }, { kind: 'cancelled' }] });
         } finally { release.resolve(); await f.close(); }
     });
 });

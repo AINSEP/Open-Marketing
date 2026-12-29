@@ -517,7 +517,7 @@ export async function bootServer(required: {
         await provisionWorkspace({ database: database.workspace, scope: context.scope });
         // Add-ons and connections are bound later; the host reads them when it refreshes.
         const usage = resources.usage = await bindProductUsage({ db: database.workspace, context, ids: required.ids, env: required.env,
-            loadModule: required.io.loadPluginModule, sources: () => providerSources({ addons: resources.addons, integrations }) });
+            loadModule: required.io.loadPluginModule, trace, sources: () => providerSources({ addons: resources.addons, integrations }) });
         observeBoot({ ...required, context, operation: 'server.boot.database', outcome: 'ready' });
         phase = phases.enter({ name: 'local access settings' });
         const sealFile = localAccessSealFile({ fs: required.io.fs, stateRoot: config.value.stateRoot, randomToken: required.io.randomToken,
@@ -548,7 +548,7 @@ export async function bootServer(required: {
             records: { context, unit: database.unit, confirmations: resources.confirmations } });
         let exportCredentials: Pick<Integrations, 'hostSecret' | 'setHostSecret'> | undefined;
         resources.trace = await bindObservability({ config: trace, traceMaxAgeMs: resources.diagnosticRetention?.traceMaxAgeMs, outbound: required.io.outbound, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
-            openSqlite: required.io.openSqlite, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env,
+            openSqlite: required.io.openSqlite, readProductUsage: usage.read, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env,
             exportSettings: { context, db: database.workspace, stateRoot: config.value.stateRoot, integrations: () => exportCredentials },
             connected: resources.services = bindDiagnosticServices({ context, loadModule: required.io.loadPluginModule, env: required.env, ownerToken: credentials.value.token,
                 sessionTokens: [bootstrapToken, studioToken, mcpToken], sources: () => providerSources({ addons: resources.addons, integrations }) }) }, { tracker: optional.tracker });

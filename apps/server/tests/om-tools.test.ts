@@ -229,6 +229,37 @@ it('exposes tracking setup/readiness as schema-bound read tools through owner HT
     } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });
 
+it.each([
+    { action: 'delete', classification: 'destructive' },
+    // Jini's card does not say whether a personal tool spends, so it takes the strictest approver rule.
+    { action: 'personal_tool', classification: 'spend' },
+] as const)('shows its own card for a CLI $action and reports approval only once the owner allows it', async ({ action, classification }) => {
+    const f = fixture({});
+    const definitions = (input: Parameters<Parameters<typeof createOmTools>[0]['definitions']>[0]) =>
+        buildOmToolDefinitions({ ...input, services: f.services });
+    const tools = createOmTools({ ...f, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }), definitions });
+    f.services.tools = tools;
+    const input = { action, title: 'Delete from this computer?', description: 'The agent wants to delete what is listed below.',
+        warning: 'This cannot be undone.', details: [{ label: 'File', value: '/work/draft.txt' }] };
+    try {
+        const listed = value({ result: await definitions({ context: agent }) });
+        expect(listed.map(tool => tool.name)).not.toContain('om_agent_action_approval');
+        for (const [operationId, choice, status] of [['first', 'cancel', 'cancelled'], ['second', 'allow', 'completed']] as const) {
+            expect(await tools.dispatch({ context: agent, call: { name: 'om_agent_action_approval', input, operationId } }))
+                .toMatchObject({ ok: true, value: { status: 'pending', operationId } });
+            const card = value({ result: await tools.card({ context: owner, operationId }) })!;
+            expect(card).toMatchObject({ classification, reviewTitle: input.title, allowedChoices: ['allow', 'cancel'],
+                arguments: { tool: 'om_agent_action_approval', input } });
+            value({ result: await tools.answer({ context: owner, approver: f.services.approver!,
+                response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice } }) });
+            await vi.waitFor(async () => expect(await tools.operation({ context: agent, operationId }))
+                .toMatchObject({ ok: true, value: { status } }));
+        }
+        expect(await tools.operation({ context: agent, operationId: 'second' }))
+            .toMatchObject({ ok: true, value: { output: { status: 'approved' } } });
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
+});
+
 it('discovers the three experiment calculators as read tools and sizes through dispatch without a card', async () => {
     const f = fixture({});
     const definitions = value({ result: await buildOmToolDefinitions({ context: agent, services: f.services }) });

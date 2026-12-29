@@ -42,7 +42,16 @@ import { webDefinitions } from './web.js';
 import { collectionsDefinitions } from './collections.js';
 import { needsYouDefinition } from './needs-you.js';
 import { resultsDefinitions } from './results.js';
+import { agentActionApprovalDefinition } from './agent-action-approval.js';
+import { agentActionApprovalName } from '@open-marketing/contracts';
 import { connectorGrantDefinitions } from './connector-grants.js';
+
+/** Names answered without building the catalog. The CLI approval card is only ever asked for by name. */
+function resolvedByName({ name, services }: { name?: string; services: OmFeatureServices }): OmToolDefinition[] | undefined {
+    if (name === agentActionApprovalName) return [agentActionApprovalDefinition()];
+    if (name !== savedResultsToolName) return undefined;
+    return services.reporting ? [savedResultsDefinition({ reporting: services.reporting })] : [];
+}
 
 /** Current enabled instruction sources are reloaded on discovery and again at dispatch.
  * Source callbacks only disclose instructions; executable tools keep their verified effects.
@@ -50,10 +59,8 @@ import { connectorGrantDefinitions } from './connector-grants.js';
  * @complexity Fixed read bindings plus D2's bounded source loading; no second plugin registry.
  */
 export async function buildOmToolDefinitions(required: { context: CallContext; name?: string; workspaceClock?: WorkspaceClock; services: OwnerServices & OmFeatureServices & { localAccess?: LocalAccessSettings }; addons?: AddonToolDependencies; providerSettings?: ProviderReaders; siteGuide?: OmToolDefinition; readRunAttachmentFile?: ReadRunAttachmentFile; chartProviders?: (required: { context: CallContext }) => Promise<Outcome<z.infer<typeof routes.chartProviders.schema>>> }): Promise<Outcome<readonly OmToolDefinition[]>> {
-    if (required.name === savedResultsToolName) {
-        const reporting = required.services.reporting;
-        return { ok: true, value: reporting ? [savedResultsDefinition({ reporting })] : [] };
-    }
+    const single = resolvedByName(required);
+    if (single) return { ok: true, value: single };
 
     const { services, readRunAttachmentFile } = required;
     const attachments = readRunAttachmentFile ? [runAttachmentDefinition({ read: readRunAttachmentFile })] : [];

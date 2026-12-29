@@ -85,7 +85,11 @@ it('runs full-access fake agy through the registered stdio bridge and returns on
   gate.resolve();
   await f.ended;
   await Promise.all(work);
-  expect(f.publications.filter(event => event.kind === 'delta')).toEqual([expect.objectContaining({ payload: { text: 'Reply from fake agy' } })]);
+  expect(f.publications.filter(event => event.kind === 'delta')).toEqual([
+   expect.objectContaining({ payload: { text: 'Reply from fake ag' } }),
+   // A final "y" could begin a ya29. Google token, so it is released when the reply ends.
+   expect.objectContaining({ payload: { text: 'y' } }),
+  ]);
   expect(f.publications.at(-1)).toMatchObject({ kind: 'ended', payload: {} });
   expect(f.publications.at(-1)?.payload).not.toHaveProperty('cliSession');
  } finally { gate.resolve(); await f.close(); }

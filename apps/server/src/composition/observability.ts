@@ -6,6 +6,7 @@ import { createTraceObservabilityReader, type OpenTraceReadConnection } from '@j
 import Database from 'better-sqlite3';
 import { bindDiagnosticReads } from '../observability/read-routes.js';
 import { createTracker } from '@jini-ai/observability/node';
+import type { ObservabilityReader } from '@jini-ai/core/contracts/observability-module';
 import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
 import { createTraceReader, storeBytes } from '../observability/reader.js';
 import { createTiming } from '../observability/timing.js';
@@ -18,6 +19,8 @@ import { bindSqliteTrace, fanOut } from './sqlite-trace.js';
 
 type ExportInput = Omit<Parameters<typeof bindDiagnosticExport>[0], 'exactSecrets' | 'environmentConfigured' | 'stopEnvironmentExport'>;
 type Input = Omit<Parameters<typeof bindSqliteTrace>[0], 'fanOut' | 'aiSink'> & { outbound?: OutboundTiming; exportSettings?: ExportInput;
+    /** Saved usage events, read from their own store. */
+    readProductUsage?: ObservabilityReader['readProductUsage'];
     /** Services the owner connects while the app runs. */
     connected?: Pick<DiagnosticServices, 'port' | 'aiSink' | 'exporting'> };
 
@@ -47,9 +50,9 @@ export async function bindObservability(required: Input, optional: { tracker?: T
         failedAt: trace.local.failedAt,
         exporting,
     }) : undefined;
-    const readDiagnostics = trace && bindDiagnosticReads({ reader: createTraceObservabilityReader({
+    const readDiagnostics = trace && bindDiagnosticReads({ reader: { ...createTraceObservabilityReader({
         path: trace.local.path, now: () => required.clock.now({}), open: openDiagnosticFile,
-    }) });
+    }), ...(required.readProductUsage && { readProductUsage: required.readProductUsage }) } });
     const service = createObservabilityService({ timing, now: () => required.clock.now({}) }, { reader, exporting, readDiagnostics, exportSettings: managed });
     return { tracker, timing, service, failureCounts: reader?.failureCounts, assistant: trace?.assistant, port, localPort: trace?.local.port,
         async dispose(): Promise<void> {

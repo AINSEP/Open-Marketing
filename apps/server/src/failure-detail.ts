@@ -1,11 +1,12 @@
 import { getSystemErrorMap, stripVTControlCharacters } from 'node:util';
 import { assistantFailureDetailMaxChars, browserLogCause, type CallContext, type ObserverPort } from '@open-marketing/contracts';
 import { redactSecrets } from '@jini-ai/core/redaction';
+import { internationalPhone } from './observability/error-text.js';
 
 export function redactFailureText({ text = '', exactSecrets = [], maxChars = assistantFailureDetailMaxChars }: { text?: string; exactSecrets?: readonly string[]; maxChars?: number }): string {
  const plain = diagnosticText({ text });
  const escaped = exactSecrets.flatMap(secret => [diagnosticText({ text: secret }), JSON.stringify(secret).slice(1, -1)]);
- return redactSecrets({ input: plain }, { exactSecrets: [...exactSecrets, ...escaped], policy: 'aggressive' })
+ return redactSecrets({ input: plain }, { exactSecrets: [...exactSecrets, ...escaped], policy: 'aggressive', extraPatterns: [internationalPhone] })
   .trim().slice(0, maxChars).replace(/[\uD800-\uDBFF]$/u, '').trim();
 }
 
