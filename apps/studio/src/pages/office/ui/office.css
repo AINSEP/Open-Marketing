@@ -151,7 +151,10 @@ header.om-office__controls { margin-block-end: 0 }
 .om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-status { margin-inline-start: auto }
 .om-office .jini-office-slides-editor .jini-office-slide-toolbar-title { flex: 1 1 10rem; min-inline-size: 0; max-inline-size: 30rem }
 .om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-toolbar { border: 0; background: transparent; padding-inline: 0; min-inline-size: 0 }
-.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-slide-actions { order: 1 }
+/* The tools' width comes from the row, never from the tools showing: Jini moves tools that don't fit into its overflow
+   menu, and a row sized to its contents would then never be wide enough to bring them back. The name takes spare room first. */
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-slide-actions { order: 1; flex: 1 1 23rem; min-inline-size: 0; justify-content: flex-end }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar-title { flex-grow: 999 }
 .om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-menu-row > button:last-child { order: 2 }
 .om-office .jini-office-slides-editor .jini-office-slide-workspace { flex: 1; block-size: auto; min-block-size: 0; grid-template-rows: minmax(0, 1fr) }
 .om-office .jini-office-slides-editor .jini-office-slide-workspace > * { min-block-size: 0; max-block-size: none }
@@ -182,9 +185,8 @@ header.om-office__controls { margin-block-end: 0 }
     .om-office .jini-office-slides-editor[data-filmstrip-hidden] .jini-office-slide-workspace > :is(.jini-office-slide-stage, .jini-office-slide-properties) { grid-column: 1 }
   }
 }
-/* Too narrow for the deck's name and menus together (the chat sidebar is open): the name gets the first row, beside the
-   shell's buttons, and the menus and tools share the second, the menus on one line. Tools that don't fit go to Jini's
-   overflow menu. */
+/* Too narrow for the deck's name and menus together: the name gets the first row, beside the shell's buttons, and the
+   menus and tools share the second, the menus on one line. Tools that don't fit go to Jini's overflow menu. */
 @container jini-office-slides-content (max-width: 739.98px) {
   .om-office .jini-office-slides-editor .jini-office-slide-toolbar { column-gap: 0; padding-inline-end: var(--jini-space-3, 12px) }
   .om-office .jini-office-slides-editor .jini-office-slide-toolbar-title { flex: 0 0 100%; box-sizing: border-box; max-inline-size: none; padding-inline-end: calc(8rem + 8px) }
