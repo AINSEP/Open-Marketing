@@ -66,8 +66,8 @@ describe('error rows', () => {
         events.capture({ event: { kind: 'product', name: 'screen.viewed', at: 1, screen: 'observability' } });
         events.capture({ event: { kind: 'error', name: 'studio.uncaught_error', at: 2, screen: 'observability',
             errorCode: 'unhandled_rejection', errorName: 'TypeError', location: 'index.js:4:9' } });
-        expect(kept()).toEqual([{ message: 'TypeError', operation: 'studio.uncaught_error', level: 'error', label: 'observability',
-            attributes: { 'om.error': 'TypeError', 'om.code': 'unhandled_rejection', 'om.location': 'index.js:4:9' } }]);
+        expect(kept()).toEqual([{ message: 'TypeError at index.js:4:9', operation: 'studio.uncaught_error', level: 'error', origin: 'page',
+            attributes: { 'om.error': 'TypeError', 'om.code': 'unhandled_rejection', 'om.screen': 'observability', 'om.location': 'index.js:4:9' } }]);
     });
 
     it('keeps a window crash sent by the desktop app', () => {
@@ -106,7 +106,7 @@ it('writes error rows and memory samples into the local trace log', async () => 
                 { operation: 'outbound.call', label: null, message: 'Network rejected [REDACTED:email]', stack: expect.stringContaining('TypeError') },
             ]);
             expect(JSON.stringify(rows)).not.toContain('person@example.test');
-            expect(db.prepare('SELECT role FROM resource_samples').all()).toEqual([{ role: 'daemon' }]);
+            expect(db.prepare('SELECT role FROM process_samples').all()).toEqual([{ role: 'daemon' }]);
         } finally { db.close(); }
     } finally {
         vi.useRealTimers();

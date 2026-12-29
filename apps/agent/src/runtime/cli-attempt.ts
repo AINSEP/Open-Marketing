@@ -185,7 +185,7 @@ function settleNativeAttempt(required: Pick<Attempt, 'input' | 'resume'> & Retur
  const quiet = !activity && !snapshot;
  if (!succeeded && resume && state !== 'cancelled' && sessionRef !== resume.sessionRef && quiet)
   return { retry: true, category: required.failure?.category, detail: required.detail({ message: required.failure?.detail }) };
- const usage = nativeUsage({ snapshot });
+ const usage = nativeUsage({ runtimeId: required.input.context.settings.runtimeId ?? '', snapshot });
  if (usage) required.input.onUsage(usage);
  if (!succeeded) throw { ...cliFailed, ...required.failure, detail: required.failure?.detail ?? unansweredDetail({ state, output }) };
  if (capped) reportToolStepLimit({ input: required.input });

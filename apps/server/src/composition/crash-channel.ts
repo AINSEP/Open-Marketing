@@ -1,5 +1,6 @@
 /** Window and helper process crashes seen by the desktop app, sent over the private IPC channel. */
 import { recordFinishedOperation, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import type { ObservabilitySignalSink } from '@jini-ai/core/contracts/observability-module';
 import { createNodeAtomicFilesystem, writeJsonFileAtomic } from '@jini-ai/platform/fs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,15 +13,33 @@ const crashSchema = z.strictObject({ om: z.literal('crash'), t: z.enum(['rendere
     reason: z.string().regex(/^[a-z-]{1,40}$/), exitCode: z.number().int(),
     process: z.string().regex(/^[A-Za-z ]{1,40}$/).optional() });
 
+/** Saves one ended process where the crash read finds it. Absent when the store has no signal sink. */
+export type ProcessCrashes = (required: { role: string; reason: string; exitCode: number | null }) => void;
+
+export function bindProcessCrashes({ sink, appVersion, now, id }: {
+    sink: ObservabilitySignalSink; appVersion: string; now(): number; id(): string;
+}): ProcessCrashes {
+    return ({ role, reason, exitCode }) => {
+        try { sink.record({ kind: 'process_crash', crashId: id(), at: now(), role, launchId: null, appVersion, reason, exitCode }); }
+        catch { /* Diagnostics cannot delay or alter process supervision. */ }
+    };
+}
+
+/** A store without a crash read still keeps the crash as an error. */
+function keepProcessCrash({ port, operation, label, attributes }: { port: ObservabilityPort; operation: string; label: string; attributes: Record<string, string | number> }): void {
+    const error = Object.assign(new Error('ProcessGoneError'), { name: 'ProcessGoneError', stack: undefined });
+    keepError({ port, operation, error }, { label, attributes });
+}
+
 /** Returns the unsubscribe, which lets the process exit again.
- * @example const stop = keepDesktopCrashes({ channel, port: server.observability }); */
-export function keepDesktopCrashes({ channel, port }: { channel: DesktopChannel; port: ObservabilityPort }): () => void {
+ * @example const stop = keepDesktopCrashes({ channel, port: server.observability, crashes: server.crashes }); */
+export function keepDesktopCrashes({ channel, port, crashes }: { channel: DesktopChannel; port: ObservabilityPort; crashes?: ProcessCrashes }): () => void {
     return channel.onMessage({ listener: ({ message }) => {
         const crash = crashSchema.safeParse(message);
         if (!crash.success) return;
         const { t, reason, exitCode, process: helper } = crash.data;
-        const error = Object.assign(new Error('ProcessGoneError'), { name: 'ProcessGoneError', stack: undefined });
-        keepError({ port, operation: 'desktop.crash', error }, { label: t,
+        if (crashes) crashes({ role: helper ?? t, reason, exitCode });
+        else keepProcessCrash({ port, operation: 'desktop.crash', label: t,
             attributes: { 'om.code': reason, 'om.exit_code': exitCode, ...(helper ? { 'om.process': helper } : {}) } });
     } });
 }
@@ -45,15 +64,14 @@ function localCrashFile({ stateRoot, name }: { stateRoot: string; name: string }
     };
 }
 
-export function createAgentCrashRecorder({ stateRoot, clock, local }: {
-    stateRoot: string; clock: ClockPort; local?: ObservabilityPort;
+export function createAgentCrashRecorder({ stateRoot, clock, local, crashes }: {
+    stateRoot: string; clock: ClockPort; local?: ObservabilityPort; crashes?: ProcessCrashes;
 }) {
     const write = localCrashFile({ stateRoot, name: agentCrashFile });
     return ({ reason, exitCode }: AgentCrash) => {
         write({ data: { at: clock.now({}), reason, exitCode } });
-        if (!local) return;
-        const error = Object.assign(new Error('ProcessGoneError'), { name: 'ProcessGoneError', stack: undefined });
-        keepError({ port: local, operation: 'agent.crash', error }, { label: 'child',
+        if (crashes) return crashes({ role: 'agent', reason, exitCode });
+        if (local) keepProcessCrash({ port: local, operation: 'agent.crash', label: 'child',
             attributes: { 'om.code': reason, ...(exitCode === null ? {} : { 'om.exit_code': exitCode }) } });
     };
 }
