@@ -125,6 +125,22 @@ async function fixture(required: { transport: 'memory' | 'http'; blocked?: boole
         } };
 }
 
+it('masks credentials in published and retained tool inputs without changing the execution input', async () => {
+    const key = 'sk-proj-' + 'a1B2c3D4'.repeat(10);
+    const input = { campaignId: 'campaign', settings: { password: 'fixture phrase', notes: [key, bearer, 'ordinary text'] } };
+    const f = await fixture({ transport: 'memory', calls: [{ name: 'om_campaigns_get', input }] });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        expect(f.executions).toEqual([expect.objectContaining({ input })]);
+        for (const events of [f.published, await f.events()]) {
+            const request = toolRequestedPayloadSchema.parse(events.find(event => event.kind === 'tool_requested')?.payload);
+            expect(request.call.input).toEqual({ campaignId: 'campaign', settings: { password: expect.stringMatching(/REDACTED/),
+                notes: [expect.stringMatching(/REDACTED/), expect.stringMatching(/REDACTED/), 'ordinary text'] } });
+        }
+    } finally { await f.dispose(); }
+});
+
 for (const transport of ['memory', 'http'] as const) describe('model runtime / ' + transport, () => {
     it('streams a real Jini turn and feeds the actual tool result into request two', async () => {
         const f = await fixture({ transport });
