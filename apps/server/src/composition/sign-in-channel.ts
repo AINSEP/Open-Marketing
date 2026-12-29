@@ -22,3 +22,13 @@ export function stopWithLauncher({ events, launcher, stop }: { events: Pick<Node
     events.on('disconnect', stop);
     return () => { events.off('disconnect', stop); };
 }
+
+const stopSchema = z.strictObject({ om: z.literal('stop') });
+
+/** Windows has no signal that lets a process finish, so the desktop app asks for the stop over the channel
+ * before it forces one. Returns the unsubscribe.
+ * @example const off = stopOnDesktopRequest({ channel, stop: onSignal });
+ */
+export function stopOnDesktopRequest({ channel, stop }: { channel?: DesktopChannel; stop(): void }): (() => void) | undefined {
+    return channel?.onMessage({ listener: ({ message }) => { if (stopSchema.safeParse(message).success) stop(); } });
+}

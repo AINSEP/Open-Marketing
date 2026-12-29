@@ -16,11 +16,14 @@ import { serverFailureSecrets } from '../failure-detail.js';
 import type { DiagnosticServices } from './diagnostic-services.js';
 import { bindOtelTrace } from './otel-trace.js';
 import { bindSqliteTrace, fanOut } from './sqlite-trace.js';
+import { bindRecordClear, type ClearTrace } from './trace-clear.js';
 
 type ExportInput = Omit<Parameters<typeof bindDiagnosticExport>[0], 'exactSecrets' | 'environmentConfigured' | 'stopEnvironmentExport'>;
 type Input = Omit<Parameters<typeof bindSqliteTrace>[0], 'fanOut' | 'aiSink'> & { outbound?: OutboundTiming; exportSettings?: ExportInput;
     /** Saved usage events, read from their own store. */
     readProductUsage?: ObservabilityReader['readProductUsage'];
+    /** Clears saved usage events, and the crash notes a full clear removes with them. */
+    clearProductUsage?: ClearTrace; crashFiles?: readonly string[];
     /** Services the owner connects while the app runs. */
     connected?: Pick<DiagnosticServices, 'port' | 'aiSink' | 'exporting'> };
 
@@ -50,17 +53,20 @@ export async function bindObservability(required: Input, optional: { tracker?: T
         failedAt: trace.local.failedAt,
         exporting,
     }) : undefined;
+    const clear = trace && bindRecordClear({ stores: [trace.local.clear, required.clearProductUsage], crashFiles: required.crashFiles ?? [] });
     const readDiagnostics = trace && bindDiagnosticReads({ reader: { ...createTraceObservabilityReader({
         path: trace.local.path, now: () => required.clock.now({}), open: openDiagnosticFile,
-    }), ...(required.readProductUsage && { readProductUsage: required.readProductUsage }) } });
-    const service = createObservabilityService({ timing, now: () => required.clock.now({}) }, { reader, exporting, readDiagnostics, exportSettings: managed });
+    }), ...(required.readProductUsage && { readProductUsage: required.readProductUsage }) } }, { clear });
+    const service = createObservabilityService({ timing, now: () => required.clock.now({}) }, { reader, exporting, readDiagnostics, exportSettings: managed, clear });
+    let closed: Promise<void> | undefined;
+    async function close(): Promise<void> {
+        reader?.close();
+        await trace?.dispose();
+        await managed?.close();
+        await stopEnvironmentExport();
+    }
     return { tracker, timing, service, failureCounts: reader?.failureCounts, assistant: trace?.assistant, port, localPort: trace?.local.port,
-        async dispose(): Promise<void> {
-            reader?.close();
-            await trace?.dispose();
-            await managed?.close();
-            await stopEnvironmentExport();
-        } };
+        dispose: (): Promise<void> => closed ??= close() };
 }
 /** A saved choice supersedes the launch environment, keeping one active exporter. */
 async function bindExportPorts(required: Input) {

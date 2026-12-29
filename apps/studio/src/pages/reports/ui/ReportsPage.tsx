@@ -29,7 +29,7 @@ function WithProviders(props: ReportsProps & { charts: NonNullable<ReportsProps[
 function Reports(props: Omit<ReportsProps, 'charts'> & { charts: Charts }) {
   const t = useT();
   const reports = useReports({ api: props.api, runtime: props.runtime });
-  return <section className="settings-card reports-page" data-shell-surface="card" aria-label={t('Saved reports')}>
+  return <section className="settings-card reports-page" aria-label={t('Saved reports')}>
     {reports.busy && <p role="status">{t('Loading reports…')}</p>}
     {reports.error && (reports.retry ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t(reports.error)} onRetry={reports.retry} /> : <p role="alert">{t(reports.error)}</p>)}
     {!reports.busy && !reports.error && reports.cards.length === 0 && <p>{t('No saved reports yet. Ask the assistant to pin a chart from chat.')}</p>}

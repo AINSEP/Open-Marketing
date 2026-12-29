@@ -10,6 +10,9 @@ import type { CallContext, IdPort, SqlSession } from '@open-marketing/contracts'
 import { createDestinations, type AnalyticsConnection, type AnalyticsDestination } from '../product-usage/destinations.js';
 import { readStoredUsage, writeStoredUsage, type UsageSwitch } from '../product-usage/settings.js';
 import { createProductUsage, type TrackUsage } from '../product-usage/usage.js';
+import { appVersionFrom } from './app-version.js';
+import type { ClearTrace } from './trace-clear.js';
+export { appVersionFrom };
 import { findProviderConnections, loadProvider, type LoadModule, type ProviderSources } from './connected-providers.js';
 
 const kind = { contract: 'product_analytics', methods: ['capture'] };
@@ -23,17 +26,12 @@ export function loadAnalyticsDestination(required: { loadModule: LoadModule; con
     return loadProvider<ProductAnalyticsPort>({ ...required, kind }, { factoryOptions: { describeTelemetryFailure } });
 }
 
-/** The app version the desktop host passes to the server; a source checkout reports `dev`. */
-export function appVersionFrom({ env }: { env: Readonly<Record<string, string | undefined>> }): string {
-    return /^[0-9A-Za-z.+-]{1,32}$/.test(env.OM_APP_VERSION ?? '') ? env.OM_APP_VERSION! : 'dev';
-}
-
 export const localUsageFile = 'product-usage.sqlite';
 
 /** Saved events are pruned at this age, and oldest first above this size, whichever comes first. */
 export const localUsageRetention = { maxAgeMs: 60 * 24 * 60 * 60 * 1000, maxBytes: 50 * 1024 * 1024 } as const;
 
-type LocalUsage = { ports: readonly ProductAnalyticsPort[]; read?: ObservabilityReader['readProductUsage']; close(): Promise<void> };
+type LocalUsage = { ports: readonly ProductAnalyticsPort[]; read?: ObservabilityReader['readProductUsage']; clear?: ClearTrace; close(): Promise<void> };
 
 /** Jini's local trace store, used only for its product event port and read. A store that cannot open
  * is reported and never stops the app. */
@@ -48,7 +46,7 @@ function openLocalUsage(required: { appVersion: string; enabled: () => boolean; 
     // Opening starts the pruning, which must also run on a launch that records nothing.
     void store.open().catch(required.warn);
     const read = store.timings.readProductUsage;
-    return { ports: [store.productAnalytics], close: () => store.close(),
+    return { ports: [store.productAnalytics], close: () => store.close(), clear: request => store.clear(request),
         ...(read && { read: async query => ({ ...await read(query), recording: required.enabled() }) }) };
 }
 
@@ -56,6 +54,8 @@ export type ProductUsageHost = UsageSwitch & {
     track: TrackUsage;
     /** Saved events for the Observability page. Absent without a local store. */
     read?: ObservabilityReader['readProductUsage'];
+    /** Deletes saved events. Absent without a local store. */
+    clear?: ClearTrace;
     refresh(required: Record<string, never>): Promise<void>;
     dispose(required: Record<string, never>): Promise<void>;
 };
@@ -99,6 +99,7 @@ export async function bindProductUsage(required: HostInput): Promise<ProductUsag
         },
         refresh: () => destinations.refresh(),
         ...(local.read && { read: local.read }),
+        ...(local.clear && { clear: local.clear }),
         async dispose() {
             await destinations.dispose();
             usage.bind({ ports: [] });

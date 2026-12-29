@@ -25,6 +25,8 @@ import { createPluginContributionCapture, createPluginContributionRegistry, crea
 import type { PluginProviderLease } from '@jini-ai/plugins/host';
 import type { ClockPort } from '@open-marketing/contracts';
 import { localFailure } from './local-auth.js';
+import { appVersionFrom } from './app-version.js';
+import { bindTraceClear, type ClearTrace } from './trace-clear.js';
 import { serverFailureSecrets } from '../failure-detail.js';
 import { createAssistantTrace, type AssistantTraceHost } from './assistant-trace.js';
 
@@ -126,7 +128,7 @@ type TraceInput = NonNullable<Extract<ReturnType<typeof traceConfiguration>, { o
 interface SqliteTrace {
     tracker: Tracker; assistant: AssistantTraceHost; dispose(): Promise<void>;
     /** The local store itself, for spans recorded with their own ids and times. */
-    local: { port: ObservabilityPort; overrides: SpanOverrides; signals?: ObservabilitySignalSink; path: string; failedAt(): number | null };
+    local: { port: ObservabilityPort; overrides: SpanOverrides; signals?: ObservabilitySignalSink; path: string; failedAt(): number | null; clear: ClearTrace };
 }
 
 type TraceBinding = {
@@ -168,6 +170,12 @@ export function incidentLog({ logger }: { logger: IncidentLogger }): IncidentLog
         error: (line, optional) => { logger.error(line, textless(optional)); } };
 }
 
+/** The server is a background process of the app. Windows may be installed outside its usual folder. */
+function launchOf({ env }: { env: Readonly<Record<string, string | undefined>> }) {
+    const windowsRoot = /^[a-z]:[\\/]/i.test(env.SystemRoot ?? '') ? env.SystemRoot : undefined;
+    return { appVersion: appVersionFrom({ env }), role: 'daemon', ...(windowsRoot && { windowsRoot }) };
+}
+
 async function openSqliteTrace(required: TraceBinding & { config: TraceInput }): Promise<SqliteTrace> {
     assertTraceDestination(required.config);
     const exactSecrets = serverFailureSecrets(required);
@@ -187,7 +195,8 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
     const { path, scenario, commit = gitCommit(required), capture } = required.config;
     // `maskedErrors` below has already masked the text, so the store is asked to keep it.
     const input = { path, app: 'open-marketing', scenario, commit, errorText: 'redacted', capture, ...traceRetentionLimits({ capture, traceMaxAgeMs: required.traceMaxAgeMs }) };
-    const factoryOptions = { open, exactSecrets, onFailure };
+    // With `launch`, the provider records this process start and marks it stopped when it is disposed.
+    const factoryOptions = { open, exactSecrets, onFailure, launch: launchOf(required) };
     const overrides = createSpanOverrides({ now: () => required.clock.now({}) });
     let ai: PluginProviderLease | undefined;
     let obs: PluginProviderLease | undefined;
@@ -217,8 +226,9 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
         const tracker = createTracker({ observability });
         const assistant = createAssistantTrace({ ...required, exactSecrets, sink, observability, reporter, onFailure,
             recordStage: runStageRecorder({ port: local, overrides }) });
+        const flush = async () => { await (ai!.port as AiTraceSink).flush?.(); };
         return { tracker, assistant, dispose, local: { port: local, overrides, path: resolve(path), failedAt: () => failedAt,
-            ...(signals ? { signals } : {}) } };
+            clear: bindTraceClear({ path: resolve(path), scenario, commit, open, flush, onFailure }), ...(signals ? { signals } : {}) } };
     } catch (error) {
         await dispose();
         throw error;

@@ -157,6 +157,14 @@ function cssTokens(required: { file: string; selector: string }): Record<string,
   return Object.fromEntries([...block.matchAll(/(--jini-[\w-]+):\s*([^;]+);/g)].map(match => [match[1], match[2]!.trim()]));
 }
 
+/** Modern as a browser resolves it: the shared base sheet, then Modern's own block over it. */
+function modernTokens(required: { scheme: "light" | "dark" }): Record<string, string> {
+  return {
+    ...cssTokens({ file: "base", selector: ':root:root:not(:where([data-admin-theme^="pack-"]))' }),
+    ...cssTokens({ file: "modernist", selector: `:root[data-admin-theme="modernist"][data-color-scheme="${required.scheme}"]` }),
+  };
+}
+
 /** WCAG relative luminance for the shipped opaque six-digit sRGB tokens; constant work. */
 function luminance(required: { hex: string }): number {
   expect(required.hex).toMatch(/^#[0-9a-f]{6}$/i);
@@ -171,7 +179,7 @@ function contrast(required: { foreground: string; background: string }): number 
 }
 
 it.each(["light", "dark"] as const)("Modern keeps every %s accent AA on buttons, hovered buttons and links", scheme => {
-  const theme = cssTokens({ file: "modernist", selector: `:root[data-admin-theme="modernist"][data-color-scheme="${scheme}"]` });
+  const theme = modernTokens({ scheme });
   // Assert the wiring as well as the pairs: the old green hover fails with Blue/Violet white ink.
   expect(theme["--jini-accent"]).toBe("var(--jini-primary)");
   expect(theme["--jini-accent-hover"]).toBe("var(--jini-primary)");
@@ -191,7 +199,7 @@ it.each(["light", "dark"] as const)("Modern keeps every %s accent AA on buttons,
 });
 
 it.each(["light", "dark"] as const)("Modern keeps %s text and control boundaries readable", scheme => {
-  const theme = cssTokens({ file: "modernist", selector: `:root[data-admin-theme="modernist"][data-color-scheme="${scheme}"]` });
+  const theme = modernTokens({ scheme });
   const palette = `--jini-theme-${scheme}-`;
   const canvas = theme[palette + "bg"]!;
   const panel = theme["--jini-panel-bg"]!.replace("var(--jini-bg)", canvas);

@@ -1,5 +1,5 @@
 import { connectorGrantsPath } from '@open-marketing/contracts';
-import { createAgentCrashRecorder } from './crash-channel.js';
+import { crashFilesIn, createAgentCrashRecorder, recordStopBy } from './crash-channel.js';
 import { databaseBackupPath, diagnosticRetentionPath } from '@open-marketing/contracts';
 import { newerDatabaseMessage } from './database-startup.js';
 import { isNewerDatabase } from '../platform/jini-compat/db/src/index.js';
@@ -322,7 +322,7 @@ async function closeResources(required: { resources: BootResources }): Promise<O
 }
 
 function stopResources(required: { resources: BootResources }): Promise<Outcome<void>> {
-    return required.resources.stopped ??= closeResources(required);
+    return required.resources.stopped ??= recordStopBy({ trace: required.resources.trace, work: () => closeResources(required) });
 }
 
 type BootRequestInput = {
@@ -548,7 +548,7 @@ export async function bootServer(required: {
             records: { context, unit: database.unit, confirmations: resources.confirmations } });
         let exportCredentials: Pick<Integrations, 'hostSecret' | 'setHostSecret'> | undefined;
         resources.trace = await bindObservability({ config: trace, traceMaxAgeMs: resources.diagnosticRetention?.traceMaxAgeMs, outbound: required.io.outbound, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
-            openSqlite: required.io.openSqlite, readProductUsage: usage.read, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env,
+            openSqlite: required.io.openSqlite, readProductUsage: usage.read, clearProductUsage: usage.clear, crashFiles: crashFilesIn({ stateRoot: config.value.stateRoot }), loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env,
             exportSettings: { context, db: database.workspace, stateRoot: config.value.stateRoot, integrations: () => exportCredentials },
             connected: resources.services = bindDiagnosticServices({ context, loadModule: required.io.loadPluginModule, env: required.env, ownerToken: credentials.value.token,
                 sessionTokens: [bootstrapToken, studioToken, mcpToken], sources: () => providerSources({ addons: resources.addons, integrations }) }) }, { tracker: optional.tracker });
