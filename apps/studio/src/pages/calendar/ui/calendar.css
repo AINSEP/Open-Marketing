@@ -55,7 +55,7 @@
   position: fixed; z-index: 6; inset-block-start: 5.5rem;
   inset-inline-end: calc(var(--jini-dock-width, 0px) + var(--jini-space-4, 1rem));
   box-sizing: border-box; inline-size: min(22rem, calc(100vw - 2rem)); max-block-size: calc(100vh - 6.5rem);
-  overflow: auto; background: var(--jini-bg); box-shadow: 0 12px 32px rgb(0 0 0 / .18);
+  overflow: auto; background: var(--jini-bg); box-shadow: var(--jini-overlay-shadow, var(--jini-shadow-lg));
 }
 .om-calendar__plugin .jini-calendar__panel input[type="checkbox"] { accent-color: var(--jini-accent-strong) }
 /* One accent for event text, and day numbers as plain labels, not bold headings. */
