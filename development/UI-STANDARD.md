@@ -34,6 +34,11 @@ Second-level tabs: boxed segmented control, active segment white.
 Four sizes (12, 14, 16 and 20px, as the `--jini-font-size-*` tokens) and few greys. Red only for errors and destructive actions. Text contrast meets WCAG AA.
 A table or list row shows one short line; the full text goes in a tooltip or detail view.
 
+## Sidebar (owner, 2026-12-28)
+The left sidebar is deliberately smaller and softer than the page, so do not "fix" it to the rules above.
+Menu text is 13px; section names and "Soon" badges are 10px. Its text is `--om-sidebar-text`
+(`themes/ink.css`): a softer dark than page text, never the old grey. Row spacing stays as it is.
+
 ## How
 Theme tokens only, never hard-coded colours. Fix with shared rules and components, not page by page.
 Jini components get OM-side overrides; Jini itself is not edited from this repo.
