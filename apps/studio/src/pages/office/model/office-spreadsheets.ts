@@ -149,10 +149,11 @@ function rememberCaptures({ grid, captures }: { grid: ReturnType<MountGrid>; cap
     } };
 }
 
-/** The page's own buttons move to the tab row; its header is hidden by office.css. */
+/** The page's own buttons move to the tab row; its header is hidden by office.css. Ask AI is in the menu: as an icon it
+ * looked like a second copy of the assistant button above it. */
 const sheetButtons = [
     { id: 'undo', icon: 'undo', selector: '[data-action="undo"]', group: 'icons' },
-    { id: 'ask', icon: 'sparkles', selector: '[data-action="ask"]', group: 'icons' },
+    { id: 'ask', icon: 'sparkles', selector: '[data-action="ask"]', group: 'menu' },
     { id: 'pick', icon: 'folder', selector: '[data-action="pick"]', group: 'icons' },
     { id: 'xlsx', icon: 'download', selector: '[data-action="xlsx"]', group: 'menu' },
     { id: 'csv', icon: 'download', selector: '[data-action="csv"]', group: 'menu' },
