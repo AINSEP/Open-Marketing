@@ -9,7 +9,7 @@ export type BrowserTool = "tabs" | "look" | "act" | "commit" | "handoff";
 
 /** English commit verbs, including the ones that start ad spending; over-matching only costs a card. Locale lists are a Jini ask (classifyTerminalAction). */
 const commitWords = /\b(post|publish|share|send|schedule|go live|launch|boost|promote|tweet|reply)\b/i;
-const deleteWords = /\b(delete|remove|purge|trash|erase)\b/i;
+const deleteWords = /\b(delete|remove|purge|trash|erase|move\s+to\s+(?:the\s+)?bin)\b/i;
 const payWords = /\b(pay|buy|purchase|checkout|check out|place order|order now|send money|transfer funds|refund|subscribe|upgrade|donate)\b/i;
 
 /** http(s) origin of a URL, or null for anything else (about:blank, data:, junk). */

@@ -20,6 +20,13 @@ describe("browser rules", () => {
     expect(classifyCommit({ action: click, element: element({ ref: "r", name: "Pay now", submitsForm: true }) })).toBe("pay");
     expect(classifyCommit({ action: { kind: "script", source: "1" } })).toBe("none");
   });
+  it.each([["Move to Bin", "commit"], ["Move to Trash", "commit"], ["Open Bin", "none"]])(
+    "classifies the browser button %s",
+    (name, expected) => {
+      const action = { kind: "click" as const, ref: "r", button: "left" as const };
+      expect(classifyCommit({ action, element: element({ ref: "r", name }) })).toBe(expected);
+    },
+  );
   it.each(["Subscribe", "Upgrade", "Donate"])("routes %s through payment review", name => {
     expect(classifyCommit({ action: { kind: "click", ref: "r", button: "left" }, element: element({ ref: "r", name }) })).toBe("pay");
   });
