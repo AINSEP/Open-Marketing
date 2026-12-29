@@ -2843,6 +2843,38 @@ async function answerAt1({ f, operationId, choice }: { f: Awaited<ReturnType<typ
 }
 
 it.each([
+    { name: 'om_media_trash', method: 'trash', change: 'rename', batch: false },
+    { name: 'om_media_purge', method: 'purge', change: 'missing', batch: false },
+    { name: 'om_media_trash_batch', method: 'trash', change: 'missing', batch: true },
+    { name: 'om_media_empty_trash', method: 'purge', change: 'restore and trash', batch: true },
+] as const)('refuses the reviewed target in $name after it becomes $change', async ({ name, method, change, batch }) => {
+    const f = await at1Fixture();
+    try {
+        const media = f.services.media!;
+        const { record } = value({ result: await media.importAsset({ context: owner, request: f.request }) });
+        const assetId = record.id;
+        const peerId = 'other-file';
+        if (method === 'purge') value({ result: await media.trash({ context: owner, assetId }) });
+        if (name === 'om_media_trash_batch') await f.dependencies.mediaRepo.save({ ...record, id: peerId, slug: peerId });
+        const input: ToolCall['input'] = name === 'om_media_empty_trash' ? {} : batch ? { assetIds: [assetId, peerId] } : { assetId };
+        expect(await f.call({ name, input })).toMatchObject({ value: { status: 'pending' } });
+        if (change === 'rename') value({ result: await media.updateDetails({ context: owner, assetId, details: { title: 'Renamed' } }) });
+        if (change === 'missing') await f.dependencies.mediaRepo.remove({ workspaceId: record.workspaceId, id: assetId });
+        if (change === 'restore and trash') {
+            value({ result: await media.restore({ context: owner, assetId }) });
+            value({ result: await media.trash({ context: owner, assetId }) });
+        }
+        const remove = vi.spyOn(media, method);
+        expect(await answerAt1({ f, operationId: name, choice: 'allow' })).toMatchObject({ ok: true });
+        const error = { code: 'conflict', message: 'The file changed or is no longer available. Request a new approval.' };
+        await vi.waitFor(async () => expect(await f.call({ name, input })).toMatchObject(batch
+            ? { ok: true, value: { status: 'completed', output: { failed: [{ id: assetId, error }] } } }
+            : { ok: false, error }));
+        expect(remove.mock.calls.map(([request]) => request.assetId)).not.toContain(assetId);
+    } finally { await f.close(); }
+});
+
+it.each([
     { caller: 'assistant', files: false, partial: false },
     { caller: 'owner', files: false, partial: true },
     { caller: 'assistant', files: true, partial: false },
@@ -2907,7 +2939,7 @@ it('requires its own exact approval to empty media Trash', async () => {
         const single = { name: 'om_media_trash', input };
         expect(await f.call(single)).toMatchObject({ value: { status: 'pending' } });
         const trashCard = value({ result: await f.tools.card({ context: owner, operationId: single.name }) });
-        expect(trashCard?.arguments).toEqual({ tool: single.name, input, reviewTitle: 'Move this media to Trash?',
+        expect(trashCard?.arguments).toEqual({ tool: single.name, input, fileVersion: record.version, reviewTitle: 'Move this media to Trash?',
             reviewFacts: [{ label: 'Name', value: 'image' }, { label: 'Kind', value: 'Image' }, { label: 'Account', value: 'Open Marketing workspace' }] });
         await answerAt1({ f, operationId: single.name, choice: 'allow' });
         const empty = { name: 'om_media_empty_trash', input: {}, context: owner };
