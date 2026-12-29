@@ -50,8 +50,8 @@ function decorateTooltips(required: { root: HTMLElement }): void {
 function labelIconButton(required: { element: HTMLElement }): void {
   const text = required.element.textContent?.trim();
   if (!text) return;
-  required.element.classList.add('jini-tooltip');
-  required.element.dataset.tooltip = text;
+  required.element.classList.toggle('jini-tooltip', true);
+  if (required.element.dataset.tooltip !== text) required.element.dataset.tooltip = text;
 }
 
 function decorateTooltip(required: { element: HTMLElement }): void {
@@ -65,19 +65,21 @@ function decorateTooltip(required: { element: HTMLElement }): void {
   }
   const text = element.dataset.tooltip || element.getAttribute('tooltip') || title;
   // A tooltip the page removed (an expanded sidebar link) must not leave its bubble class behind.
-  if (!text) { if (element.classList.contains('jini-tooltip')) element.classList.remove('jini-tooltip'); return; }
-  element.classList.add('jini-tooltip');
+  // `toggle` with a second argument writes only on a real change; `add` and `remove` rewrite the class every time.
+  element.classList.toggle('jini-tooltip', Boolean(text));
+  if (!text) return;
   if (element.dataset.tooltip !== text) element.dataset.tooltip = text;
-  if (element.matches(opensBelow)) element.dataset.tooltipPlacement = 'bottom';
+  if (element.matches(opensBelow) && element.dataset.tooltipPlacement !== 'bottom') element.dataset.tooltipPlacement = 'bottom';
 }
 
 function clearTooltip(required: { element: HTMLElement }): void {
   required.element.removeAttribute('title');
-  required.element.classList.remove('jini-tooltip');
+  required.element.classList.toggle('jini-tooltip', false);
   delete required.element.dataset.tooltip;
 }
 
 function refreshTooltip(required: { element: HTMLElement; attribute: string | null }): void {
+  if (required.element.closest(editedText)) return;
   const title = required.element.getAttribute('title');
   // TooltipLayer temporarily removes the native title and uses data-tooltip to identify the target on pointer exit.
   if (required.attribute === 'title' && !title) return;
