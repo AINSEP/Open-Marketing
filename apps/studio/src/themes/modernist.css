@@ -12,6 +12,8 @@
   --jini-app-bg: var(--jini-bg); --jini-shell-bg: var(--jini-bg);
   --jini-panel-bg: var(--jini-bg); --jini-panel-border: var(--jini-border);
   --jini-panel-shadow: 0 0 0 transparent; --jini-panel-backdrop: none; --jini-panel-texture: none;
+  --jini-card-bg: #ffffff; --jini-card-border: #e3e5e8;
+  --jini-card-shadow: 0 1px 2px rgb(16 24 40 / .06), 0 4px 12px rgb(16 24 40 / .06);
   --jini-rail-bg: var(--jini-bg); --jini-rail-border: var(--jini-border);
   --jini-rail-shadow: none; --jini-rail-backdrop: none;
   --jini-rail-text: var(--jini-text); --jini-rail-muted: var(--jini-muted);
@@ -63,6 +65,8 @@
   --jini-app-bg: var(--jini-bg); --jini-shell-bg: var(--jini-bg);
   --jini-panel-bg: #16181a; --jini-panel-border: var(--jini-border);
   --jini-panel-shadow: 0 0 0 transparent; --jini-panel-backdrop: none; --jini-panel-texture: none;
+  --jini-card-bg: #16181a; --jini-card-border: #2a2d30;
+  --jini-card-shadow: 0 1px 2px rgb(0 0 0 / .32), 0 4px 12px rgb(0 0 0 / .28);
   --jini-rail-bg: var(--jini-bg); --jini-rail-border: var(--jini-border);
   --jini-rail-shadow: none; --jini-rail-backdrop: none;
   --jini-rail-text: var(--jini-text); --jini-rail-muted: var(--jini-muted);

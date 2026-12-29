@@ -15,8 +15,11 @@ in light and dark.
 No grey or black buttons. Order of preference is shown by style, never by size.
 
 ## Cards
-No grey cards. Page-background fill, 1px `color-mix(in srgb, var(--jini-accent) 55%, var(--jini-bg-panel))`.
-Inner sections are transparent. A selected card has a 2px `--jini-accent-strong` border.
+One regular card everywhere, no grey cards and no accent outlines. Light: white, 1px `#e3e5e8`, shadow
+`0 1px 2px rgba(16,24,40,.06), 0 4px 12px rgba(16,24,40,.06)`. Dark: the neutral match. Use the
+`--jini-card-bg`, `--jini-card-border` and `--jini-card-shadow` tokens; a theme without them (Glass,
+theme packs) keeps its own panel. Flat sections get no box. Inner sections are transparent.
+A selected card has a 2px `--jini-accent-strong` border.
 Settings and form cards are no wider than about 640px; no extremely long cards.
 
 ## Fields
