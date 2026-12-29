@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { expect, it, vi } from 'vitest';
 import { bootServer } from '../src/composition/index.js';
+import { bindOtelTrace } from '../src/composition/otel-trace.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { readLocalOwner } from '../src/composition/local-auth.js';
 import type { ModelUpstream } from '../src/inbound/model.js';
@@ -40,6 +41,29 @@ function reply({ text }: { text: string }) {
         { type: 'content_block_stop', index: 0 }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } }, { type: 'message_stop' }];
     return new Response(frames.map(data => 'event: ' + data.type + '\ndata: ' + JSON.stringify(data) + '\n\n').join(''), { headers: { 'content-type': 'text/event-stream' } });
 }
+
+it('exports exception types and codes without messages or stacks', async () => {
+    const destination = await collector();
+    try {
+        const exporter = await bindOtelTrace({ env: { OTEL_EXPORTER_OTLP_ENDPOINT: destination.url }, ownerToken: 'fixture-owner-token',
+            sessionTokens: [], loadModule: ({ moduleUrl }) => import(moduleUrl) });
+        if (!exporter) throw new Error('Expected a trace exporter');
+        const error = Object.assign(new TypeError('opaque fixture credential 174'), { code: 'ENOENT' });
+        error.stack = 'TypeError: separate fixture stack 283';
+        try {
+            const query = exporter.port.trackDbQuery({ system: 'sqlite' });
+            query.end({ operation: 'SELECT', error });
+            expect(await exporter.port.reportError({ error, context: { operation: 'job.run' } })).toBe(true);
+        } finally { await exporter.dispose(); }
+        const exported = destination.bodies.join('');
+        expect(exported.match(/"exception.type"/g)).toHaveLength(2);
+        expect.soft(exported.match(/"error.code"/g)).toHaveLength(2);
+        expect(exported).toContain('TypeError');
+        expect(exported).toContain('ENOENT');
+        for (const field of ['exception.message', 'exception.stacktrace', 'opaque fixture credential 174', 'separate fixture stack 283'])
+            expect.soft(exported).not.toContain(field);
+    } finally { await destination.close(); }
+});
 
 it('sends nothing to Sentry, Langfuse or PostHog until the owner saves a key, then stops when disconnected', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'om-services-')); const studioRoot = join(directory, 'studio'); const stateRoot = join(directory, 'state');

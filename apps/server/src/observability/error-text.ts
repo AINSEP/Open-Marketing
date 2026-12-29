@@ -3,10 +3,11 @@
 import { homedir } from 'node:os';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { appErrorSchema } from '@open-marketing/contracts';
-import { redactSecrets } from '@jini-ai/core/redaction';
+import { exportSafeName, redactSecrets } from '@jini-ai/core/redaction';
 import { errorClass } from './errors.js';
 
 type MaskOptions = { exactSecrets?: readonly string[]; home?: string };
+type ErrorOptions = MaskOptions & { includeText?: false };
 
 // Epoch seconds or milliseconds. Written as a date first, so it is not taken for a phone number.
 const epoch = /(?<![\w.-])1[6-9]\d{8}(?:\d{3})?(?![\w-]|\.\d|:\w)/g;
@@ -75,26 +76,26 @@ function fullStack({ error }: { error: unknown }): string | undefined {
     return [own ?? `${errorClass({ error })}: ${messageOf({ error })}`, ...causes].join('\n');
 }
 
-function maskedCopy({ error, name }: { error: unknown; name: string }, options: MaskOptions): Error {
-    const saved = new Error(maskErrorText({ text: messageOf({ error }) }, options));
-    const stack = fullStack({ error });
+function maskedCopy({ error, name, code }: { error: unknown; name: string; code?: string }, options: ErrorOptions): Error {
+    const saved = options.includeText === false ? new Error() : new Error(maskErrorText({ text: messageOf({ error }) }, options));
+    const stack = options.includeText === false ? undefined : fullStack({ error });
     if (stack) saved.stack = maskErrorText({ text: stack }, options);
     else delete saved.stack;
-    const code = codeOf({ error });
     return Object.defineProperties(saved, {
         name: { value: name, writable: true, configurable: true },
         ...(code ? { code: { value: code, writable: true, configurable: true } } : {}),
     });
 }
 
-/** The type, the code and the masked message and stack. Every error that is saved or exported passes here. */
-export function maskedErrors({ port }: { port: ObservabilityPort }, { exactSecrets = [], home }: MaskOptions = {}): ObservabilityPort {
+/** Keep type and code for all reports, with masked text for local diagnostics. */
+export function maskedErrors({ port }: { port: ObservabilityPort }, { exactSecrets = [], home, includeText }: ErrorOptions = {}): ObservabilityPort {
     return { ...port, reportError: ({ error, context }) => {
         const secrets = [...exactSecrets, ...(context.exactSecrets ?? [])];
-        const code = codeOf({ error });
+        const candidate = codeOf({ error });
+        const code = includeText === false ? exportSafeName(candidate, { exactSecrets: secrets }) : candidate;
         const name = errorClass({ error }, { exactSecrets: secrets });
         const attributes = { 'om.error': name, ...(code ? { 'om.code': code } : {}), ...context.attributes };
-        return port.reportError({ error: maskedCopy({ error, name }, { exactSecrets: secrets, ...(home ? { home } : {}) }),
+        return port.reportError({ error: maskedCopy({ error, name, code }, { exactSecrets: secrets, home, includeText }),
             context: { ...context, attributes } });
     } };
 }

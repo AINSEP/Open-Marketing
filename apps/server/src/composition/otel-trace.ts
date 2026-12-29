@@ -8,7 +8,6 @@ import { createPluginProviderHost } from '@jini-ai/plugins/host';
 import { z } from 'zod';
 import { serverFailureSecrets } from '../failure-detail.js';
 import { hostlessCalls, maskedErrors } from '../observability/error-text.js';
-import { errorClass } from '../observability/errors.js';
 import { hasMethods, providerContributions } from './sqlite-trace.js';
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -30,16 +29,10 @@ export function otelSettings({ env }: { env: Env }) {
         serviceName: parsed.OTEL_SERVICE_NAME ?? 'open-marketing' };
 }
 
-/** What every vendor exporter gets: masked text, the error's class in place of its message, and no
- * remote host names. @example const safe = outboundSafePort({ port, exactSecrets }); */
+/** Export error classes and codes, and time outbound calls by method and status.
+ * @example const safe = outboundSafePort({ port, exactSecrets }); */
 export function outboundSafePort({ port, exactSecrets }: { port: ObservabilityPort; exactSecrets: readonly string[] }): ObservabilityPort {
-    const masked = maskedErrors({ port }, { exactSecrets: [...exactSecrets] });
-    return hostlessCalls({ port: { ...masked, reportError: ({ context, error }) => {
-        const type = new Error();
-        type.name = errorClass({ error });
-        delete type.stack;
-        return masked.reportError({ context, error: type });
-    } } });
+    return hostlessCalls({ port: maskedErrors({ port }, { exactSecrets, includeText: false }) });
 }
 
 /** A broken exporter or setting is one warning; it never stops the server.
@@ -56,8 +49,9 @@ export async function bindOtelTrace(required: { env: Env; ownerToken: string; se
         const host = createPluginProviderHost({ contributions: registry, contracts: [{ contract: 'observability',
             validate: ({ provider }) => hasMethods({ port: provider, methods: ['trackOperation', 'trackOutboundCall', 'reportError'] }) ? undefined : 'expected an observability port' }] },
         { onError: warn });
+        // Database spans can record an exception without going through reportError.
         const lease = await host.initialize({ contract: 'observability', id: 'opentelemetry', input: settings }, { factoryOptions: {
-            context: observabilityProviderContract.context, scope: createAsyncLocalSpanScope({}), exportEnabled: true } });
+            context: observabilityProviderContract.context, scope: createAsyncLocalSpanScope({}), exportEnabled: true, includeExceptionText: false } });
         if (!lease) { warn(); return undefined; }
         const port = outboundSafePort({ port: lease.port as ObservabilityPort, exactSecrets: serverFailureSecrets(required) });
         return { port, async dispose() {
