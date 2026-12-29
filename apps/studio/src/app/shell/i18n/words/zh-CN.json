@@ -1421,7 +1421,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "工作区每日限额：{cap} · 今日余额：{room}",
   "Workspace data could not be safely displayed.": "无法安全显示工作区数据。",
   "Workspace language unavailable.": "无法获取工作区语言。",
-  "Workspace request timed out. No external action is implied.": "工作区请求超时。这并不意味着执行了外部操作。",
+  "Workspace request timed out.": "工作区请求超时。",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "工作区内未归因的咨询：{count}。按此账户的时区统计，请勿跨账户汇总。",
   "Write and edit documents.": "编写和编辑文档。",
   "You are in control": "由你控制",

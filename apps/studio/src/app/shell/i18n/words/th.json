@@ -1417,7 +1417,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "วงเงินรายวันของพื้นที่ทำงาน: {cap} · คงเหลือวันนี้: {room}",
   "Workspace data could not be safely displayed.": "ไม่สามารถแสดงข้อมูลพื้นที่ทำงานได้อย่างปลอดภัย",
   "Workspace language unavailable.": "ไม่สามารถใช้ภาษาของพื้นที่ทำงานได้",
-  "Workspace request timed out. No external action is implied.": "คำขอพื้นที่ทำงานหมดเวลา ข้อความนี้ไม่ได้บ่งชี้ว่ามีการดำเนินการภายนอก",
+  "Workspace request timed out.": "คำขอพื้นที่ทำงานหมดเวลา",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "คำถามที่ไม่ระบุที่มาในพื้นที่ทำงาน: {count} นับในเขตเวลาของบัญชีนี้ ห้ามรวมยอดจากหลายบัญชี",
   "Write and edit documents.": "เขียนและแก้ไขเอกสาร",
   "You are in control": "คุณเป็นผู้ควบคุม",

@@ -1423,7 +1423,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "Limite giornaliero dell’area di lavoro: {cap} · Margine di oggi: {room}",
   "Workspace data could not be safely displayed.": "Impossibile visualizzare in sicurezza i dati dello spazio di lavoro.",
   "Workspace language unavailable.": "La lingua dell’area di lavoro non è disponibile.",
-  "Workspace request timed out. No external action is implied.": "La richiesta dello spazio di lavoro è scaduta. Ciò non implica alcuna azione esterna.",
+  "Workspace request timed out.": "La richiesta dello spazio di lavoro è scaduta.",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Richieste senza attribuzione nell’area di lavoro: {count}. Il conteggio usa il fuso orario di questo account. Non sommare dati di account diversi.",
   "Write and edit documents.": "Scrivi e modifica documenti.",
   "You are in control": "Il controllo è tuo",

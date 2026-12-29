@@ -1419,7 +1419,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "Limite diário do espaço de trabalho: {cap} · Margem de hoje: {room}",
   "Workspace data could not be safely displayed.": "Não foi possível exibir com segurança os dados do espaço de trabalho.",
   "Workspace language unavailable.": "O idioma do espaço de trabalho está indisponível.",
-  "Workspace request timed out. No external action is implied.": "A solicitação do espaço de trabalho expirou. Isso não indica nenhuma ação externa.",
+  "Workspace request timed out.": "A solicitação do espaço de trabalho expirou.",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Consultas sem atribuição no espaço de trabalho: {count}. A contagem usa o fuso horário desta conta. Não some os valores de contas diferentes.",
   "Write and edit documents.": "Escreva e edite documentos.",
   "You are in control": "Você está no controle",

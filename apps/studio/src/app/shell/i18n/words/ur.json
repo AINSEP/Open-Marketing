@@ -1426,7 +1426,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "جائے کار کی یومیہ حد: {cap} · آج باقی: {room}",
   "Workspace data could not be safely displayed.": "کام کی جگہ کا ڈیٹا محفوظ طریقے سے نہیں دکھایا جا سکا۔",
   "Workspace language unavailable.": "ورک اسپیس کی زبان دستیاب نہیں ہے۔",
-  "Workspace request timed out. No external action is implied.": "کام کی جگہ کی درخواست کا وقت ختم ہو گیا۔ اس سے کسی بیرونی کارروائی کا پتا نہیں چلتا۔",
+  "Workspace request timed out.": "کام کی جگہ کی درخواست کا وقت ختم ہو گیا۔",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "ورک اسپیس میں بلا انتساب پوچھ گچھ: {count}۔ گنتی اس اکاؤنٹ کے ٹائم زون میں ہے۔ مختلف اکاؤنٹس کے اعداد نہ جوڑیں۔",
   "Write and edit documents.": "دستاویزات لکھیں اور ان میں ترمیم کریں۔",
   "You are in control": "کنٹرول آپ کے پاس ہے",

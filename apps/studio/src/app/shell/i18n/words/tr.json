@@ -1419,7 +1419,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "Çalışma alanı günlük sınırı: {cap} · Bugün kalan: {room}",
   "Workspace data could not be safely displayed.": "Çalışma alanı verileri güvenli biçimde görüntülenemedi.",
   "Workspace language unavailable.": "Çalışma alanının dili kullanılamıyor.",
-  "Workspace request timed out. No external action is implied.": "Çalışma alanı isteği zaman aşımına uğradı. Bu, harici bir işlem yapıldığı anlamına gelmez.",
+  "Workspace request timed out.": "Çalışma alanı isteği zaman aşımına uğradı.",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Çalışma alanında ilişkilendirilmemiş talepler: {count}. Sayım bu hesabın saat dilimine göre yapılır. Farklı hesapların değerlerini toplamayın.",
   "Write and edit documents.": "Belgeleri yazın ve düzenleyin.",
   "You are in control": "Kontrol sizde",

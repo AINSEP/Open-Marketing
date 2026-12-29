@@ -1428,7 +1428,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "ওয়ার্কস্পেসের দৈনিক সীমা: {cap} · আজ অবশিষ্ট: {room}",
   "Workspace data could not be safely displayed.": "ওয়ার্কস্পেসের ডেটা নিরাপদে দেখানো যায়নি।",
   "Workspace language unavailable.": "ওয়ার্কস্পেসের ভাষা পাওয়া যাচ্ছে না।",
-  "Workspace request timed out. No external action is implied.": "ওয়ার্কস্পেসের অনুরোধের সময় শেষ। এর অর্থ এই নয় যে বাইরে কোনো পদক্ষেপ নেওয়া হয়েছে।",
+  "Workspace request timed out.": "ওয়ার্কস্পেসের অনুরোধের সময় শেষ।",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "ওয়ার্কস্পেসে কৃতিত্ব নির্ধারণ না হওয়া জিজ্ঞাসা: {count}। এই অ্যাকাউন্টের সময় অঞ্চল অনুযায়ী গণনা করা হয়েছে। আলাদা অ্যাকাউন্টের সংখ্যা যোগ করবেন না।",
   "Write and edit documents.": "নথি লিখুন ও সম্পাদনা করুন।",
   "You are in control": "নিয়ন্ত্রণ আপনার হাতে",

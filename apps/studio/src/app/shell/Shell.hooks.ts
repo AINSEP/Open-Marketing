@@ -227,7 +227,7 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
   useEffect(() => workspace ? rememberChatHistory({ session, storage, workspace }) : undefined, [session, storage, workspace]);
   useEffect(() => {
     const controller = runtime.abort();
-    const deadline = runtime.timers.schedule({ delayMs: 10000, callback: () => { controller.abort(timeoutReason()); setRetrying(false); setError("Workspace request timed out. No external action is implied."); } });
+    const deadline = runtime.timers.schedule({ delayMs: 10000, callback: () => { controller.abort(timeoutReason()); setRetrying(false); setError("Workspace request timed out."); } });
     const load = async (): Promise<void> => {
       const result = await api.snapshot({ signal: controller.signal });
       runtime.timers.cancel({ handle: deadline });

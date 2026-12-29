@@ -1421,7 +1421,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "Batas harian ruang kerja: {cap} · Sisa hari ini: {room}",
   "Workspace data could not be safely displayed.": "Data ruang kerja tidak dapat ditampilkan dengan aman.",
   "Workspace language unavailable.": "Bahasa ruang kerja tidak tersedia.",
-  "Workspace request timed out. No external action is implied.": "Waktu permintaan ruang kerja habis. Ini tidak menunjukkan adanya tindakan eksternal.",
+  "Workspace request timed out.": "Waktu permintaan ruang kerja habis.",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Pertanyaan tanpa atribusi di ruang kerja: {count}. Penghitungan memakai zona waktu akun ini. Jangan jumlahkan hasil dari beberapa akun.",
   "Write and edit documents.": "Tulis dan edit dokumen.",
   "You are in control": "Anda yang mengendalikan",

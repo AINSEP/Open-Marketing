@@ -1426,7 +1426,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "Денний ліміт робочого простору: {cap} · Залишок на сьогодні: {room}",
   "Workspace data could not be safely displayed.": "Не вдалося безпечно показати дані робочого простору.",
   "Workspace language unavailable.": "Мова робочого простору недоступна.",
-  "Workspace request timed out. No external action is implied.": "Час очікування запиту вичерпано. Це не свідчить про виконання зовнішньої дії.",
+  "Workspace request timed out.": "Час очікування запиту вичерпано.",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Звернення без атрибуції в робочій області: {count}. Підрахунок ведеться в часовому поясі цього облікового запису. Не підсумовуйте значення різних облікових записів.",
   "Write and edit documents.": "Пишіть і редагуйте документи.",
   "You are in control": "Керуєте ви",

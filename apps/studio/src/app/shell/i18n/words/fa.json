@@ -1424,7 +1424,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "سقف روزانهٔ فضای کاری: {cap} · ظرفیت امروز: {room}",
   "Workspace data could not be safely displayed.": "نمایش امن داده‌های فضای کاری ممکن نبود.",
   "Workspace language unavailable.": "زبان فضای کاری در دسترس نیست.",
-  "Workspace request timed out. No external action is implied.": "مهلت درخواست فضای کاری تمام شد. این به معنی انجام اقدامی خارجی نیست.",
+  "Workspace request timed out.": "مهلت درخواست فضای کاری تمام شد.",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "درخواست‌های بدون انتساب در فضای کاری: {count}. شمارش در منطقهٔ زمانی این حساب انجام می‌شود. مقادیر چند حساب را با هم جمع نکنید.",
   "Write and edit documents.": "اسناد را بنویسید و ویرایش کنید.",
   "You are in control": "کنترل دست شماست",

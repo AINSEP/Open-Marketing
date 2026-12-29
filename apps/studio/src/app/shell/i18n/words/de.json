@@ -1424,7 +1424,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "Tageslimit des Arbeitsbereichs: {cap} · Heute verfügbar: {room}",
   "Workspace data could not be safely displayed.": "Die Daten des Arbeitsbereichs konnten nicht sicher angezeigt werden.",
   "Workspace language unavailable.": "Die Sprache des Arbeitsbereichs ist nicht verfügbar.",
-  "Workspace request timed out. No external action is implied.": "Zeitlimit der Arbeitsbereichsanfrage überschritten. Daraus lässt sich keine externe Aktion ableiten.",
+  "Workspace request timed out.": "Zeitlimit der Arbeitsbereichsanfrage überschritten.",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Nicht zugeordnete Anfragen im Arbeitsbereich: {count}. Gezählt in der Zeitzone dieses Kontos. Werte mehrerer Konten nicht addieren.",
   "Write and edit documents.": "Dokumente schreiben und bearbeiten.",
   "You are in control": "Du hast die Kontrolle",

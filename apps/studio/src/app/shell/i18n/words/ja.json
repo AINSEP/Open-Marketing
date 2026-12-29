@@ -1426,7 +1426,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "ワークスペースの日次上限：{cap} · 本日の残り枠：{room}",
   "Workspace data could not be safely displayed.": "ワークスペースのデータを安全に表示できませんでした。",
   "Workspace language unavailable.": "ワークスペースの言語を取得できません。",
-  "Workspace request timed out. No external action is implied.": "ワークスペースの要求がタイムアウトしました。外部操作が行われたことを示すものではありません。",
+  "Workspace request timed out.": "ワークスペースの要求がタイムアウトしました。",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "ワークスペース内の紐づけなしの問い合わせ：{count}。このアカウントのタイムゾーンで集計します。アカウント間で合算しないでください。",
   "Write and edit documents.": "ドキュメントを作成、編集します。",
   "You are in control": "あなたが操作中",

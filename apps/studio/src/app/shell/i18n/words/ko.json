@@ -1423,7 +1423,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "워크스페이스 일일 한도: {cap} · 오늘 남은 한도: {room}",
   "Workspace data could not be safely displayed.": "작업 공간 데이터를 안전하게 표시할 수 없습니다.",
   "Workspace language unavailable.": "작업 공간 언어를 사용할 수 없습니다.",
-  "Workspace request timed out. No external action is implied.": "작업 공간 요청 시간이 초과되었습니다. 외부 작업이 실행되었다는 뜻은 아닙니다.",
+  "Workspace request timed out.": "작업 공간 요청 시간이 초과되었습니다.",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "워크스페이스의 기여도 미확인 문의: {count}. 이 계정의 시간대로 집계됩니다. 서로 다른 계정의 수치를 합산하지 마세요.",
   "Write and edit documents.": "문서를 작성하고 편집합니다.",
   "You are in control": "내가 제어 중",

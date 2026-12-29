@@ -1423,7 +1423,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "A munkaterület napi limitje: {cap} · Ma fennmaradó keret: {room}",
   "Workspace data could not be safely displayed.": "A munkaterület adatai nem jeleníthetők meg biztonságosan.",
   "Workspace language unavailable.": "A munkaterület nyelve nem érhető el.",
-  "Workspace request timed out. No external action is implied.": "A munkaterület kérése túllépte az időkorlátot. Ez nem utal külső műveletre.",
+  "Workspace request timed out.": "A munkaterület kérése túllépte az időkorlátot.",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "Hozzá nem rendelt megkeresések a munkaterületen: {count}. A számlálás a fiók időzónáját követi. Több fiók számát ne add össze.",
   "Write and edit documents.": "Írjon és szerkesszen dokumentumokat.",
   "You are in control": "Te irányítasz",

@@ -1422,7 +1422,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "الحد اليومي لمساحة العمل: {cap} · المتبقي اليوم: {room}",
   "Workspace data could not be safely displayed.": "تعذّر عرض بيانات مساحة العمل بأمان.",
   "Workspace language unavailable.": "لغة مساحة العمل غير متاحة.",
-  "Workspace request timed out. No external action is implied.": "انتهت مهلة طلب مساحة العمل. لا يعني ذلك اتخاذ أي إجراء خارجي.",
+  "Workspace request timed out.": "انتهت مهلة طلب مساحة العمل.",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "الاستفسارات بلا إسناد في مساحة العمل: {count}. تُحتسب حسب المنطقة الزمنية لهذا الحساب. لا تجمع الأعداد من حسابات مختلفة.",
   "Write and edit documents.": "اكتب المستندات وحرّرها.",
   "You are in control": "أنت المتحكّم",

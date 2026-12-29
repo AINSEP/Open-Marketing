@@ -1430,7 +1430,7 @@
   "Workspace daily cap: {cap} · Room today: {room}": "कार्यस्थान की दैनिक सीमा: {cap} · आज शेष: {room}",
   "Workspace data could not be safely displayed.": "वर्कस्पेस का डेटा सुरक्षित रूप से नहीं दिखाया जा सका।",
   "Workspace language unavailable.": "कार्यस्थान की भाषा उपलब्ध नहीं है।",
-  "Workspace request timed out. No external action is implied.": "वर्कस्पेस अनुरोध का समय समाप्त हो गया। इससे किसी बाहरी कार्रवाई का संकेत नहीं मिलता।",
+  "Workspace request timed out.": "वर्कस्पेस अनुरोध का समय समाप्त हो गया।",
   "Workspace unattributed enquiries: {count}. Counted in this account’s timezone; never sum across account views.": "वर्कस्पेस में बिना श्रेय की पूछताछ: {count}। गिनती इस खाते के समय क्षेत्र में है। अलग-अलग खातों के आँकड़े न जोड़ें।",
   "Write and edit documents.": "दस्तावेज़ लिखें और संपादित करें।",
   "You are in control": "नियंत्रण आपके पास है",
