@@ -11,7 +11,7 @@ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv
 import { createHash } from 'node:crypto';
 import { listJiniHttpMcpTools, createJiniHttpMcpTransport, createJiniStdioMcpTransport, digestArguments,
   type ExternalToolResult, type JiniHttpTransportDependencies, type JiniStdioTransportDependencies, type McpTransportPort } from '@open-marketing/federation';
-import { addonToolEffectsSchema, boundedJsonSchema, callContextSchema, chatDocumentMaxBytes, idSchema, parseBoundary, toolDescriptorSchema, toolDisplayNameSchema,
+import { addonToolEffectsSchema, boundedJsonSchema, callContextSchema, chatDocumentMaxBytes, idSchema, parseBoundary, toolDescriptorSchema, toolDisplayNameSchema, toolResultOutputSchema,
   type AppError, type CallContext, type CallOptions, type ObserverPort, type Outcome } from '@open-marketing/contracts';
 import { toolNeedsExactApproval, toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
 import type { AgentPluginState, bindAgentPluginJobs } from './agent-plugin-backends.js';
@@ -559,12 +559,23 @@ async function dispatchDiscovered(required: DiscoveredCall): Promise<Outcome<Ext
       content: [{ type: 'text', text: JSON.stringify({ error }) }] };
     return { ok: true, value };
   }
-  return invokeBound({ ...required, input, attachmentMetadata: attachment.value }, { signal: required.signal });
+  const outcome = await invokeBound({ ...required, input, attachmentMetadata: attachment.value }, { signal: required.signal });
+  return withWorkspaceAttachmentHelp({ call: required, outcome });
+}
+
+const workspaceAttachmentGuidance = 'For an attached workspace file, pass "attachment:<file ID>" as arguments.jiniAttachmentId.';
+
+/** Keep a plugin's original refusal and add the host's attachment syntax when the argument was omitted. */
+function withWorkspaceAttachmentHelp({ call, outcome }: { call: DiscoveredCall; outcome: Outcome<ExternalToolResult> }): Outcome<ExternalToolResult> {
+  if (!outcome.ok || outcome.value.status !== 'failed' || outcome.value.content.length >= 100) return outcome;
+  if (call.binding.connection.server.type !== 'stdio' || !attachmentAware(call.tool) || call.input.arguments.jiniAttachmentId !== undefined) return outcome;
+  const value = { ...outcome.value, content: [...outcome.value.content, { type: 'text', text: workspaceAttachmentGuidance }] };
+  return toolResultOutputSchema.safeParse(value).success ? { ok: true, value } : outcome;
 }
 
 /** Keep the shared attachment syntax alongside the tool's own arguments. */
 function workspaceAttachmentDescription({ label }: { label: string }): string {
-  const guidance = 'For an attached workspace file, pass "attachment:<file ID>" as arguments.jiniAttachmentId.';
+  const guidance = workspaceAttachmentGuidance;
   // Preserve the tool's own result and failure instructions at the end.
   return label.includes('\nArguments:') ? label.replace('\nArguments:', '\nArguments: ' + guidance) : guidance + '\n' + label;
 }
@@ -579,9 +590,10 @@ async function resolveAttachmentMetadata(required: DiscoveredCall): Promise<Outc
   if (required.binding.connection.server.type !== 'stdio' || !attachmentAware(required.tool) || id === undefined)
     return { ok: true, value: undefined };
   const opaque = idSchema.safeParse(typeof id === 'string' ? id.replace(/^attachment:/, '') : id);
-  if (!opaque.success) return denied();
+  if (!opaque.success) return { ok: false, error: { code: 'invalid_input', message: workspaceAttachmentGuidance, retryable: false } };
   const file = await required.dependencies.readWorkspaceDocument?.({ context: required.context, id: opaque.data, maxBytes: chatDocumentMaxBytes }, { signal: required.signal });
-  if (!file) return { ok: false, error: { code: 'unavailable', message: 'Workspace attachment is unavailable or exceeds the document limit', retryable: false } };
+  if (!file) return { ok: false, error: { code: 'unavailable',
+    message: 'Workspace attachment is unavailable or exceeds the document limit. ' + workspaceAttachmentGuidance, retryable: false } };
   // Jini's published attachment metadata contract expects a host-issued ID and base64 bytes.
   return { ok: true, value: { 'jini.ai/chatAttachment': { id, name: file.name, mediaType: file.mime ?? 'application/octet-stream',
     base64: Buffer.from(file.bytes).toString('base64') } } };
