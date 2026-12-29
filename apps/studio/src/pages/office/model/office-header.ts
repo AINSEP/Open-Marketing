@@ -17,6 +17,11 @@ export type PublishHeader = (header: OfficeHeader) => void;
 
 type PageButton = { id: string; icon: IconName; selector: string; group: 'icons' | 'menu' };
 
+/** Jini draws saved-edit undo as the same arrow as undo typing, so it is listed by name in the "..." menu instead.
+ * office.css hides the arrow; the hidden button still does the work. */
+export const savedUndoButton = { id: 'undo-saved', icon: 'history', group: 'menu',
+    selector: '.jini-office-chrome-menu-row > [aria-label="Undo saved edit"]' } as const;
+
 /** Shows the page's own buttons in the tab row, so each keeps the page's wording, state and behaviour. */
 export function mirrorPageButtons({ root, signal, title, buttons, publish }: {
     root: HTMLElement; signal: AbortSignal; title: () => string; buttons: readonly PageButton[]; publish: PublishHeader;

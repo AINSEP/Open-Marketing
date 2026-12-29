@@ -7,7 +7,7 @@ import {
 } from './office-piece.js';
 import { sheetCharts } from './office-sheet-charts.js';
 import { createSheetSave } from './office-sheet-save.js';
-import { mirrorPageButtons } from './office-header.js';
+import { mirrorPageButtons, savedUndoButton } from './office-header.js';
 import type { OfficeTranslation } from './office-module.js';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 
@@ -150,8 +150,9 @@ function rememberCaptures({ grid, captures }: { grid: ReturnType<MountGrid>; cap
 }
 
 /** The page's own buttons move to the tab row; its header is hidden by office.css. Ask AI is in the menu: as an icon it
- * looked like a second copy of the assistant button. Undo saved edit is not repeated here: the menu row already has it. */
+ * looked like a second copy of the assistant button. */
 const sheetButtons = [
+    savedUndoButton,
     { id: 'ask', icon: 'sparkles', selector: '[data-action="ask"]', group: 'menu' },
     { id: 'pick', icon: 'folder', selector: '[data-action="pick"]', group: 'icons' },
     { id: 'xlsx', icon: 'download', selector: '[data-action="xlsx"]', group: 'menu' },
