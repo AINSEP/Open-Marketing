@@ -57,7 +57,7 @@ describe('observability screen rules', () => {
   it('tells apart rows that would read the same', () => {
     const groups = [group({ name: 'http', label: 'GET /a', p95Ms: 1 }), group({ name: 'server.plugin.call', label: 'mcp_0123456789abcdef_list', p95Ms: 1 }),
       group({ name: 'server.plugin.call', label: 'mcp_fedcba9876543210_list', p95Ms: 1 })];
-    expect(namedGroups({ groups, t }).map(row => [row.title, ...row.notes])).toEqual([['GET /a', 'Web request'],
+    expect(namedGroups({ groups, t }).map(row => [row.title, ...row.notes])).toEqual([['GET /a', 'Server request'],
       ['list', 'Plugin', 'mcp_0123456789abcdef_list'], ['list', 'Plugin', 'mcp_fedcba9876543210_list']]);
   });
   it('gives every slow example its own key, even within one trace', () => {

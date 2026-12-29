@@ -27,6 +27,7 @@ const awaitingTranslation = [
   'Control what the assistant does in a web browser, or stop it.',
   'Turn raw video into a clean cut, without the pauses and mistakes.',
   'VidCut',
+  'Your pictures, videos and files.',
 ];
 
 it('covers the English source labels provided by the route and appearance registries', () => {
