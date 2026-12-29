@@ -56,10 +56,6 @@ const tabChecks = {
   resultsOverview: ({ scope }) => scope.getByRole('region', { name: 'Results overview', exact: true }).waitFor(),
   inboxComments: ({ scope }) => scope.getByRole('button', { name: 'Check my comments', exact: true }).waitFor(),
   inboxMessages: ({ scope }) => scope.getByRole('button', { name: 'Check my messages', exact: true }).waitFor(),
-  async privacy({ scope }) {
-    await scope.getByRole('button', { name: 'Request data erasure', exact: true }).waitFor();
-    await notEnabled({ target: scope.getByRole('button', { name: 'Check status', exact: true }), label: 'Erasure status without an ID' });
-  },
   media: ({ canvas }) => canvas.getByRole('button', { name: 'Upload media', exact: true }).waitFor(),
   trash: ({ canvas }) => canvas.locator('[data-agent-element="media-upload-submit"]').waitFor({ state: 'hidden' }),
   async tracking({ scope }) {

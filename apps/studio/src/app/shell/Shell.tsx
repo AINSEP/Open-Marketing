@@ -29,7 +29,7 @@ import {
   MarketplacePage, MarketplaceLink, AgentRuntimes, PlannedPage, CalendarPage, AutomationsPage,
   OfficePage, InboxPage, AudiencePage, ReportsPage, ObservabilityPage, TrackingPage,
   LeadsPage, MeasurePage, ResultsOverview, SyncNotices, Playground, BrowserPage,
-  AdSpendCapSettings, BudgetAlertSettings, FormsSettings, PrivacySettings,
+  AdSpendCapSettings, BudgetAlertSettings, FormsSettings,
   WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, PauseAllAds, Overview, BrandProfile,
   AgentBehaviorSettings, LocalAccessSettings, DiagnosticExportSettings, DiagnosticServices, UsageSharingSettings, DiagnosticRetentionSettings,
   DatabaseBackupSettings, Events, ChartProviderPicker,
@@ -180,7 +180,6 @@ function ShellSettings({ shell, host, chartPreference }: {
   const contributions: PageSection[] = [{
     id: 'local-access', label: t('Local access'), content: <LocalAccessSettings api={host.api} runtime={host.runtime} />,
   }];
-  contributions.push({ id: 'privacy', label: t('Privacy'), content: <PrivacySettings api={host.api} runtime={host.runtime} openPrompt={shell.openPrompt} /> });
   contributions.push(...storageSettings({ host, connected: shell.mode === 'connected', t }));
   if (host.api.audienceEmails) contributions.push({
     id: 'agent-behavior', label: t('Agent behavior'), content: <AgentBehaviorSettings session={host.session} projections={host.api.projections} />,
