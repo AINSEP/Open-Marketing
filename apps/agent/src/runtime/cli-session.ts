@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { cliSessionRefSchema } from '@open-marketing/contracts';
 import type { AssistantContext, CliLaunch, CliSession, ReportedUsage, ToolDescriptor } from '@open-marketing/contracts';
 import type { nativeBrowserOptions } from './cli-browser.js';
+import { toolStepLimitReason } from './reply-limit.js';
 
 /** Fresh launches carry a bounded transcript. The current turn and system instructions are never clipped. */
 export function nativePrompt(required: { system: string; screen: string; drawing: string; userTurn: string; attachments: string; messages: AssistantContext['messages']; historyNote?: string; resume?: CliSession; maxBytes?: number }) {
@@ -108,6 +109,7 @@ export function nativeAttemptEvidence() {
  let activity = false;
  let output = false;
  let sessionRef: string | undefined;
+ let capped = false;
  let snapshot: NativeUsage | undefined;
  return {
   observeTool() { activity = true; },
@@ -116,7 +118,11 @@ export function nativeAttemptEvidence() {
    const next = nativeUsageSchema.safeParse(required.payload).data;
    if (next) snapshot = { ...next, usage: next.usage ?? snapshot?.usage };
   },
-  observeEnd(required: { payload: unknown }) { sessionRef = z.object({ sessionRef: cliSessionRefSchema }).safeParse(required.payload).data?.sessionRef; },
-  read() { return { activity, output, sessionRef, snapshot }; },
+  observeEnd(required: { payload: unknown }) {
+   const end = z.object({ sessionRef: cliSessionRefSchema.optional(), reason: z.string().optional() }).safeParse(required.payload).data;
+   sessionRef = end?.sessionRef;
+   capped = end?.reason === toolStepLimitReason;
+  },
+  read() { return { activity, output, sessionRef, snapshot, capped }; },
  };
 }

@@ -7,6 +7,7 @@ import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
 import { nativeAttemptEvidence, nativeUsage } from './cli-session.js';
 import { reportOwnPlugin } from './cli-own-plugins.js';
 import { errorEventDetail, errorEventFailure, errorEventRefusal, redactedErrorText, serviceFailure, type Failed, type Failure } from './cli-failure.js';
+import { toolStepLimitNotice } from './reply-limit.js';
 
 type Input = Parameters<CliTurnRunner['run']>[0];
 type Evidence = ReturnType<typeof nativeAttemptEvidence>;
@@ -179,16 +180,22 @@ export async function executeNativeAttempt(required: Attempt): Promise<Result> {
 }
 
 function settleNativeAttempt(required: Pick<Attempt, 'input' | 'resume'> & ReturnType<Evidence['read']> & Identity & { state: string; streamError: boolean; failure?: Failure; detail: Attempt['detail'] }): Result {
- const { resume, sessionRef, snapshot, state, output, activity, streamError, sessionKey, systemDigest, screenDigest } = required;
- const succeeded = state === 'succeeded' && output && !streamError;
+ const { resume, sessionRef, snapshot, state, output, activity, streamError, sessionKey, systemDigest, screenDigest, capped } = required;
+ const succeeded = state === 'succeeded' && (output || capped) && !streamError;
  const quiet = !activity && !snapshot;
  if (!succeeded && resume && state !== 'cancelled' && sessionRef !== resume.sessionRef && quiet)
   return { retry: true, category: required.failure?.category, detail: required.detail({ message: required.failure?.detail }) };
  const usage = nativeUsage({ snapshot });
  if (usage) required.input.onUsage(usage);
  if (!succeeded) throw { ...cliFailed, ...required.failure, detail: required.failure?.detail ?? unansweredDetail({ state, output }) };
+ if (capped) reportToolStepLimit({ input: required.input });
  const session = sessionRef ? { sessionRef, sessionKey, systemDigest, screenDigest } : undefined;
  return { retry: false, session };
+}
+
+function reportToolStepLimit({ input }: { input: Input }): void {
+ input.onTextBoundary();
+ input.onText({ text: toolStepLimitNotice });
 }
 
 /** A clean exit has no exit code to show, so name the missing answer instead of the last stderr line. */

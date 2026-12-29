@@ -602,6 +602,18 @@ it('a native success receipt without OM results or assistant text cannot establi
  } finally { await f.close(); }
 });
 
+it('publishes a reply notice when a native run ends at its tool-step limit without answer text', async () => {
+ const f = await cliFixture({ adapter: 'structural' });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  await f.lifecycle.finish({ runId: f.request.runId, status: 'succeeded', code: 1, signal: null, resumable: false }, { reason: 'max_tool_turns' });
+  await f.ended;
+  expect(f.publications.filter(event => event.kind === 'delta').map(event => event.payload))
+   .toEqual([{ text: 'The assistant reached its tool-step limit. Ask it to continue.' }]);
+  expect(f.publications.at(-1)?.kind).toBe('ended');
+ } finally { await f.close(); }
+});
+
 it('the actual Jini adapter rejects mismatched effort at the spawn boundary with zero inference spawns', async () => {
  const f = await cliFixture({ adapter: 'jini', model: 'gpt-5.5' });
  try {
