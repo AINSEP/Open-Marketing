@@ -151,11 +151,47 @@ header.om-office__controls { margin-block-end: 0 }
 .om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-status { margin-inline-start: auto }
 .om-office .jini-office-slides-editor .jini-office-slide-toolbar-title { flex: 1 1 10rem; min-inline-size: 0; max-inline-size: 30rem }
 .om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-toolbar { border: 0; background: transparent; padding-inline: 0; min-inline-size: 0 }
-.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-slide-actions { order: 1 }
+/* The tools' width comes from the row, never from the tools showing: Jini moves tools that don't fit into its overflow
+   menu, and a row sized to its contents would then never be wide enough to bring them back. The name takes spare room first. */
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-slide-actions { order: 1; flex: 1 1 23rem; min-inline-size: 0; justify-content: flex-end }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar-title { flex-grow: 999 }
 .om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-menu-row > button:last-child { order: 2 }
 .om-office .jini-office-slides-editor .jini-office-slide-workspace { flex: 1; block-size: auto; min-block-size: 0; grid-template-rows: minmax(0, 1fr) }
 .om-office .jini-office-slides-editor .jini-office-slide-workspace > * { min-block-size: 0; max-block-size: none }
 .om-office .jini-office-slides-editor .jini-office-slide-stage { align-self: stretch; block-size: auto; justify-content: safe center }
+/* The slide details never lie over the slide (Jini floats them there below 720px). They go under it while the chat
+   sidebar is open or the editor is too narrow for a side column that leaves the slide readable; otherwise they keep the
+   right column. Under the slide they are always there, so the button that shows and hides the column goes. */
+.shell[data-chat-open='true'] .om-office .jini-office-slides-editor:not([data-fullscreen='true']) { --om-slide-details: under }
+@container jini-office-slides-content (max-width: 899.98px) {
+  .om-office .jini-office-slides-editor:not([data-fullscreen='true']) { --om-slide-details: under }
+}
+@container style(--om-slide-details: under) {
+  .om-office .jini-office-slides-editor .jini-office-slide-menus button.jini-office-chrome-icon[aria-pressed] { display: none }
+  .om-office .jini-office-slides-editor .jini-office-slide-workspace { grid-template-rows: none; grid-auto-rows: auto; overflow: auto }
+  .om-office .jini-office-slides-editor .jini-office-slide-workspace > .jini-office-slide-properties { display: block; position: static; inline-size: auto; max-block-size: none; overflow: auto; border-inline: 0; border-block-start: 1px solid var(--jini-border); box-shadow: none }
+  /* The Save and Discard bar takes one line there, so the fields keep their room. */
+  .om-office .jini-office-slides-editor .jini-office-slide-properties > .jini-office-slide-unsaved { display: flex; flex-wrap: wrap; align-items: center }
+  .om-office .jini-office-slides-editor .jini-office-slide-unsaved > p { flex: 1 1 14rem; margin: 0 }
+  .om-office .jini-office-slides-editor .jini-office-slide-unsaved > .jini-office-slide-actions { margin: 0 }
+  @container jini-office-slides-content (min-width: 480px) {
+    /* The slide takes what it needs, up to all but the details' minimum; the details scroll under it, so both stay in view. */
+    .om-office .jini-office-slides-editor .jini-office-slide-workspace { grid-template-columns: 136px minmax(0, 1fr); grid-template-rows: minmax(0, auto) minmax(260px, 1fr) }
+    .om-office .jini-office-slides-editor .jini-office-slide-workspace > .jini-office-slide-filmstrip { grid-area: 1 / 1 / 3 / 2 }
+    .om-office .jini-office-slides-editor .jini-office-slide-workspace > .jini-office-slide-stage { grid-area: 1 / 2; position: static; justify-content: flex-start }
+    .om-office .jini-office-slides-editor .jini-office-slide-workspace > .jini-office-slide-properties { grid-area: 2 / 2 }
+    .om-office .jini-office-slides-editor .jini-office-slide-workspace > .jini-office-slide-stage > .jini-office-slide-preview { inline-size: var(--jini-office-slide-zoom-width, min(100%, 880px, calc(max(240px, 100dvh - 420px) * 16 / 9))); flex: none }
+    .om-office .jini-office-slides-editor[data-filmstrip-hidden] .jini-office-slide-workspace { grid-template-columns: minmax(0, 1fr) }
+    .om-office .jini-office-slides-editor[data-filmstrip-hidden] .jini-office-slide-workspace > :is(.jini-office-slide-stage, .jini-office-slide-properties) { grid-column: 1 }
+  }
+}
+/* Too narrow for the deck's name and menus together: the name gets the first row, beside the shell's buttons, and the
+   menus and tools share the second, the menus on one line. Tools that don't fit go to Jini's overflow menu. */
+@container jini-office-slides-content (max-width: 739.98px) {
+  .om-office .jini-office-slides-editor .jini-office-slide-toolbar { column-gap: 0; padding-inline-end: var(--jini-space-3, 12px) }
+  .om-office .jini-office-slides-editor .jini-office-slide-toolbar-title { flex: 0 0 100%; box-sizing: border-box; max-inline-size: none; padding-inline-end: calc(8rem + 8px) }
+  .om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-slide-actions { flex: 1 1 0; min-inline-size: 12rem; justify-content: flex-end }
+}
 /* An open PDF: the viewer takes the rest of the screen and scrolls inside it. */
 .om-office[data-view='editor'] :is(.jini-office-pdfs, .jini-office-pdfs-open, .jini-office-pdf-document, .jini-office-pdf-workspace, .jini-office-sign-workspace, .jini-office-sign-workspace > div) { display: flex; flex-direction: column; flex: 1; min-inline-size: 0; min-block-size: 0 }
 .om-office[data-view='editor'] .om-office__pdf-sheet { flex: 1; min-block-size: 0; overflow: auto }
