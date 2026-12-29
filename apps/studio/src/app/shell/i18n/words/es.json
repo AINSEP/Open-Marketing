@@ -1154,7 +1154,6 @@
   "Sent to the ad platform. Duplicate it to make a changed copy.": "Enviada a la plataforma de anuncios. Duplícala para crear una copia con cambios.",
   "Sent to the ad platform: {accepted} accepted, {skipped} skipped.": "Enviado a la plataforma de anuncios: {accepted} aceptados, {skipped} omitidos.",
   "Server connected": "Servidor conectado",
-  "Server models": "Modelos del servidor",
   "Server reported cancellation.": "El servidor informó de la cancelación.",
   "Server request": "Solicitud al servidor",
   "Server run receipt already expired.": "El comprobante de ejecución del servidor ya caducó.",

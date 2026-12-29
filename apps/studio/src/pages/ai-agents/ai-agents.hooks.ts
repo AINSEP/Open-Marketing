@@ -63,9 +63,9 @@ export function useAgentRuntimes(required: AgentRuntimeProps) {
   const { state, sample, session, inventory } = required;
   const runtimes = runtimeInventory({ sample, settings: state.settings });
   const current = selection ?? (sample ? required.sampleSelection : pickerSelection({ settings: state.settings, runtimes }));
-  const start = async () => {
+  const startSelection = async (picked: ChatPaneAgentSelection) => {
     if (lock.current || !required.available) return;
-    const choice = startChoice({ state: session.getSnapshot(), sample, selection: current });
+    const choice = startChoice({ state: session.getSnapshot(), sample, selection: picked });
     if (!choice) return;
     lock.current = true; setStarting(true); setError('');
     try {
@@ -75,7 +75,7 @@ export function useAgentRuntimes(required: AgentRuntimeProps) {
       }
       if (!required.isCurrent() || active(session.getSnapshot())) return;
       await session.newConversation();
-      if (required.isCurrent()) required.openChat({ sampleSelection: sample ? current : undefined });
+      if (required.isCurrent()) required.openChat({ sampleSelection: sample ? picked : undefined });
     } finally {
       lock.current = false; setStarting(false);
     }
@@ -95,15 +95,23 @@ export function useAgentRuntimes(required: AgentRuntimeProps) {
   const select: LocalCliAgentListProps['onSelect'] = id => choose({ id });
   const changeModel: LocalCliAgentListProps['onModelChange'] = (id, model) => changeCli({ ...current, agentId: id, model });
   const changeReasoning: LocalCliAgentListProps['onReasoningChange'] = (id, reasoning) => changeCli({ ...current, agentId: id, reasoning });
-  const changeModelSelect = ({ value }: { value: string }): void => change({ agentId: current.agentId, model: value });
+  // A model provider on screen need not be the chosen runtime yet: it shows its own default until picked.
+  const selectionFor = ({ runtime }: { runtime: Runtime }): ChatPaneAgentSelection => {
+    const id = pickerId({ runtime });
+    return current.agentId === id ? current : runtimePickerSelection({ runtime });
+  };
+  const chooseModel = ({ runtime, model }: { runtime: Runtime; model: string }): void => change({ agentId: pickerId({ runtime }), model });
+  const start = () => startSelection(current);
+  const startWith = ({ runtime }: { runtime: Runtime }) => startSelection(selectionFor({ runtime }));
+  const canStart = ({ selection: picked }: { selection: ChatPaneAgentSelection }): boolean => !starting && required.available && !!startChoice({ state, sample, selection: picked });
   const rescan = required.available ? () => { void inventory.rescanAgents(); } : undefined;
   const cli = runtimes.filter(runtime => runtime.mode === 'cli');
   const cards = cli.filter(runtime => runtime.installed !== undefined).map(runtime => cliCard({ runtime, t, settings: state.settings?.settings }));
   const selectedModelRuntime = runtimes.find(runtime => runtime.mode !== 'cli' && pickerId({ runtime }) === current.agentId);
-  return { cards, rescan, config: cliConfig({ cli, current, drafts }), model: current.model, select, choose, changeModel, changeReasoning, changeModelSelect, start,
+  return { cards, rescan, config: cliConfig({ cli, current, drafts }), select, choose, changeModel, changeReasoning, chooseModel, selectionFor, start, startWith, canStart,
     unknown: cli.filter(runtime => runtime.installed === undefined), models: runtimes.filter(runtime => runtime.mode !== 'cli'),
     selectedModelRuntime, error: t(error), scan: scanState({ state, inventory, t }),
-    disabled: starting || !required.available || !startChoice({ state, sample, selection: current }) };
+    disabled: !canStart({ selection: current }) };
 }
 
 function scanState({ state, inventory, t }: Pick<AgentRuntimeProps, 'state' | 'inventory'> & { t: ReturnType<typeof useT> }): LocalCliAgentListProps['scan'] {

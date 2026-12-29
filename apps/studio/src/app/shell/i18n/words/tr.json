@@ -1154,7 +1154,6 @@
   "Sent to the ad platform. Duplicate it to make a changed copy.": "Reklam platformuna gönderildi. Değişiklik yapmak için bir kopya oluşturun.",
   "Sent to the ad platform: {accepted} accepted, {skipped} skipped.": "Reklam platformuna gönderildi: {accepted} kabul edildi, {skipped} atlandı.",
   "Server connected": "Sunucuya bağlı",
-  "Server models": "Sunucu modelleri",
   "Server reported cancellation.": "Sunucu iptal bildirimi gönderdi.",
   "Server request": "Sunucu isteği",
   "Server run receipt already expired.": "Sunucu çalıştırma makbuzunun süresi doldu.",

@@ -1156,7 +1156,6 @@
   "Sent to the ad platform. Duplicate it to make a changed copy.": "광고 플랫폼으로 전송되었습니다. 변경하려면 사본을 만드세요.",
   "Sent to the ad platform: {accepted} accepted, {skipped} skipped.": "광고 플랫폼으로 보냄: {accepted}건 수락, {skipped}건 건너뜀.",
   "Server connected": "서버에 연결됨",
-  "Server models": "서버 모델",
   "Server reported cancellation.": "서버에서 취소를 보고했습니다.",
   "Server request": "서버 요청",
   "Server run receipt already expired.": "서버 실행 영수증이 이미 만료되었습니다.",

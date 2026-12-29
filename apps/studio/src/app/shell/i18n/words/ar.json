@@ -1157,7 +1157,6 @@
   "Sent to the ad platform. Duplicate it to make a changed copy.": "أُرسلت إلى منصة الإعلانات. أنشئ نسخة لتعديلها.",
   "Sent to the ad platform: {accepted} accepted, {skipped} skipped.": "أُرسل إلى منصة الإعلانات: قُبل {accepted}، وتم تخطي {skipped}.",
   "Server connected": "تم الاتصال بالخادم",
-  "Server models": "نماذج الخادم",
   "Server reported cancellation.": "أبلغ الخادم عن الإلغاء.",
   "Server request": "طلب الخادم",
   "Server run receipt already expired.": "انتهت صلاحية إيصال التشغيل من الخادم.",

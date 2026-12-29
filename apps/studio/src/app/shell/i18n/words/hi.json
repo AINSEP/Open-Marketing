@@ -1164,7 +1164,6 @@
   "Sent to the ad platform. Duplicate it to make a changed copy.": "विज्ञापन प्लैटफ़ॉर्म पर भेज दिया गया है। बदलाव करने के लिए उसकी कॉपी बनाएँ।",
   "Sent to the ad platform: {accepted} accepted, {skipped} skipped.": "विज्ञापन प्लेटफ़ॉर्म पर भेजा गया: {accepted} स्वीकार, {skipped} छोड़े गए।",
   "Server connected": "सर्वर से कनेक्ट है",
-  "Server models": "सर्वर मॉडल",
   "Server reported cancellation.": "सर्वर ने रद्द होने की सूचना दी।",
   "Server request": "सर्वर अनुरोध",
   "Server run receipt already expired.": "सर्वर की रन रसीद की समय सीमा पूरी हो चुकी है।",

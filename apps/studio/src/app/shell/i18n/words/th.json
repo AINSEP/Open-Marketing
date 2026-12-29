@@ -1152,7 +1152,6 @@
   "Sent to the ad platform. Duplicate it to make a changed copy.": "ส่งไปที่แพลตฟอร์มโฆษณาแล้ว สร้างสำเนาเพื่อแก้ไข",
   "Sent to the ad platform: {accepted} accepted, {skipped} skipped.": "ส่งไปยังแพลตฟอร์มโฆษณาแล้ว: ยอมรับ {accepted} ข้าม {skipped}",
   "Server connected": "เชื่อมต่อกับเซิร์ฟเวอร์แล้ว",
-  "Server models": "โมเดลบนเซิร์ฟเวอร์",
   "Server reported cancellation.": "เซิร์ฟเวอร์รายงานการยกเลิก",
   "Server request": "คำขอไปยังเซิร์ฟเวอร์",
   "Server run receipt already expired.": "ใบรับการทำงานจากเซิร์ฟเวอร์หมดอายุแล้ว",

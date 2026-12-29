@@ -82,11 +82,11 @@ function Webhook({ webhook }: { webhook: ReturnType<typeof useConnectionRow>['we
   return <p data-agent-private="true">{t('Inbound webhook URL')} <code>{webhook.url}</code> <button type="button" onClick={webhook.copy}>{t('Copy webhook URL')}</button></p>;
 }
 /** Existing credential cards and connection actions, now inside their Agent Plugin row. */
-export function PluginConnectionDetails(props: { plugin: ReturnType<typeof useOAuthVendor>; rows: readonly ConnectionRowProps[] }) {
+export function PluginConnectionDetails(props: { plugin: ReturnType<typeof useOAuthVendor>; rows: readonly ConnectionRowProps[]; keysElsewhere?: boolean }) {
   const t = useT();
   return <div className="package-connection-details">
-    {props.plugin.cardRows.map(renderCard)}
-    {!props.plugin.cardRows.length && (props.plugin.busy ? <p role="status">{t('Loading connection options…')}</p> : <p>{t('Ask the assistant to help connect this service. Connection options are not available yet.')}</p>)}
+    {!props.keysElsewhere && props.plugin.cardRows.map(renderCard)}
+    {!props.keysElsewhere && !props.plugin.cardRows.length && (props.plugin.busy ? <p role="status">{t('Loading connection options…')}</p> : <p>{t('Ask the assistant to help connect this service. Connection options are not available yet.')}</p>)}
     <ul>{props.rows.map(renderConnection.bind(null, props.plugin.logo))}</ul>
     {props.plugin.notice && <p role="status">{props.plugin.notice}</p>}{props.plugin.error && <p role="alert" className="error-notice">{props.plugin.error}</p>}
   </div>;

@@ -1156,7 +1156,6 @@
   "Sent to the ad platform. Duplicate it to make a changed copy.": "Sudah dikirim ke platform iklan. Gandakan untuk membuat salinan dengan perubahan.",
   "Sent to the ad platform: {accepted} accepted, {skipped} skipped.": "Terkirim ke platform iklan: {accepted} diterima, {skipped} dilewati.",
   "Server connected": "Terhubung ke server",
-  "Server models": "Model server",
   "Server reported cancellation.": "Server melaporkan pembatalan.",
   "Server request": "Permintaan server",
   "Server run receipt already expired.": "Tanda terima proses dari server sudah kedaluwarsa.",

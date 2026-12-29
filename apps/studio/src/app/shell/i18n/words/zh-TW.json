@@ -1152,7 +1152,6 @@
   "Sent to the ad platform. Duplicate it to make a changed copy.": "已傳送至廣告平台。若要修改，請先建立副本。",
   "Sent to the ad platform: {accepted} accepted, {skipped} skipped.": "已傳送到廣告平台：接受 {accepted} 個，略過 {skipped} 個。",
   "Server connected": "伺服器已連線",
-  "Server models": "伺服器模型",
   "Server reported cancellation.": "伺服器回報已取消。",
   "Server request": "伺服器要求",
   "Server run receipt already expired.": "伺服器執行回條已過期。",

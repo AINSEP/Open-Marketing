@@ -1158,7 +1158,6 @@
   "Sent to the ad platform. Duplicate it to make a changed copy.": "Elküldve a hirdetési platformra. A módosításhoz készíts másolatot.",
   "Sent to the ad platform: {accepted} accepted, {skipped} skipped.": "Elküldve a hirdetési platformra: {accepted} elfogadva, {skipped} kihagyva.",
   "Server connected": "Kapcsolódva a szerverhez",
-  "Server models": "Szervermodellek",
   "Server reported cancellation.": "A szerver megszakítást jelzett.",
   "Server request": "Szerverkérés",
   "Server run receipt already expired.": "A szerver futási visszaigazolása már lejárt.",

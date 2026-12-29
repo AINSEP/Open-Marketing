@@ -25,7 +25,7 @@ export function PackagePage(props: PackagePageProps) {
     <PackageErrors message={page.error || props.integrations?.error || props.otherError} onRetry={page.refresh} />
     {page.notice && <p role="status">{page.notice}</p>}
     <PageTabs key={props.kind} page={packageRoutes[props.kind]} tabs={[
-      { id: 'installed', label: t('Installed'), icon: <PageTabIcon path="m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5" />, content: <InstalledPackages page={page} kind={props.kind} integrations={props.integrations} onOpenChat={props.onOpenChat} hasOtherSkills={props.hasOtherSkills} /> },
+      { id: 'installed', label: t('Installed'), icon: <PageTabIcon path="m12 3 9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5" />, content: <InstalledPackages page={page} kind={props.kind} integrations={props.integrations} onOpenChat={props.onOpenChat} hasOtherSkills={props.hasOtherSkills} modelProviderIds={props.modelProviderIds} /> },
       ...(props.integrations && props.mail ? [{ id: 'advanced', label: t('Advanced'), icon: <RemixIcon name="settings-3-line" />, content: <AdvancedIntegrations {...props} page={props.integrations} mail={props.mail} /> }] : []),
       { id: 'add', label: t('Add'), icon: <PageTabIcon path="M12 3v12 M7 8l5-5 5 5 M4 15v6h16v-6" />, content: <AddPackage page={page} kind={props.kind} /> },
     ]} />
@@ -41,10 +41,10 @@ function PackageErrors({ message, onRetry }: { message?: string; onRetry: () => 
 }
 
 const packageRoutes = { plugin: '/addons/plugins', 'agent-plugin': '/addons/agent-plugins', skill: '/addons/skills' };
-type PackagePanelProps = { page: ReturnType<typeof usePackages>; kind: PackagePageProps['kind']; integrations?: PackagePageProps['integrations']; onOpenChat?: () => void; hasOtherSkills?: boolean };
+type PackagePanelProps = { page: ReturnType<typeof usePackages>; kind: PackagePageProps['kind']; integrations?: PackagePageProps['integrations']; onOpenChat?: () => void; hasOtherSkills?: boolean; modelProviderIds?: readonly string[] };
 
 /** Search stays beside the installed list when there are packages to browse. */
-function InstalledPackages({ page, kind, integrations, onOpenChat, hasOtherSkills }: PackagePanelProps) {
+function InstalledPackages({ page, kind, integrations, onOpenChat, hasOtherSkills, modelProviderIds }: PackagePanelProps) {
   const t = useT();
   return <section className="package-panel" aria-label={t('Installed add-ons list')}>
     {page.accountSetup && <div className="section-heading"><h2>{t(page.accountSetup.label)}</h2><a href="#/addons/agent-plugins?tab=installed">{t('Show all add-ons')}</a></div>}
@@ -53,7 +53,7 @@ function InstalledPackages({ page, kind, integrations, onOpenChat, hasOtherSkill
     {page.accountSetup && !page.accountItems.length && !page.loading && !page.cursor && <p>{t('No accounts of this type are available.')}</p>}
     {!page.accountSetup && !hasOtherSkills && !page.items.length && !page.loading && !page.error && <div className="package-empty">{kind === 'skill' ? <><h2>{t('No skills installed')}</h2><p>{t('Add a skill to give the assistant reusable instructions. Enable it, then select it from the chat composer when you need it.')}</p><button type="button" onClick={page.addSkill} data-agent-element="skills-empty-add">{t('Add a skill')}</button></> : <p>{t('Installed add-ons will appear here. Upload a ZIP or folder to add one.')}</p>}</div>}
     {page.accountItems.length > 0 && !page.rows.length && <p>{t('No matching add-ons. Try another search.')}</p>}
-    <ul className="package-list">{page.rows.map(renderPackageRow)}</ul>
+    <ul className="package-list">{page.rows.map(row => renderPackageRow({ row, modelProviderIds }))}</ul>
     {integrations?.cursor && <button type="button" onClick={integrations.next} disabled={integrations.busy} data-agent-element="addons-next-connections" data-action="integrations_list">{t('Next connections page')}</button>}
     {page.cursor && <button type="button" onClick={page.next} disabled={page.busy} data-action="addons_list">{t('Next page')}</button>}
   </section>;
@@ -78,13 +78,22 @@ function AddPackage({ page, kind }: PackagePanelProps) {
     <p className="muted">{t('Upload your own add-on. New installations start enabled.')}</p>
   </section>;
 }
-function renderPackageRow(row: PackageRowProps) { return row.connection ? <ConnectedPackageRow key={row.addon.id} {...row} connection={row.connection} /> : <PackageRow key={row.addon.id} {...row} />; }
+function renderPackageRow({ row, modelProviderIds }: { row: PackageRowProps; modelProviderIds?: readonly string[] }) {
+  if (!row.connection) return <PackageRow key={row.addon.id} {...row} />;
+  return <ConnectedPackageRow key={row.addon.id} {...row} connection={row.connection} keyOnAiAgents={modelProviderIds?.includes(row.addon.id)} />;
+}
 /** Skills-only plugins declare no credential cards, so they show no connection controls. */
-function ConnectedPackageRow(props: PackageRowProps & { connection: NonNullable<PackageRowProps['connection']> }) {
+function ConnectedPackageRow(props: PackageRowProps & { connection: NonNullable<PackageRowProps['connection']>; keyOnAiAgents?: boolean }) {
   const t = useT();
   const setup = useHashSelection({ page: '/addons/agent-plugins', key: 'setup' });
   const plugin = useOAuthVendor({ ...props.connection, hasCredentialCards: props.addon.hasCredentialCards, openSetup: setup === props.addon.id });
   if (!plugin.offersConnection) return <PackageRow {...props} />;
+  // A model provider's key is entered on AI Agents > API, so its row only shows and removes what is saved.
+  if (props.keyOnAiAgents) return <PackageRow {...props}
+    connectionLogo={<PluginLogo name={props.addon.name} asset={plugin.logo} />}
+    connectionBadge={<span className="integration-status">{plugin.connectionStatus}</span>}
+    connectionButton={<a href={'#/ai-agents?tab=models&provider=' + encodeURIComponent(props.addon.id)}>{t('API key')}</a>}
+    connectionDetails={<PluginConnectionDetails plugin={plugin} rows={props.connectionRows ?? []} keysElsewhere />} />;
   return <PackageRow {...props} connectionExpanded={plugin.expanded}
     connectionLogo={<PluginLogo name={props.addon.name} asset={plugin.logo} />}
     connectionBadge={<span className="integration-status">{plugin.connectionStatus}</span>}

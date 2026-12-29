@@ -1159,7 +1159,6 @@
   "Sent to the ad platform. Duplicate it to make a changed copy.": "Кампанію надіслано до рекламної платформи. Створіть копію, щоб внести зміни.",
   "Sent to the ad platform: {accepted} accepted, {skipped} skipped.": "Надіслано на рекламну платформу: прийнято {accepted}, пропущено {skipped}.",
   "Server connected": "Підключено до сервера",
-  "Server models": "Моделі сервера",
   "Server reported cancellation.": "Сервер повідомив про скасування.",
   "Server request": "Запит до сервера",
   "Server run receipt already expired.": "Квитанція сервера про виконання вже прострочена.",

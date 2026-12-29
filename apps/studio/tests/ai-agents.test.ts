@@ -82,7 +82,8 @@ function mount({ sample = false, failSave = false, failRescan = false, start, in
 it('opens the inventory deep link and exposes the advertised runtimes even after a failed rescan', async () => {
   mount({ failRescan: true });
   await screen.findByRole('heading', { name: 'AI Agents', level: 1 });
-  for (const runtime of runtimes.filter(item => item.installed !== false)) await screen.findByText(runtime.name, { exact: true });
+  // A shown API provider names itself on its chip and again on its key card.
+  for (const runtime of runtimes.filter(item => item.installed !== false)) await screen.findAllByText(runtime.name, { exact: true });
   expect(screen.getByText('Sign in using this CLI on the agent host, then rescan.')).toBeDefined();
   expect(screen.getByText('Installation unknown')).toBeDefined();
   expect(screen.getByText('Requires Full CLI access')).toBeDefined();
@@ -96,12 +97,19 @@ it('opens the inventory deep link and exposes the advertised runtimes even after
   expect(screen.getByText('Codex CLI', { exact: true })).toBeDefined();
 });
 
+/** A CLI is picked from its card; an API provider from its chip on the API tab. */
+async function pickRuntime({ name }: { name: string }) {
+  if (name === 'Codex CLI') return fireEvent.click(await screen.findByText(name, { exact: true }));
+  fireEvent.click(screen.getByRole('tab', { name: 'API' }));
+  return fireEvent.click(await screen.findByRole('tab', { name }));
+}
+
 it.each(['Codex CLI', 'Fixture provider'])('starts a fresh focused draft for %s and saves once', async name => {
   const { session, setSettings } = mount();
   await screen.findByRole('heading', { name: 'AI Agents', level: 1 });
   const runtime = runtimes.find(item => item.name === name);
   if (!runtime) throw new Error('Missing runtime fixture');
-  fireEvent.click(await screen.findByText(name, { exact: true }));
+  await pickRuntime({ name });
   const start = screen.getByRole('button', { name: 'Start chat' });
   await act(async () => { start.click(); start.click(); });
   const chat = await screen.findByRole('complementary', { name: 'Assistant' });
@@ -120,7 +128,7 @@ it.each(['Codex CLI', 'Fixture provider'])('starts a fresh focused draft for %s 
 
 it('keeps a changed model tentative until starting a chat with it', async () => {
   const { session, setSettings } = mount();
-  fireEvent.click(await screen.findByRole('tab', { name: 'Server models' }));
+  fireEvent.click(await screen.findByRole('tab', { name: 'API' }));
   const picker = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Model' });
   expect(picker.labels?.[0]?.getAttribute('data-jini-part')).toBe('kit.field-label');
   expect(picker.value).toBe(model.id);
@@ -233,7 +241,7 @@ it('keeps the existing chat during an active run', async () => {
   const pending = Promise.withResolvers<Awaited<ReturnType<StudioApiPort['start']>>>();
   const start = vi.fn<StudioApiPort['start']>(() => pending.promise);
   const { session, setSettings } = mount({ start });
-  await screen.findByText('Fixture provider');
+  await screen.findByRole('tab', { name: 'Fixture provider', hidden: true });
   let run: Promise<void> | undefined;
   act(() => { run = session.send({ text: 'Test run' }); });
   await waitFor(() => expect(start).toHaveBeenCalledOnce());
@@ -260,7 +268,7 @@ it.each(['Codex CLI', 'Fixture provider'])('shares the installed catalog and dis
   expect(await screen.findByText('bundled-example', { selector: 'li' })).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   fireEvent.click(screen.getByRole('tab', { name: 'CLI' }));
-  fireEvent.click(await screen.findByText(name, { exact: true }));
+  await pickRuntime({ name });
   fireEvent.click(screen.getByRole('button', { name: 'Start chat' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Add context' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: /Fixture skill/ }));

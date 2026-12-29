@@ -1158,7 +1158,6 @@
   "Sent to the ad platform. Duplicate it to make a changed copy.": "広告プラットフォームに送信済みです。変更するには複製してください。",
   "Sent to the ad platform: {accepted} accepted, {skipped} skipped.": "広告プラットフォームに送信しました：{accepted} 件受理、{skipped} 件スキップ。",
   "Server connected": "サーバーに接続済み",
-  "Server models": "サーバーモデル",
   "Server reported cancellation.": "サーバーから取り消しの通知がありました。",
   "Server request": "サーバーへのリクエスト",
   "Server run receipt already expired.": "サーバーの処理受領情報はすでに期限切れです。",

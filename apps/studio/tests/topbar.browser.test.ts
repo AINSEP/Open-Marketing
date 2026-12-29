@@ -169,21 +169,22 @@ it.skipIf(!existsSync(executablePath))('wraps long media titles above the Share 
   } }) });
 }, 60_000);
 
-it.skipIf(!existsSync(executablePath))('wraps a long runtime name and its connection link inside the row', async () => {
+it.skipIf(!existsSync(executablePath))('wraps a long provider name inside the API tab', async () => {
   const name = 'W'.repeat(80);
   const snapshot = sampleSnapshot({ clock: testRuntime().runtime.clock });
   await withStudio({ async verify({ page }) {
     await page.setViewportSize({ width: 800, height: 850 });
     await page.getByRole('link', { name: 'AI Agents', exact: true }).click();
-    await page.getByRole('tab', { name: 'Server models' }).click();
-    const link = page.getByRole('link', { name: 'Connect ' + name });
-    await link.waitFor({ timeout: 8000 });
+    await page.getByRole('tab', { name: 'API' }).click();
+    const chip = page.getByRole('tab', { name });
+    await chip.waitFor({ timeout: 8000 });
     for (const width of [800, 1280]) {
       await page.setViewportSize({ width, height: 850 });
-      const widths = await link.evaluate(element => {
-        const row = element.closest('li')!;
-        return { available: row.parentElement!.clientWidth, content: Math.max(row.offsetWidth, row.scrollWidth) };
+      const widths = await chip.evaluate(element => {
+        const panel = element.closest('.ai-api')!;
+        return { available: panel.clientWidth, chip: element.getBoundingClientRect().width, content: panel.scrollWidth };
       });
+      expect(widths.chip).toBeLessThanOrEqual(widths.available);
       expect(widths.content).toBeLessThanOrEqual(widths.available);
     }
   } }, { async setup(input) {

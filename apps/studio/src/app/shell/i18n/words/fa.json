@@ -1159,7 +1159,6 @@
   "Sent to the ad platform. Duplicate it to make a changed copy.": "به پلتفرم تبلیغات ارسال شده است. برای اعمال تغییرات یک نسخهٔ دیگر بسازید.",
   "Sent to the ad platform: {accepted} accepted, {skipped} skipped.": "به پلتفرم تبلیغاتی ارسال شد: {accepted} پذیرفته شد، {skipped} رد شد.",
   "Server connected": "متصل به سرور",
-  "Server models": "مدل‌های سرور",
   "Server reported cancellation.": "سرور لغو را گزارش کرد.",
   "Server request": "درخواست سرور",
   "Server run receipt already expired.": "رسید اجرای سرور منقضی شده است.",
