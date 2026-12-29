@@ -6,7 +6,7 @@ import type { CaptureEvent } from '@open-marketing/contracts';
 import { z } from 'zod';
 
 type Attributes = Record<string, string | number>;
-type Kept = { label?: string; attributes?: Attributes };
+type Kept = { label?: string; attributes?: Attributes; origin?: 'page' };
 const classPattern = /^[A-Za-z]{0,48}(?:Error|Exception)$/;
 const failure = z.object({ error: z.object({ code: z.string().regex(/^[a-z_]{1,40}$/), message: z.string().optional().catch(undefined) }) });
 
@@ -57,9 +57,14 @@ export function raiseThrown<T>({ settled }: { settled: Settled<T> }): T {
     return settled.value;
 }
 
-/** The two page errors the browser sends, already reduced there to a class name and one code position. */
+/** The two page errors the browser sends: a class name, one code position and, when sent, what the error said. */
 export function keepPageError({ port, event }: { port: ObservabilityPort; event: CaptureEvent }): void {
     if (event.name !== 'studio.render_crash' && event.name !== 'studio.uncaught_error') return;
-    keepError({ port, operation: event.name, error: namedError({ name: event.errorName ?? 'Error' }) }, { label: event.screen,
-        attributes: { 'om.code': event.errorCode, ...(event.location ? { 'om.location': event.location } : {}) } });
+    const name = event.errorName ?? 'Error';
+    const message = event.errorMessage ?? (event.location ? `${name} at ${event.location}` : name);
+    // `page` is how the reads tell a browser error from a server one. The class and code keep different
+    // errors apart; a screen given as the label would replace the class, so it is only an attribute.
+    keepError({ port, operation: event.name, error: Object.assign(namedError({ name }, { message }), { code: event.errorCode }) }, { origin: 'page',
+        attributes: { 'om.code': event.errorCode, ...(event.screen ? { 'om.screen': event.screen } : {}),
+            ...(event.location ? { 'om.location': event.location } : {}) } });
 }

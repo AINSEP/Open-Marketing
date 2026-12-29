@@ -16,12 +16,23 @@ export function bindDiagnosticReads({ reader }: { reader: ObservabilityReader },
     return async ({ request }: { request: HttpRequest }): Promise<HttpResponse | undefined> => {
         const route = routes.get(request.method + ' ' + request.path);
         if (!route) return;
+        const refused = unusableReleasePair({ request });
+        if (refused) return refused;
         const response = await route.handler({ request: await toFetchRequest({ request }), params: {} });
         // The server build's type libraries do not make Headers iterable, so copy it entry by entry.
         const headers: Record<string, string> = {};
         response.headers.forEach((value, name) => { headers[name] = value; });
         return { status: response.status, body: await response.json(), headers: { ...headers, 'cache-control': 'no-store' } };
     };
+}
+
+/** Jini answers these with its own error codes. */
+function unusableReleasePair({ request }: { request: HttpRequest }): HttpResponse | undefined {
+    if (request.path !== prefix + '/versions/comparison') return;
+    const { baseline, candidate } = request.query ?? {};
+    if (baseline && candidate && baseline !== candidate) return;
+    return { status: 400, headers: { 'cache-control': 'no-store' },
+        body: { error: { code: 'invalid_input', message: 'Enter two different app versions to compare.' } } };
 }
 
 async function toFetchRequest({ request }: { request: HttpRequest }): Promise<Request> {

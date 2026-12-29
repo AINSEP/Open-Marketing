@@ -87,6 +87,7 @@ const missingCampaignFields = z.union([
 ]);
 export const toolFailureDetails = {
  not_found: 'The requested record was not found.',
+ report_not_found: 'The saved report was not found.',
  tool_not_found: 'This tool is not available in this chat. Use search_tools to find available tools.',
  file_not_found: 'The file was not found among the documents available to this chat.',
  already_deleted: 'The requested record was already deleted.',

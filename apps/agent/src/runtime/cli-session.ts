@@ -90,14 +90,23 @@ const nativeUsageSchema = z.object({ type: z.literal('usage'),
   thought_tokens: tokenCount, reasoning_tokens: tokenCount }).optional() });
 type NativeUsage = z.infer<typeof nativeUsageSchema>;
 
+/** Claude counts cached input apart from `input_tokens`. The direct model path and Codex count it inside, and
+ * that is the one meaning recorded. */
+const cacheCountedApart: ReadonlySet<string> = new Set(['claude']);
+function allInput({ input, cached }: { input: number | undefined; cached: (number | undefined)[] }) {
+ return input === undefined ? undefined : cached.reduce<number>((total, count) => total + (count ?? 0), input);
+}
+
 /** Jini reports run-local token snapshots; a count the CLI never reported stays absent. */
-export function nativeUsage(required: { snapshot?: NativeUsage }) {
- const { snapshot } = required;
+export function nativeUsage(required: { runtimeId: string; snapshot?: NativeUsage }) {
+ const { snapshot, runtimeId } = required;
  if (!snapshot) return;
  const usage = snapshot.usage ?? {};
- return reportedCounts({ counts: { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens,
-  cacheReadTokens: usage.cache_read_input_tokens ?? usage.cached_read_tokens,
-  cacheWriteTokens: usage.cache_creation_input_tokens ?? usage.cached_write_tokens,
+ const cacheReadTokens = usage.cache_read_input_tokens ?? usage.cached_read_tokens;
+ const cacheWriteTokens = usage.cache_creation_input_tokens ?? usage.cached_write_tokens;
+ const inputTokens = cacheCountedApart.has(runtimeId)
+  ? allInput({ input: usage.input_tokens, cached: [cacheReadTokens, cacheWriteTokens] }) : usage.input_tokens;
+ return reportedCounts({ counts: { inputTokens, outputTokens: usage.output_tokens, cacheReadTokens, cacheWriteTokens,
   reasoningTokens: usage.thought_tokens ?? usage.reasoning_tokens } });
 }
 
