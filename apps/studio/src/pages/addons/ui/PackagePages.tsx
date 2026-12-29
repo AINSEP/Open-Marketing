@@ -80,7 +80,9 @@ function AddPackage({ page, kind }: PackagePanelProps) {
 }
 function renderPackageRow({ row, modelProviderIds }: { row: PackageRowProps; modelProviderIds?: readonly string[] }) {
   if (!row.connection) return <PackageRow key={row.addon.id} {...row} />;
-  return <ConnectedPackageRow key={row.addon.id} {...row} connection={row.connection} keyOnAiAgents={modelProviderIds?.includes(row.addon.id)} />;
+  // The server says which packages bring a model, switched on or not; the id list covers an older server.
+  const keyOnAiAgents = row.addon.provides?.includes('model') || modelProviderIds?.includes(row.addon.id);
+  return <ConnectedPackageRow key={row.addon.id} {...row} connection={row.connection} keyOnAiAgents={keyOnAiAgents} />;
 }
 /** Skills-only plugins declare no credential cards, so they show no connection controls. */
 function ConnectedPackageRow(props: PackageRowProps & { connection: NonNullable<PackageRowProps['connection']>; keyOnAiAgents?: boolean }) {
@@ -92,7 +94,7 @@ function ConnectedPackageRow(props: PackageRowProps & { connection: NonNullable<
   if (props.keyOnAiAgents) return <PackageRow {...props}
     connectionLogo={<PluginLogo name={props.addon.name} asset={plugin.logo} />}
     connectionBadge={<span className="integration-status">{plugin.connectionStatus}</span>}
-    connectionButton={<a href={'#/ai-agents?tab=models&provider=' + encodeURIComponent(props.addon.id)}>{t('API key')}</a>}
+    connectionButton={props.addon.enabled ? <a href={'#/ai-agents?tab=models&provider=' + encodeURIComponent(props.addon.id)}>{t('API key')}</a> : undefined}
     connectionDetails={<PluginConnectionDetails plugin={plugin} rows={props.connectionRows ?? []} keysElsewhere />} />;
   return <PackageRow {...props} connectionExpanded={plugin.expanded}
     connectionLogo={<PluginLogo name={props.addon.name} asset={plugin.logo} />}
