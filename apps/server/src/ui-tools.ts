@@ -36,7 +36,10 @@ const presentationExample = 'Use when: the person asks to see a saved presentati
 const selectionAdvice = 'If selection is unconfirmed, check page.context and offer to open the item from the visible list if it is not already open.';
 /** What people ask when they want a screen or saved file in front of them. */
 const searches: Readonly<Record<string, OmToolDefinition['search']>> = {
-    'navigation.open': { keywords: ['open on screen', 'start presentation', 'slideshow', 'show my deck'], queries: ['Start the slideshow for my launch deck.', 'Put that document up on my screen.'] },
+    'navigation.open': {
+        keywords: ['open on screen', 'start presentation', 'slideshow', 'show my deck', 'open page', 'navigate workspace', 'go to screen', 'view section', 'switch tab'],
+        queries: ['Start the slideshow for my launch deck.', 'Put that document up on my screen.', 'Take me to another page in my workspace.'],
+    },
 };
 const descriptions: Readonly<Record<string, string>> = {
     'page.click': 'Use a handle from page.find_elements. Only supported local controls can be clicked. A published handle may be readable without being clickable. The dashboard account setup links can open the setup page. Signing in, connecting an account and answering approvals are user actions. Use the tool catalog for business actions.',
