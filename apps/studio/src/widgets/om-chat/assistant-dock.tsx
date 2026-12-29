@@ -178,7 +178,8 @@ function StudioStatus() {
   const setupStatus = (!runtime.scanNotice && modeText) || t('No AI connected.');
   return <>
     <div className="om-chat-status" role="status">
-      {watch.status && <p>{t(watch.status)}{watch.destination && <> · {t(watch.destination)}</>}</p>}
+      {/* The owner sees the work happen; watching needs no caption under the composer. */}
+      {watch.status && watch.status !== 'Working on screen' && <p>{t(watch.status)}{watch.destination && <> · {t(watch.destination)}</>}</p>}
       {watch.status === 'This action is available in background.' && <Button variant="secondary" onPress={watch.background} agentHandle="chat-watch-background">{t('Run in background')}</Button>}
       {watch.status === 'Watch paused' && <Button variant="secondary" onPress={watch.resume} agentHandle="chat-watch-resume" attrs={{ 'data-watch-resume': '' }}>{t('Resume watch')}</Button>}
       {attachmentNotice && <div className="jini-chat-pane__error" role="alert">{attachmentNotice}</div>}
