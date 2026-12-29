@@ -18,14 +18,16 @@ export async function openDesktop({ env, base, state }) {
   const args = ['--no-sandbox', '--user-data-dir=' + join(base, 'electron'), '.'];
   const app = await _electron.launch({ executablePath, cwd, env, args, timeout: 45_000 });
   try {
-    const appPaths = await app.evaluate(({ app }) => ({ home: app.getPath('home'), profile: app.getPath('userData') }));
+    const appPaths = await app.evaluate(({ app }) => ({ home: app.getPath('home'), profile: app.getPath('userData'), logs: app.getPath('logs') }));
     assert.equal(appPaths.home, env.HOME, 'Desktop home must be isolated');
     const profile = relative(base, appPaths.profile);
     assert(profile && !profile.startsWith('..') && !isAbsolute(profile), 'Desktop userData must be isolated');
+    const logs = relative(base, appPaths.logs);
+    assert(logs && !logs.startsWith('..') && !isAbsolute(logs), 'Desktop logs must be isolated');
     const page = await studioWindow({ app });
     loopback({ address: page.url(), port: desktopPort });
     const dialogLog = await stubDialogs({ app });
-    return { page, origin, app, dialogLog, duplicate: () => ownedChild({ executable: executablePath, args, cwd, env }),
+    return { page, origin, app, dialogLog, serverLog: join(appPaths.logs, 'server.log'), duplicate: () => ownedChild({ executable: executablePath, args, cwd, env }),
       serverPid: async () => JSON.parse(await readFile(paths({ state }).witness, 'utf8')).pid,
       close: () => app.close() };
   } catch {

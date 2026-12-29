@@ -40,7 +40,12 @@ export async function connectPdf(connection: PieceConnection) {
                 : mirrorPageButtons({ root: scope.root, signal: scope.signal, publish: connection.onHeader, buttons: pdfButtons,
                     title: () => scope.root.querySelector('.jini-office-pdfs-open-head h1')?.textContent ?? '' });
             const unwatch = watchChatWrites({ session: connection.session, changes: pdfListWrites, refresh: changed.emit });
-            return () => { unmirror?.(); unwatch(); if (typeof release === 'function') release(); };
+            return () => {
+                unmirror?.();
+                unwatch();
+                // Opening a PDF replaces the list during the host's React commit. Jini owns a separate root.
+                if (typeof release === 'function') connection.runtime.timers.schedule({ delayMs: 0, callback: release });
+            };
         },
     };
 }
