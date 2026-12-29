@@ -190,12 +190,13 @@ function GroupTable({ view, groups }: { view: View; groups: readonly Observabili
   const { t, locale } = useI18n();
   const { visible, filter } = useListFilter({ items: namedRows({ groups, columns, locale, t }), fieldsOf: rowFields, element: 'observability-search-' + view });
   const { shown, showMore } = useShownRows();
+  const nameHeading = t(view === 'pages' ? 'Pages' : 'Name');
   return <>
     {groups.length > rowsAtOnce && <ListFilter filter={filter} />}
     <div className="observability-scroll"><table className="observability-table">
       <thead><tr>
         {/* The header is named by its word alone, not by the notes beside it. */}
-        <th scope="col" aria-label={t('Name')}>{t('Name')}<Notes view={view} /></th>
+        <th scope="col" aria-label={nameHeading}>{nameHeading}<Notes view={view} /></th>
         {columns.map(columnHeader)}
       </tr></thead>
       <tbody>{visible.slice(0, shown).map(groupRows)}</tbody>

@@ -61,6 +61,7 @@ it('keeps the percentile note beside Name, and says above the Database table whi
   open({ ...summary(), groups: [group({ name: 'page.open', label: 'first-page' }), group({ name: 'db.query', label: 'read' })] });
   await screen.findByRole('table');
   const pages = panel({ name: 'Page-open attempts' });
+  expect(pages.getByRole('columnheader', { name: 'Pages' })).toBeTruthy();
   const database = panel({ name: 'Database' });
   const header = within(database.getByRole('columnheader', { name: 'Name', hidden: true }));
   expect(header.getByRole('button', { name: percentiles, hidden: true })).toBeTruthy();
