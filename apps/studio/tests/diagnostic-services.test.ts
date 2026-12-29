@@ -60,3 +60,34 @@ it('saves a service key from Jini’s settings card and turns the service off ag
     await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Turn off' })).toBeNull());
   } finally { host.dispose(); }
 });
+
+it('offers a declared choice as a list and marks what that choice requires', async () => {
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.open = true; } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.open = false; } },
+  });
+  const host = testStudio();
+  const collector: CredentialCard = { ...card, fields: [
+    { name: 'auth', label: 'Authentication', required: true, type: 'string', default: 'password',
+      options: [{ value: 'password', label: 'Name and password' }, { value: 'none', label: 'No authentication' }] },
+    { name: 'username', label: 'Username', type: 'string', requiredWhen: { field: 'auth', in: ['password'] } },
+  ], secretFields: [{ name: 'token', label: 'Password', required: true, requiredUnless: { field: 'auth', equals: 'none' } }] };
+  const connect = vi.fn(async ({ request }: Parameters<NonNullable<StudioApiPort['addons']>['connect']>[0]) =>
+    ({ ok: true as const, value: { connectionId: request.connectionId, pluginId: request.pluginId, status: 'saved' as const } as IntegrationSummary }));
+  const api: StudioApiPort = { ...host.props.api, addons: { ...host.props.api.addons!, connect,
+    oauthStatus: async () => ({ ok: true, value: { configured: false, connectionsCursor: null, connections: [], credentialCards: [collector] } }),
+    list: async () => ({ ok: true, value: { cursor: null, items: [plugin({ id: 'errors', provides: ['observability'] })] } }) } };
+  try {
+    render(createElement(DiagnosticServices, { api, runtime: host.props.runtime }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Set up' }));
+    const choice = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Authentication' });
+    expect(choice.value).toBe('password');
+    const required = () => ['Username', 'Password'].map(name => screen.getByLabelText(name, { selector: 'input' }).getAttribute('aria-required'));
+    expect(required()).toEqual(['true', 'true']);
+    fireEvent.change(choice, { target: { value: 'none' } });
+    expect(required()).toEqual(['false', 'false']);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(1));
+    expect(connect.mock.calls[0]?.[0].request.plaintext).toBe('{"auth":"none"}');
+  } finally { host.dispose(); }
+});

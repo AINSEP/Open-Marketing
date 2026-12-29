@@ -136,11 +136,18 @@ const modelOrigin = urlWithProtocol({ allowed: ({ url }) => url.protocol === 'ht
  (loopback.test(url.hostname) || privateLan.test(url.hostname) || /^\[f[cd][0-9a-f]{2}:/i.test(url.hostname))) })
  .refine(value => URL.canParse(value) && new URL(value).origin === value);
 const assetPath = z.string().max(240).regex(/^io\.github\.ainsep\.openmarketing\/assets\/[A-Za-z0-9_-]+\.(svg|png|html|json)$/);
-const field = z.object({ name, label: text, hint: text.optional(), required: z.boolean().optional(), type: z.enum(['string', 'integer']).default('string') });
-/** An optional whole-value pattern, for a key whose SDK would otherwise print a mistyped one. */
-const secretField = field.omit({ type: true }).extend({ pattern: z.string().min(3).max(512).refine(value => {
+/** An optional whole-value pattern, for an address or a key whose SDK would otherwise print a mistyped one. */
+const fieldPattern = z.string().min(3).max(512).refine(value => {
  try { return value.startsWith('^') && value.endsWith('$') && Boolean(new RegExp(value)); } catch { return false; }
-}, 'Invalid field pattern').optional() });
+}, 'Invalid field pattern');
+const choice = z.string().max(64);
+/** Jini's provider-setting shapes, so a card can carry a provider's own conditional requirements. */
+const requiredWhen = z.object({ field: name, in: z.array(choice).min(1).max(16) });
+const requiredUnless = z.object({ field: name, equals: choice, orPresent: name.optional(), headerNames: z.array(choice).max(8).optional() });
+const field = z.object({ name, label: text, hint: text.optional(), required: z.boolean().optional(), type: z.enum(['string', 'integer']).default('string'),
+ options: z.array(z.object({ value: choice.min(1), label: text })).min(1).max(16).optional(), default: choice.optional(),
+ pattern: fieldPattern.optional(), requiredWhen: requiredWhen.optional(), requiredUnless: requiredUnless.optional() });
+const secretField = field.omit({ type: true, options: true, default: true });
 // Zod's scalar refinement ABI reuses exact nonnegative money validation; no price arithmetic here.
 const modelPrice = z.string().max(32).refine(value => decimalToMicros({ value, rounding: 'reject' }).ok);
 /** Data-only provider declaration. Request fragments are bounded JSON objects, not execution authority.

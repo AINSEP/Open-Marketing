@@ -22,3 +22,41 @@
 }
 .playground-drawn-surface .jini-ui-data-table-frame [class~="overflow-x-auto"]::-webkit-scrollbar { height: var(--jini-space-2) }
 .playground-drawn-surface .jini-ui-data-table-frame [class~="overflow-x-auto"]::-webkit-scrollbar-thumb { background: var(--jini-muted); border-radius: var(--jini-radius-sm) }
+
+/* A table that does not fit is marked by table-fit.rules.ts: each row becomes a card, each cell says its column,
+   and the headings stay as a row of sort buttons. */
+.playground-drawn-surface .jini-ui-data-table-frame[data-stacked] > [class~="overflow-x-auto"] { max-height: none; background: none }
+.playground-drawn-surface [data-stacked] :is(.jini-ui-data-table, thead, tfoot, tfoot tr) { display: block }
+.playground-drawn-surface [data-stacked] thead tr {
+  display: flex;
+  flex-wrap: wrap;
+  border: 0;
+  /* Clear of the surface's corner close control. */
+  padding-inline-end: var(--jini-space-8);
+  background: var(--jini-ui-table-c-header);
+}
+.playground-drawn-surface [data-stacked] .jini-ui-data-table thead th { position: static; border: 0; box-shadow: none }
+.playground-drawn-surface [data-stacked] tbody {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  align-items: start;
+  gap: var(--jini-space-2);
+  padding: var(--jini-space-2);
+}
+.playground-drawn-surface [data-stacked] :is(tbody, tfoot) tr { overflow: hidden; border: var(--jini-border-width) solid var(--jini-border); border-radius: var(--jini-radius-md) }
+.playground-drawn-surface [data-stacked] tbody tr { display: block; padding-block: var(--jini-space-1) }
+.playground-drawn-surface [data-stacked] tfoot tr { margin: 0 var(--jini-space-2) var(--jini-space-2); padding-block: var(--jini-space-1) }
+.playground-drawn-surface [data-stacked] .jini-ui-data-table :is(tbody, tfoot) :is(th, td) {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: var(--jini-space-2);
+  border: 0;
+  padding-block: var(--jini-space-1);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.playground-drawn-surface [data-stacked] :is(tbody, tfoot) :is(th, td)::before { content: attr(data-label); color: var(--jini-muted); font-weight: var(--jini-font-weight-medium) }
+/* The first cell names the row, so it heads the card on its own line. */
+.playground-drawn-surface [data-stacked] .jini-ui-data-table :is(tbody, tfoot) tr > :first-child { grid-template-columns: minmax(0, 1fr); font-weight: var(--jini-font-weight-heading) }
+.playground-drawn-surface [data-stacked] :is(tbody, tfoot) tr > :first-child::before { content: none }
+.playground-drawn-surface [data-stacked] .jini-ui-data-table .jini-ui-data-table-cell-text { min-width: 0; max-width: none }

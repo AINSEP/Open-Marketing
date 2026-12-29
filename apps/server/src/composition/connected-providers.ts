@@ -18,7 +18,8 @@ export function providerSources({ addons, integrations }: { addons: AgentPluginR
 
 const manifestSchema = z.looseObject({ version: z.string().min(1), integrity: z.record(z.string(), z.string()),
     contributes: z.looseObject({ providers: z.array(z.looseObject({ contract: z.string(), id: z.string(),
-        settings: z.array(z.looseObject({ name: z.string(), default: z.string().optional() })).default([]) })) }) });
+        settings: z.array(z.looseObject({ name: z.string(), default: z.string().optional(),
+            options: z.array(z.looseObject({ value: z.string() })).optional() })).default([]) })) }) });
 const linkSchema = z.looseObject({ providerPlugin: z.string().regex(/^[a-z0-9-]{1,64}$/), provides: z.array(z.string()) });
 const valuesSchema = z.record(z.string(), z.unknown()).transform(values =>
     Object.fromEntries(Object.entries(values).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== '')));
@@ -52,9 +53,17 @@ export async function findProviderConnections(required: FindInput): Promise<Prov
 
 export type ProviderKind = { contract: string; methods: readonly string[] };
 
-/** One provider from the bundled Jini provider plugin that the add-on names. */
+/** The saved values to mask in anything sent out. A declared choice ("none", "bearer") is not a secret,
+ * and masking it would blank that word wherever it appears. */
+function privateValues({ settings, values }: { settings: readonly { name: string; options?: readonly unknown[] }[]; values: ProviderConnection['values'] }): string[] {
+    const choices = new Set(settings.filter(setting => setting.options).map(setting => setting.name));
+    return Object.entries(values).flatMap(([name, value]) => choices.has(name) ? [] : [value]);
+}
+
+/** One provider from the bundled Jini provider plugin that the add-on names. `hostSettings` are what the
+ * app itself states (such as its name); the manifest's defaults and the saved values override them. */
 export async function loadProvider<Port>({ loadModule, connection, kind, warn }: { loadModule: LoadModule; connection: ProviderConnection; kind: ProviderKind; warn: () => void },
-    optional: { factoryOptions?: Record<string, unknown> } = {}): Promise<{ port: Port; dispose(): Promise<void> }> {
+    optional: { factoryOptions?: Record<string, unknown>; hostSettings?: Record<string, string> } = {}): Promise<{ port: Port; privateValues: string[]; dispose(): Promise<void> }> {
     const { registry, manifest } = await providerContributions({ loadModule, id: connection.providerPlugin, schema: manifestSchema });
     const provider = manifest.contributes.providers.find(item => item.contract === kind.contract);
     if (!provider) throw new Error(connection.providerPlugin + ': no ' + kind.contract + ' provider');
@@ -62,12 +71,13 @@ export async function loadProvider<Port>({ loadModule, connection, kind, warn }:
         validate: ({ provider: port }) => hasMethods({ port, methods: kind.methods }) ? undefined : 'expected a ' + kind.contract + ' port' }] },
     { onError: warn });
     const defaults = Object.fromEntries(provider.settings.flatMap(setting => setting.default === undefined ? [] : [[setting.name, setting.default]]));
-    const lease = await host.initialize({ contract: kind.contract, id: provider.id, input: { ...defaults, ...connection.values } }, optional);
+    const lease = await host.initialize({ contract: kind.contract, id: provider.id, input: { ...optional.hostSettings, ...defaults, ...connection.values } },
+        { factoryOptions: optional.factoryOptions });
     if (!lease) {
         await host.dispose({});
         throw new Error(connection.providerPlugin + ': could not start');
     }
-    return { port: lease.port as Port, async dispose() {
+    return { port: lease.port as Port, privateValues: privateValues({ settings: provider.settings, values: connection.values }), async dispose() {
         await lease.dispose({}).catch(warn);
         await host.dispose({});
     } };

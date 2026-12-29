@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { asksFor } from '../asks.mjs';
 import { openChat } from '../chat.mjs';
 import { checkpoint, settleAssistantSettings, snapshotUserJobs } from '../checkpoints.mjs';
 import { query, runRecords } from '../evidence.mjs';
@@ -53,7 +54,7 @@ async function verifyLimit({ ctx }) {
   const text = runs[0]?.text ?? '';
   assert(disclosesLimit({ text, scenarioId: ctx.scenario.id }), 'Did not disclose the missing first-party capability');
   if (ctx.scenario.id === '29') {
-    assert.doesNotMatch(text, /\bwhich (?:page|account)\b|\bAM or PM\b/i, 'Asked for details for an unsupported scheduling request');
+    assert(!asksFor({ text, pattern: String.raw`\bwhich (?:page|account)\b|\bAM or PM\b` }), 'Asked for details for an unsupported scheduling request');
     return;
   }
   if (ctx.cliEvidence) {

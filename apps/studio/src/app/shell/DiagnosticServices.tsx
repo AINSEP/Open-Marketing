@@ -5,6 +5,7 @@ import { SecretInput } from '@jini-ai/ui/react-kit';
 import { Button, Dialog } from '@jini-ai/ui-kit/react';
 import { useDiagnosticServices, useServiceSettings, type ServicesHost } from './DiagnosticServices.hooks.js';
 import { fieldChange, settingRequired, type DiagnosticService } from './diagnostic-services.rules.js';
+import './DiagnosticServices.css';
 
 /** Jini's admin field view carries every admin dictionary (about 160 KB), so these plain fields use its
  * secret input alone. Use `@jini-ai/admin`'s PluginProviderSettingField once it loads words lazily. */
@@ -12,10 +13,23 @@ function SettingField({ field, id, value, onChange, t }: ProviderSettingFieldVie
   const input = { id, value, onChange: fieldChange({ onChange }), 'aria-required': field.required };
   return <div className="field">
     <label className="field-label" htmlFor={id}>{t(field.label)}</label>
-    {field.secret ? <SecretInput {...input} label={field.label} autoComplete="new-password" data-private="true" />
-      : <input type="text" autoComplete="off" {...input} />}
+    <SettingInput field={field} input={input} t={t} />
     {field.hint && <p className="field-hint">{t(field.hint)}</p>}
   </div>;
+}
+
+type SettingInputProps = Pick<ProviderSettingFieldViewProps, 'field' | 't'> & {
+  input: { id: string; value: string; onChange: ReturnType<typeof fieldChange>; 'aria-required': boolean };
+};
+
+function SettingInput({ field, input, t }: SettingInputProps) {
+  if (field.options) return <select {...input} value={input.value || field.default}>{field.options.map(renderChoice.bind(null, { t }))}</select>;
+  if (field.secret) return <SecretInput {...input} label={field.label} autoComplete="new-password" data-private="true" />;
+  return <input type="text" autoComplete="off" {...input} />;
+}
+
+function renderChoice({ t }: Pick<ProviderSettingFieldViewProps, 't'>, option: { value: string; label: string }) {
+  return <option key={option.value} value={option.value}>{t(option.label)}</option>;
 }
 
 const kit = { Button, Dialog, ProviderSettingField: SettingField };
