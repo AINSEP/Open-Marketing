@@ -17,18 +17,18 @@ const backup7 = { enabled: true, keep: 7, status: 'waiting', lastBackupDay: null
 
 /** Both screens save through the same owner-signed server gate. */
 const screens = [
-  { name: 'Local cleanup', save: 'Save cleanup settings', mount(answer: () => Outcome<never>) {
+  { name: 'Local cleanup', save: 'Save cleanup settings', mount({ answer }: { answer: () => Outcome<never> }) {
     const api = { read: async () => ({ ok: true as const, value: cleanup30 }), write: async () => answer() };
     render(createElement(DiagnosticRetentionSettings, { api, runtime: testRuntime().runtime }));
   } },
-  { name: 'Database backups', save: 'Save backup settings', mount(answer: () => Outcome<never>) {
+  { name: 'Database backups', save: 'Save backup settings', mount({ answer }: { answer: () => Outcome<never> }) {
     const api = { read: async () => ({ ok: true as const, value: backup7 }), write: async () => answer() };
     render(createElement(DatabaseBackupSettings, { api, runtime: testRuntime().runtime }));
   } },
 ];
 
 it.each(screens)('$name says the browser is not signed in and offers the sign-in link', async ({ save, mount }) => {
-  mount(() => signedOut);
+  mount({ answer: () => signedOut });
   fireEvent.click(await screen.findByRole('button', { name: save }));
 
   const link = await screen.findByRole('link', { name: 'Sign in' });
@@ -39,7 +39,7 @@ it.each(screens)('$name says the browser is not signed in and offers the sign-in
 
 it.each(screens)('$name keeps the plain retry line for any other failed save, without a sign-in link', async ({ save, mount }) => {
   let answer: Outcome<never> = signedOut;
-  mount(() => answer);
+  mount({ answer: () => answer });
   fireEvent.click(await screen.findByRole('button', { name: save }));
   await screen.findByRole('link', { name: 'Sign in' });
 

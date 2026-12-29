@@ -397,11 +397,11 @@ it('P5 filters by account type and gives every agent plugin without a logo the s
 
 it('shows only a plugin skill’s own folder, under the skill’s name', async () => {
   const mailer: AddonSummary = { id: 'mailer', kind: 'agent-plugin', name: 'Mailer', description: 'Sends mail.', version: '1.0', revision: 'rev-1', enabled: true, skills: ['send-email'] };
-  const file = (relativePath: string, content: string) => ({ relativePath, sizeBytes: content.length, content, omitted: null });
+  const file = ({ relativePath, content }: { relativePath: string; content: string }) => ({ relativePath, sizeBytes: content.length, content, omitted: null });
   const list: List = async ({ query }) => ({ ok: true, value: { items: query.kind === 'skill' ? [] : [mailer], cursor: null } });
   const packageFiles: NonNullable<Addons['packageFiles']> = async () => ({ ok: true, value: { truncated: false, files: [
-    file('plugin.json', '{}'), file('skills/other/SKILL.md', '# Other'), file('skills/send-email/PROVENANCE.md', '# Source'),
-    file('skills/send-email/SKILL.md', '# Send'), file('skills/send-email/references/limits.md', '# Limits'),
+    file({ relativePath: 'plugin.json', content: '{}' }), file({ relativePath: 'skills/other/SKILL.md', content: '# Other' }), file({ relativePath: 'skills/send-email/PROVENANCE.md', content: '# Source' }),
+    file({ relativePath: 'skills/send-email/SKILL.md', content: '# Send' }), file({ relativePath: 'skills/send-email/references/limits.md', content: '# Limits' }),
   ] } });
   render(createElement(SkillsPage, fixture({ list, packageFiles })));
   const user = userEvent.setup();

@@ -1,17 +1,21 @@
 /** @vitest-environment jsdom */
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { createElement } from 'react';
 import { createNavigationController } from '../src/features/navigate/index.js';
 import { browserRoutes } from '../src/composition/adapters/browser.js';
 import { connectDocs } from '../src/pages/office/model/office-docs.js';
 import { officePageAsset } from '../src/pages/office/model/office-assets.js';
 import { officePieceRoute } from '../src/pages/office/model/office-piece.js';
 import { createSampleStudioApi, createStudioToolOperations } from '../src/shared/api/index.js';
+import type { PublishHeader } from '../src/pages/office/model/office-header.js';
+import { OfficeFileBar } from '../src/pages/office/ui/OfficeFileBar.js';
 import type { PluginPageChat } from '../src/shared/api/plugin-page.js';
 import { currentRoute, goToRoute, installCleanRoutes } from '../src/shared/ui/route-location.js';
 import { installedOfficePage, officeAssets } from './support/office-page.js';
 import { testRuntime } from './support/runtime.js';
-import { waitFor } from '@testing-library/react';
+import { renderWithStudioUi as render } from './support/render.js';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 
 it('loads the declared Docs module from the installed Office fragment', async () => {
     const { assets } = await installedOfficePage();
@@ -59,21 +63,35 @@ it('shows chat edits on the open document and saves suggestions through the assi
     const root = document.createElement('section');
     const leave = new AbortController();
     const { signal } = leave;
+    const onHeader = vi.fn<PublishHeader>();
+    const header = () => onHeader.mock.lastCall![0];
+    const bar = () => createElement(OfficeFileBar, { piece: 'docs', file: 'brief', header: header() });
     try {
-        const page = await connectDocs({ runtime, signal, session, page: await installedOfficePage(),
+        const page = await connectDocs({ runtime, signal, session, onHeader, page: await installedOfficePage(),
             api: { ...createSampleStudioApi({ runtime }), toolOperations, officeCommand },
             host: { render: () => root, loadStylesheet: async () => () => undefined, importModule: async () => ({ createDocsPage }) } });
         const release = await page.mount({ root, signal, t: (key: string) => key, route: { piece: 'docs', view: 'editor', params: { ref: 'brief' } } });
-        const title = root.querySelector<HTMLInputElement>('input[name="title"]')!;
+        const view = render(bar());
+        fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+        const title = screen.getByRole<HTMLInputElement>('textbox', { name: 'Document title' });
+        expect(title.value).toBe('Brief');
         chat({ name: 'om_doc_read' });
         Object.assign(saved, { title: 'Launch brief', revision: 2 });
         chat({ name: 'mcp__om__om_doc_rename' });
         await waitFor(() => expect(shown.mock.calls).toEqual([[{ ...saved }]]));
-        expect(title.value).toBe('Launch brief');
-        title.value = 'My own title';
+        expect(header().title).toBe('Launch brief');
+        fireEvent.blur(title);
+        view.rerender(bar());
+        fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+        const typing = screen.getByRole<HTMLInputElement>('textbox', { name: 'Document title' });
+        expect(typing.value).toBe('Launch brief');
+        fireEvent.change(typing, { target: { value: 'My own title' } });
+        Object.assign(saved, { title: 'Spring brief', revision: 3 });
         chat({ name: 'om_doc_replace_text' });
         await waitFor(() => expect(shown).toHaveBeenCalledTimes(2));
-        expect(title.value).toBe('My own title');
+        expect(header().title).toBe('Spring brief');
+        view.rerender(bar());
+        expect(typing.value).toBe('My own title');
 
         await hooks!.docs.edit({ ref: 'brief', expectedRevision: 2, suggestion: true, patch: { op: 'doc.edit', html: '<p>New</p>', review: true } });
         expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'om_doc_edit', input: { id: 'brief', revision: 2, html: '<p>New</p>', suggest: true } }));
@@ -84,7 +102,7 @@ it('shows chat edits on the open document and saves suggestions through the assi
         leave.abort();
         await hooks!.docs.edit({ ref: 'brief', expectedRevision: 3, suggestion: false, patch: { op: 'doc.edit', html: '<p>Left</p>' } });
         expect(run.mock.lastCall?.[0].signal?.aborted).toBe(false);
-    } finally { toolOperations.dispose(); }
+    } finally { toolOperations.dispose(); cleanup(); window.sessionStorage.clear(); }
 });
 
 it('passes the list search on and moves files to Trash and back', async () => {

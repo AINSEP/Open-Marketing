@@ -11,6 +11,7 @@
   ],
   "steps": [
     {"do": "click", "target": {"role": "link", "name": "Playground", "within": ".nav-top"}},
+    {"do": "click", "target": {"handle": "chat-dock-toggle"}},
     {"do": "visible", "target": {"css": ".shell[data-chat-open=true] [data-agent-label=\"Message draft\"]"}},
     {"do": "prompt", "text": "Draw a conversion funnel, a channel heatmap, and a weekly combo chart from the fixture rows.", "reply": "All three charts are on Playground."},
     {"do": "chartMarks", "chart": ".playground-render-target .jini-chart-host:has([data-chart-provider=\"plugin.echarts\"][aria-label=\"Conversion funnel\"])", "labels": [{"label": "Visits", "value": 120}, {"label": "Purchases", "value": 0}]},

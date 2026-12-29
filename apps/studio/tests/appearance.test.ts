@@ -123,7 +123,7 @@ it.each(["neumorphic", "modern-premium", "mono", "graphite", "daybreak", "om-ink
   const root = document.createElement("div");
   const values: Record<string, string> = { "om.admin-theme.v1": id, "om.admin-accents.v1": JSON.stringify({ [id]: "violet", modernist: "blue" }) };
   const setItem = vi.fn<Storage['setItem']>();
-  const storage = { getItem: (key: string) => values[key] ?? null, setItem };
+  const storage: Pick<Storage, 'getItem' | 'setItem'> = { getItem: key => values[key] ?? null, setItem };
   expect(THEMES.map(theme => String(theme.id))).toEqual(["modernist", "glass"]);
   expect(applyAppearance({ root, storage })).toEqual({ theme: "modernist", scheme: "light", accent: "blue" });
   expect(root.getAttribute("data-admin-theme")).toBe("modernist"); expect(root.getAttribute("data-accent")).toBe("blue");

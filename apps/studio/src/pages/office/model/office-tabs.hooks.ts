@@ -1,4 +1,5 @@
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import type { TabStrip } from '@jini-ai/ui/tab-strip';
+import { useEffect, useState, type ComponentProps, type KeyboardEvent } from 'react';
 import { z } from 'zod';
 import type { OfficeHeader } from './office-header.js';
 import { openOfficeRecord, type OfficePiece } from './office-piece.js';
@@ -12,15 +13,36 @@ export const officeFileKey = ({ piece, ref }: Pick<OpenOfficeFile, 'piece' | 're
 
 const allFiles = 'all';
 
+/** Jini's tab callbacks take ids by position. */
+type TabEvents = Required<Pick<ComponentProps<typeof TabStrip>, 'onActivate' | 'onClose' | 'onReorder'>>;
+
 /** The tab row's state. The files opened in this browser tab share one row: documents, spreadsheets and PDFs together. */
 export function useOfficeFileBar({ piece, file, header }: { piece: OfficePiece; file: string; header: OfficeHeader | null }) {
     const [, setClosed] = useState(0);
     const [renaming, setRenaming] = useState(false);
     const files = withOpenFile({ files: readOpenFiles(), piece, ref: file, title: header?.title || undefined });
-    useEffect(() => { storeOpenFiles(files); });
+    useEffect(() => { storeOpenFiles({ files }); });
     const open = (next: OpenOfficeFile | undefined) => openOfficeRecord(next ? { piece: next.piece, ref: next.ref } : { piece });
     const redraw = () => setClosed(count => count + 1);
     const stopRename = () => setRenaming(false);
+    const tabEvents: TabEvents = {
+        onActivate: key => open(files.find(item => officeFileKey(item) === key)),
+        onClose: key => {
+            const index = files.findIndex(item => officeFileKey(item) === key);
+            const rest = storeOpenFiles({ files: files.filter(item => officeFileKey(item) !== key) });
+            if (key === officeFileKey({ piece, ref: file })) open(rest[Math.min(index, rest.length - 1)]);
+            else redraw();
+        },
+        onReorder: (from, to) => {
+            const moved = files.find(item => officeFileKey(item) === from);
+            const target = files.findIndex(item => officeFileKey(item) === to);
+            if (!moved || target < 0) return;
+            const rest = files.filter(item => item !== moved);
+            rest.splice(target, 0, moved);
+            storeOpenFiles({ files: rest });
+            redraw();
+        },
+    };
     return {
         files,
         allFiles,
@@ -33,25 +55,10 @@ export function useOfficeFileBar({ piece, file, header }: { piece: OfficePiece; 
             if (event.key === 'Escape') stopRename();
             if (event.key !== 'Enter') return;
             const next = event.currentTarget.value.trim();
-            if (next && next !== header?.title) header?.rename?.(next);
+            if (next && next !== header?.title) header?.rename?.({ title: next });
             stopRename();
         },
-        activate: (key: string) => open(files.find(item => officeFileKey(item) === key)),
-        close: (key: string) => {
-            const index = files.findIndex(item => officeFileKey(item) === key);
-            const rest = storeOpenFiles(files.filter(item => officeFileKey(item) !== key));
-            if (key === officeFileKey({ piece, ref: file })) open(rest[Math.min(index, rest.length - 1)]);
-            else redraw();
-        },
-        reorder: (from: string, to: string) => {
-            const moved = files.find(item => officeFileKey(item) === from);
-            const target = files.findIndex(item => officeFileKey(item) === to);
-            if (!moved || target < 0) return;
-            const rest = files.filter(item => item !== moved);
-            rest.splice(target, 0, moved);
-            storeOpenFiles(rest);
-            redraw();
-        },
+        ...tabEvents,
     };
 }
 
@@ -75,10 +82,10 @@ function readOpenFiles(): OpenOfficeFile[] {
 
 /** A trashed file has nothing to open, so its tab goes with it. */
 export function forgetOpenFile({ piece, ref }: Pick<OpenOfficeFile, 'piece' | 'ref'>) {
-    storeOpenFiles(readOpenFiles().filter(item => officeFileKey(item) !== officeFileKey({ piece, ref })));
+    storeOpenFiles({ files: readOpenFiles().filter(item => officeFileKey(item) !== officeFileKey({ piece, ref })) });
 }
 
-function storeOpenFiles(files: OpenOfficeFile[]) {
+function storeOpenFiles({ files }: { files: OpenOfficeFile[] }) {
     try {
         window.sessionStorage.setItem(storageKey, JSON.stringify(files));
     } catch {
