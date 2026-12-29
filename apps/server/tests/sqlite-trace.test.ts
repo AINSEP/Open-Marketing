@@ -196,7 +196,7 @@ it('ignores the trace destination in production', async () => {
         expect(response.ok).toBe(true);
         expect(await server.stop({})).toEqual({ ok: true, value: undefined });
         // The app's own database and the always-on timing records; never the requested trace destination.
-        expect(f.openSqlite.mock.calls.map(([input]) => basename(input.path))).toEqual(['om.sqlite', 'observability.sqlite']);
+        expect(f.openSqlite.mock.calls.map(([input]) => basename(input.path))).toEqual(['om.sqlite', 'observability.sqlite', 'observability.sqlite']);
         await expect(fs.stat(path)).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
         if (boot.ok) await boot.value.stop({});

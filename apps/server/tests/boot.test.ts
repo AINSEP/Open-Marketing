@@ -526,8 +526,9 @@ it('bind/readiness failures close SQLite and never publish another readiness lin
         const failedReady = await fixture.start({ env: { OM_STATE_ROOT: join(fixture.directory, 'failed-ready') }, io: { ready() { throw new Error('Injected stdout failure'); } } });
         expect(failedReady.ok).toBe(false);
         expect(fixture.handles[2].open).toBe(false);
-        // Only the running server's timing database stays open.
-        expect(fixture.sidecars.filter(handle => handle.open)).toHaveLength(1);
+        // Only the running server's timing database stays open: one connection for each of its two trace providers,
+        // which both open at start to record the launch.
+        expect(fixture.sidecars.filter(handle => handle.open)).toHaveLength(2);
         expect(fixture.ready).toHaveLength(1);
         expect((await fetch(new URL('/health', first.value.studioUrl))).status).toBe(200);
     } finally { await fixture.close(); }

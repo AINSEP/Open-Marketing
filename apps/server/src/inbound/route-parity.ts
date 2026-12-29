@@ -44,6 +44,7 @@ const tools = {
     [diagnosticExportRoutes.read]: ['om_diagnostic_export_get', {}],
     [diagnosticExportRoutes.write]: ['om_diagnostic_export_set', { enabled: false }],
     'GET /api/observability/summary': ['om_observability_summary', {}],
+    'POST /api/observability/data/clear': ['om_observability_clear_trace', {}],
     'GET /api/observability/traces/:traceId': ['om_observability_summary', { traceId: '4bf92f3577b34da6a3ce929d0e0e4736' }],
     'GET /api/media': ['om_media_list', {}],
     'POST /api/media/:id/details': ['om_media_update_details', { assetId: 'fixture', details: { title: 'Fixture', alt: '', caption: '', credit: '' } }],

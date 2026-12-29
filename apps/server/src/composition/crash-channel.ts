@@ -27,6 +27,13 @@ export function keepDesktopCrashes({ channel, port }: { channel: DesktopChannel;
 
 export type AgentCrash = { reason: 'unexpected-exit' | 'nonzero-exit' | 'spawn-error' | NodeJS.Signals; exitCode: number | null };
 
+const agentCrashFile = 'agent-crash.json';
+const serverCrashFile = 'server-crash.json';
+/** The crash notes OM writes itself, so clearing recorded data can remove them. */
+export function crashFilesIn({ stateRoot }: { stateRoot: string }): string[] {
+    return [agentCrashFile, serverCrashFile].map(name => join(stateRoot, name));
+}
+
 function localCrashFile({ stateRoot, name }: { stateRoot: string; name: string }) {
     const fs = createNodeAtomicFilesystem({});
     const filePath = join(stateRoot, name);
@@ -41,7 +48,7 @@ function localCrashFile({ stateRoot, name }: { stateRoot: string; name: string }
 export function createAgentCrashRecorder({ stateRoot, clock, local }: {
     stateRoot: string; clock: ClockPort; local?: ObservabilityPort;
 }) {
-    const write = localCrashFile({ stateRoot, name: 'agent-crash.json' });
+    const write = localCrashFile({ stateRoot, name: agentCrashFile });
     return ({ reason, exitCode }: AgentCrash) => {
         write({ data: { at: clock.now({}), reason, exitCode } });
         if (!local) return;
@@ -68,12 +75,21 @@ export function nodeCrashMonitor({ process }: { process: NodeJS.Process }): Moni
 export function installServerCrashRecorder({ monitor, stateRoot, clock, uptimeMs }: {
     monitor: MonitorCrashes; stateRoot: string; clock: ClockPort; uptimeMs(): number;
 }) {
-    const write = localCrashFile({ stateRoot, name: 'server-crash.json' });
+    const write = localCrashFile({ stateRoot, name: serverCrashFile });
     function record({ origin }: { origin: CrashOrigin }): void {
         write({ data: { at: clock.now({}), uptimeMs: uptimeMs(), origin } });
     }
     const dispose = monitor({ listener: record });
     return { record, dispose };
+}
+
+/** The desktop app forces a server that is still stopping after 5 s. Closing the trace records the clean
+ * stop, so it happens before that: a slow but normal quit is then not listed as a crash. */
+export async function recordStopBy<T>(required: { trace?: { dispose(): Promise<void> }; work(): Promise<T> }, { afterMs = 4000 } = {}): Promise<T> {
+    const deadline = setTimeout(() => { void required.trace?.dispose().catch(() => { /* The normal shutdown path reports the failure. */ }); }, afterMs);
+    deadline.unref();
+    try { return await required.work(); }
+    finally { clearTimeout(deadline); }
 }
 
 const startupWindowMs = 40_000;

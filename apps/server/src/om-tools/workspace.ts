@@ -1,3 +1,4 @@
+import { diagnosticClearDefinitions } from './diagnostic-clear.js';
 import { productUsageSettingsSchema } from '@open-marketing/contracts';
 import { observabilitySummarySchema, observabilityWindowSchema, traceDetailSchema, traceIdSchema } from '@open-marketing/contracts';
 import { createHash } from 'node:crypto';
@@ -59,6 +60,7 @@ Fails when: The locale is unsupported (invalid_input) or the language preference
                 queries: ['Can you switch this workspace to French?', 'Set my workspace language to English.'] } },
         ...usageSharingDefinitions({ services }),
         ...diagnosticExportDefinitions({ settings: services.observability?.exportSettings }),
+        ...diagnosticClearDefinitions({ clear: services.observability?.clear }),
         { ...serviceDefinition({ name: 'om_diagnostics_memory_get', capability: `Show the app's local memory and CPU use.
 Use when: The app seems slow or you want to inspect resource use by the app, server or agent.
 Don't use when: You are looking for recent errors or developer events — use om_dev_events_list instead.

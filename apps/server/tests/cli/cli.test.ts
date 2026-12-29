@@ -532,3 +532,10 @@ it('prints the server token counts after a completed ask', async () => {
  expect(usageLines).toHaveLength(1);
  expect(JSON.parse(usageLines[0].slice('[Usage] '.length))).toEqual(usage);
 });
+
+it('clears recorded data through the clear tool, so the server policy and its card apply', async () => {
+  const f = fixture({ responses: [success({ value: { status: 'completed', output: { removed: 4 } } })] });
+  expect(await runOmCli({ argv: ['observability', 'clear', '--json'], runtime: f.runtime })).toMatchObject({ ok: true });
+  expect(f.requests.map(request => [request.method, new URL(request.url).pathname, request.body])).toEqual([
+    ['POST', '/api/tools/call', expect.objectContaining({ name: 'om_observability_clear_trace', input: {} })]]);
+});
