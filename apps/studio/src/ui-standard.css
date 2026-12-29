@@ -182,9 +182,6 @@
 .brand-profile fieldset > fieldset > legend { float:left; grid-column:1 / -1; padding:0; margin:0 }
 .dev-events .dev-events-list { max-block-size:32rem; overflow:auto }
 
-/* The full-page chat keeps a readable line length however wide the window is. */
-.workspace-main[data-agent-page="/chat"] .om-jini-chat.chat-page { box-sizing:border-box; inline-size:100%; max-inline-size:56rem; margin-inline:auto }
-
 /* One type scale on every page: 12 for small details, 14 for text, 16 for headings, 24 for big
    figures. Weights are 400, 500 (tabs, labels), 600 (emphasis) and 700 (headings). */
 :root .page-heading h1 { font-weight:700 }
