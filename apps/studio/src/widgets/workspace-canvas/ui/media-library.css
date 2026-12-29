@@ -82,7 +82,7 @@
 .media-batch-choices { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr)); gap:var(--jini-space-3) }
 /* The label covers its whole tile, so a click on the picture ticks the box. */
 .media-batch-choice { position:relative; display:grid; grid-template-rows:8rem auto; overflow:hidden; border:var(--jini-border-width) solid var(--jini-control-border); border-radius:var(--jini-radius-lg); cursor:pointer }
-.media-batch-choice[data-checked="true"] { border-color:var(--jini-accent); box-shadow:0 0 0 var(--jini-border-width) var(--jini-accent) }
+.media-batch-choice[data-checked="true"] { border-color:var(--jini-card-emphasis); box-shadow:0 0 0 var(--jini-border-width) var(--jini-card-emphasis) }
 .media-batch-choice[data-disabled="true"] { opacity:.5; cursor:default }
 .media-batch-preview { display:grid; place-items:center; min-height:0; overflow:hidden; color:var(--jini-text-muted); border-block-end:var(--jini-border-width) solid var(--jini-control-border) }
 .media-batch-preview > :is(img,video) { inline-size:100%; block-size:100%; min-height:0; object-fit:contain }
