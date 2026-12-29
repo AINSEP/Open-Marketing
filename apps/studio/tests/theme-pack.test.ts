@@ -42,8 +42,10 @@ function contrast({ foreground, background, label, minimum = 4.5 }: { foreground
   const a = luminance({ color: over({ css: foreground, backdrop: background }) }); const b = luminance({ color: background });
   expect((Math.max(a, b) + .05) / (Math.min(a, b) + .05), label).toBeGreaterThanOrEqual(minimum);
 }
+// A theme lists only what it draws differently, so its resolved values start from the base sheet.
+const shared = blocks({ css: readCss({ name: "base" }) })[0]!.tokens;
 const states = themeIds.flatMap(id => blocks({ css: readCss({ name: id }) }).slice(0, 2).map((block, index) => ({
-  id, scheme: index === 0 ? "light" : "dark", ...block,
+  id, scheme: index === 0 ? "light" : "dark", ...block, tokens: { ...shared, ...block.tokens },
 })));
 const accents = blocks({ css: readCss({ name: "accents" }) });
 
@@ -91,7 +93,7 @@ it.each([...themeIds, "accents"])("keeps %s scoped, token-only and within the CS
   }
 });
 it("imports every built-in theme and its shared tokens once, with accents last", () => {
-  expect(readCss({ name: "index" }).trim().split("\n")).toEqual(["jini-tokens", "modernist", ...themeIds, "palette-defaults", "graphite", "daybreak", "accents", "green-fill", "accent-text"].map(id => `@import "./${id}.css";`));
+  expect(readCss({ name: "index" }).trim().split("\n")).toEqual(["jini-tokens", "base", "modernist", ...themeIds, "palette-defaults", "graphite", "daybreak", "accents", "green-fill", "accent-text"].map(id => `@import "./${id}.css";`));
 });
 it.each(states)("ships material roles and AA pairs for $id/$scheme", state => {
   const authored = palette(state);
