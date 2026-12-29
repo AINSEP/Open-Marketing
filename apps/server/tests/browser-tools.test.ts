@@ -305,7 +305,7 @@ it('keeps the outcome unknown when the browser fails after it received the click
 });
 
 it('raises no card on a mismatch and stops when the owner declines the matching card', async () => {
-    const { tools, postingAccounts } = dispatcher();
+    const { tools, postingAccounts, driver } = dispatcher();
     await postingAccounts.saveFirst({ context: owner, origin: draft.origin, account: draft.observedAccount });
     const mismatch = guardCall({ operationId: 'wrong', input: { ...draft, observedAccount: { handle: 'bob', label: 'Bob' } } });
     expect(await tools.dispatch({ context: agent, call: mismatch })).toMatchObject({ ok: false, error: { message: expect.stringContaining('Switch to Alice') } });
@@ -316,7 +316,9 @@ it('raises no card on a mismatch and stops when the owner declines the matching 
     } } });
     await answerPost({ tools, operationId: 'decline', choice: 'cancel' });
     expect(await tools.operation({ context: owner, operationId: 'decline' })).toMatchObject({ value: { status: 'cancelled' } });
-    expect(await tools.dispatch({ context: agent, call: guardCall({ operationId: 'recheck', input: { ...draft, recheck: true } }) })).toMatchObject({ ok: false });
+    expect(await tools.dispatch({ context: agent, call: guardCall({ operationId: 'recheck', input: { ...draft, recheck: true } }) }))
+        .toMatchObject({ ok: false, error: { code: 'forbidden', message: 'Get approval for this exact post before clicking.' } });
+    expect(driver.calls).not.toContain('act:click');
 });
 
 it('keeps a post review pending past five minutes without posting', async () => {
