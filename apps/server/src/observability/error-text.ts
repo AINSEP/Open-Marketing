@@ -12,7 +12,7 @@ type ErrorOptions = MaskOptions & { includeText?: false };
 // Epoch seconds or milliseconds. Written as a date first, so it is not taken for a phone number.
 const epoch = /(?<![\w.-])1[6-9]\d{8}(?:\d{3})?(?![\w-]|\.\d|:\w)/g;
 // The shared rules know North American numbers only. This adds any number written with a leading +.
-const phone = /\+\d(?:[\s().-]{0,2}\d){6,14}/g;
+export const internationalPhone = { name: 'phone', regex: /\+\d(?:[\s().-]{0,2}\d){6,14}/g };
 const errorCode = /^[A-Za-z0-9_.-]{1,64}$/;
 // Any account's home folder, not only this one: the folder name is a person's name.
 const homeFolder = /(?<![\w.-])(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+(?:[^\\/:'"\s]+(?: [\w.'-]+){1,2}(?=[\\/])|[^\\/:\s'"()]+)/g;
@@ -28,7 +28,7 @@ export function maskErrorText({ text }: { text: string }, { exactSecrets = [], h
         ? [home, slashed, encodeURI(slashed)].reduce((rest, form) => rest.replaceAll(form, '~'), known) : known;
     const unnamed = local.replace(homeFolder, '~').replace(unreadJson, '[text] is not valid JSON');
     const dated = unnamed.replace(epoch, value => new Date(Number(value.padEnd(13, '0'))).toISOString());
-    return redactSecrets({ input: dated.replace(phone, '[REDACTED:phone]') });
+    return redactSecrets({ input: dated }, { extraPatterns: [internationalPhone] });
 }
 
 function codeOf({ error }: { error: unknown }): string | undefined {
