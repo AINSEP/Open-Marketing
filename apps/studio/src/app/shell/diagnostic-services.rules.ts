@@ -29,8 +29,9 @@ export async function readDiagnosticServices({ addons, signal }: { addons: KeysA
 export function settingsCard({ card }: { card: CredentialCard }): ProviderSettingsCard {
   const fields = [
     ...(card.fields ?? []).map(field => ({ ...field, secret: false })),
-    ...(card.secretFields ?? []).map(field => ({ ...field, secret: true })),
-  ].map(({ name, label, hint, required, secret }) => ({ name, label, hint, required: required ?? false, secret, saved: false }));
+    ...(card.secretFields ?? []).map(field => ({ ...field, secret: true, options: undefined, default: undefined })),
+  ].map(({ name, label, hint, required = false, secret, options, default: fallback, requiredWhen, requiredUnless }) =>
+    ({ name, label, hint, required, secret, saved: false, options, default: fallback, requiredWhen, requiredUnless }));
   return { pluginId: card.pluginId, store: 'site', appliesAt: 'now', usedByThisSite: true, usedBy: [], fields };
 }
 

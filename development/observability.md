@@ -21,3 +21,5 @@ Set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT` to ena
 ## Connected services
 
 Settings, Diagnostic export lists the add-ons that say they provide `observability`, `ai-tracing` or `product-analytics`. Each opens Jini's provider settings card, and the key is sealed by the integrations store. A provider is loaded only once a key is saved. Error services get the error's kind, never its text. AI tracing gets names, timing and token counts, never prompts or replies, and needs local tracing on. Product analytics gets usage events while Record anonymous usage is on. Disconnecting stops the service. See [the binding](../apps/server/src/composition/diagnostic-services.ts).
+
+The owner can also connect a collector in Settings, Diagnostic export, under Diagnostic services. The OpenTelemetry add-on saves a sealed connection, and the same Jini provider exports until it is turned off. It runs beside the export form and the launch settings, so two destinations receive the same records when both are set. See [connected services](../apps/server/src/composition/diagnostic-services.ts).
