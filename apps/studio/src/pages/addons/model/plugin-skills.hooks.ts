@@ -19,7 +19,7 @@ function skillTitle({ id }: { id: string }) {
 /** One row per skill, A to Z, with built-in plugins apart from the added ones. */
 export function skillGroups({ plugins }: { plugins: InstalledAddons['items'] }) {
   const rows = ({ builtIn }: { builtIn: boolean }) => plugins.filter(addon => Boolean(addon.builtIn) === builtIn)
-    .flatMap(addon => (addon.skills ?? []).map(skill => ({ key: addon.id + ':' + skill, title: skillTitle({ id: skill }),
+    .flatMap(addon => (addon.skills ?? []).map(skill => ({ key: addon.id + ':' + skill, title: skillTitle({ id: skill }), skill, addon,
       description: addon.skillDescriptions?.[skill], plugin: addonName(addon) })))
     .sort((left, right) => left.title.localeCompare(right.title));
   return { builtIn: rows({ builtIn: true }), added: rows({ builtIn: false }) };

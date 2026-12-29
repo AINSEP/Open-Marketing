@@ -700,6 +700,8 @@ select.jini-select.jini-input {
 .settings-card li { padding:16px 0; border-top:1px solid var(--jini-panel-border); overflow-wrap:anywhere }
 .settings-card li h2 { font-size:var(--jini-font-size-base) }
 .settings-card li button { margin-top:8px }
+.plugin-skills li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--jini-space-3); align-items:start }
+.plugin-skills li .package-icon { margin:0 }
 @media(max-width:650px) {
   .integration-item > .package-row { flex-wrap:wrap }
   .integration-item > .package-row .package-actions { flex-shrink:1; flex-wrap:wrap }

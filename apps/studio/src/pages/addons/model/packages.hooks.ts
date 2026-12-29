@@ -1,6 +1,6 @@
 /** Package page state and native upload boundary; components contain markup only. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { packageTree } from './package-tree.rules.js';
+import { openingPath, packageTree } from './package-tree.rules.js';
 import { useFileDropzone, useI18n, useT } from '@jini-ai/ui';
 import type { ReactNode } from 'react';
 import type { OAuthVendorProps, useIntegrations, useMailProvider } from './integrations.hooks.js';
@@ -214,6 +214,7 @@ export function usePackageInspection(required: Pick<PackagePageProps, 'api' | 'r
   const [status, setStatus] = useState('');
   const [selected, setSelected] = useState('');
   const [wrap, setWrap] = useState(true);
+  const skill = useRef<string | undefined>(undefined);
   const toggleWrap = (): void => { setWrap(value => !value); };
   const tree = useMemo(() => packageTree({ paths: listing?.files.map(file => file.relativePath) ?? [] }), [listing]);
   useEffect(() => {
@@ -223,11 +224,12 @@ export function usePackageInspection(required: Pick<PackagePageProps, 'api' | 'r
     void readPackageFiles({ api: required.api, addon, signal: controller.signal }).then(result => {
       if (controller.signal.aborted) return;
       if (!result.ok) { setStatus('Package files could not be loaded. Close and try again.'); return; }
-      setListing(result.value); setSelected(result.value.files[0]?.relativePath ?? ''); setStatus('No visible package files.');
+      setListing(result.value); setSelected(openingPath({ files: result.value.files, skill: skill.current })); setStatus('No visible package files.');
     });
     return () => controller.abort();
   }, [addon, required.api, required.runtime, required.revision]);
-  const open = (input: { addon: AddonSummary }): void => { setAddon(input.addon); };
+  /** Naming a skill opens the package on that skill's instructions. */
+  const open = (input: { addon: AddonSummary }, options: { skill?: string } = {}): void => { skill.current = options.skill; setAddon(input.addon); };
   const close = (): void => { setAddon(null); setListing(null); };
   const select = (event: MouseEvent<HTMLButtonElement>): void => { setSelected(event.currentTarget.value); };
   return { addon, listing, status: t(status), open, close, select, selected, tree, wrap, toggleWrap, file: listing?.files.find(file => file.relativePath === selected) };

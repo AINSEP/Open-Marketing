@@ -27,3 +27,9 @@ export function bundledSkillPaths({ files }: { files: readonly { relativePath: s
     return match ? [match[1]] : [];
   });
 }
+
+/** The file the inspector shows first: the named skill's instructions, else the first file. */
+export function openingPath({ files, skill }: { files: readonly { relativePath: string }[]; skill?: string }): string {
+  const wanted = skill ? files.find(({ relativePath }) => relativePath === 'skills/' + skill + '/SKILL.md') : undefined;
+  return (wanted ?? files[0])?.relativePath ?? '';
+}
