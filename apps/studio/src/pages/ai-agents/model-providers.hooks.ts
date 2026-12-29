@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { ByokConfig, ProviderPreset } from '@jini-ai/core/contracts/execution';
+import { PROTOCOL_OPTIONS } from '@jini-ai/ui';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { useHashSelection } from '../../shared/ui/hash-selection.hooks.js';
 import { readApiKeyCard, saveKey, type KeyCard, type Runtime } from '../../widgets/om-chat/index.js';
@@ -9,9 +10,10 @@ export interface ModelKeysHost { api: StudioApiPort; runtime: StudioRuntime; ref
 type Loaded = { id: string; attempt: number; key: KeyCard | null; failed: boolean };
 type Notice = { id: string; ok: boolean; message: string };
 
-/** The wire shape only steers Jini's field hints; the server takes the real one from the plugin. */
+/** The wire shape only steers Jini's field hints; the server takes the real one from the plugin.
+    Matched against Jini's own list, so core names no plugin; any other provider gets the second, generic shape. */
 function protocolFor({ id }: { id: string }): ByokConfig['protocol'] {
-  return id === 'anthropic' || id === 'google' ? id : 'openai';
+  return (PROTOCOL_OPTIONS.find(option => option.id === id) ?? PROTOCOL_OPTIONS[1]!).id;
 }
 
 /** The plugin decides the endpoint, so the preset is fixed-origin and offers no Base URL. */
