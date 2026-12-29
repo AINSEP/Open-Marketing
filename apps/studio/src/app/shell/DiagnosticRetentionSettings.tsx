@@ -2,12 +2,13 @@ import { useI18n, useT } from '@jini-ai/ui';
 import type { DiagnosticRetentionView, RecordStorageView } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { useAgeSettings, useLocalStorageSettings } from './local-storage-settings.hooks.js';
+import { SaveFailure } from './SaveFailure.js';
 
 type RetentionApi = NonNullable<StudioApiPort['diagnosticRetention']>;
 
 export function DiagnosticRetentionSettings(props: { api: RetentionApi; runtime: StudioRuntime }) {
   const t = useT();
-  const { view, busy, loadFailed, saveFailed, refresh, save } = useLocalStorageSettings(props);
+  const { view, busy, loadFailed, saveFailure, refresh, save } = useLocalStorageSettings(props);
   return <section className="settings-card" data-shell-surface="card" aria-labelledby="local-cleanup-title">
     <h2 id="local-cleanup-title">{t('Local cleanup')}</h2>
     <p>{t('Clears old logs, traces, temporary files, caches and crash dumps.')}</p>
@@ -16,7 +17,7 @@ export function DiagnosticRetentionSettings(props: { api: RetentionApi; runtime:
     {view?.recordsApproval === 'declined' && <p role="status">{t('Cleanup approval was declined. Turn internal cleanup off and back on to request approval again.')}</p>}
     {view?.traceRestartRequired && <p role="status">{t('Restart the app to apply the new trace policy.')}</p>}
     {loadFailed && <p role="alert">{t('Cleanup settings could not be loaded.')}</p>}
-    {saveFailed && <p role="alert">{t('Not saved. Try again.')}</p>}
+    {saveFailure && <SaveFailure reason={saveFailure} />}
     {view?.recordStorage && <RecordStorage status={view.recordStorage} />}
     <button type="button" disabled={busy} onClick={refresh}>{t('Refresh status')}</button>
   </section>;

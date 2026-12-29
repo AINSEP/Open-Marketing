@@ -65,8 +65,8 @@
   text-decoration:underline
 }
 
-/* A link standing where a row's button would be still reads as a link. */
-.package-connect > a { color:var(--jini-accent-strong); text-decoration:underline }
+/* A link standing where a row's button would be, or at the end of a sentence in the text colour, still reads as a link. */
+.package-connect > a, .save-failure > a { color:var(--jini-accent-strong); text-decoration:underline }
 
 /* Text comes in four sizes: 12, 14, 16 and 20px. Stronger than the theme files, which set their own. */
 :root:root[data-admin-theme][data-color-scheme], :root:root:root {
