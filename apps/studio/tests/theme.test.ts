@@ -138,16 +138,18 @@ it("keeps theme values in exactly two scoped blocks and ships every reviewed mat
   const theme = readFileSync(new URL("../src/themes/modernist.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   expect(theme).not.toContain("light-dark("); expect(theme).not.toContain("--om-");
   const blocks = [...theme.matchAll(/([^{}]+)\{([^{}]*)\}/g)]; expect(blocks).toHaveLength(2);
+  // Roles every theme shares live in the base sheet; the theme holds what it draws differently.
+  const base = readFileSync(new URL("../src/themes/base.css", import.meta.url), "utf8");
   for (const [index, block] of blocks.entries()) {
     expect(block[1]?.trim()).toBe(':root[data-admin-theme="modernist"][data-color-scheme="' + (index === 0 ? "light" : "dark") + '"]');
     const declarations = block[2]?.split(";").map(value => value.trim()).filter(Boolean) ?? [];
     expect(declarations.every(value => /^--jini-[\w-]+:/.test(value))).toBe(true);
     for (const role of ["panel-text", "panel-muted", "metric-bg", "metric-border", "nav-active-bg", "nav-active-text", "nav-active-shadow", "nav-active-indicator",
       "tab-bg", "tab-active-bg", "tab-radius", "panel-shadow-inset", "space-gutter", "space-panel", "tracking-heading", "tracking-eyebrow"]) {
-      expect(block[2]).toContain("--jini-" + role + ":");
+      expect(block[2] + base).toContain("--jini-" + role + ":");
     }
-    expect(block[2]).toContain("--jini-sidebar-width: 232px"); expect(block[2]).toContain("--jini-sidebar-rail-width: 60px");
   }
+  expect(base).toContain("--jini-sidebar-width: 232px"); expect(base).toContain("--jini-sidebar-rail-width: 60px");
   expect(blocks[0]?.[2]).toContain("--jini-theme-light-bg: #ffffff");
   expect(blocks[1]?.[2]).toContain("--jini-theme-dark-bg: #0f1112");
   expect(blocks[1]?.[2]).toContain("--jini-panel-bg: #16181a");

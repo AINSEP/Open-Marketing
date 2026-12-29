@@ -243,6 +243,6 @@ it('gives Details the time range and Refresh of the page header, not a second pa
 it('says which recording the Product usage tab is about', async () => {
   openShared({ reads: ['readProductUsage'] });
   fireEvent.click(await screen.findByRole('tab', { name: 'Product usage' }));
-  expect(await screen.findByText(/keeps no usage events on this computer/)).toBeTruthy();
+  expect(await screen.findByText(/saved on this computer for up to 60 days/)).toBeTruthy();
   expect(screen.getByRole('link', { name: 'Usage data settings' }).getAttribute('href')).toBe('#settings?tab=usage-sharing');
 });

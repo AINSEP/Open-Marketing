@@ -20,7 +20,7 @@ import { usePluginSkills } from '../model/plugin-skills.hooks.js';
 export function PackagePage(props: PackagePageProps) {
   const t = useT();
   const page = usePackages(props);
-  return <section className="settings-card" data-shell-surface="card" data-page="addons-packages" aria-label={t('Installed add-ons')}>
+  return <section className="settings-card" data-page="addons-packages" aria-label={t('Installed add-ons')}>
     {page.busy && <p role="status">{t('Updating add-ons…')}</p>}
     <PackageErrors message={page.error || props.integrations?.error || props.otherError} onRetry={page.refresh} />
     {page.notice && <p role="status">{page.notice}</p>}
