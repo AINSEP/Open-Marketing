@@ -132,7 +132,7 @@ import { listProcessUsage, sampleProcessPrivateMemory } from '@jini-ai/platform/
 import { createMemoryMonitor } from '../diagnostics-memory.js';
 import { createLocalAgent, createNodeAgentEffects, type AgentEffects } from './agent.js';
 import { createFrontendSessions, type FrontendSessions } from '../inbound/frontend.js';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { createConsentFileRecords, createNodeConsentFiles } from '@jini-ai/cookie-consent/node';
 import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
@@ -517,8 +517,7 @@ export async function bootServer(required: {
         await provisionWorkspace({ database: database.workspace, scope: context.scope });
         // Add-ons and connections are bound later; the host reads them when it refreshes.
         const usage = resources.usage = await bindProductUsage({ db: database.workspace, context, ids: required.ids, env: required.env,
-            loadModule: required.io.loadPluginModule, sources: () => providerSources({ addons: resources.addons, integrations }),
-            ...(trace && { localPath: join(dirname(trace.path), 'product-usage.sqlite') }) });
+            loadModule: required.io.loadPluginModule, trace, sources: () => providerSources({ addons: resources.addons, integrations }) });
         observeBoot({ ...required, context, operation: 'server.boot.database', outcome: 'ready' });
         phase = phases.enter({ name: 'local access settings' });
         const sealFile = localAccessSealFile({ fs: required.io.fs, stateRoot: config.value.stateRoot, randomToken: required.io.randomToken,

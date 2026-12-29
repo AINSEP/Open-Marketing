@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CallContext, Outcome, SqlSession } from '@open-marketing/contracts';
 import { bootServer } from '../src/composition/index.js';
 import { readLocalOwner } from '../src/composition/local-auth.js';
-import { bindProductUsage, localUsageRetention, type ProductUsageHost } from '../src/composition/product-analytics.js';
+import { bindProductUsage, localUsageFile, localUsageRetention, type ProductUsageHost } from '../src/composition/product-analytics.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { removeStateRoot } from './state-root.js';
 
@@ -34,14 +34,14 @@ describe('usage events saved on this computer', () => {
     let host: ProductUsageHost | undefined;
     const db = settingsTable();
     const bind = async () => host = await bindProductUsage({ db, context, ids: { next: () => randomUUID() }, env: {},
-        sources: () => undefined, localPath: join(directory, 'product-usage.sqlite') });
+        sources: () => undefined, trace: { path: join(directory, 'observability.sqlite') } });
     const range = () => ({ since: start - day, until: start + day });
-    const at = (time: number) => vi.setSystemTime(time);
+    const at = ({ time }: { time: number }) => vi.setSystemTime(time);
 
     beforeEach(async () => {
         directory = await fs.mkdtemp(join(tmpdir(), 'om-product-usage-'));
         vi.useFakeTimers({ toFake: ['Date'] });
-        at(start);
+        at({ time: start });
     });
     afterEach(async () => {
         await host?.dispose({});
@@ -53,11 +53,11 @@ describe('usage events saved on this computer', () => {
     it('reads an event back with its count, first seen and last seen for a time range', async () => {
         const usage = await bind();
         usage.track({ name: 'campaign_created', properties: { outcome: 'done' } });
-        at(start + 1000);
+        at({ time: start + 1000 });
         usage.track({ name: 'campaign_created', properties: { outcome: 'failed' } });
         // A refresh that finds no connected service keeps the local store bound.
         await usage.refresh({});
-        at(start + 2000);
+        at({ time: start + 2000 });
         usage.track({ name: 'campaign_created' });
         await expect(usage.read?.(range())).resolves.toEqual({ recording: true, truncated: false,
             rows: [{ name: 'campaign_created', count: 3, firstSeenAt: start, lastSeenAt: start + 2000, sampled: false }] });
@@ -81,7 +81,7 @@ describe('usage events saved on this computer', () => {
         first.track({ name: 'app_started' });
         await first.read?.(range());
         await first.dispose({});
-        at(start + localUsageRetention.maxAgeMs + day);
+        at({ time: start + localUsageRetention.maxAgeMs + day });
         const second = await bind();
         await vi.waitFor(async () => {
             await expect(second.read?.(range())).resolves.toMatchObject({ rows: [] });
@@ -133,7 +133,7 @@ it('serves saved events on the route the Observability page reads, and follows t
         expect(off.status).toBe(200);
         expect(await read()).toMatchObject({ recording: false, rows: [{ name: 'app_started', count: 1 }] });
         expect(await server.stop({})).toEqual({ ok: true, value: undefined });
-        const saved = new Database(join(f.directory, 'product-usage.sqlite'), { readonly: true, fileMustExist: true });
+        const saved = new Database(join(f.directory, localUsageFile), { readonly: true, fileMustExist: true });
         try { expect(saved.prepare('SELECT name FROM product_events').all()).toEqual([{ name: 'app_started' }]); }
         finally { saved.close(); }
     } finally {

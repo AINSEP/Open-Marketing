@@ -5,7 +5,7 @@ import type { ObservabilityReader } from '@jini-ai/core/contracts/observability-
 import { createConsoleLogger } from '@jini-ai/core/primitives';
 import { describeTelemetryFailure } from '@jini-ai/observability';
 import { openDefaultLocalTrace } from '@jini-ai/provider-plugins/observability-sqlite-trace/default';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { CallContext, IdPort, SqlSession } from '@open-marketing/contracts';
 import { createDestinations, type AnalyticsConnection, type AnalyticsDestination } from '../product-usage/destinations.js';
 import { readStoredUsage, writeStoredUsage, type UsageSwitch } from '../product-usage/settings.js';
@@ -27,6 +27,8 @@ export function loadAnalyticsDestination(required: { loadModule: LoadModule; con
 export function appVersionFrom({ env }: { env: Readonly<Record<string, string | undefined>> }): string {
     return /^[0-9A-Za-z.+-]{1,32}$/.test(env.OM_APP_VERSION ?? '') ? env.OM_APP_VERSION! : 'dev';
 }
+
+export const localUsageFile = 'product-usage.sqlite';
 
 /** Saved events are pruned at this age, and oldest first above this size, whichever comes first. */
 export const localUsageRetention = { maxAgeMs: 60 * 24 * 60 * 60 * 1000, maxBytes: 50 * 1024 * 1024 } as const;
@@ -60,9 +62,9 @@ export type ProductUsageHost = UsageSwitch & {
 type HostInput = {
     db: Pick<SqlSession, 'query'>; context: CallContext; ids: IdPort; env: Readonly<Record<string, string | undefined>>;
     loadModule?: LoadModule;
-    /** The file events are saved in on this computer; absent saves none. It is a file of its own, so the
-     * diagnostics trace's limits neither shorten nor lift `localUsageRetention`. */
-    localPath?: string;
+    /** The local trace file. Events are saved beside it; absent saves none. They get a file of their own,
+     * so the trace's limits neither shorten nor lift `localUsageRetention`. */
+    trace?: { path: string };
     /** Read at each refresh, because add-ons and connections are bound after this host. */
     sources(required: Record<string, never>): ProviderSources | undefined;
 };
@@ -76,7 +78,7 @@ export async function bindProductUsage(required: HostInput): Promise<ProductUsag
     const appVersion = appVersionFrom(required);
     const usage = createProductUsage({ installationId: stored.installationId, appVersion, enabled: () => enabled },
         { onFailure: warn });
-    const local = openLocalUsage({ appVersion, enabled: () => enabled, warn }, { ...(required.localPath && { path: required.localPath }) });
+    const local = openLocalUsage({ appVersion, enabled: () => enabled, warn }, { ...(required.trace && { path: join(dirname(required.trace.path), localUsageFile) }) });
     // Events reach the local store from the first one, before any add-on has loaded.
     usage.bind({ ports: local.ports });
     const destinations = createDestinations({
