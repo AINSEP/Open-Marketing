@@ -45,8 +45,11 @@ function reply({ text }: { text: string }) {
 it('exports exception types and codes without messages or stacks', async () => {
     const destination = await collector();
     try {
+        // The server's own plugin loader, so this test adds no second non-literal import.
+        const { loadPluginModule } = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)),
+            studioRoot: tmpdir(), ready() {} });
         const exporter = await bindOtelTrace({ env: { OTEL_EXPORTER_OTLP_ENDPOINT: destination.url }, ownerToken: 'fixture-owner-token',
-            sessionTokens: [], loadModule: ({ moduleUrl }) => import(moduleUrl) });
+            sessionTokens: [], loadModule: loadPluginModule });
         if (!exporter) throw new Error('Expected a trace exporter');
         const error = Object.assign(new TypeError('opaque fixture credential 174'), { code: 'ENOENT' });
         error.stack = 'TypeError: separate fixture stack 283';

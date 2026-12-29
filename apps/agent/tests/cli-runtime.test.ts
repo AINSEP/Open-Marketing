@@ -33,7 +33,10 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
    expect(f.publications.map(event => event.kind)).toEqual(['started', 'agent_plugins']);
    await f.emitText({ text: 'Canonical reply' }); await f.finish();
    await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
-   expect(f.publications.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'ended']);
+   // A final "y" could begin a ya29. Google token, so it is held until the reply ends.
+   expect(f.publications.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'delta', 'ended']);
+   expect(f.publications.flatMap(event => event.kind === 'delta' ? [event.payload] : []))
+    .toEqual([{ text: 'Canonical repl' }, { text: 'y' }]);
    expect(JSON.stringify(f.publications)).not.toContain('Private native diagnostic');
   } finally { await f.close(); }
  });
@@ -1020,6 +1023,18 @@ describe('owner-selected provider keys', () => {
   const g = await fixture({ loginEnvironment: async () => ({ PATH: '/offline' }), providerEnvSource: source }); fullAccess({ fixture: g });
   Object.assign(g.context.cliLaunch, { providerEnv: ['SUBQ_API_KEY'] });
   try { await g.runtime.startRun(g.request); await g.entered; expect(g.launchEnvs[0]).toMatchObject({ SUBQ_API_KEY: fake }); expect(g.launchEnvs[0]).not.toHaveProperty('OTHER_API_KEY'); } finally { await g.close(); }
+ });
+ it('masks a Google token that starts at the last letter of an earlier reply piece', async () => {
+  const f = await cliFixture({ adapter: 'structural' });
+  const token = ['ya29', '.', 'Fixture-token_0123456789'].join('');
+  try {
+   await f.runtime.startRun(f.request); await f.entered;
+   await f.emitText({ text: 'Token repl' + token.slice(0, 1) }); await f.emitText({ text: token.slice(1) + ' done.' }); await f.finish();
+   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+   const reply = f.publications.flatMap(event => event.kind === 'delta' ? [(event.payload as { text: string }).text] : []).join('');
+   expect(reply).not.toContain(token.slice(1));
+   expect(reply).toBe('Token repl[REDACTED:google_oauth] done.');
+  } finally { await f.close(); }
  });
  it('redacts a launched provider value that the CLI repeats in its reply across two pieces', async () => {
   const f = await fixture({ loginEnvironment: async () => ({ PATH: '/offline' }), providerEnvSource: ({ names }) => Object.fromEntries(names.map(name => [name, fake])) });
