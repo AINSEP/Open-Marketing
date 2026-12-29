@@ -14,7 +14,7 @@ const pageNames = new Map(Object.entries(ROUTES).map(([route, page]) => [pageLab
 const kinds: Readonly<Record<string, string>> = {
   'page.open': 'Page load', 'api.call': 'App request', http: 'Server request', 'server.tool.call': 'Assistant action',
   'server.tool.step': 'Before an assistant action', 'server.plugin.call': 'Plugin', 'db.query': 'Database', 'outbound.call': 'Outside service', 'server.boot': 'Startup',
-  'server.boot.phase': 'Startup step', 'server.startup': 'First 40 seconds', 'server.assistant.stage': 'Startup step', 'job.run': 'Background task', 'agent.run': 'AI run',
+  'server.boot.phase': 'Startup step', 'server.startup': 'First 40 seconds', 'server.assistant.run': 'Assistant run', 'server.assistant.stage': 'Assistant milestone', 'job.run': 'Background task', 'agent.run': 'AI run',
 };
 
 /** Translation key of the kind of work a span measured. */
@@ -22,12 +22,22 @@ export function kindName(required: { name: string }): string { return kinds[requ
 
 /** A connected service's tool is stored under a prefix made for that connection; its own name is what reads. */
 const connectionPrefix = /^(?:mcp_[0-9a-f]{16}_|io\.github\.ainsep\.openmarketing\.[0-9a-f]{16}\.)/u;
-/** A request to an address the server does not list carries no path. */
-const unlisted = ' unmatched';
+const plainLabels = new Map([
+  ['cli.launch', 'Launch the command-line assistant'],
+  ['stream.turn-completed', 'Assistant finished responding'],
+  ['until cli.launch', 'Time until command-line assistant launch'],
+  ['until stream.first-event', 'Time until the first assistant event'],
+  ['until stream.first-thinking', 'Time until the assistant started thinking'],
+  ['until stream.first-tool', 'Time until the assistant first called a tool'],
+  ['until stream.first-text', 'Time until the assistant started responding'],
+  ['until stream.turn-completed', 'Time until the assistant finished responding'],
+]);
 
-function plainLabel(required: { label: string; t: ReturnType<typeof useT> }): string {
-  const name = required.label.replace(connectionPrefix, '');
-  return name.endsWith(unlisted) ? name.slice(0, -unlisted.length) + ' ' + required.t('(other address)') : name;
+function plainLabel(required: { name: string; label: string; t: ReturnType<typeof useT> }): string {
+  const { name, label, t } = required;
+  if (name === 'http' && label.endsWith(' unmatched')) return t('Request to an unlisted address');
+  const plain = plainLabels.get(label);
+  return plain ? t(plain) : label.replace(connectionPrefix, '');
 }
 
 /** A page shows its sidebar name (translated); everything else its label in plain words, or its kind when none was recorded. */
@@ -107,7 +117,7 @@ export function windowOf(required: { rangeId: string | undefined }): Observabili
 const views: Readonly<Record<string, View>> = {
   'page.open': 'pages', 'db.query': 'database', 'job.run': 'jobs', 'server.boot': 'startup', 'server.boot.phase': 'startup', 'server.startup': 'startup',
   'agent.run': 'assistant-runs', 'server.tool.call': 'assistant-runs', 'server.tool.step': 'assistant-runs', 'server.plugin.call': 'assistant-runs',
-  'server.assistant.stage': 'assistant-runs',
+  'server.assistant.stage': 'assistant-runs', 'server.assistant.run': 'assistant-runs',
 };
 
 /** The groups of one table, largest value of the chosen column first. */

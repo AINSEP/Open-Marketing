@@ -89,7 +89,7 @@ function TimingDetails(props: ObservabilityHost & Header) {
       {summary.value && <Alerts summary={summary.value} />}
       {/* Inside the shared page its header already holds the time range and Refresh. */}
       <PageTabs page="observability" toolbar={props.scope ? undefined : <Controls />} tabs={[
-        { id: 'pages', label: t('Pages'), content: <ViewTable view="pages" /> },
+        { id: 'pages', label: t('Page-open attempts'), content: <ViewTable view="pages" /> },
         { id: 'requests', label: t('Requests'), content: <ViewTable view="requests" /> },
         { id: 'database', label: t('Database'), content: <ViewTable view="database" /> },
         { id: 'jobs', label: t('Jobs'), content: <ViewTable view="jobs" /> },

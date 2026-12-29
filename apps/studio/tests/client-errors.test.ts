@@ -8,10 +8,18 @@ function thrown({ message }: { message: string }): Error {
   return error;
 }
 
-it('keeps only the error name and code position, never the message', () => {
+it('keeps the real code position even when the masked message contains a fake frame', () => {
   const message = 'person@example.test\n    at https://host.test/private-token.js:1:1';
-  expect(describeError({ error: thrown({ message }) })).toEqual({ errorName: 'TypeError', location: 'index-a1.js:4:9' });
+  expect(describeError({ error: thrown({ message }) })).toEqual({ errorName: 'TypeError', location: 'index-a1.js:4:9', errorMessage: expect.not.stringMatching(/person@example|private-token/u) });
   expect(describeError({ error: 'person@example.test' })).toEqual({ errorName: 'Error' });
+});
+
+it('keeps a bounded diagnostic message with the URL, email and credential masked', () => {
+  const message = 'Cannot read page at https://private.example/secret for person@example.test token=short-secret';
+  const result = describeError({ error: thrown({ message }) });
+  expect(result.errorMessage).toContain('Cannot read page');
+  expect(result.errorMessage).not.toMatch(/private\.example|person@example|short-secret/u);
+  expect(describeError({ error: new Error('a'.repeat(1000)) }).errorMessage).toHaveLength(512);
 });
 
 it('reports each uncaught error once, stops at 20 and stops when told to', () => {

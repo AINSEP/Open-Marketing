@@ -52,7 +52,13 @@ describe('observability screen rules', () => {
   });
   it('writes a connected tool and an unlisted address in plain words', () => {
     expect(spanTitle({ name: 'server.plugin.call', label: 'mcp_0123456789abcdef_balance', t })).toBe('balance');
-    expect(spanTitle({ name: 'http', label: 'GET unmatched', t })).toBe('GET (other address)');
+    expect(spanTitle({ name: 'http', label: 'GET unmatched', t })).toBe('Request to an unlisted address');
+  });
+  it('names the assistant run and its milestones in plain language', () => {
+    expect(spanTitle({ name: 'server.assistant.run', label: '', t })).toBe('Assistant run');
+    expect(spanTitle({ name: 'server.assistant.stage', label: 'until cli.launch', t })).toBe('Time until command-line assistant launch');
+    expect(spanTitle({ name: 'server.assistant.stage', label: 'until stream.turn-completed', t })).toBe('Time until the assistant finished responding');
+    expect(visibleGroups({ groups: [group({ name: 'server.assistant.run', label: '', p95Ms: 1 })], view: 'assistant-runs', sort: 'p95Ms' })).toHaveLength(1);
   });
   it('tells apart rows that would read the same', () => {
     const groups = [group({ name: 'http', label: 'GET /a', p95Ms: 1 }), group({ name: 'server.plugin.call', label: 'mcp_0123456789abcdef_list', p95Ms: 1 }),

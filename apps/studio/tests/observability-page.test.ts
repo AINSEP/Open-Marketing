@@ -47,6 +47,7 @@ it('says loudly when saving fails, and names an outside service only when one is
 it('offers the views as page tabs and the time range as a select beside Refresh', async () => {
   open(summary());
   expect(await screen.findByRole('tab', { name: 'Assistant runs' })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: 'Page-open attempts' })).toBeTruthy();
   const range = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Time range' });
   expect(range.value).toBe('24h');
   expect(range.closest('.observability-controls')!.contains(screen.getByRole('button', { name: 'Refresh' }))).toBe(true);
@@ -59,7 +60,7 @@ const tip = ({ view, label }: { view: ReturnType<typeof panel>; label: string })
 it('keeps the percentile note beside Name, and says above the Database table which queries it holds', async () => {
   open({ ...summary(), groups: [group({ name: 'page.open', label: 'first-page' }), group({ name: 'db.query', label: 'read' })] });
   await screen.findByRole('table');
-  const pages = panel({ name: 'Pages' });
+  const pages = panel({ name: 'Page-open attempts' });
   const database = panel({ name: 'Database' });
   const header = within(database.getByRole('columnheader', { name: 'Name', hidden: true }));
   expect(header.getByRole('button', { name: percentiles, hidden: true })).toBeTruthy();
@@ -78,7 +79,7 @@ it('keeps both notes when a view has no rows', async () => {
   expect(database.getByText('Nothing has been timed in this range yet.')).toBeTruthy();
   expect(tip({ view: database, label: percentiles })).toBeTruthy();
   expect(database.getByText(slowQueries)).toBeTruthy();
-  expect(panel({ name: 'Pages' }).queryByText(slowQueries)).toBeNull();
+  expect(panel({ name: 'Page-open attempts' }).queryByText(slowQueries)).toBeNull();
 });
 
 it('opens and closes the same trace from the Slowest list', async () => {
