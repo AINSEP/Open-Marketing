@@ -194,6 +194,8 @@ jobs:
             zip="Open-Marketing-mac-$ARCH.zip"
             test -s "$zip" && test -s "$zip.blockmap" && test -s latest-mac.yml
             grep -q "url: $zip" latest-mac.yml
+            # A Mac older than macOS 13 (Darwin 22) must not be offered this update.
+            grep -qx "minimumSystemVersion: 22.0.0" latest-mac.yml
             # Per-arch name: the publish job merges both into the one latest-mac.yml.
             cp "$zip" "$zip.blockmap" upload/
             cp latest-mac.yml "upload/latest-mac-$ARCH.yml"
@@ -284,6 +286,7 @@ jobs:
           rm assets/latest-mac-arm64.yml assets/latest-mac-x64.yml
           grep -q "url: Open-Marketing-mac-arm64.zip" assets/latest-mac.yml
           grep -q "url: Open-Marketing-mac-x64.zip" assets/latest-mac.yml
+          grep -qx "minimumSystemVersion: 22.0.0" assets/latest-mac.yml
           for name in $updates; do test -s "assets/$name"; done
           # SHA256SUMS.txt covers every installer and update file that is published, including the merged manifest.
           (cd assets && shasum -a 256 $(ls | grep -v '^SHA256SUMS.txt$' | sort) > SHA256SUMS.txt && shasum -a 256 -c SHA256SUMS.txt)

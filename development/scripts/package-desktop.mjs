@@ -4,7 +4,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { desktopBuilderConfig, electronDistPath, electronLicenses, releaseAssets } from '../../apps/desktop/electron-builder.config.mjs';
+import { parseDocument } from 'yaml';
+import { desktopBuilderConfig, electronDistPath, electronLicenses, macUpdateMinimumSystemVersion, releaseAssets } from '../../apps/desktop/electron-builder.config.mjs';
 
 const manifest = ({ directory }) => JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8'));
 
@@ -183,6 +184,18 @@ export function desktopBuildOptions({ desktop, platform = process.platform, arch
  };
 }
 
+/** Write the oldest supported Darwin version into the latest-mac.yml the builder just produced.
+ * @example stampMacUpdateMinimum({ releaseDir: '/checkout/apps/desktop/release' });
+ * @throws {Error} when the manifest is missing or unreadable. @complexity O(n) in manifest size.
+ */
+export function stampMacUpdateMinimum({ releaseDir }) {
+ const path = join(releaseDir, 'latest-mac.yml');
+ const document = parseDocument(readFileSync(path, 'utf8'));
+ if (document.errors.length) throw new Error(`Unreadable update manifest ${path}: ${document.errors[0].message}`);
+ document.set('minimumSystemVersion', macUpdateMinimumSystemVersion);
+ writeFileSync(path, document.toString({ lineWidth: 0 }));
+}
+
 /** Fail before staging if the local Electron runtime or its license files need provisioning. */
 function validateElectronDist({ electronDist, electronVersion }) {
  const provision = `Provision Electron ${electronVersion} with corepack pnpm --filter @open-marketing/desktop exec install-electron. See apps/desktop/README.md.`;
@@ -214,6 +227,7 @@ async function main({ args }) {
  stageRuntime({ repoRoot, staging, nodeDirectory, inputs });
  const { build } = createRequire(join(desktop, 'package.json'))('electron-builder');
  await build(options);
+ if (process.platform === 'darwin') stampMacUpdateMinimum({ releaseDir: join(desktop, 'release') });
  console.log(join(desktop, 'release', releaseAssets[`${process.platform}-${process.arch}`]));
 }
 
