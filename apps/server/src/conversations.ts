@@ -9,6 +9,7 @@ import type { A2uiSurfacePayload, ClockPort, ChatToolStep, AssistantUsage, Assis
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import type { Integrations } from './integrations.js';
 import { readModelProviders, readProvider, selectedModel } from './model-providers.js';
+import type { AssistantHelperState } from './assistant-helper-status.js';
 import { readCliRuntimes, selectedCli, type CliInventoryReader, type CliCatalog } from './cli-runtimes.js';
 import { discoverAgentPlugins, type AgentPluginDiscovery } from './agent-plugin-discovery.js';
 import type { AssistantEventReads } from './assistant-event-reads.js';
@@ -55,6 +56,7 @@ export interface Conversations {
 interface Dependencies {
  /** Host budget for saved history sent with a turn; the contract default when unset. */
  historyBytes?: number;
+ helperState?(): AssistantHelperState | undefined;
  closeLiveChat?(required: { context: CallContext; conversationId: string }): Promise<Outcome<void>>;
  storedCharts?: Pick<AssistantEventReads, 'chartOperations'> & { clock: ClockPort; ids: IdPort };
  eventReads: Pick<AssistantEventReads, 'usageEvidence' | 'approvalCardRefs' | 'toolSteps'>; cliInventory?: CliInventoryReader; stores(required: { scope: ChatOwnerScope }): ConversationStore; db: CampaignSqlPort; kernel: Pick<KyselyKernel<unknown>, 'query' | 'transaction'>; ids: IdPort; observer: ObserverPort; integrations: Pick<Integrations, 'list'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }
@@ -188,7 +190,7 @@ export function createConversations(required: Dependencies): Conversations {
  }
  function readChoices(input: { context: CallContext; refresh?: boolean; settings?: AssistantSettings; prefer?: string }, options: { discovery?: AgentPluginDiscovery } = {}) {
   const discovery = options.discovery ?? settingsDiscovery(input);
-  return assistantChoices({ ...input, discovery, integrations: required.integrations, cliInventory: required.cliInventory });
+  return assistantChoices({ ...input, discovery, integrations: required.integrations, cliInventory: required.cliInventory, helperState: required.helperState });
  }
   /** Best effort: a failed restore never masks the save outcome or the original write error. */
   async function restoreAgentSelection(input: { context: CallContext; discovery: AgentPluginDiscovery; fallback: AssistantSettings }): Promise<void> {
@@ -380,7 +382,7 @@ export async function readAudienceEmailVisibility(required: Parameters<typeof re
 export function changesCliPermissions({ fullCliAccess, cliCapabilities, cliProviderKeys }: AssistantSettings): boolean {
  return fullCliAccess !== undefined || cliCapabilities !== undefined || cliProviderKeys !== undefined;
 }
-async function assistantChoices(required: { context: CallContext; discovery: AgentPluginDiscovery; integrations: Pick<Integrations, 'list'>; cliInventory?: CliInventoryReader; refresh?: boolean; settings?: AssistantSettings; prefer?: string }) {
+async function assistantChoices(required: { context: CallContext; discovery: AgentPluginDiscovery; integrations: Pick<Integrations, 'list'>; cliInventory?: CliInventoryReader; refresh?: boolean; settings?: AssistantSettings; prefer?: string; helperState?: Dependencies['helperState'] }) {
  const [providers, listed, cli] = await Promise.all([
   readModelProviders(required),
   required.integrations.list({ context: required.context, query: { limit: 100 } }),
@@ -481,7 +483,8 @@ async function runConfiguration(required: { context: CallContext; deps: Dependen
  const settings = stored.value.settings;
  if (settings.mode === 'sandbox') return { ok: true, value: { settings } };
  if (settings.mode === 'model') return modelRunConfiguration({ ...required, settings });
- const catalog = await readCliRuntimes({ context, addons: deps.addons, inventory: deps.cliInventory, settings });
+ const catalog = await readCliRuntimes({ context, addons: deps.addons, inventory: deps.cliInventory, settings, helperState: deps.helperState });
+ if (catalog.helperIssue) return { ok: false, error: catalog.helperIssue };
  const selected = selectedCli({ settings, catalog, requireReady: true });
  return selected.ok ? { ok: true, value: { settings, cliLaunch: selected.value.launch } }
   : runtimeNotReady({ pending: selected.error.retryable });
@@ -518,7 +521,7 @@ async function runProviders(required: { context: CallContext; addons?: Dependenc
 async function contextConfiguration(required: { context: CallContext; settings: AssistantSettings; deps: Dependencies }): Promise<Outcome<RunConfiguration>> {
  const { settings, deps } = required;
  const [cli, protocol] = await Promise.all([
-  contextCli({ ...required, addons: deps.addons, inventory: deps.cliInventory }),
+  contextCli({ ...required, addons: deps.addons, inventory: deps.cliInventory, helperState: deps.helperState }),
   contextProtocol({ ...required, addons: deps.addons }),
  ]);
  if (!cli.ok) return cli;
@@ -539,7 +542,7 @@ async function contextProtocol(required: { context: CallContext; settings: Assis
 }
 
 /** Re-read activation/inventory before durable acceptance, then freeze policy with the conversation. */
-async function contextCli(required: { context: CallContext; settings: AssistantSettings; addons?: Dependencies['addons']; inventory?: CliInventoryReader }): Promise<Outcome<import('@open-marketing/contracts').CliLaunch | undefined>> {
+async function contextCli(required: { context: CallContext; settings: AssistantSettings; addons?: Dependencies['addons']; inventory?: CliInventoryReader; helperState?: Dependencies['helperState'] }): Promise<Outcome<import('@open-marketing/contracts').CliLaunch | undefined>> {
  if (required.settings.mode !== 'cli') return { ok: true, value: undefined };
  const catalog = await readCliRuntimes(required);
  const selected = selectedCli({ settings: required.settings, catalog, requireReady: true });

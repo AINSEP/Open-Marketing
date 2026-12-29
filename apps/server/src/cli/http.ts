@@ -4,7 +4,7 @@ import { readFetchResponseText, ResponseLimitExceededError } from '@jini-ai/plat
 import { z } from "zod";
 import { oauthStartResultSchema, oauthStatusSchema } from '../integration-oauth-contracts.js';
 import {
-  cliLaunchAuditSchema, assistantUsageSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, chatAttachmentSchema, chatMessageSchema, confirmationCardSchema, epochSchema, idSchema, localeSchema, moneySchema, navigationTargetSchema, parseBoundary, runEventSchema,
+  cliLaunchAuditSchema, assistantUsageSchema, assistantSettingsStatusSchema, assistantHelperStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, chatAttachmentSchema, chatMessageSchema, confirmationCardSchema, epochSchema, idSchema, localeSchema, moneySchema, navigationTargetSchema, parseBoundary, runEventSchema,
   toolDescriptorSchema, toolOperationSchema, toolPageSchema, toolResultSchema, studioContributionsSchema,
 } from "@open-marketing/contracts";
 import type { AppError, Locale, Outcome } from "@open-marketing/contracts";
@@ -73,6 +73,7 @@ export const routes = {
   moveConversation: { method: 'POST', path: '/api/conversations/:id/move', schema: z.strictObject({ moved: z.literal(true) }) },
   deleteConversation: { method: 'DELETE', path: '/api/conversations/:id', schema: z.strictObject({ deleted: z.literal(true) }) },
   createConversation: { method: "POST", path: "/api/conversations", schema: conversationSchema.shape.conversation },
+  assistantHelper: { method: "GET", path: "/api/assistant/helper", schema: assistantHelperStatusSchema },
   assistantSettings: { method: "GET", path: "/api/assistant/settings", schema: assistantSettingsStatusSchema },
   setAssistantSettings: { method: "POST", path: "/api/assistant/settings", schema: assistantSettingsStatusSchema },
   runEvents: { method: "GET", path: "/api/runs/:id/events", schema: z.strictObject({ runId: idSchema, status: z.enum(['running', 'completed', 'cancelled', 'interrupted']), events: z.array(runEventSchema).max(128), usage: assistantUsageSchema.optional() }) },

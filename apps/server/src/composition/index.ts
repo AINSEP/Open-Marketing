@@ -292,12 +292,13 @@ async function disposeService(required: { service?: Pick<OmTools, 'dispose'>; me
 
 /** Close admission, revoke/reap the agent, stop workers, and close SQLite last. */
 async function closeResources(required: { resources: BootResources }): Promise<Outcome<void>> {
-    // Stop first so no new scheduled work starts while the rest shuts down.
+    const stoppingAgent = stopService({ service: required.resources.agent, message: 'Sandbox agent cleanup failed' });
+    // Stop scheduled work before closing the transport.
     const routines = await stopService({ service: required.resources.routines, message: 'Scheduler cleanup failed' });
     const tools = disposeService({ service: required.resources.tools, message: 'Tool cleanup failed' });
     const frontend = await disposeService({ service: required.resources.frontend, message: 'Frontend cleanup failed' });
     let result = await stopService({ service: required.resources.app, message: 'Server transport cleanup failed' });
-    const agent = await stopService({ service: required.resources.agent, message: 'Sandbox agent cleanup failed' });
+    const agent = await stoppingAgent;
     const toolResult = await tools;
     if (!toolResult.ok) result = toolResult;
     if (!routines.ok) result = routines;
@@ -643,7 +644,7 @@ export async function bootServer(required: {
         // The assistant migrations supply these table types on the existing kernel; this assertion opens no second kernel.
         const chatKernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
         const eventReads = bindAssistantEventReads({ kernel: chatKernel });
-        const conversations = createConversations({ historyBytes: readByteLimit({ value: required.env.OM_CHAT_HISTORY_MAX_BYTES }), eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ ...input, agent: resources.agent }),
+        const conversations = createConversations({ historyBytes: readByteLimit({ value: required.env.OM_CHAT_HISTORY_MAX_BYTES }), eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ ...input, agent: resources.agent }), helperState: () => resources.agent?.state({}),
             closeLiveChat: input => resources.agent?.closeLiveChat(input) ?? Promise.resolve({ ok: true, value: undefined }),
             stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope, clock: { nowMs: () => required.clock.now({}) } }) });
         const exactSecrets = serverFailureSecrets({ env: required.env, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken] });
@@ -682,9 +683,11 @@ export async function bootServer(required: {
             stateRoot: config.value.stateRoot, ids: required.ids, hostEnvironment: required.env,
             recordCrash: createAgentCrashRecorder({ stateRoot: config.value.stateRoot, clock: required.clock, local: resources.trace.localPort, crashes: resources.trace.crashes }) }),
             clock: required.clock, ids: required.ids, observer: required.observer, randomToken: required.io.randomToken, persistence,
+            scheduleRestart: ({ delayMs, run }) => required.io.schedule({ delayMs, callback: () => { void run(); } }),
             frontend: resources.frontend, trace: resources.trace?.assistant, exactSecrets, onRevoked: async input => { await resources.frontend?.endRun(input); await resources.tools?.cancel(input); } });
         const traceWork = createWorkTrace({ tracker, scope: resources.agent.traceScope });
         services.runs = resources.agent.owner;
+        services.assistantHelper = resources.agent;
         services.isAuthenticatedOwnerRun = resources.agent.isAuthenticatedOwnerRun;
         const accountLocks = createMemoryAccountDispatchLock({ ids: required.ids });
         const pluginBackends = bindBootPluginBackends({ readOnly: required.env.OM_VENDOR_READ_ONLY === '1', desktop: optional.desktop, trace: traceWork, io: required.io, addons: resources.addons, services, integrations, accountLocks, confirmations: resources.confirmations, subjectLane,

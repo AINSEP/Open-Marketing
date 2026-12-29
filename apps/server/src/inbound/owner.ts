@@ -43,6 +43,7 @@ import type { HttpRequest, HttpResponse } from '../ports.js';
 import type { Conversations } from '../conversations.js';
 import type { bindOwnerLanguage } from '../owner-language.js';
 import type { OwnerRunPort } from '../ports.js';
+import type { AssistantHelperStatus } from '@open-marketing/contracts';
 import type { OmTools } from '../om-tool-types.js';
 import type { ConnectorGrantInstaller } from '../om-tools/connector-grants.js';
 import { listOwnerMedia, ownerMediaResource, uploadOwnerMedia } from './media.js';
@@ -77,6 +78,10 @@ export interface OwnerServices {
     media?: Pick<MediaLibrary, 'uploadImage'> & Partial<Pick<ChatMedia, 'uploadAttachment' | 'rollbackAttachments' | 'uploadPackage'>>;
     mediaLibrary?: OwnerMedia;
     conversations?: Conversations;
+    assistantHelper?: {
+        state(required: Record<string, never>): AssistantHelperStatus['state'];
+        restart(required: { context: CallContext }): Promise<Outcome<AssistantHelperStatus>>;
+    };
     isAuthenticatedOwnerRun?(input: { context: CallContext }): boolean;
     connectorGrantInstaller?: ConnectorGrantInstaller;
     audienceEmails?: ReturnType<typeof bindAudienceEmails>;
@@ -485,6 +490,7 @@ export async function handleOwnerRequest(required: OwnerInput): Promise<HttpResp
         case 'GET /api/workspace/usage-sharing':
         case 'POST /api/workspace/usage-sharing': return usageSharing(required);
         case 'POST /api/audience/emails': return handleAudienceEmails(required);
+        case 'GET /api/assistant/helper': return assistantHelper(required);
         case 'GET /api/assistant/settings': return assistantSettings(required);
         case 'POST /api/assistant/settings': return assistantSettingsWrite(required);
         case 'POST /api/leads/stage': return setLeadStage(required);
@@ -692,6 +698,14 @@ export async function handleAudienceEmails(required: OwnerInput): Promise<HttpRe
             ?? localFailure({ message: 'Contact email addresses unavailable' })
         : query;
     const response = respond({ outcome, schema: audienceEmailsSchema });
+    return { ...response, headers: { ...response.headers, 'cache-control': 'private, no-store' } };
+}
+
+function assistantHelper({ services }: OwnerInput): HttpResponse {
+    const outcome = services.assistantHelper
+        ? { ok: true as const, value: { state: services.assistantHelper.state({}) } }
+        : localFailure({ message: 'Assistant helper status unavailable.' });
+    const response = respond({ outcome, schema: routes.assistantHelper.schema });
     return { ...response, headers: { ...response.headers, 'cache-control': 'private, no-store' } };
 }
 

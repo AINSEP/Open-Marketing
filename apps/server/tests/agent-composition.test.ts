@@ -383,12 +383,13 @@ function restartFixture() {
     const runtime: HttpRuntime = { ids, env: {}, deadline, fetch: async () => { throw new Error('Unexpected fetch'); } };
     const stop = vi.fn(async () => { starts.at(-1)?.exited(); return success; });
     const observe = vi.fn();
+    const dispatch = vi.fn<Control['start']>(async ({ runId }) => ({ ok: true, value: { runId, status: 'requested' } }));
     const bindControl = vi.fn<NonNullable<Parameters<typeof createLocalAgent>[0]['control']>>(() => ({
-        async start({ runId }) { return { ok: true, value: { runId, status: 'requested' } }; },
+        start: dispatch,
         async cancel({ request }) { return { ok: true, value: { runId: request.runId, status: 'cancelled' } }; },
         async *events() {},
-        async closeLiveChat() { return success; },
-        async inventory() { return { ok: true, value: { protocolVersion: 1, runtimes: [] } }; },
+        async closeLiveChat() { return { ok: true, value: { closed: true } }; },
+        async inventory() { return { ok: true, value: { runtimes: [], launches: [] } }; },
         async health() { return { ok: true, value: { protocolVersion: 1, ready: true, runtime: 'available' } }; },
     }));
     const { persistence, saved } = modelRuns();
@@ -406,7 +407,7 @@ function restartFixture() {
             return cancel;
         },
     });
-    return { agent, starts, delays, stop, observe, saved, onRevoked, bindControl,
+    return { agent, starts, delays, stop, observe, saved, onRevoked, bindControl, dispatch,
         crash: () => starts.at(-1)?.exited(),
         advance: ({ ms }: { ms: number }) => { now += ms; },
         start: () => agent.start({ serverUrl: 'http://127.0.0.1:32000' }) };
@@ -429,6 +430,7 @@ it('restarts a crashed helper after a delay and fails its run without replaying 
         await f.delays[0].run();
         expect(f.agent.state({})).toBe('running');
         expect(f.agent.pid({})).toBe(43);
+        expect(f.dispatch).toHaveBeenCalledOnce();
         expect([...f.saved.keys()]).toEqual(['run-1']);
         expect(f.saved.get('run-1')).toMatchObject([{ kind: 'error', payload: { detail: 'The assistant helper stopped. This run was interrupted.' } }]);
         expect(f.onRevoked).toHaveBeenCalledWith(expect.objectContaining({ runId: 'run-1', status: 'interrupted', failure: { category: 'helper_stopped', detail: 'The assistant helper stopped. This run was interrupted.' } }));
@@ -487,8 +489,13 @@ it('uses fresh credentials and invalidates old run authority on each start', asy
         await f.start();
         const first = await f.agent.owner.start({ context, prompt: 'First start' });
         expect(first.ok).toBe(true);
+        const run = startRunSchema.parse(f.dispatch.mock.calls[0][0]);
+        const authorization = 'Bearer ' + run.runBearer;
+        expect(await f.agent.grants.verify({ authorization })).toMatchObject({ ok: true });
         f.crash();
+        expect(await f.agent.grants.verify({ authorization })).toMatchObject({ ok: false, error: { code: 'unauthenticated' } });
         await f.delays[0].run();
+        expect(await f.agent.grants.verify({ authorization })).toMatchObject({ ok: false, error: { code: 'unauthenticated' } });
         const [old, current] = f.starts;
         expect(current.instanceId).not.toBe(old.instanceId);
         expect(new Set([old.controlToken, old.grantKey, current.controlToken, current.grantKey]).size).toBe(4);
