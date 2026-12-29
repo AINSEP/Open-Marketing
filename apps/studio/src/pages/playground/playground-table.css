@@ -33,9 +33,11 @@
   border: 0;
   /* Clear of the surface's corner close control. */
   padding-inline-end: var(--jini-space-8);
-  background: var(--jini-ui-table-c-header);
+  /* One plain surface: a tinted row behind card-coloured headings drew as a patchwork once they wrapped. */
+  background: none;
+  border-block-end: var(--jini-border-width) solid var(--jini-border);
 }
-.playground-drawn-surface [data-stacked] .jini-ui-data-table thead th { position: static; border: 0; box-shadow: none }
+.playground-drawn-surface [data-stacked] .jini-ui-data-table thead th { position: static; border: 0; box-shadow: none; background: none }
 .playground-drawn-surface [data-stacked] tbody {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
