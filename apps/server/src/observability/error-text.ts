@@ -3,15 +3,16 @@
 import { homedir } from 'node:os';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { appErrorSchema } from '@open-marketing/contracts';
-import { redactSecrets } from '@jini-ai/core/redaction';
+import { exportSafeName, redactSecrets } from '@jini-ai/core/redaction';
 import { errorClass } from './errors.js';
 
 type MaskOptions = { exactSecrets?: readonly string[]; home?: string };
+type ErrorOptions = MaskOptions & { includeText?: false };
 
 // Epoch seconds or milliseconds. Written as a date first, so it is not taken for a phone number.
 const epoch = /(?<![\w.-])1[6-9]\d{8}(?:\d{3})?(?![\w-]|\.\d|:\w)/g;
 // The shared rules know North American numbers only. This adds any number written with a leading +.
-const phone = /\+\d(?:[\s().-]{0,2}\d){6,14}/g;
+export const internationalPhone = { name: 'phone', regex: /\+\d(?:[\s().-]{0,2}\d){6,14}/g };
 const errorCode = /^[A-Za-z0-9_.-]{1,64}$/;
 // Any account's home folder, not only this one: the folder name is a person's name.
 const homeFolder = /(?<![\w.-])(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+(?:[^\\/:'"\s]+(?: [\w.'-]+){1,2}(?=[\\/])|[^\\/:\s'"()]+)/g;
@@ -27,7 +28,7 @@ export function maskErrorText({ text }: { text: string }, { exactSecrets = [], h
         ? [home, slashed, encodeURI(slashed)].reduce((rest, form) => rest.replaceAll(form, '~'), known) : known;
     const unnamed = local.replace(homeFolder, '~').replace(unreadJson, '[text] is not valid JSON');
     const dated = unnamed.replace(epoch, value => new Date(Number(value.padEnd(13, '0'))).toISOString());
-    return redactSecrets({ input: dated.replace(phone, '[REDACTED:phone]') });
+    return redactSecrets({ input: dated }, { extraPatterns: [internationalPhone] });
 }
 
 function codeOf({ error }: { error: unknown }): string | undefined {
@@ -75,23 +76,26 @@ function fullStack({ error }: { error: unknown }): string | undefined {
     return [own ?? `${errorClass({ error })}: ${messageOf({ error })}`, ...causes].join('\n');
 }
 
-function maskedCopy({ error }: { error: unknown }, options: MaskOptions): Error {
-    const saved = new Error(maskErrorText({ text: messageOf({ error }) }, options));
-    saved.name = errorClass({ error });
-    const stack = fullStack({ error });
+function maskedCopy({ error, name, code }: { error: unknown; name: string; code?: string }, options: ErrorOptions): Error {
+    const saved = options.includeText === false ? new Error() : new Error(maskErrorText({ text: messageOf({ error }) }, options));
+    const stack = options.includeText === false ? undefined : fullStack({ error });
     if (stack) saved.stack = maskErrorText({ text: stack }, options);
     else delete saved.stack;
-    const code = codeOf({ error });
-    return code ? Object.assign(saved, { code }) : saved;
+    return Object.defineProperties(saved, {
+        name: { value: name, writable: true, configurable: true },
+        ...(code ? { code: { value: code, writable: true, configurable: true } } : {}),
+    });
 }
 
-/** The type, the code and the masked message and stack. Every error that is saved or exported passes here. */
-export function maskedErrors({ port }: { port: ObservabilityPort }, { exactSecrets = [], home }: MaskOptions = {}): ObservabilityPort {
+/** Keep type and code for all reports, with masked text for local diagnostics. */
+export function maskedErrors({ port }: { port: ObservabilityPort }, { exactSecrets = [], home, includeText }: ErrorOptions = {}): ObservabilityPort {
     return { ...port, reportError: ({ error, context }) => {
         const secrets = [...exactSecrets, ...(context.exactSecrets ?? [])];
-        const code = codeOf({ error });
-        const attributes = { 'om.error': errorClass({ error }), ...(code ? { 'om.code': code } : {}), ...context.attributes };
-        return port.reportError({ error: maskedCopy({ error }, { exactSecrets: secrets, ...(home ? { home } : {}) }),
+        const candidate = codeOf({ error });
+        const code = includeText === false ? exportSafeName(candidate, { exactSecrets: secrets }) : candidate;
+        const name = errorClass({ error }, { exactSecrets: secrets });
+        const attributes = { 'om.error': name, ...(code ? { 'om.code': code } : {}), ...context.attributes };
+        return port.reportError({ error: maskedCopy({ error, name, code }, { exactSecrets: secrets, home, includeText }),
             context: { ...context, attributes } });
     } };
 }

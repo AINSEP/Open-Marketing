@@ -138,7 +138,10 @@ describe('native resume', () => {
    const runId = f.request.runId + ':fresh';
    await f.lifecycle.emit({ runId, input: { event: 'agent', data: { type: 'text_delta', delta: 'Fresh reply' } } });
    await f.finish({ runId, sessionRef: 'replacement-thread' }); await f.ended;
-   expect(f.publications.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'ended']);
+   // The redactor holds a final "y" (a possible ya29. token) until the reply ends.
+   expect(f.publications.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'delta', 'ended']);
+   expect(f.publications.flatMap(event => event.kind === 'delta' ? [event.payload] : []))
+    .toEqual([{ text: 'Fresh repl' }, { text: 'y' }]);
    expect(f.publications.at(-1)?.payload).toMatchObject({ cliSession: { sessionRef: 'replacement-thread' }, cliRun: { retries: 1 } });
   } finally { await f.close(); }
  });

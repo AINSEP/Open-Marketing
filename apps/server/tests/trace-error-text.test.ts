@@ -47,7 +47,18 @@ it('saves the code, masked message and masked stack on this computer', () => {
     const saved = report!.error as Error;
     expect([saved.name, saved.message]).toEqual(['TypeError', 'no account for [REDACTED:email]']);
     expect(saved.stack).toBe('TypeError: no account\n    at read (~/app/read.js:1:2)');
+    expect(Object.keys(saved)).toEqual([]);
+    expect(Reflect.get(saved, 'code')).toBe('ENOENT');
     expect(report!.context.attributes).toEqual({ 'om.error': 'TypeError', 'om.code': 'ENOENT' });
+});
+
+it('reports a credential-like error name as Error', () => {
+    const { port, seen } = sink();
+    const error = new Error('fixture failure');
+    error.name = 'AIza' + 'A'.repeat(30) + 'Error';
+    maskedErrors({ port }).reportError({ error, context: { operation: 'job.run' } });
+    expect(seen[0]?.error).toMatchObject({ name: 'Error' });
+    expect(seen[0]?.context.attributes).toEqual({ 'om.error': 'Error' });
 });
 
 it('keeps the masked message and code of a thrown application failure', () => {
