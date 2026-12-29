@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useT } from '@jini-ai/ui';
 import type { Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
@@ -46,6 +46,7 @@ export function useOfficePage(props: OfficePageProps) {
     const ask = useRef(props.onAsk);
     ask.current = props.onAsk;
     const [attempt, setAttempt] = useState(0);
+    const retry = useCallback(() => setAttempt(count => count + 1), []);
     const t = useT();
     const translate = useRef(t);
     translate.current = t;
@@ -69,7 +70,7 @@ export function useOfficePage(props: OfficePageProps) {
             });
         return () => { controller.abort(); for (const remove of release.reverse()) remove(); element.replaceChildren(); };
     }, [api, runtime, session, host, revision, locale, piece, address, onSaveFailed, chartHost, siteProvider, attempt]);
-    return { container, view, address, header: shown?.address === address ? shown.header : null, retry: () => setAttempt(count => count + 1) };
+    return { container, view, address, header: shown?.address === address ? shown.header : null, retry };
 }
 
 /** The app shows this notice, because the Office page is gone by the time a save made on leaving can fail. */

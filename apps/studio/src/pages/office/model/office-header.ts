@@ -1,4 +1,5 @@
 import type { IconName } from '@jini-ai/ui';
+import type { OfficeProblem } from './office-problem.hooks.js';
 
 /** Jini has no undo icon, so the tab row draws that one itself. */
 export type OfficeIcon = IconName | 'undo';
@@ -11,6 +12,8 @@ export type OfficeHeader = {
     /** Present when this editor can rename the open file. */
     rename?: (title: string) => void;
     message?: string;
+    /** A tab-row command that failed. The app shows it in a toast. */
+    problem?: OfficeProblem;
 };
 export type PublishHeader = (header: OfficeHeader) => void;
 

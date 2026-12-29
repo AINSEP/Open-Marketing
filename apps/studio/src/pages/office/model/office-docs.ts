@@ -4,6 +4,7 @@ import { withDocsIcons } from './docs-icons.js';
 import { downloadOfficeFile, importOfficePage, lastingSignal, officeImport, officeLibraryPicker, listOfficeFiles, officeListNavigation, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool } from './office-piece.js';
 import type { PieceAdapter, PieceConnection, PieceScope } from './office-piece.js';
 import type { PublishHeader } from './office-header.js';
+import type { OfficeProblem } from './office-problem.hooks.js';
 import { forgetOpenFile } from './office-tabs.hooks.js';
 
 const listenerSchema = z.function({ input: [z.unknown()] });
@@ -52,14 +53,15 @@ export async function connectDocs(connection: PieceConnection) {
             if (controls) scope.root.prepend(controls);
             if (!ref) return release;
             // Jini's page keeps unsaved typing and offers the newer revision instead of replacing it.
-            const unwatch = watchChatWrites({ session: connection.session, changes: docWrites, refresh: () => {
+            const follow = () => {
                 void tools.open({ ref }).then(value => {
                     if (scope.signal.aborted) return;
                     header?.retitle(documentSnapshot.parse(value).title);
                     publish?.(value);
                 })
-                    .catch((error: unknown) => header?.fail(error));
-            } });
+                    .catch(() => header?.fail({ message: "Couldn't load the latest version of this document.", actionLabel: 'Try again', run: follow }));
+            };
+            const unwatch = watchChatWrites({ session: connection.session, changes: docWrites, refresh: follow });
             return () => { unwatch(); if (typeof release === 'function') release(); };
         },
     };
@@ -107,19 +109,22 @@ async function documentHeader({ scope, tools, publish, ref, changed }: EditorInp
     let title = documentSnapshot.parse(await tools.open({ ref })).title;
     let opening = false;
     let message: string | undefined;
+    let problem: OfficeProblem | undefined;
     const show = () => {
         if (signal.aborted) return;
-        publish({ title, message, rename: name => { void rename(name); }, icons: [], menu: [
+        publish({ title, message, problem, rename: name => { void rename(name); }, icons: [], menu: [
             { id: 'duplicate', label: t('Duplicate'), icon: 'copy', run: duplicate },
             { id: 'trash', label: t('Move to Trash'), icon: 'trash', run: trash },
         ] });
     };
-    const fail = (error: unknown) => {
-        message = error instanceof Error ? error.message : String(error);
+    const fail = (next: OfficeProblem) => {
+        message = undefined;
+        problem = next;
         show();
     };
     const current = async () => documentSnapshot.parse(await tools.open({ ref }));
     const rename = async (name: string) => {
+        problem = undefined;
         try {
             const { revision } = await current();
             await tools.run({ name: 'rename', input: { id: ref, revision, title: name } });
@@ -128,22 +133,24 @@ async function documentHeader({ scope, tools, publish, ref, changed }: EditorInp
             message = t('Document renamed.');
             show();
             changed({ value });
-        } catch (error) { fail(error); }
+        } catch { fail({ message: "Couldn't rename this document.", actionLabel: 'Try again', run: () => { void rename(name); } }); }
     };
     const duplicate = () => {
         if (opening || signal.aborted) return;
         opening = true;
+        problem = undefined;
         void tools.run({ name: 'duplicate', input: { id: ref, title } })
             .then(value => { if (!signal.aborted) openOfficeRecord({ piece: 'docs', ref: id.parse(value).id }); })
-            .catch((error: unknown) => { opening = false; fail(error); });
+            .catch(() => { opening = false; fail({ message: "Couldn't copy this document.", actionLabel: 'Try again', run: duplicate }); });
     };
     const trash = () => {
+        problem = undefined;
         void current().then(({ revision }) => tools.run({ name: 'trash', input: { id: ref, revision } }))
             .then(() => {
                 forgetOpenFile({ piece: 'docs', ref });
                 if (!signal.aborted) openOfficeRecord({ piece: 'docs' });
             })
-            .catch(fail);
+            .catch(() => fail({ message: "Couldn't move this document to Trash.", actionLabel: 'Try again', run: trash }));
     };
     show();
     return {
