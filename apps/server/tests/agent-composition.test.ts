@@ -370,3 +370,155 @@ it('sends the browser no failure for an error event that names no category', asy
         expect(onRevoked).toHaveBeenCalledWith(expect.not.objectContaining({ failure: expect.anything() }));
     } finally { await exitSupervisor({ fixture: f }); }
 });
+
+function restartFixture() {
+    type Launch = Parameters<import('../src/composition/agent.js').AgentEffects['launch']>[0];
+    const starts: Launch[] = [];
+    const delays: { delayMs: number; run(): Promise<void>; cancel(): void }[] = [];
+    const { deadline } = deadlineFixture();
+    let now = 1000;
+    let id = 0;
+    let token = 0;
+    const ids = { next: () => 'restart-' + ++id };
+    const runtime: HttpRuntime = { ids, env: {}, deadline, fetch: async () => { throw new Error('Unexpected fetch'); } };
+    const stop = vi.fn(async () => { starts.at(-1)?.exited(); return success; });
+    const observe = vi.fn();
+    const dispatch = vi.fn<Control['start']>(async ({ runId }) => ({ ok: true, value: { runId, status: 'requested' } }));
+    const bindControl = vi.fn<NonNullable<Parameters<typeof createLocalAgent>[0]['control']>>(() => ({
+        start: dispatch,
+        async cancel({ request }) { return { ok: true, value: { runId: request.runId, status: 'cancelled' } }; },
+        async *events() {},
+        async closeLiveChat() { return { ok: true, value: { closed: true } }; },
+        async inventory() { return { ok: true, value: { runtimes: [], launches: [] } }; },
+        async health() { return { ok: true, value: { protocolVersion: 1, ready: true, runtime: 'available' } }; },
+    }));
+    const { persistence, saved } = modelRuns();
+    const onRevoked = vi.fn(async () => {});
+    const agent = createLocalAgent({
+        clock: { now: () => now }, ids, observer: { observe }, randomToken: () => String(++token).padStart(64, '0'),
+        control: bindControl, persistence, onRevoked,
+        effects: { runtime, async launch(input) {
+            starts.push(input);
+            return { ok: true, value: { origin: childOrigin, pid: 41 + starts.length, stop } };
+        } },
+        scheduleRestart({ delayMs, run }: { delayMs: number; run(): Promise<void> }) {
+            const cancel = vi.fn();
+            delays.push({ delayMs, run, cancel });
+            return cancel;
+        },
+    });
+    return { agent, starts, delays, stop, observe, saved, onRevoked, bindControl, dispatch,
+        crash: () => starts.at(-1)?.exited(),
+        advance: ({ ms }: { ms: number }) => { now += ms; },
+        start: () => agent.start({ serverUrl: 'http://127.0.0.1:32000' }) };
+}
+
+it('restarts a crashed helper after a delay and fails its run without replaying it', async () => {
+    const f = restartFixture();
+    try {
+        expect(await f.start()).toEqual(success);
+        const run = await f.agent.owner.start({ context, prompt: 'Do this once' });
+        expect(run.ok).toBe(true);
+        f.crash();
+        expect(f.agent.pid({})).toBeNull();
+        expect(f.agent.state({})).toBe('restarting');
+        expect(await f.agent.owner.start({ context, prompt: 'Wait for recovery' })).toMatchObject({
+            ok: false, error: { message: 'The assistant helper is restarting.', retryable: true },
+        });
+        expect(f.starts).toHaveLength(1);
+        expect(f.delays.map(item => item.delayMs)).toEqual([1000]);
+        await f.delays[0].run();
+        expect(f.agent.state({})).toBe('running');
+        expect(f.agent.pid({})).toBe(43);
+        expect(f.dispatch).toHaveBeenCalledOnce();
+        expect([...f.saved.keys()]).toEqual(['run-1']);
+        expect(f.saved.get('run-1')).toMatchObject([{ kind: 'error', payload: { detail: 'The assistant helper stopped. This run was interrupted.' } }]);
+        expect(f.onRevoked).toHaveBeenCalledWith(expect.objectContaining({ runId: 'run-1', status: 'interrupted', failure: { category: 'helper_stopped', detail: 'The assistant helper stopped. This run was interrupted.' } }));
+        expect(f.observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'server.agent.restart', outcome: 'automatic:running' }));
+    } finally { await f.agent.stop({}); }
+});
+
+it('backs off and stops scheduling when the restart limit is reached', async () => {
+    const f = restartFixture();
+    try {
+        await f.start();
+        for (const index of [0, 1, 2]) {
+            f.crash();
+            await f.delays[index].run();
+        }
+        f.crash();
+        expect(f.delays.map(item => item.delayMs)).toEqual([1000, 2000, 4000]);
+        expect(f.agent.state({})).toBe('stopped');
+        expect(f.starts).toHaveLength(4);
+    } finally { await f.agent.stop({}); }
+});
+
+it('resets backoff after a healthy run', async () => {
+    const f = restartFixture();
+    try {
+        await f.start();
+        f.crash();
+        await f.delays[0].run();
+        f.advance({ ms: 30_000 });
+        f.crash();
+        expect(f.delays.map(item => item.delayMs)).toEqual([1000, 1000]);
+    } finally { await f.agent.stop({}); }
+});
+
+it('cancels a scheduled restart on shutdown and ignores a deliberate child exit', async () => {
+    const running = restartFixture();
+    await running.start();
+    expect(await running.agent.stop({})).toEqual(success);
+    expect(running.stop).toHaveBeenCalledOnce();
+    expect(running.delays).toEqual([]);
+
+    const waiting = restartFixture();
+    await waiting.start();
+    waiting.crash();
+    const [scheduled] = waiting.delays;
+    expect(scheduled).toBeDefined();
+    await waiting.agent.stop({});
+    expect(scheduled.cancel).toHaveBeenCalledOnce();
+    await scheduled.run();
+    expect(waiting.starts).toHaveLength(1);
+});
+
+it('uses fresh credentials and invalidates old run authority on each start', async () => {
+    const f = restartFixture();
+    try {
+        await f.start();
+        const first = await f.agent.owner.start({ context, prompt: 'First start' });
+        expect(first.ok).toBe(true);
+        const run = startRunSchema.parse(f.dispatch.mock.calls[0][0]);
+        const authorization = 'Bearer ' + run.runBearer;
+        expect(await f.agent.grants.verify({ authorization })).toMatchObject({ ok: true });
+        f.crash();
+        expect(await f.agent.grants.verify({ authorization })).toMatchObject({ ok: false, error: { code: 'unauthenticated' } });
+        await f.delays[0].run();
+        expect(await f.agent.grants.verify({ authorization })).toMatchObject({ ok: false, error: { code: 'unauthenticated' } });
+        const [old, current] = f.starts;
+        expect(current.instanceId).not.toBe(old.instanceId);
+        expect(new Set([old.controlToken, old.grantKey, current.controlToken, current.grantKey]).size).toBe(4);
+        expect(f.bindControl).toHaveBeenLastCalledWith(expect.objectContaining({ token: current.controlToken }));
+        old.exited();
+        expect(f.agent.state({})).toBe('running');
+    } finally { await f.agent.stop({}); }
+});
+
+it('allows one manual restart after the limit and starts a fresh retry budget', async () => {
+    const f = restartFixture();
+    try {
+        await f.start();
+        for (const index of [0, 1, 2]) {
+            f.crash();
+            await f.delays[index].run();
+        }
+        f.crash();
+        const restarted = f.agent.restart({ context });
+        expect(await f.agent.restart({ context })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(await restarted).toEqual({ ok: true, value: { state: 'running' } });
+        expect(f.starts).toHaveLength(5);
+        f.crash();
+        expect(f.delays.map(item => item.delayMs)).toEqual([1000, 2000, 4000, 1000]);
+    } finally { await f.agent.stop({}); }
+});

@@ -6,6 +6,7 @@ import { assistantFailureDetailMaxChars, cliFailureSchema, cliRunSchema, modelFa
 import type { CallContext, CliRunReport, ClockPort, ReportedUsage, RunEvent } from '@open-marketing/contracts';
 import type { ModelTrace } from '../inbound/model.js';
 import { redactFailureText } from '../failure-detail.js';
+import { helperInterrupted, helperInterruptedSchema } from '../assistant-helper-status.js';
 import type { RunAi } from '../runs.js';
 import { createRunWaits } from './run-waits.js';
 import { runSpanAttributes } from './work-trace.js';
@@ -111,14 +112,15 @@ export function createRunFailure({ exactSecrets, trace }: {
             const payload = terminalFailure({ payload: event.payload });
             if (!payload) return event;
             const { detail, ...rest } = payload;
-            const safe = firstModelDetail || redactFailureText({ text: detail, exactSecrets: secrets });
+            const observed = payload.category === helperInterrupted.category ? undefined : firstModelDetail;
+            const safe = observed || redactFailureText({ text: detail, exactSecrets: secrets });
             return { ...event, payload: safe ? { ...rest, detail: safe } : rest };
         },
     };
 }
 
 function terminalFailure({ payload }: { payload: RunEvent['payload'] }) {
-    return cliFailureSchema.safeParse(payload).data ?? modelFailureSchema.safeParse(payload).data;
+    return cliFailureSchema.safeParse(payload).data ?? modelFailureSchema.safeParse(payload).data ?? helperInterruptedSchema.safeParse(payload).data;
 }
 
 type Recorder = ReturnType<typeof createAiTraceRecorder>;

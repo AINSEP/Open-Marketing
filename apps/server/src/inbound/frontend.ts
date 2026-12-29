@@ -1,3 +1,4 @@
+import { helperFailureForChat } from '../assistant-helper-status.js';
 import { matchesRoute } from './route-match.js';
 /** Owner-authenticated browser relay. It executes no DOM or business operation itself. */
 import { z } from 'zod';
@@ -113,10 +114,11 @@ export function createFrontendSessions(required: {
         voidPending(input);
         if (!input.binding.completed || input.status) discardDeliveries({ binding: input.binding });
         disconnect({ context: input.binding.context, runId: input.runId });
+        const failure = helperFailureForChat(input);
         if (!input.binding.session.closed) enqueue({ session: input.binding.session, value: { type: 'voided', runId: input.runId,
             frontendSessionId: input.binding.session.id, status: input.status ?? 'interrupted',
             // The browser ends its run on this frame, ahead of the polled error event, so it says why.
-            ...(input.failure ? { failure: input.failure } : {}) } });
+            ...(failure ? { failure } : {}) } });
     }
     function discardDeliveries({ binding, session }: { binding?: Binding; session?: Session }): void {
         for (const [id, delivery] of deliveries)

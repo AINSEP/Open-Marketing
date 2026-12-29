@@ -5,13 +5,24 @@ import type { OwnerServices } from '../inbound/owner.js';
 import { routes } from '../cli/http.js';
 import { localFailure } from '../composition/local-auth.js';
 import { changesCliPermissions } from '../conversations.js';
-import type { OmToolDefinition } from '../om-tool-types.js';
+import { isOwnerClick, type OmToolDefinition } from '../om-tool-types.js';
+import { checkedDigest } from './dispatch-operation.js';
 import { serviceDefinition, workspaceItemReview } from './service-definition.js';
 
+const helperRestartTool = 'om_assistant_helper_restart';
 const conversationCursor = conversationCursorSchema.optional().describe('Continuation cursor returned by the previous page. Omit for the first page.');
 
 export function assistantReadDefinitions({ services }: { services: OwnerServices }) {
     return [
+        serviceDefinition({ name: 'om_assistant_helper_status', capability: `Read the local assistant helper process state.
+Use when: You need to check whether the assistant helper is ready or recovering.
+Arguments: None.
+Returns: State is running, restarting, or stopped.
+Side effects: None.
+Fails when: Helper status cannot be read (unavailable)`, schema: z.strictObject({}), policy: 'read', ownerRoute: 'assistantHelper',
+            outputSchema: routes.assistantHelper.schema, invoke: async () => services.assistantHelper
+                ? { ok: true, value: { state: services.assistantHelper.state({}) } }
+                : localFailure({ message: 'Assistant helper status unavailable.' }) }),
         { ...serviceDefinition({ name: 'om_assistant_settings_get', capability: `Show the selected assistant model, runtimes and saved chat behavior.
 Use when: You need to check the configured assistant, installed runtimes, or saved behavior preferences such as audience email visibility.
 Don't use when: You want to change the saved model — use om_assistant_settings_set instead.
@@ -103,8 +114,26 @@ Fails when: The selection is invalid (invalid_input) or a non-owner attempts to 
             queries: ['Can you change my assistant selection?', 'Use this assistant for my next chat.', 'Show contact email addresses in the audience table.'] } };
 }
 
-export function assistantDefinitions({ services }: { services: OwnerServices }) {
+async function restartHelper({ context, operationId, services }: { context: CallContext; operationId?: string; services: OwnerServices }) {
+    if (!isOwnerClick({ context })) return localFailure({ code: 'forbidden', message: 'Only the owner can restart the assistant helper.' });
+    const { assistantHelper, audit } = services;
+    if (!assistantHelper || !audit || !operationId) return localFailure({ message: 'Assistant helper restart unavailable.' });
+    const argumentsDigest = checkedDigest({ value: { tool: helperRestartTool, input: {} } });
+    const recorded = await audit.record({ context, entry: { operationId, kind: 'dispatch', argumentsDigest, references: [] } });
+    return recorded.ok ? assistantHelper.restart({ context }) : recorded;
+}
+
+export function assistantDefinitions({ services }: { services: OwnerServices }): OmToolDefinition[] {
     return [
+        { ...serviceDefinition({ name: helperRestartTool, capability: `Restart the local assistant helper after automatic retries end.
+Use when: The signed-in owner wants to recover a stopped helper.
+Arguments: None.
+Returns: The assistant helper state after startup.
+Side effects: Starts a new helper process and resets the retry budget.
+Fails when: The helper is running or recovering (conflict), could not start (unavailable), or the caller is outside the signed-in owner session (forbidden)`,
+            schema: z.strictObject({}), policy: 'write', sideEffects: 'local', ownerOnly: true, preservePrincipal: true, bindOperationId: true,
+            outputSchema: routes.assistantHelper.schema, invoke: input => restartHelper({ ...input, services }) }),
+            authenticatedOwnerOnly: true },
         { ...serviceDefinition({ name: 'om_conversation_rename', capability: `Rename a saved assistant conversation.
 Use when: You want a new title that makes this chat easier to identify.
 Don't use when: You want to switch to an existing chat — use om_conversations_open instead.

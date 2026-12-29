@@ -419,6 +419,37 @@ it('freezes the injected workspace time at run start and reports the same clock 
     } finally { await f.close(); }
 });
 
+it('exposes live helper status and audits one restart from the signed-in owner', async () => {
+    const f = await at1Fixture();
+    const audit = createAuditService({ ...f, repo: createMemoryAuditRepo(f), redactor: createMemoryAuditRedactor({}) });
+    let running = false;
+    const restart = vi.fn(async () => {
+        running = true;
+        return { ok: true as const, value: { state: 'running' as const } };
+    });
+    const { services } = f;
+    services.tools = f.tools;
+    services.audit = audit;
+    services.assistantHelper = { state: () => running ? 'running' : 'stopped', restart };
+    const call = { name: 'om_assistant_helper_restart', input: {}, operationId: 'helper-restart' };
+    const operate = ({ authenticatedOwner }: { authenticatedOwner: boolean }) => handleOwnerRequest({ context: owner, services, authenticatedOwner,
+        request: { method: 'POST', path: '/api/tools/call', body: call } });
+    const status = () => handleOwnerRequest({ context: owner, services, request: { method: 'GET', path: '/api/assistant/helper' } });
+    try {
+        expect(await status()).toMatchObject({ status: 200, headers: { 'cache-control': 'private, no-store' }, body: { value: { state: 'stopped' } } });
+        expect(await operate({ authenticatedOwner: false })).toMatchObject({ status: 403 });
+        expect(await f.tools.dispatch({ context: agent, call })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(restart).not.toHaveBeenCalled();
+        const finished = { status: 200, body: { value: { status: 'completed', output: { state: 'running' } } } };
+        expect(await operate({ authenticatedOwner: true })).toMatchObject(finished);
+        expect(await operate({ authenticatedOwner: true })).toMatchObject(finished);
+        expect(await status()).toMatchObject({ status: 200, body: { value: { state: 'running' } } });
+        expect(restart).toHaveBeenCalledOnce();
+        const entries = value({ result: await audit.list({ context: owner, query: { limit: 10, operationId: call.operationId } }) });
+        expect(entries.items).toMatchObject([{ kind: 'dispatch', operationId: call.operationId, argumentsDigest: expect.stringMatching(/^[a-f0-9]{64}$/), references: [] }]);
+    } finally { await f.close(); }
+});
+
 it('refreshes detected runtimes only for the exact boolean request through catalog dispatch', async () => {
     const cliInventory = vi.fn(async (_input: { refresh?: boolean; providerEnv?: Record<string, string[]> }) => ({ ok: true as const, value: { runtimes: [], launches: [] } }));
     const f = await at1Fixture({ cliInventory });

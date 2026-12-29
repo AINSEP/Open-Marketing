@@ -30,6 +30,7 @@ const tools = {
     'POST /api/conversations/:id/rename': ['om_conversation_rename', { conversationId: 'fixture', title: 'Renamed' }],
     'GET /api/runs/:id/events': ['om_runs_events', { runId: 'fixture', after: 0 }],
     'POST /api/runs/:id/cancel': ['om_runs_cancel', { runId: 'fixture' }],
+    'GET /api/assistant/helper': ['om_assistant_helper_status', {}],
     'GET /api/assistant/settings [saved]': ['om_assistant_settings_get', { refresh: false }],
     'GET /api/assistant/settings [refresh=true]': ['om_assistant_settings_get', { refresh: true }],
     'POST /api/assistant/settings': ['om_assistant_settings_set', { mode: 'sandbox', model: 'sandbox', connectionId: null }],

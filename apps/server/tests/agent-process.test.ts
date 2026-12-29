@@ -348,8 +348,9 @@ it('CLI interruption cancels exactly once; malformed/foreign events print no par
     expect(output.join('')).not.toContain('should-not-print');
 });
 
-it('a killed real child interrupts active runs, never restarts, and stop reaps it', async () => {
+it('a killed real child interrupts its runs, is replaced after backoff, and the replacement can run', async () => {
     const f = await processFixture({ adapter: 'process' });
+    let replacementPid: number | null = null;
     try {
         expect(f.pid).not.toBe(process.pid); expect(f.pid).toBeGreaterThan(0);
         const receipt = value({ result: await f.agent.owner.start({ context: f.context, prompt: 'fixture prompt' }) }); await f.entered;
@@ -360,8 +361,27 @@ it('a killed real child interrupts active runs, never restarts, and stop reaps i
         const page = value({ result: await f.agent.owner.events({ context: f.context, runId: receipt.runId, after: 0 }) });
         expect(page.status).toBe('interrupted'); expect(page.events.some(event => event.kind === 'ended')).toBe(false);
         expect((await f.agent.owner.start({ context: f.context, prompt: 'again' })).ok).toBe(false);
+        const terminal = page.events.at(-1)!;
+        expect(terminal).toMatchObject({ kind: 'error', payload: { category: 'helper_stopped' } });
+        const terminalPage = await handleOwnerRequest({ context: f.context, services: { runs: f.agent.owner } as OwnerServices,
+            request: { method: 'GET', path: '/api/runs/' + receipt.runId + '/events', query: { after: String(terminal.sequence - 1) } } });
+        expect(terminalPage.status).toBe(200);
+        expect(terminalPage.body).toEqual({ ok: true, value: { ...page, events: [{ ...terminal, payload: { code: 'unavailable' } }] } });
+        const dead = f.credentials();
+        await vi.waitFor(() => expect(f.agent.state({})).toBe('running'), { timeout: 15_000 });
+        replacementPid = f.agent.pid({});
+        expect(replacementPid).toBeGreaterThan(0);
+        expect(replacementPid).not.toBe(f.pid);
+        expect(f.credentials().controlToken).not.toBe(dead.controlToken);
+        expect(f.credentials().grantKey).not.toBe(dead.grantKey);
+        expect(f.requests).toHaveLength(1);
+        f.release();
+        const next = value({ result: await f.agent.owner.start({ context: f.context, prompt: 'new run' }) });
+        await vi.waitFor(async () => expect(await f.agent.owner.events({ context: f.context, runId: next.runId, after: 0 }))
+            .toMatchObject({ ok: true, value: { status: 'completed' } }));
     } finally { await f.close(); }
     expect(() => process.kill(f.pid, 0)).toThrow();
+    if (replacementPid !== null) expect(() => process.kill(replacementPid, 0)).toThrow();
 });
 
 it('boot wires a real child, HTTP owner routes and om ask prompt-file polling; JSON remains one receipt', async () => {
