@@ -89,14 +89,14 @@ it.each(["{", "null", "true", "[]", "{}", '{"glass":"toString","quiet":"blue"}',
 });
 it("restores per-theme accents before mount, keeps them through System flips, and survives blocked writes", () => {
   const root = document.createElement("div"); const media = mediaFixture();
-  const values: Record<string, string> = { "om.admin-theme.v1": "glass", "om.appearance.v1": "system", "om.admin-accents.v1": '{"glass":"blue","mono":"violet","quiet":"green"}' };
+  const values: Record<string, string> = { "om.admin-theme.v1": "glass", "om.appearance.v1": "system", "om.admin-accents.v1": '{"glass":"blue","modernist":"violet","quiet":"green"}' };
   const storage: Pick<Storage, 'getItem' | 'setItem'> = { getItem: (key: string) => values[key] ?? null, setItem() { throw new Error("blocked"); } };
   expect(applyAppearance({ root, storage, matchMedia: media.matchMedia })).toEqual({ theme: "glass", scheme: "system", accent: "blue" });
   expect(root.getAttribute("data-accent")).toBe("blue");
   const view = renderHook(() => useAppearance({ root, storage, matchMedia: media.matchMedia }));
   act(() => media.change({ matches: false })); expect(view.result.current.scheme).toBe("light");
   expect(root.getAttribute("data-accent")).toBe("blue"); expect(root.style.length).toBe(0);
-  act(() => view.result.current.changeTheme(change({ value: "mono" })));
+  act(() => view.result.current.changeTheme(change({ value: "modernist" })));
   expect(root.getAttribute("data-accent")).toBe("violet"); expect(media.add.mock.calls.length - media.remove.mock.calls.length).toBe(1);
   act(() => view.result.current.changeAccent({ currentTarget: { value: "default" } } as ChangeEvent<HTMLInputElement>));
   expect(root.hasAttribute("data-accent")).toBe(false);
@@ -106,19 +106,35 @@ it("restores per-theme accents before mount, keeps them through System flips, an
   view.unmount(); expect(media.add.mock.calls.length - media.remove.mock.calls.length).toBe(0);
 });
 it("persists only known per-theme choices and restores them on remount", () => {
-  const values = new Map<string, string>([["om.admin-accents.v1", '{"unknown":"blue","mono":"invalid"}']]);
+  const values = new Map<string, string>([["om.admin-accents.v1", '{"unknown":"blue","glass":"invalid"}']]);
   const storage: Pick<Storage, 'getItem' | 'setItem'> = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
   const host = { root: document.createElement("div"), storage };
   const view = renderHook(() => useAppearance(host));
   act(() => view.result.current.changeAccent({ currentTarget: { value: "green" } } as ChangeEvent<HTMLInputElement>));
-  act(() => view.result.current.changeTheme(change({ value: "neumorphic" })));
+  act(() => view.result.current.changeTheme(change({ value: "glass" })));
   expect(view.result.current.accent).toBe("default");
   act(() => view.result.current.changeAccent({ currentTarget: { value: "violet" } } as ChangeEvent<HTMLInputElement>));
-  expect(JSON.parse(values.get("om.admin-accents.v1")!)).toEqual({ modernist: "green", glass: "default", neumorphic: "violet", "modern-premium": "default", mono: "default", "om-ink": "default", graphite: "default", daybreak: "default" });
+  expect(JSON.parse(values.get("om.admin-accents.v1")!)).toEqual({ modernist: "green", glass: "violet" });
   view.unmount(); const restored = renderHook(() => useAppearance(host));
-  expect(restored.result.current).toMatchObject({ theme: "neumorphic", accent: "violet" });
+  expect(restored.result.current).toMatchObject({ theme: "glass", accent: "violet" });
   act(() => restored.result.current.changeTheme(change({ value: "modernist" }))); expect(restored.result.current.accent).toBe("green");
 });
+it.each(["neumorphic", "modern-premium", "mono", "graphite", "daybreak", "om-ink"])("resolves a saved %s choice, which is no longer offered, to Modern", id => {
+  const root = document.createElement("div");
+  const values: Record<string, string> = { "om.admin-theme.v1": id, "om.admin-accents.v1": JSON.stringify({ [id]: "violet", modernist: "blue" }) };
+  const setItem = vi.fn<Storage['setItem']>();
+  const storage = { getItem: (key: string) => values[key] ?? null, setItem };
+  expect(THEMES.map(theme => String(theme.id))).toEqual(["modernist", "glass"]);
+  expect(applyAppearance({ root, storage })).toEqual({ theme: "modernist", scheme: "light", accent: "blue" });
+  expect(root.getAttribute("data-admin-theme")).toBe("modernist"); expect(root.getAttribute("data-accent")).toBe("blue");
+  const view = renderHook(() => useAppearance({ root, storage }));
+  expect(view.result.current).toMatchObject({ theme: "modernist", accent: "blue" });
+  expect(setItem).not.toHaveBeenCalled();
+  act(() => view.result.current.changeTheme(change({ value: id })));
+  expect(view.result.current.theme).toBe("modernist"); expect(root.getAttribute("data-admin-theme")).toBe("modernist");
+  expect(setItem).toHaveBeenLastCalledWith("om.admin-theme.v1", "modernist");
+});
+
 it("keeps registry preview samples and accent dots equal to the shipped CSS", () => {
   for (const theme of THEMES) for (const scheme of ["light", "dark"] as const) {
     const css = readFileSync(new FileURL(`../src/themes/${theme.id}.css`, import.meta.url), "utf8");
@@ -190,8 +206,8 @@ it.each(["light", "dark"] as const)("Modern keeps %s text and control boundaries
   }
 });
 
-it.each(['graphite', 'daybreak'] as const)('ships %s with AA text in both schemes', id => {
-  expect(THEMES.some(theme => String(theme.id) === id)).toBe(true);
+it.each(['graphite', 'daybreak'] as const)('keeps the unoffered %s stylesheet AA in both schemes', id => {
+  expect(THEMES.some(theme => String(theme.id) === id)).toBe(false);
   for (const scheme of ['light', 'dark'] as const) {
     const tokens = cssTokens({ file: id, selector: `:root[data-admin-theme="${id}"][data-color-scheme="${scheme}"]` });
     const palette = `--jini-theme-${scheme}-`;

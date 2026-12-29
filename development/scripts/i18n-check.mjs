@@ -46,7 +46,6 @@ const commonSpellings = {
   "Message": ["fr"],
   "Messages": ["fr"],
   "Modern": ["de", "hu", "id", "tr"],
-  "Modern Premium": ["de", "id", "tr"],
   "Name": ["de"],
   "Original": ["de", "es", "fr", "pt-BR"],
   "Original: {reference}": ["de", "es", "pt-BR"],

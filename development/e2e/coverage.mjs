@@ -245,7 +245,7 @@ async function appearanceChoices({ scope, page }) {
     await page.locator(id === 'default' ? 'html:not([data-accent])' : 'html[data-accent=' + JSON.stringify(id) + ']').waitFor();
   }
   await page.reload();
-  await page.locator('html[data-admin-theme="om-ink"][data-accent="violet"]').waitFor();
+  await page.locator('html[data-admin-theme="glass"][data-accent="violet"]').waitFor();
 }
 
 async function loadedTabs({ scope, expected, expectedNames }) {
