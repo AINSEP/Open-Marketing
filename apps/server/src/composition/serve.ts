@@ -280,7 +280,7 @@ async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.P
     if (channel) {
         const stopLinks = serveSignInLinks({ channel, renew: () => result.value.renewSignInLink({}) });
         const stopWatching = stopWithLauncher({ events: process, launcher, stop: onSignal });
-        const stopCrashes = result.value.localCrashPort && keepDesktopCrashes({ channel, port: result.value.localCrashPort });
+        const stopCrashes = result.value.localCrashPort && keepDesktopCrashes({ channel, port: result.value.localCrashPort, crashes: result.value.crashes });
         stopSignInLinks = () => { stopLinks(); stopWatching(); stopCrashes?.(); };
     }
     // A launcher that died during startup closed the channel before anything was listening.

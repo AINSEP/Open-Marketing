@@ -1,3 +1,4 @@
+import { toolFailureDetails } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { localFailure } from './local-auth.js';
 import { chartSpecSchema } from '@jini-ai/ui/charts';
@@ -29,7 +30,8 @@ type Query = Scope & { session: SqlSession };
 const columns = 'report_id AS reportId, revision, payload, updated_at AS updatedAt';
 const scopeValues = ({ context }: Scope) => [context.scope.ownerId, context.scope.workspaceId];
 export const stale = () => localFailure<never>({ code: 'conflict', message: 'This report changed. List reports again and use its current revision.' });
-export const missing = () => localFailure<never>({ code: 'unavailable', message: 'No saved report with that ID in this workspace.' });
+// A listed detail, so the chat shows it instead of the general "unavailable" reason.
+export const missing = () => localFailure<never>({ code: 'unavailable', message: toolFailureDetails.report_not_found });
 
 function readRow({ value }: { value: unknown }): SavedReport {
     const { payload, ...identity } = row.parse(value);

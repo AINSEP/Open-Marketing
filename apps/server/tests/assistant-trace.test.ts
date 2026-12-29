@@ -93,13 +93,13 @@ it('keeps the counts of a failed run in the turn that carries its error', () => 
 });
 
 it.each([
-    ['cancelled', {}, 'Assistant run cancelled'],
-    ['error', { code: 'expired' }, 'Assistant run deadline reached'],
-] as const)('records one incident for a %s terminal event', (kind, payload, message) => {
+    ['cancelled', {}, 'Assistant run cancelled', 'cancelled'],
+    ['error', { code: 'expired' }, 'Assistant run deadline reached', 'expired'],
+] as const)('records one incident for a %s terminal event', (kind, payload, message, code) => {
     const f = fixture({});
     const event = { protocolVersion: 1 as const, eventId: 'terminal', sequence: 1, kind, runId: 'run',
         correlationId: context.correlationId, traceId: context.traceId, payload };
     expect(f.run.incident(event)).toBe('ERR-ABCD-ABCD-ABCD-ABCD');
     expect(f.run.incident(event)).toBe('ERR-ABCD-ABCD-ABCD-ABCD');
-    expect(f.incidents).toEqual([new Error(message)]);
+    expect(f.incidents).toEqual([Object.assign(new Error(message), { code })]);
 });

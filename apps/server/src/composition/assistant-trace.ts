@@ -33,25 +33,43 @@ function traceToolRequest({ payload }: { payload: RunEvent['payload'] }) {
     return { type: 'tool_use', id: operationId, name, input };
 }
 
-function traceToolResult({ payload }: { payload: RunEvent['payload'] }) {
+/** The tools a run has called, and the reason each failed call gave. */
+type ToolNames = Map<string, { name: string; code?: string }>;
+
+/** `errorMessage` is what the trace keeps as the failed call's error row, so it says which tool and why. */
+function traceToolResult({ payload, tools }: { payload: RunEvent['payload']; tools: ToolNames }) {
     const parsed = toolResultPayloadSchema.safeParse(payload);
     if (!parsed.success || parsed.data.result.status === 'pending') return;
     const { operationId, result } = parsed.data;
-    return { type: 'tool_result', toolUseId: operationId, content: JSON.stringify(result), isError: result.status !== 'completed' };
+    const tool = tools.get(operationId);
+    const reply = { type: 'tool_result', toolUseId: operationId, content: JSON.stringify(result), isError: result.status !== 'completed' };
+    if (result.status !== 'failed' || !tool) return reply;
+    tool.code = result.error.code;
+    return { ...reply, errorMessage: `${tool.name} failed (${result.error.code}): ${result.error.message}` };
 }
 
-/** The reason a tool call failed, for the errors store. Refusals and interruptions are not faults. */
-function failedToolCall({ kind, payload }: RunEvent): Error | undefined {
-    if (kind !== 'tool_result') return;
-    const result = toolResultPayloadSchema.safeParse(payload).data?.result;
-    if (result?.status === 'failed') return new Error(result.error.code + ': ' + result.error.message);
+/** Jini's trace calls most failures `execution`, and groups them all under one title. The tool and its error
+ * code keep different failures apart and say why. */
+function namedFailures({ sink, tools }: { sink: AiTraceSink; tools: ToolNames }): AiTraceSink {
+    return Object.assign(Object.create(sink) as AiTraceSink, { record(event: Parameters<AiTraceSink['record']>[0]) {
+        const unnamed = event.kind === 'tool_call' && event.isError && (event.errorClass ?? 'execution') === 'execution';
+        // Jini's call id ends with the run event's operation id.
+        const tool = unnamed ? tools.get(event.toolCallId.split(':').at(-1) ?? '') : undefined;
+        // The sink keeps the class as written; its type lists only Jini's own classes.
+        const named = tool?.code ? { ...event, errorClass: `${tool.name}:${tool.code}` } : undefined;
+        sink.record((named ?? event) as Parameters<AiTraceSink['record']>[0]);
+    } });
 }
 
 /** Use the server's validated run events so the sandbox never needs filesystem access. */
-function assistantSignal({ kind, payload }: RunEvent) {
+function assistantSignal({ event: { kind, payload }, tools }: { event: RunEvent; tools: ToolNames }) {
     switch (kind) {
-        case 'tool_requested': return traceToolRequest({ payload });
-        case 'tool_result': return traceToolResult({ payload });
+        case 'tool_requested': {
+            const request = traceToolRequest({ payload });
+            if (request) tools.set(request.id, { name: request.name });
+            return request;
+        }
+        case 'tool_result': return traceToolResult({ payload, tools });
         case 'delta': return { type: 'text_delta', delta: deltaPayload.parse(payload).text };
         case 'ended': return { type: 'end', reason: 'stop' };
         default: return undefined;
@@ -156,6 +174,7 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
     const traceId = tracker.traceIds?.()?.traceId;
     const waits = createRunWaits({ clock: required.clock });
     const tokens = createRunTokens();
+    const tools: ToolNames = new Map();
     const admittedAt = required.clock.now({});
     let recorder: Recorder | undefined;
     let incidentId: string | undefined;
@@ -163,7 +182,7 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
         if (recorder) return recorder;
         // The record waits for the first event, when every key to mask is known, but is dated from admission.
         let startedAt: number | undefined = admittedAt;
-        recorder = createAiTraceRecorder({ sink: required.sink, runId: required.runId, agentId: 'om' }, {
+        recorder = createAiTraceRecorder({ sink: namedFailures({ sink: required.sink, tools }), runId: required.runId, agentId: 'om' }, {
             traceId, model, provider, sessionId: required.conversationId, exactSecrets,
             ...(required.ai?.cli ? { tags: ['cli:' + required.ai.cli] } : {}),
             now: () => startedAt ?? required.clock.now({}), onSinkError: error => required.onFailure({ error }),
@@ -211,18 +230,18 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
             const expired = z.object({ code: z.literal('expired') }).safeParse(payload).success;
             const detail = kind === 'cancelled' ? 'Assistant run cancelled' : expired ? 'Assistant run deadline reached'
                 : terminalFailure({ payload })?.detail ?? 'Assistant run interrupted';
+            // The recorder's own stack would group every run failure together; the failure's code keeps them apart.
+            const code = kind === 'cancelled' ? 'cancelled' : expired ? 'expired' : terminalFailure({ payload })?.code ?? 'interrupted';
             return incidentId ??= required.reporter.record({
-                error: new Error(detail), step: 'Run assistant', operation, tracker,
+                error: Object.assign(new Error(detail), { code, stack: undefined }), step: 'Run assistant', operation, tracker,
             }, { exactSecrets }).errorId;
         },
         observe(event: RunEvent) {
             waits.observe(event);
             const outcome = runOutcome(event);
             const cliRun = outcome ? observeTerminal({ recorder: open(), tokens, event }) : undefined;
-            const signal = assistantSignal(event);
+            const signal = assistantSignal({ event, tools });
             if (signal) open().observe(signal);
-            const failed = failedToolCall(event);
-            if (failed) required.reporter.record({ error: failed, step: 'Call tool', operation: 'om.tools.invoke', tracker }, { exactSecrets });
             if (outcome) close({ outcome, cliRun });
         },
     };

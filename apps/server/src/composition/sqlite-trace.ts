@@ -17,7 +17,8 @@ import { createErrorReporter } from '@jini-ai/core/errors/reporter';
 import { createConsoleLogger } from '@jini-ai/core/primitives';
 import { combineObservabilityPorts } from '@jini-ai/observability';
 import { createTracker } from '@jini-ai/observability/node';
-import { maskedErrors } from '../observability/error-text.js';
+import { maskedErrors, savedAppRoot } from '../observability/error-text.js';
+import { machineLoad1 } from '../observability/process-samples.js';
 import { forLocalStore } from '../observability/local-store.js';
 import { createSpanOverrides, type SpanOverrides } from '../observability/span-overrides.js';
 import { runStageRecorder } from '../observability/timing.js';
@@ -47,8 +48,11 @@ export function traceRetentionLimits({ capture, traceMaxAgeMs }: { capture: 'met
     return maxAgeMs == null ? {} : { maxAgeMs, maxBytes: traceSizeLimit };
 }
 
-/** This process's memory on a fixed beat, kept by the AI trace store beside its spans. */
-export const memorySampling = { role: 'daemon', activeIntervalMs: 30_000, idleIntervalMs: 30_000 } as const;
+// The longest delay a timer takes. `startProcessSamples` reads the idle server; the provider's sampler is kept for
+// the readings it takes while an assistant run is active.
+const never = 2_147_483_647;
+/** This process's memory and the machine's load during runs, kept by the AI trace store beside its spans. */
+export const memorySampling = { role: 'daemon', activeIntervalMs: 30_000, idleIntervalMs: never, readMachineLoad1: machineLoad1 } as const;
 
 export function traceConfiguration({ env, appDb }: { env: Readonly<Record<string, string | undefined>>; appDb: string }) {
     if (env.OM_TRACE === 'off') return { ok: true as const, value: undefined };
@@ -196,7 +200,8 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
     // `maskedErrors` below has already masked the text, so the store is asked to keep it.
     const input = { path, app: 'open-marketing', scenario, commit, errorText: 'redacted', capture, ...traceRetentionLimits({ capture, traceMaxAgeMs: required.traceMaxAgeMs }) };
     // With `launch`, the provider records this process start and marks it stopped when it is disposed.
-    const factoryOptions = { open, exactSecrets, onFailure, launch: launchOf(required) };
+    // Thrown errors are grouped by where they were thrown, which needs the app's folder as saved stacks show it.
+    const factoryOptions = { open, exactSecrets, onFailure, launch: launchOf(required), appRoot: savedAppRoot };
     const overrides = createSpanOverrides({ now: () => required.clock.now({}) });
     let ai: PluginProviderLease | undefined;
     let obs: PluginProviderLease | undefined;
@@ -216,7 +221,7 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
         const sink = required.aiSink ? createFanOutAiTraceSink({ sinks: [ai.port as AiTraceSink, required.aiSink] },
             { onSinkError: error => onFailure({ error }) }) : ai.port as AiTraceSink;
         const provider = obs.port as ObservabilityPort;
-        const local = maskedErrors({ port: forLocalStore({ port: provider }) }, { exactSecrets });
+        const local = maskedErrors({ port: forLocalStore({ port: provider }) }, { exactSecrets, appRoot: required.projectRoot });
         const observability = fanOut({ local, others: required.fanOut });
         const reporter = createErrorReporter({
             ids: { newId: () => mintToolErrorId({ randomHex: ({ bytes }) => randomBytes(bytes).toString('hex') }) },
