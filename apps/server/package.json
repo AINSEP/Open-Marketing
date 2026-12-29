@@ -102,7 +102,8 @@
     "@univerjs/sheets-formula": "1.6.2",
     "dejavu-fonts-ttf": "2.37.3",
     "html-to-docx": "2.0.0",
-    "jsdom": "27.4.0"
+    "jsdom": "27.4.0",
+    "word-extractor": "1.0.4"
   },
   "bin": {
     "om": "./dist/composition/cli.js"

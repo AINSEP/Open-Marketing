@@ -423,6 +423,9 @@ importers:
       unpdf:
         specifier: 1.9.1
         version: 1.9.1(@napi-rs/canvas@1.2.1)
+      word-extractor:
+        specifier: 1.0.4
+        version: 1.0.4
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -11760,7 +11763,6 @@ snapshots:
   fd-slicer@1.1.0:
     dependencies:
       pend: 1.2.0
-    optional: true
 
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
@@ -14017,7 +14019,6 @@ snapshots:
     dependencies:
       saxes: 5.0.1
       yauzl: 2.10.0
-    optional: true
 
   word-wrap@1.2.5: {}
 
@@ -14082,7 +14083,6 @@ snapshots:
     dependencies:
       buffer-crc32: 0.2.13
       fd-slicer: 1.1.0
-    optional: true
 
   yauzl@3.4.0:
     dependencies:
