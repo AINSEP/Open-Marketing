@@ -218,10 +218,20 @@ it.skipIf(!existsSync(executablePath))('keeps inactive Marketplace tab text at t
   } });
 }, 60_000);
 
-it.skipIf(!existsSync(executablePath))('shows the Chat page title in the top bar', async () => {
+it.skipIf(!existsSync(executablePath))('keeps the Chat page title for screen readers and shows the chat title on the top bar line', async () => {
   await withStudio({ async verify({ page }) {
     await page.getByRole('link', { name: 'Chat', exact: true }).click();
-    const heading = page.getByRole('group', { name: 'Top bar' }).getByRole('heading', { name: 'Chat', level: 1 });
-    await heading.waitFor({ timeout: 3000 });
+    const bar = page.getByRole('group', { name: 'Top bar' });
+    const heading = bar.getByRole('heading', { name: 'Chat', level: 1 });
+    // Chat has one header: the page title is clipped away on screen but stays in the accessibility tree.
+    await heading.waitFor({ state: 'attached', timeout: 3000 });
+    const title = page.locator('.om-jini-chat.chat-page').getByRole('heading', { level: 2 });
+    await title.waitFor();
+    // The chat's stylesheet arrives with the chat, so the title is in place once the heading is clipped.
+    await expect.poll(async () => (await heading.boundingBox())?.width).toBeLessThanOrEqual(1);
+    const shown = (await title.boundingBox())!;
+    const history = (await bar.getByRole('group', { name: 'History' }).boundingBox())!;
+    expect(Math.abs((shown.y + shown.height / 2) - (history.y + history.height / 2))).toBeLessThanOrEqual(2);
+    expect(shown.x).toBeGreaterThanOrEqual(history.x + history.width);
   } });
 }, 60_000);
