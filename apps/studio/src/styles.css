@@ -4,6 +4,7 @@
 @import "@jini-ai/ui-kit/react/native/styles.css";
 @import "./themes/index.css";
 @import "./themes/charts.css";
+@import "./themes/ink.css";
 @import "@jini-ai/ui-kit/react/native/dialog.css" layer(jini-plugin.vendor);
 @import "@jini-ai/admin/react/data-table.css" layer(jini-plugin.vendor);
 @import "@jini-ai/admin/media/react/media.css" layer(jini-plugin.vendor);
@@ -155,7 +156,7 @@
   padding:14px 10px 6px; text-align:left
 }
 .group-toggle:hover:enabled { background:transparent; box-shadow:var(--jini-shadow-xs) }
-.group-toggle .nav-icon { width:14px; height:14px; opacity:.7 }
+.group-toggle .nav-icon { width:14px; height:14px }
 .group-toggle[aria-expanded=false] .nav-icon { transform:rotate(-90deg) }
 .nav-links { display:flex; flex-direction:column; gap:2px }
 .nav-links[hidden] { display:none }
@@ -1070,7 +1071,7 @@ select.jini-select.jini-input {
 .lead-stage > .jini-field { display: inline-flex; align-items: center; gap: 0.4rem; }
 .lead-stage .jini-field-label { font-size: 0; }
 .lead-stage select { font-size: var(--jini-font-size-sm); }
-.lead-date { font-size: var(--jini-font-size-xs); opacity: 0.75; white-space: nowrap; }
+.lead-date { font-size: var(--jini-font-size-xs); white-space: nowrap; }
 /* One drawn chevron for every single-choice select, with room so it never touches the text or the edge. */
 select:not([multiple]):not([size]) {
   appearance:none;

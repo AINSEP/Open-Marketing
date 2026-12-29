@@ -27,6 +27,11 @@
 :root :is(.jini-office-spreadsheets__surface, [data-office-spreadsheets-portal])[data-color-scheme="dark"] {
   --univer-gray-100: var(--jini-text); --univer-gray-200: var(--jini-text);
 }
+/* The sheet and document engine colours its toolbar labels and icons blue-grey. Greys 4 to 9 are ordinary text there;
+   3 and disabled controls stay light. */
+:root:root :is([class*="univer-text-gray-4"], [class*="univer-text-gray-5"], [class*="univer-text-gray-6"],
+  [class*="univer-text-gray-7"], [class*="univer-text-gray-8"], [class*="univer-text-gray-9"]):not(:disabled,
+  :disabled *, [class*="not-allowed"], [class*="disabled"]) { color: var(--jini-text) !important }
 /* A white PDF page on a white viewer needs its own edge. */
 .om-office__plugin .jini-office-pdf-paper { outline: var(--jini-border-width, 1px) solid var(--jini-border) }
 
