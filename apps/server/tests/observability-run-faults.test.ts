@@ -46,12 +46,17 @@ const cases = [
     { mode: 'cli', expected: [{ tool: 'om_reports_get', reason: /report.*not found/i }] },
 ] as const;
 
-async function fakeCliEnvironment({ directory }: { directory: string }) {
+async function fixtureEnvironment({ directory, mode }: { directory: string; mode: 'model' | 'cli' }) {
     const bin = join(directory, 'bin');
     const home = join(directory, 'home');
-    const entry = fileURLToPath(new URL('./fixtures/failed-tool-agy.mjs', import.meta.url));
     await fs.mkdir(bin);
     await fs.mkdir(home, { mode: 0o700 });
+    if (mode === 'cli') await writeFakeCli({ bin });
+    return { PATH: bin, HOME: home };
+}
+
+async function writeFakeCli({ bin }: { bin: string }) {
+    const entry = fileURLToPath(new URL('./fixtures/failed-tool-agy.mjs', import.meta.url));
     const script = [
         '#!/bin/sh',
         'case "$1" in',
@@ -63,7 +68,6 @@ async function fakeCliEnvironment({ directory }: { directory: string }) {
         '',
     ].join('\n');
     await fs.writeFile(join(bin, 'agy'), script, { mode: 0o700 });
-    return { PATH: bin, HOME: home };
 }
 
 it.each(cases)('keeps readable failure reasons and names each step in a $mode run', async ({ mode, expected }) => {
@@ -74,7 +78,7 @@ it.each(cases)('keeps readable failure reasons and names each step in a $mode ru
     await fs.writeFile(join(studioRoot, 'index.html'), '<head><title>Fixture</title></head>');
     const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
     const io = createNodeBootIo({ projectRoot, studioRoot, ready() {} });
-    const environment = mode === 'cli' ? await fakeCliEnvironment({ directory }) : {};
+    const environment = await fixtureEnvironment({ directory, mode });
     const ids = { next: () => randomUUID() };
     const agentEffects = createNodeAgentEffects({ projectRoot, stateRoot, ids, hostEnvironment: environment });
     const deadline = agentEffects.runtime.deadline.create;
