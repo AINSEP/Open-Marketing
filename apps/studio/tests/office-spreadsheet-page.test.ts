@@ -1,44 +1,106 @@
 /** @vitest-environment jsdom */
 import { expect, it, vi } from 'vitest';
+import { boundedJsonSchema } from '@open-marketing/contracts';
+import type { SheetGridPatch } from '@jini-ai/office/spreadsheets';
 import { officePieceRoute } from '../src/pages/office/model/office-piece.js';
-import { askPrompt, changedCells, sheetWrites, trackCaptures } from '../src/pages/office/model/office-spreadsheets.js';
+import { askPrompt, sheetWrites, spreadsheetBindings } from '../src/pages/office/model/office-spreadsheets.js';
 import { sheetCharts } from '../src/pages/office/model/office-sheet-charts.js';
+import type { StudioApiPort } from '../src/shared/api/index.js';
+import { testRuntime } from './support/runtime.js';
 
-it('sends only changed cells in a large workbook and restores values when a cell is reverted in Univer', () => {
-    const sheet = 'Sheet1';
-    const document = { format: 'csv' as const, worksheets: [{
-        name: sheet, rows: 25001, columns: 3,
-        cells: [{ row: 25000, column: 1, value: '$1,245.50' }],
-    }] };
-    const saved = [{ sheet, row: 25000, column: 1, value: '$999.50' }, { sheet, row: 25000, column: 2, formula: '=B25001*0.05', value: 49.975 }];
-    expect(changedCells({ document, saved, current: [saved[1]!] })).toEqual([{ sheet, row: 25000, column: 1, value: '$1,245.50' }]);
-    expect(changedCells({ document, saved, current: [] })).toEqual([{ sheet, row: 25000, column: 1, value: '$1,245.50' },
-        { sheet, row: 25000, column: 2, value: null }]);
+type SavePart = { id: string; revision: number; saveId: string; index: number; last: boolean; text: string };
+
+function sheetSaveFixture({ interruptFinal = false }: { interruptFinal?: boolean } = {}) {
+    const cells = Array.from({ length: 4_000 }, (_, row) => ({ row, column: 0, value: `Original ${row}` }));
+    const snapshot = { ref: 'sheet-1', revision: 7, title: 'Table', workbook: { format: 'csv', worksheets: [{ name: 'Table', cells }] } };
+    const parts: SavePart[] = [];
+    const signal = new AbortController();
+    let readRevision = snapshot.revision;
+    const officeCommand: NonNullable<StudioApiPort['officeCommand']> = async ({ name, input, signal }) => {
+        if (name === 'sheet.get') return { ok: true, value: { kind: 'value', value: { ...snapshot, revision: readRevision } } };
+        expect(name).toBe('sheet.patch_part');
+        expect(signal?.aborted).toBe(false);
+        const part = boundedJsonSchema.parse(input) as SavePart;
+        parts.push(part);
+        if (part.last && interruptFinal) {
+            interruptFinal = false;
+            return { ok: false, error: { code: 'unavailable', message: 'The save response was interrupted.', retryable: true } };
+        }
+        return { ok: true, value: { kind: 'value', value: part.last ? { ...snapshot, revision: part.revision + 1 } : null } };
+    };
+    const run: NonNullable<StudioApiPort['toolOperations']>['run'] = async ({ input, schema }) => {
+        boundedJsonSchema.parse(input);
+        // A second writer can commit before a separate read returns the workbook.
+        readRevision = 9;
+        return { ok: true, value: schema.parse({ revision: 8 }) };
+    };
+    const api = { officeCommand, toolOperations: { run } } as StudioApiPort;
+    const { runtime } = testRuntime();
+    const { bindings } = spreadsheetBindings({ api, runtime, signal: signal.signal, root: document.createElement('div') });
+    return { bindings, snapshot, parts, leave: () => signal.abort() };
+}
+
+function gridPatch({ cells }: Pick<SheetGridPatch['tabs'][number], 'cells'>): SheetGridPatch {
+    return { op: 'sheet.grid', spans: [], tabs: [{ sheet: 'Table', cells, axes: [] }] };
+}
+
+it('sends only the edited cell from a large imported workbook and uses the saved revision', async () => {
+    const { bindings, snapshot, parts } = sheetSaveFixture();
+    await bindings.open(snapshot);
+    const patch = gridPatch({ cells: [{ row: 3_999, column: 0, value: '{"v":"Edited"}' }] });
+    await expect(bindings.patch({ ...snapshot, patch })).resolves.toMatchObject({ revision: 8 });
+    expect(parts).toEqual([expect.objectContaining({ id: snapshot.ref, revision: 7, index: 0, last: true, text: JSON.stringify(patch) })]);
 });
 
-it('reads the changed cells before it closes a grid that Jini captured and disposed on leave', async () => {
-    const edit = { sheet: 'Spend', row: 1, column: 1, value: 40 };
+it('sends an oversized formatted paste in order even when leaving during the save', async () => {
+    const { bindings, snapshot, parts, leave } = sheetSaveFixture();
+    const patch = gridPatch({ cells: snapshot.workbook.worksheets[0]!.cells.map(({ row, column }) => ({
+        row, column, value: JSON.stringify({ v: `Pasted ${row} 🟢` }), style: '{"bl":1}',
+    })) });
+    expect(boundedJsonSchema.safeParse({ id: snapshot.ref, revision: 7, patch }).success).toBe(false);
+    const saved = bindings.patch({ ...snapshot, patch });
+    leave();
+    await expect(saved).resolves.toMatchObject({ revision: 8 });
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.map(({ index }) => index)).toEqual(parts.map((_, index) => index));
+    expect(parts.map(({ last }) => last)).toEqual(parts.map((_, index) => index === parts.length - 1));
+    expect(new Set(parts.map(({ revision, saveId }) => `${revision}:${saveId}`)).size).toBe(1);
+    expect(JSON.parse(parts.map(({ text }) => text).join(''))).toEqual(patch);
+});
+
+it('sends the original value and clears a reverted formula in the next revision even after an interrupted reply', async () => {
+    const { bindings, snapshot, parts } = sheetSaveFixture({ interruptFinal: true });
+    const patch = gridPatch({ cells: [{ row: 3_999, column: 0, value: '{"v":"$999.50"}' },
+        { row: 3_999, column: 1, value: '{"f":"=A4000*0.05","v":49.975}' }] });
+    await expect(bindings.patch({ ...snapshot, patch })).rejects.toThrow('interrupted');
+    await expect(bindings.patch({ ...snapshot, patch })).resolves.toMatchObject({ revision: 8 });
+    expect(parts[1]).toEqual(parts[0]);
+    const revertValue = { row: 3_999, column: 0, value: '{"v":"Original 3999"}' };
+    const revert = gridPatch({ cells: [revertValue] });
+    await bindings.patch({ ...snapshot, revision: 8, patch: revert });
+    expect(parts[2]).toMatchObject({ revision: 8, text: JSON.stringify(revert) });
+    const clear = gridPatch({ cells: [{ row: 3_999, column: 1, value: null }] });
+    await bindings.patch({ ...snapshot, revision: 9, patch: clear });
+    expect(parts[3]).toMatchObject({ revision: 9, text: JSON.stringify(clear) });
+});
+
+it('saves a full capture after the grid is disposed on leave', async () => {
+    const { bindings, snapshot, parts, leave } = sheetSaveFixture();
     let open = true;
-    const dispose = vi.fn(() => { open = false; });
-    const original: Parameters<typeof trackCaptures>[0]['grid'] = {
-        selection: () => ({ sheet: 'Spend', range: undefined }), reveal: () => undefined, setLocale: () => undefined, choose: () => undefined, setDark: () => undefined,
-        activeSheet: () => 'Spend', editing: () => false, finishEditing: async () => undefined, dispose,
-        capture: () => '{}',
-        run: async () => undefined, exportWarnings: () => [], csv: () => new Uint8Array(), xlsxStylesOmitted: false,
-        edits: async () => {
-            await Promise.resolve();
-            if (!open) throw new Error('The grid is closed.');
-            return [edit];
+    const grid = {
+        capture: () => {
+            expect(open).toBe(true);
+            const cells = snapshot.workbook.worksheets[0]!.cells.map(({ value }) => ({ 0: { v: value, s: 'bold' } }));
+            return JSON.stringify({ sheetOrder: ['sheet-0'], sheets: { 'sheet-0': { name: 'Table', cellData: { ...cells } } }, styles: { bold: { bl: 1 } } });
         },
+        dispose: () => { open = false; },
     };
-    const { grid, native } = trackCaptures({ grid: original, document: { format: 'csv', worksheets: [] } });
-    expect(grid.capture()).toBe('{}');
-    grid.dispose({});
-    expect(dispose).not.toHaveBeenCalled();
-    await expect(native.captured).resolves.toEqual([edit]);
-    await vi.waitFor(() => expect(dispose).toHaveBeenCalledTimes(1));
-    grid.dispose({});
-    expect(dispose).toHaveBeenCalledTimes(2);
+    const patch = { op: 'sheet.capture' as const, grid: grid.capture() };
+    grid.dispose();
+    leave();
+    await expect(bindings.patch({ ...snapshot, patch })).resolves.toMatchObject({ revision: 8 });
+    expect(parts.length).toBeGreaterThan(1);
+    expect(JSON.parse(parts.map(({ text }) => text).join(''))).toEqual(patch);
 });
 
 it('binds the Studio spreadsheet route to the workbook piece in the Office manifest', () => {
