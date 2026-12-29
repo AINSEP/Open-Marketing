@@ -1,4 +1,5 @@
 import { federatedToolPrefix } from '../connector-tool-name.js';
+import { readName } from './mcp-read-hint.js';
 import { observeFailureCause } from '../failure-detail.js';
 /** External-MCP lifecycle binding; tool authority remains with the server federation host. */
 import { z } from 'zod';
@@ -324,9 +325,10 @@ async function discoveredDefinitions(required: Parameters<typeof bindingDefiniti
   const sourcePackage = pluginId ? { id: pluginId, name: displayName || pluginId } : undefined;
   const packageLabel = pluginId && (displayName && displayName !== pluginId ? displayName + ' (' + pluginId + ')' : pluginId);
   const definitions = required.tools.flatMap(tool => {
-    const effects = addonToolEffectsSchema.parse(mcpEffects({ tool, hosted, declared: server?.riskHints?.[tool.name] ?? (tool.annotations?.readOnlyHint ? undefined : state?.effects) }));
+    const { readOnly, declared } = toolDeclaration({ tool, hinted: server?.riskHints?.[tool.name], state });
+    const effects = addonToolEffectsSchema.parse(mcpEffects({ tool, hosted, readOnly, declared }));
     return compilableDefinition({ ...required, binding, tool, packageLabel, sourcePackage, effects,
-      reviewHostedWrite: hosted && !tool.annotations?.readOnlyHint && !isDraftTool({ name: tool.name }),
+      reviewHostedWrite: hosted && !isDraftTool({ name: tool.name }),
       unavailable: server?.unavailableTools?.[tool.name], constraint: server?.argumentConstraints?.[tool.name], generation: server?.generations?.[tool.name] });
   });
   if (required.tools.length && !definitions.length) throw new Error('No usable remote MCP definitions');
@@ -344,13 +346,27 @@ function compilableDefinition(required: Parameters<typeof mcpDefinition>[0]): Om
   }
 }
 
-/** Use tool annotations for discoveries without explicit effect hints. Generation without
+/** The server's read hint is one input. It never overrides a per-tool declaration or a name that says it
+ * changes something. A package-wide declaration covers every tool except an ordinary read.
+ */
+function toolDeclaration({ tool, hinted, state }: { tool: RemoteTool; hinted?: string[]; state?: AgentPluginState | null }): { readOnly: boolean; declared?: string[] } {
+  const name = readName({ name: tool.name });
+  const readOnly = tool.annotations?.readOnlyHint === true && !name.changes;
+  if (hinted) return { readOnly, declared: hinted };
+  // `effects` falls back to a plain write when the package declares nothing; `declaredEffects` does not.
+  const listed = state?.declaredEffects ?? state?.effects;
+  const packaged = listed?.length ? listed : undefined;
+  if (!readOnly) return { readOnly, declared: packaged ?? state?.effects };
+  return { readOnly, declared: name.ordinaryRead ? undefined : packaged };
+}
+
+/** Use the read hint for discoveries without declared effects. Generation without
  * a verified quote is unavailable. No second confirmation is delegated to the federation transport.
  */
-function mcpEffects({ tool, hosted, declared }: { tool: RemoteTool; hosted: boolean; declared?: string[] }): string[] {
+function mcpEffects({ tool, hosted, readOnly, declared }: { tool: RemoteTool; hosted: boolean; readOnly: boolean; declared?: string[] }): string[] {
   const effects = declared?.map(effect => effect === 'spend' ? 'ad_spend' : effect);
   if (tool.annotations?.destructiveHint) return [...new Set([...(effects ?? []), 'destructive'])];
-  if (tool.annotations?.readOnlyHint) return effects ?? ['read'];
+  if (readOnly) return effects ?? ['read'];
   // A hosted send such as send_draft_email is still an external message.
   if (hosted && hostedPublishes(tool)) return [...new Set([...(effects ?? []), 'send'])];
   return effects ?? ['write'];

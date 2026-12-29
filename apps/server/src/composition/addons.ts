@@ -342,13 +342,14 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const plugin = await credentialPackage(input);
         const { manifest, metadata, capabilities } = await installedDeclarations({ plugin });
         const entryPath = 'io.github.ainsep.openmarketing/dist/index.mjs';
-        const [entry, effects] = await Promise.all([
+        const [entry, { effects, declared }] = await Promise.all([
             plugin.files.includes(entryPath) ? lifecycle.assertContainedOnDisk({ packageRoot: plugin.packageRoot, entryPath }) : undefined,
             agentEffects({ plugin, manifest }),
         ]);
         return { revision: plugin.archiveDigest, entryUrl: entry && pathToFileURL(entry).href, capabilities,
             metadata: metadata.hostedMcp === true ? { ...metadata, displayName: plugin.displayName ?? plugin.pluginId } : metadata,
-            effects: addonToolEffectsSchema.parse([...new Set(effects)]) };
+            effects: addonToolEffectsSchema.parse([...new Set(effects)]),
+            declaredEffects: declared.length ? addonToolEffectsSchema.parse([...new Set(declared)]) : [] };
     }
 
     async function pluginState(input: { lookup: PluginStateLookup; files: Awaited<ReturnType<typeof readPackageState>> }): Promise<AgentPluginState> {
@@ -827,7 +828,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
                 if (activation.verdict !== 'active') throw new Error('Agent plugin inactive');
                 const plugin = await credentialPackage({ pluginId: input.addon.id, catalog: input.addon });
                 const manifest = JSON.parse(await lifecycle.readTrustedPluginFile({ plugin, filename: 'plugin.json' }));
-                const effects = await agentEffects({ plugin, manifest });
+                const { effects } = await agentEffects({ plugin, manifest });
                 const skills = plugin.skills.map(skill => ({ name: skill.name, description: 'Load instructions for ' + skill.name }));
                 if (!input.skill) {
                     const discovery = agentDiscovery({ manifest });
@@ -856,17 +857,24 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
     /** Manifest capabilities can point at effects in separate JSON files; retain financial effects.
      * Reads only retained JSON metadata, never backend JS or full skill instructions.
      */
-    async function agentEffects(input: { plugin: InstalledAgentPlugin; manifest: unknown }): Promise<unknown[]> {
-        const effects = readDeclaredEffects({ value: input.manifest });
+    async function agentEffects(input: { plugin: InstalledAgentPlugin; manifest: unknown }): Promise<{ effects: unknown[]; declared: unknown[] }> {
+        const declared: unknown[] = [];
+        const read = ({ value }: { value: unknown }) => {
+            const listed = listedEffects({ value });
+            declared.push(...listed);
+            // A declaration file that names no effect still counts as a plain write.
+            return listed.length ? listed : ['write'];
+        };
+        const effects = read({ value: input.manifest });
         const metadata = input.plugin.files.filter(path => path.endsWith('/capabilities.json') || /\/bindings\/[^/]+\.json$/.test(path));
         for (const filename of metadata.slice(0, 100)) {
             try {
-                effects.push(...readDeclaredEffects({ value: JSON.parse(await lifecycle.readTrustedPluginFile({ plugin: input.plugin, filename })) }));
+                effects.push(...read({ value: JSON.parse(await lifecycle.readTrustedPluginFile({ plugin: input.plugin, filename })) }));
             } catch (error) {
                 observeFailureCause({ observer: required.observer, context: required.context, operation: 'addons.catalog.effect-metadata', error }, { classOnly: true });
             }
         }
-        return effects;
+        return { effects, declared };
     }
 
     function skillAdapter(): AddonPackageAdapter {
@@ -1336,7 +1344,7 @@ function agentSummary(required: { plugin: InstalledAgentPlugin; enabled: boolean
 }
 
 /** Bound metadata traversal preserves declared ad_spend; missing/unknown declarations remain write. */
-function readDeclaredEffects(required: { value: unknown }): unknown[] {
+function listedEffects(required: { value: unknown }): unknown[] {
     const value = boundedJsonSchema.parse(required.value);
     const effects: unknown[] = [];
     const pending: unknown[] = [value];
@@ -1348,7 +1356,7 @@ function readDeclaredEffects(required: { value: unknown }): unknown[] {
         if (Array.isArray(record.effects)) effects.push(...record.effects);
         pending.push(...Object.entries(record).filter(([key]) => key !== 'effects').map(([, item]) => item));
     }
-    return effects.length ? effects : ['write'];
+    return effects;
 }
 
 /** Canonical self-contained plugin ABI; no unpublished @jini-ai/plugin-sdk dependency. */

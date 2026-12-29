@@ -60,11 +60,25 @@ export function commitLabelClass(required: { text: string }): CommitClass {
 
 type CommitTarget = { element?: BrowserElement; strictSubmit?: boolean };
 
+const enterKeys = new Set(["Enter", "NumpadEnter"]);
+const textInputTypes = new Set(["text", "search", "url", "tel", "email", "password", "number", "date", "datetime-local", "month", "time", "week"]);
+const textRoles = new Set(["textbox", "searchbox"]);
+
+/** Space types into these; on any other control it activates it. */
+function takesText({ element }: { element: BrowserElement }): boolean {
+  if (element.tag === "textarea" || textInputTypes.has(element.inputType ?? "")) return true;
+  return textRoles.has(element.role) && element.tag !== "button" && element.tag !== "a";
+}
+
 function pressClass(required: CommitTarget & { key: string }): CommitClass {
-  if (!required.key.split("+").includes("Enter")) return "none";
+  const keys = required.key.split("+");
+  const enter = keys.some(key => enterKeys.has(key));
+  if (!enter && !keys.includes("Space")) return "none";
   const { element, strictSubmit } = required;
+  // No ref: the focused control is unknown.
   if (!element) return "commit";
-  if (element.enterSubmitsForm) return formClass({ element, strictSubmit });
+  if (!enter && takesText({ element })) return "none";
+  if (enter && element.enterSubmitsForm) return formClass({ element, strictSubmit });
   return clickClass({ ...required, element });
 }
 
@@ -108,7 +122,8 @@ export function classifyCommit(required: CommitTarget & { action: BrowserAction;
   switch (action.kind) {
     case "dialog": return action.action === "accept" ? contextClass({ text: required.dialogMessage }) : "none";
     case "press": return pressClass({ ...required, key: action.key });
-    case "click": return required.element ? clickClass({ ...required, element: required.element }) : "none";
+    // A download or a checkbox change on a control is a click on it. A download by URL has no element.
+    case "click": case "download": case "check": return required.element ? clickClass({ ...required, element: required.element }) : "none";
     default: return "none";
   }
 }

@@ -41,6 +41,28 @@ describe("browser rules", () => {
       element: element({ ref: "r", name: "Subject", role: "textbox", enterSubmitsForm: true, formContext: "Send message" }) })).toBe("commit");
     expect(classifyCommit({ action: { kind: "press", key: "Tab" } })).toBe("none");
   });
+  const press = ({ key, ref }: { key: string; ref?: string }) => ({ kind: "press" as const, key, ...(ref ? { ref } : {}) });
+  it.each(["Space", "Shift+Space", "NumpadEnter"])("classifies %s on a control like activating it", key => {
+    expect(classifyCommit({ action: press({ key, ref: "r" }), element: element({ ref: "r", name: "Delete", role: "button", tag: "button" }) })).toBe("commit");
+    expect(classifyCommit({ action: press({ key, ref: "r" }), element: element({ ref: "r", name: "Pay now", role: "button", tag: "button" }) })).toBe("pay");
+    expect(classifyCommit({ action: press({ key, ref: "r" }), element: element({ ref: "r", name: "Next", role: "button", tag: "button" }) })).toBe("none");
+    expect(classifyCommit({ action: press({ key }) })).toBe("commit");
+  });
+  it("needs no card for typing keys", () => {
+    for (const field of [{ role: "textbox", tag: "textarea" }, { role: "textbox", tag: "input", inputType: "text" }, { role: "textbox", tag: "div" }, { role: "searchbox", tag: "input", inputType: "search" }])
+      expect(classifyCommit({ action: press({ key: "Space", ref: "r" }), element: element({ ref: "r", name: "Send a reply", ...field }) })).toBe("none");
+    for (const key of ["a", "Tab", "Escape", "ArrowDown", "Backspace"]) {
+      expect(classifyCommit({ action: press({ key }) })).toBe("none");
+      expect(classifyCommit({ action: press({ key, ref: "r" }), element: element({ ref: "r", name: "Delete", role: "button" }) })).toBe("none");
+    }
+  });
+  it.each([{ kind: "download" as const, pdf: false }, { kind: "check" as const, checked: true }])("classifies $kind on a control like clicking it", action => {
+    expect(classifyCommit({ action: { ...action, ref: "r" }, element: element({ ref: "r", name: "Delete account" }) })).toBe("commit");
+    expect(classifyCommit({ action: { ...action, ref: "r" }, element: element({ ref: "r", name: "Monthly report" }) })).toBe("none");
+  });
+  it("needs no card to download from a URL", () => {
+    expect(classifyCommit({ action: { kind: "download", url: "https://files.example/report.pdf", pdf: false } })).toBe("none");
+  });
   it("holds buttons that start ad spending for the reviewed commit", () => {
     for (const name of ["Launch campaign", "Boost", "Promote"]) expect(classifyCommit({ action: { kind: "click", ref: "r", button: "left" }, element: element({ ref: "r", name }) }), name).toBe("commit");
   });
