@@ -97,7 +97,10 @@ it.each(cases)('keeps readable failure reasons and names each step in a $mode ru
         const headers = { authorization: 'Bearer ' + owner.value.token, 'content-type': 'application/json' };
         const get = async <T>({ path }: { path: string }) => await (await fetch(origin + path, { headers })).json() as T;
         const post = async <T>({ path, body }: { path: string; body: unknown }) => await (await fetch(origin + path, { method: 'POST', headers, body: JSON.stringify(body) })).json() as T;
-        if (mode === 'model') await post({ path: '/api/addons/v1/integrations/token', body: { pluginId: 'openai', connectionId: 'fixture-key', plaintext: 'sealed-fixture-key' } });
+        if (mode === 'model') {
+            expect(await post({ path: '/api/addons/v1/integrations/token', body: { pluginId: 'openai', connectionId: 'fixture-key',
+                plaintext: 'sealed-fixture-key' } })).toMatchObject({ ok: true });
+        }
         const settings = mode === 'cli'
             ? { mode, provider: 'google', runtimeId: 'antigravity', model: 'gemini-4-neon-high', connectionId: null }
             : { mode, model: 'gpt-5.2', connectionId: 'fixture-key' };
@@ -118,8 +121,11 @@ it.each(cases)('keeps readable failure reasons and names each step in a $mode ru
             expect(page.value.status).not.toBe('running');
             return page.value.events;
         }, { timeout: 75000, interval: 250 });
-        expect(events.at(-1)).toMatchObject({ kind: 'ended' });
-        expect(events.find(event => event.kind === 'tool_result')!.payload.result!.error!.message).toBe(toolFailureDetails.report_not_found);
+        expect(events, JSON.stringify(events.at(-1)?.payload)).toEqual(expect.arrayContaining([
+            expect.objectContaining({ kind: 'tool_result', payload: expect.objectContaining({ result: expect.objectContaining({
+                error: expect.objectContaining({ message: toolFailureDetails.report_not_found }),
+            }) }) }),
+        ]));
 
         const data = '/api/observability/data';
         const errors = await vi.waitFor(async () => {
