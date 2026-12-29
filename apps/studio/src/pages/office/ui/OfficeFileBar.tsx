@@ -13,7 +13,7 @@ export function OfficeFileBar({ piece, file, header }: { piece: OfficePiece; fil
   const t = useT();
   const bar = useOfficeFileBar({ piece, file, header });
   const listLabel = t(listLabels[piece]);
-  return <div className="om-office__bar">
+  return <div className="om-office__bar" ref={bar.barRef} onWheel={bar.scrollTabs}>
     <TabStrip className="om-office__tabs" ariaLabel={listLabel} activeTabId={bar.active} onActivate={bar.onActivate} onClose={bar.onClose}
       onReorder={bar.onReorder} closeIcon={<Icon name="close" size={14} />}
       tabs={[{ id: bar.allFiles, title: listLabel, closable: false, draggable: false, content: <TabLabel icon="folder-outline" text={listLabel} /> },
