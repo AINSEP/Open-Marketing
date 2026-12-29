@@ -363,7 +363,7 @@ it('lists the skills that come with agent plugins, built in and added', async ()
     { ...plugin, id: 'added-pack', name: 'Added pack', skills: ['zeta-skill', 'added-skill'], skillDescriptions: { 'added-skill': 'Does the added thing.' } },
   ] } });
   render(createElement(SkillsPage, { ...fixture({ list }) }));
-  expect(within(await screen.findByRole('region', { name: 'Built in' })).getByText('Om playbook')).toBeTruthy();
+  expect(within(await screen.findByRole('region', { name: 'Built in' })).getByText('OM playbook')).toBeTruthy();
   const added = within(screen.getByRole('region', { name: 'From agent plugins' }));
   expect(added.getAllByRole('listitem').map(row => row.querySelector('strong')?.textContent)).toEqual(['Added skill', 'Zeta skill']);
   expect(added.getByText('Does the added thing.')).toBeTruthy();
