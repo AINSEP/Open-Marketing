@@ -147,7 +147,7 @@ export function createSafetyRepository(required: RepoDependencies): SafetyRepoPo
   },
   async getHalt(input) {
    if (!validContext(input)) return failure({ code: "invalid_input", message: "Invalid context" });
-   return required.store.transact({ context: input.context, change: ({ state }) => {
+   return required.store.read({ context: input.context, change: ({ state }) => {
     const halt = state.halts[recordKey({ id: input.accountId })];
     return halt ? success({ value: halt }) : failure({ message: "No local halt in scope" });
    } });

@@ -37,6 +37,22 @@ it("reads generation settings, assessments, and reservations without persisting 
   expect(rows.all()).toEqual(before);
  } finally { harness.close(); }
 });
+it("reads an existing halt without changing its state version or journal", async () => {
+ const harness = createHarness({ backend: "sql" });
+ try {
+  const rows = harness.sqlite!.db.prepare("SELECT version, payload FROM safety_state");
+  const journal = harness.sqlite!.db.prepare("SELECT kind, payload FROM safety_journal");
+  const accountId = "account";
+  expect(await harness.repo.getHalt({ context, accountId })).toMatchObject({ ok: false });
+  expect(rows.all()).toEqual([]);
+  const halt = unwrap({ outcome: await harness.repo.halt({ context, adAccountId: accountId }) });
+  const before = rows.all();
+  const events = journal.all();
+  expect(unwrap({ outcome: await harness.repo.getHalt({ context, accountId }) })).toEqual(halt);
+  expect(rows.all()).toEqual(before);
+  expect(journal.all()).toEqual(events);
+ } finally { harness.close(); }
+});
 it("rolls back state and financial journal together on SQLite append failure", async () => {
  const harness = createHarness({ backend: "sql" });
  harness.sqlite!.setJournalFailure({ fail: true });
