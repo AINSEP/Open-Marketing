@@ -51,15 +51,18 @@ export function useOfficePage(props: OfficePageProps) {
     const translate = useRef(t);
     translate.current = t;
     const address = useSyncExternalStore(piece ? watchOfficeAddress : ignoreOfficeAddress, piece ? currentRoute : emptyOfficeAddress);
+    const addressNow = useRef(address);
+    addressNow.current = address;
     useEffect(() => {
         const element = container.current;
         if (!element) return;
+        const shownAt = addressNow.current;
         const controller = runtime.abort();
         const release: (() => void)[] = [];
         setView({ kind: 'loading' });
         setShown(null);
         void openOffice({ api, runtime, session, locale, host, piece, onSaveFailed, container: element, signal: controller.signal, release, translate,
-            onHeader: header => { if (!controller.signal.aborted) setShown({ address, header }); },
+            onHeader: header => { if (!controller.signal.aborted) setShown({ address: shownAt, header }); },
             charts: chartHost ? { host: chartHost, siteProvider: siteProvider || defaultSiteChartProvider } : undefined,
             onAsk: ask.current && (input => ask.current?.(input)) })
             .catch((error: unknown) => officeBroken({ message: error instanceof Error ? error.message : String(error) }))

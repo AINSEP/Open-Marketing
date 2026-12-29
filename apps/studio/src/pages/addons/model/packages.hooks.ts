@@ -211,13 +211,14 @@ export interface InspectedSkill { id: string; title: string }
 
 export function usePackageInspection(required: Pick<PackagePageProps, 'api' | 'runtime'> & { revision?: number }) {
   const t = useT();
-  const [addon, setAddon] = useState<AddonSummary | null>(null);
+  /* The named skill travels with its plugin, so one value says what is open. */
+  const [addon, setAddon] = useState<(AddonSummary & { inspectedSkill?: InspectedSkill }) | null>(null);
   const [listing, setListing] = useState<AddonPackageFiles | null>(null);
   const [status, setStatus] = useState('');
   const [selected, setSelected] = useState('');
   const [wrap, setWrap] = useState(true);
-  const [skill, setSkill] = useState<InspectedSkill | undefined>(undefined);
   const toggleWrap = (): void => { setWrap(value => !value); };
+  const skill = addon?.inspectedSkill;
   const shown = useMemo(() => skill ? skillFiles({ files: listing?.files ?? [], skill: skill.id }) : listing?.files ?? [], [listing, skill]);
   const tree = useMemo(() => packageTree({ paths: shown.map(file => file.relativePath) }), [shown]);
   useEffect(() => {
@@ -227,12 +228,12 @@ export function usePackageInspection(required: Pick<PackagePageProps, 'api' | 'r
     void readPackageFiles({ api: required.api, addon, signal: controller.signal }).then(result => {
       if (controller.signal.aborted) return;
       if (!result.ok) { setStatus('Package files could not be loaded. Close and try again.'); return; }
-      setListing(result.value); setSelected(openingPath({ files: skill ? skillFiles({ files: result.value.files, skill: skill.id }) : result.value.files })); setStatus('No visible package files.');
+      setListing(result.value); setSelected(openingPath({ files: addon.inspectedSkill ? skillFiles({ files: result.value.files, skill: addon.inspectedSkill.id }) : result.value.files })); setStatus('No visible package files.');
     });
     return () => controller.abort();
-  }, [addon, skill, required.api, required.runtime, required.revision]);
+  }, [addon, required.api, required.runtime, required.revision]);
   /** Naming a skill shows that skill's folder alone, not the rest of its plugin. */
-  const open = (input: { addon: AddonSummary }, options: { skill?: InspectedSkill } = {}): void => { setSkill(options.skill); setAddon(input.addon); };
+  const open = (input: { addon: AddonSummary }, options: { skill?: InspectedSkill } = {}): void => { setAddon({ ...input.addon, inspectedSkill: options.skill }); };
   const close = (): void => { setAddon(null); setListing(null); };
   const select = (event: MouseEvent<HTMLButtonElement>): void => { setSelected(event.currentTarget.value); };
   return { addon, listing, status: t(status), open, close, select, selected, skill, tree, wrap, toggleWrap, file: shown.find(file => file.relativePath === selected) };
