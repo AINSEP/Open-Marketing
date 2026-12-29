@@ -394,3 +394,24 @@ it('P5 filters by account type and gives every agent plugin without a logo the s
   expect(screen.queryByRole('listitem', { name: 'Search Ads' })).toBeNull();
   expect(screen.queryByRole('listitem', { name: 'Social Posts' })).not.toBeNull();
 });
+
+it('shows only a plugin skill’s own folder, under the skill’s name', async () => {
+  const mailer: AddonSummary = { id: 'mailer', kind: 'agent-plugin', name: 'Mailer', description: 'Sends mail.', version: '1.0', revision: 'rev-1', enabled: true, skills: ['send-email'] };
+  const file = (relativePath: string, content: string) => ({ relativePath, sizeBytes: content.length, content, omitted: null });
+  const list: List = async ({ query }) => ({ ok: true, value: { items: query.kind === 'skill' ? [] : [mailer], cursor: null } });
+  const packageFiles: NonNullable<Addons['packageFiles']> = async () => ({ ok: true, value: { truncated: false, files: [
+    file('plugin.json', '{}'), file('skills/other/SKILL.md', '# Other'), file('skills/send-email/PROVENANCE.md', '# Source'),
+    file('skills/send-email/SKILL.md', '# Send'), file('skills/send-email/references/limits.md', '# Limits'),
+  ] } });
+  render(createElement(SkillsPage, fixture({ list, packageFiles })));
+  const user = userEvent.setup();
+  expect(await screen.findByText('from Mailer')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Inspect skill files — Send email' }));
+  const modal = within(screen.getByRole('dialog', { name: /Send email/ }));
+  // The instructions open first, although another file sorts ahead of them.
+  expect(await modal.findByText('# Send')).toBeTruthy();
+  expect(modal.getByRole('button', { name: 'PROVENANCE.md' })).toBeTruthy();
+  expect(modal.getByRole('button', { name: 'limits.md' })).toBeTruthy();
+  expect(modal.queryByRole('button', { name: 'plugin.json' })).toBeNull();
+  expect(modal.getAllByRole('button', { name: 'SKILL.md' })).toHaveLength(1);
+});

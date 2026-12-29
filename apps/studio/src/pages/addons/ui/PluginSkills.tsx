@@ -26,8 +26,8 @@ function SkillGroup({ title, rows, inspect }: { title: string; rows: SkillRows; 
 
 function SkillRow({ row, inspect }: { row: SkillRows[number]; inspect: Inspect }) {
   const t = useT();
-  const label = t('Inspect package files — {name}', { name: row.title });
-  return <li><div><strong>{row.title}</strong> <span className="muted">{row.plugin}</span>
+  const label = t('Inspect skill files — {name}', { name: row.title });
+  return <li><div><strong>{row.title}</strong> <span className="muted">{t('from {name}', { name: row.plugin })}</span>
     {row.description && <p className="muted">{row.description}</p>}</div>
-    <button type="button" className="package-icon" aria-label={label} title={label} onClick={() => inspect({ addon: row.addon }, { skill: row.skill })} data-agent-element={'skills-inspect-' + row.key}><RemixIcon name="eye-line" /></button></li>;
+    <button type="button" className="package-icon" aria-label={label} title={label} onClick={() => inspect({ addon: row.addon }, { skill: { id: row.skill, title: row.title } })} data-agent-element={'skills-inspect-' + row.key}><RemixIcon name="eye-line" /></button></li>;
 }

@@ -218,8 +218,9 @@ function PackageFiles(props: { inspection: ReturnType<typeof usePackages>['inspe
   const { addon } = files;
   if (!addon) return null;
   // On the body, so a card with blur or transform cannot trap the fixed dialog inside itself.
+  const label = files.skill ? t('Skill files') : t('Package files');
   return createPortal(<div ref={modal.ref} onKeyDown={modal.keyDown} data-agent-selection="dialog" data-agent-selection-id={addon.id}>
-    <PreviewModalShell useTHook={useT} className="package-files-modal" title={t('{name} package files', { name: addon.name })} onClose={files.close} headerExtras={<CodeWrapToggle wrap={files.wrap} onToggle={files.toggleWrap} t={t} agentHandleId="addons-file-wrap" />} views={[{ id: 'files', label: t('Package files'), custom:
+    <PreviewModalShell useTHook={useT} className="package-files-modal" title={files.skill?.title ?? t('{name} package files', { name: addon.name })} onClose={files.close} headerExtras={<CodeWrapToggle wrap={files.wrap} onToggle={files.toggleWrap} t={t} agentHandleId="addons-file-wrap" />} views={[{ id: 'files', label, custom:
       <PackageFileBrowser files={files} showSkills={props.showSkills && addon.kind === 'agent-plugin'} /> }]} />
   </div>, document.body);
 }
@@ -228,7 +229,7 @@ function PackageFileBrowser({ files, showSkills }: { files: ReturnType<typeof us
   const t = useT();
   const skills = showSkills ? bundledSkillPaths({ files: files.listing?.files ?? [] }) : [];
   return <div className="package-file-browser">
-    <nav aria-label={t('Package files')}>{files.listing?.truncated && <p role="note">{t('Some files were omitted because the package reached the inspection limit.')}</p>}
+    <nav aria-label={files.skill ? t('Skill files') : t('Package files')}>{files.listing?.truncated && <p role="note">{t('Some files were omitted because the package reached the inspection limit.')}</p>}
       {files.listing?.secretFile && <p role="alert" className="error-notice">{t('This plugin contains what looks like a secret in {file}. Secrets belong in the Secrets store.', { file: files.listing.secretFile })}</p>}
       {skills.length > 0 && <><h3>{t('Bundled skills')}</h3><ul>{renderSkillPaths({ paths: skills })}</ul></>}
       {packageFileNodes({ nodes: files.tree, files })}

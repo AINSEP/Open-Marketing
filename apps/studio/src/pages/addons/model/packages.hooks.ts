@@ -1,6 +1,6 @@
 /** Package page state and native upload boundary; components contain markup only. */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { openingPath, packageTree } from './package-tree.rules.js';
+import { openingPath, packageTree, skillFiles } from './package-tree.rules.js';
 import { useFileDropzone, useI18n, useT } from '@jini-ai/ui';
 import type { ReactNode } from 'react';
 import type { OAuthVendorProps, useIntegrations, useMailProvider } from './integrations.hooks.js';
@@ -207,6 +207,8 @@ export function usePackageRow(required: PackageRowProps) {
 }
 
 /** One abortable read per selected package; closing or changing pages discards late responses. */
+export interface InspectedSkill { id: string; title: string }
+
 export function usePackageInspection(required: Pick<PackagePageProps, 'api' | 'runtime'> & { revision?: number }) {
   const t = useT();
   const [addon, setAddon] = useState<AddonSummary | null>(null);
@@ -214,9 +216,10 @@ export function usePackageInspection(required: Pick<PackagePageProps, 'api' | 'r
   const [status, setStatus] = useState('');
   const [selected, setSelected] = useState('');
   const [wrap, setWrap] = useState(true);
-  const skill = useRef<string | undefined>(undefined);
+  const [skill, setSkill] = useState<InspectedSkill | undefined>(undefined);
   const toggleWrap = (): void => { setWrap(value => !value); };
-  const tree = useMemo(() => packageTree({ paths: listing?.files.map(file => file.relativePath) ?? [] }), [listing]);
+  const shown = useMemo(() => skill ? skillFiles({ files: listing?.files ?? [], skill: skill.id }) : listing?.files ?? [], [listing, skill]);
+  const tree = useMemo(() => packageTree({ paths: shown.map(file => file.relativePath) }), [shown]);
   useEffect(() => {
     if (!addon) return;
     const controller = required.runtime.abort();
@@ -224,15 +227,15 @@ export function usePackageInspection(required: Pick<PackagePageProps, 'api' | 'r
     void readPackageFiles({ api: required.api, addon, signal: controller.signal }).then(result => {
       if (controller.signal.aborted) return;
       if (!result.ok) { setStatus('Package files could not be loaded. Close and try again.'); return; }
-      setListing(result.value); setSelected(openingPath({ files: result.value.files, skill: skill.current })); setStatus('No visible package files.');
+      setListing(result.value); setSelected(openingPath({ files: skill ? skillFiles({ files: result.value.files, skill: skill.id }) : result.value.files })); setStatus('No visible package files.');
     });
     return () => controller.abort();
-  }, [addon, required.api, required.runtime, required.revision]);
-  /** Naming a skill opens the package on that skill's instructions. */
-  const open = (input: { addon: AddonSummary }, options: { skill?: string } = {}): void => { skill.current = options.skill; setAddon(input.addon); };
+  }, [addon, skill, required.api, required.runtime, required.revision]);
+  /** Naming a skill shows that skill's folder alone, not the rest of its plugin. */
+  const open = (input: { addon: AddonSummary }, options: { skill?: InspectedSkill } = {}): void => { setSkill(options.skill); setAddon(input.addon); };
   const close = (): void => { setAddon(null); setListing(null); };
   const select = (event: MouseEvent<HTMLButtonElement>): void => { setSelected(event.currentTarget.value); };
-  return { addon, listing, status: t(status), open, close, select, selected, tree, wrap, toggleWrap, file: listing?.files.find(file => file.relativePath === selected) };
+  return { addon, listing, status: t(status), open, close, select, selected, skill, tree, wrap, toggleWrap, file: shown.find(file => file.relativePath === selected) };
 }
 
 /** Uses the authenticated API port; a host without inspection fails visibly. */
