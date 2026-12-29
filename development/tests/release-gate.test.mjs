@@ -111,3 +111,15 @@ describe('reading GitHub', () => {
     await expect(releaseGate({ env, fetch })).rejects.toThrow('GitHub answered 500');
   });
 });
+
+it('requires the desktop release gate to run successfully before publishing', () => {
+  const { jobs } = parse(readFileSync(join(repo, '.github/workflows/desktop-release.yml'), 'utf8'));
+  expect(jobs.publish.needs).toContain('gate');
+  expect(jobs.gate['continue-on-error']).toBeUndefined();
+  expect(jobs.gate.steps).toEqual(expect.arrayContaining([
+    expect.objectContaining({ run: 'node development/scripts/release-gate.mjs' }),
+  ]));
+  // With no explicit status function, Actions applies success() to a job's condition.
+  expect(jobs.publish.if).not.toMatch(/\b(?:always|cancelled|failure)\s*\(/u);
+  expect(jobs.publish.if).toBe(jobs.gate.if);
+});

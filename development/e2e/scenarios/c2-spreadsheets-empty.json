@@ -276,7 +276,7 @@
             "content": [
               {
                 "type": "text",
-                "text": "{\"error\":{\"code\":\"attachment_unavailable\",\"message\":\"Workspace attachment is unavailable or exceeds the document limit\"}}"
+                "text": "{\"error\":{\"code\":\"attachment_unavailable\",\"message\":\"Workspace attachment is unavailable or exceeds the document limit. For an attached workspace file, pass \\\"attachment:<file ID>\\\" as arguments.jiniAttachmentId.\"}}"
               }
             ]
           }

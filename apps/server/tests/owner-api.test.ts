@@ -935,7 +935,7 @@ it('queries a CSV from the previous turn with the installed Spreadsheets server'
             return spreadsheet.ok ? { ok: true, value: [...base.value, ...spreadsheet.value] } : spreadsheet;
         } });
     try {
-        const bytes = new TextEncoder().encode('id,name,email\nAC-880,Pat,pat@example.com\n');
+        const bytes = new TextEncoder().encode('id,name,email,orders\nAC-880,Pat,pat@example.com,7\nAC-881,Pat,pat@example.com,5\nAC-882,Lee,lee@example.com,4\n');
         const attached = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'pat.csv', bytes, batch: 'selected' })).json() });
         const hidden = value<ChatAttachmentRef>({ result: await (await f.postFile({ filename: 'hidden.csv', bytes, batch: 'unselected' })).json() });
         const receipt = value({ result: await f.runs.start({ context: f.context, prompt: 'Read Pat’s CSV', attachments: [attached], launch: f.launch }) });
@@ -952,13 +952,34 @@ it('queries a CSV from the previous turn with the installed Spreadsheets server'
             const text = body.result.content[0].text;
             try { return JSON.parse(text); } catch { return text; }
         };
-        const spreadsheet = value({ result: await sessions.definitions({ context: f.context }) }).find(tool => tool.name.endsWith('_spreadsheet_query'));
-        expect(spreadsheet?.policy).toBe('read');
+        // The first catalog read can return a diagnostic placeholder while the local MCP handshake finishes.
+        const spreadsheet = await vi.waitFor(async () => {
+            const definitions = value({ result: await sessions.definitions({ context: f.context }) });
+            expect(definitions).toEqual(expect.arrayContaining([expect.objectContaining({
+                name: expect.stringMatching(/_spreadsheet_query$/), policy: 'read',
+            })]));
+            return definitions.find(tool => tool.name.endsWith('_spreadsheet_query'))!;
+        }, { timeout: 20000, interval: 250 });
+        expect(spreadsheet.policy).toBe('read');
         expect(spreadsheet?.description).toContain('"attachment:<file ID>" as arguments.jiniAttachmentId');
-        const result = await rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: spreadsheet!.name,
-            input: { arguments: { jiniAttachmentId: 'attachment:' + attached.path, steps: [{ select: ['name'] }] } } }, id: 'spreadsheet-query' });
+        const steps = [
+            { aggregate: { by: ['name'], measures: [{ name: 'total', op: 'sum', column: 'orders' }] } },
+            { orderby: [{ column: 'total', desc: true }] },
+        ];
+        const query = ({ id, jiniAttachmentId }: { id: string; jiniAttachmentId?: string }) => rpc({
+            name: 'execute_readonly_delegated_tool', input: { toolId: spreadsheet!.name,
+                input: { arguments: { steps, ...(jiniAttachmentId ? { jiniAttachmentId } : {}) } } }, id,
+        });
+        const result = await query({ id: 'spreadsheet-query', jiniAttachmentId: 'attachment:' + attached.path });
         expect(result).toMatchObject({ status: 'completed', output: { status: 'succeeded' } });
-        expect(JSON.parse(result.output.content[0].text)).toMatchObject({ rows: [{ name: 'Pat' }], rowCount: 1 });
+        expect(JSON.parse(result.output.content[0].text)).toMatchObject({ rows: [{ name: 'Pat', total: 12 }, { name: 'Lee', total: 4 }], rowCount: 2 });
+        const failures = await Promise.all([
+            query({ id: 'wrong-attachment', jiniAttachmentId: 'attachment:' + hidden.path }),
+            query({ id: 'missing-attachment' }),
+        ]);
+        expect(failures.map(failure => JSON.stringify(failure))).toEqual([
+            expect.stringContaining('attachment:<file ID>'), expect.stringContaining('attachment:<file ID>'),
+        ]);
         const name = 'read_file';
         const call = ({ assetId, operationId }: { assetId: string; operationId: string }) => rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: name, input: { attachmentId: assetId } }, id: operationId });
         const search = await rpc({ name: 'search_tools', input: { query: name, limit: 5 }, id: 'discover' });
@@ -967,7 +988,9 @@ it('queries a CSV from the previous turn with the installed Spreadsheets server'
         expect(await f.runs.readAttachmentFile({ context: f.context, attachmentId: attached.path })).toMatchObject({ ok: true, value: { name: 'pat.csv' } });
         const selected = await call({ assetId: attached.path, operationId: 'selected' });
         expect(selected).toMatchObject({ status: 'completed', output: { name: 'pat.csv', untrusted: true,
-            content: { kind: 'csv', header: ['id', 'name', 'email'], rows: [['AC-880', 'Pat', expect.any(String)]] } } });
+            content: { kind: 'csv', header: ['id', 'name', 'email', 'orders'], rows: [
+                ['AC-880', 'Pat', expect.any(String), '7'], ['AC-881', 'Pat', expect.any(String), '5'], ['AC-882', 'Lee', expect.any(String), '4'],
+            ] } } });
         expect(JSON.stringify(selected)).not.toContain('pat@example.com');
         expect(await rpc({ name: 'execute_readonly_delegated_tool', input: { toolId: name, input: { root: 'project', path: 'private.csv' } }, id: 'root' }))
             .toMatch(/invalid_command_arguments/);

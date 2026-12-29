@@ -508,7 +508,8 @@ it('opens only the published dashboard account setup links', async () => {
   try {
     await f.driver.click({ handle: 'overview-connect-account' });
     expect(clicked).toEqual(['#/addons/agent-plugins?tab=installed&account=all']);
-    await expect(f.driver.click({ handle: 'start-sign-in' })).rejects.toThrow('This control cannot be clicked by the assistant.');
+    expect(await f.driver.findElements({})).toEqual(expect.arrayContaining([expect.objectContaining({ handle: 'start-sign-in', label: 'Sign in' })]));
+    await expect(f.driver.click({ handle: 'start-sign-in' })).rejects.toThrow('This control cannot be clicked by the assistant. Use the tool catalog for business actions.');
     link.setAttribute('href', '/signin');
     await expect(f.driver.click({ handle: 'overview-connect-account' })).rejects.toThrow('This control cannot be clicked by the assistant.');
     expect(clicked).toHaveLength(1);
