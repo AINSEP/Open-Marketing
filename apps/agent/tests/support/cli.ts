@@ -13,6 +13,7 @@ import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from 
 import type { AssistantContext, CliLaunch, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import type { AgentExecutorRuntimePorts } from '@jini-ai/daemon/ports/runtime';
 import { createNodeCliExecutorPorts } from '../../src/composition/serve.js';
+import { createCliFailureSecrets } from '../../src/runtime/cli-failure.js';
 import { createCliExecutors, createCliRuntime } from '../../src/runtime/cli.js';
 import { createModelRuntime, type ModelClient } from '../../src/runtime/model.js';
 
@@ -94,8 +95,9 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; liv
  const native = { ...nativeOwner, detectAgents: async () => [detection],
   resolveAgentLaunch: () => ({ configuredOverridePath: null, pathResolvedPath: process.execPath, selectedPath: process.execPath,
    launchPath: process.execPath, launchKind: 'selected' as const, childPathPrepend: [], diagnostic: null }) };
+ const { retain: retainFailureSecrets, readExactSecrets } = createCliFailureSecrets();
  const lifecycle = createRunLifecycle({ eventLog: createInMemoryEventLog({}, { maxRuns: 32, maxEntriesPerRun: 8192, terminalRetentionMs: 1 }) },
-  { slowRunThresholdMs: null, terminalRetentionMs: 1, maxTerminalRuns: 32, dropEventsOnEviction: true, onInternalError() {} });
+  { readExactSecrets, slowRunThresholdMs: null, terminalRetentionMs: 1, maxTerminalRuns: 32, dropEventsOnEviction: true, onInternalError() {} });
  await lifecycle.rehydrate({});
  const entered = Promise.withResolvers<void>(); const ended = Promise.withResolvers<void>();
  let launchError: unknown;
@@ -167,7 +169,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; liv
    }, async sendUserMessage() { return 'unsupported'; }, claimUserMessages() { return []; } };
   },
  });
- const cli = createCliRuntime({ native, lifecycle, agentIds: required.agentIds ?? [runtimeId], observer: required.observer, loginEnvironment: required.loginEnvironment, providerEnvSource: required.providerEnvSource,
+ const cli = createCliRuntime({ native, lifecycle, retainFailureSecrets, agentIds: required.agentIds ?? [runtimeId], observer: required.observer, loginEnvironment: required.loginEnvironment, providerEnvSource: required.providerEnvSource,
   exitDeadline: required.exitDeadline ?? (() => ({ signal: AbortSignal.timeout(5000), dispose() {} })),
   attachmentFiles: { mkdir, mkdtemp, writeFile, rm }, cwd: required.cwd ?? root, system: 'Use OM tools.', executors,
   stdioRegistration: stdio?.registration,

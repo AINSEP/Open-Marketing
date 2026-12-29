@@ -368,6 +368,28 @@ it('reports the end of stderr with the exit code and redacts a run token split a
  } finally { await f.close(); }
 });
 
+it('masks known values before keeping bounded failure diagnostics', async () => {
+ const reference = 'fixture-one ' + 'note '.repeat(410) + 'fixture-two';
+ const f = await cliFixture({ adapter: 'jini', providerEnvSource: () => ({ TEST_PROVIDER_API_KEY: reference }) });
+ const recorded: unknown[] = [];
+ Object.assign(f.context.cliLaunch, { providerEnv: ['TEST_PROVIDER_API_KEY'] });
+ try {
+  expect(await f.runtime.startRun(f.request)).toMatchObject({ ok: true }); await f.entered;
+  const stream = await f.lifecycle.stream({ runId: f.request.runId, onEvent(event) {
+   if (event.kind === 'stderr') recorded.push(event.payload);
+  } });
+  expect(stream.kind).toBe('ok');
+  f.child.stderr.write('Report: ' + reference.slice(0, 1000));
+  f.child.stderr.write(reference.slice(1000) + ' Final diagnostic.');
+  await f.finish({ code: 7 }); await f.ended;
+  if (stream.kind === 'ok') stream.unsubscribe();
+  const { detail } = cliFailureSchema.parse(f.publications.at(-1)?.payload);
+  expect(detail).toContain('[REDACTED:exact_secret] Final diagnostic.');
+  expect(JSON.stringify(recorded)).toContain('[REDACTED:exact_secret] Final diagnostic.');
+  expect(JSON.stringify([recorded, detail])).not.toMatch(/fixture-(one|two)/u);
+ } finally { await f.close(); }
+});
+
 it('keeps the end of long stderr and reports the signal that stopped the CLI', async () => {
  const f = await cliFixture({ adapter: 'jini' });
  try {
@@ -599,6 +621,18 @@ it('a native success receipt without OM results or assistant text cannot establi
   await f.runtime.startRun(f.request); await f.entered; f.child.stderr.write('A misleading startup warning'); await f.nativeReceipt(); await f.finish();
   await vi.waitFor(async () => expect(await f.runtime.events({ runId: 'run', after: 0, limit: 100 })).toMatchObject({ ok: true, value: [{ kind: 'started' }, { kind: 'agent_plugins' },
    { kind: 'error', payload: { category: 'cli_failed', detail: expect.stringMatching(/^The CLI finished without writing an answer\./u) } }] }));
+ } finally { await f.close(); }
+});
+
+it('publishes a reply notice when a native run ends at its tool-step limit without answer text', async () => {
+ const f = await cliFixture({ adapter: 'structural' });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  await f.lifecycle.finish({ runId: f.request.runId, status: 'succeeded', code: 1, signal: null, resumable: false }, { reason: 'max_tool_turns' });
+  await f.ended;
+  expect(f.publications.filter(event => event.kind === 'delta').map(event => event.payload))
+   .toEqual([{ text: 'The assistant reached its tool-step limit. Ask it to continue.' }]);
+  expect(f.publications.at(-1)?.kind).toBe('ended');
  } finally { await f.close(); }
 });
 
