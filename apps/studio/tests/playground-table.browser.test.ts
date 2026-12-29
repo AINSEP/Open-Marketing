@@ -59,12 +59,12 @@ it.skipIf(!existsSync(binary))('lays rows out as labelled cards at 1100px, still
   const page = await open({ width: 1100, mode: 'light' });
   try {
     const cell = page.getByRole('cell', { name: '316,000' });
-    await expect.poll(() => cell.evaluate(element => getComputedStyle(element, '::before').content)).toBe('"Impressions"');
+    await expect.poll(() => cell.evaluate(element => getComputedStyle(element, '::before').content)).toBe('"Impressions" / ""');
     const first = page.locator('tbody tr').first();
     await page.getByRole('button', { name: 'Clicks' }).click();
     await expect.poll(() => first.innerText()).toContain('Brand');
     // The totals row is a card too, and names its figures.
-    await expect.poll(() => page.getByRole('cell', { name: '11,715' }).evaluate(element => getComputedStyle(element, '::before').content)).toBe('"Clicks"');
+    await expect.poll(() => page.getByRole('cell', { name: '11,715' }).evaluate(element => getComputedStyle(element, '::before').content)).toBe('"Clicks" / ""');
     await expect.poll(() => overflow(page)).toEqual({ sideways: 0, page: 0, cut: [] });
   } finally { await page.close(); }
 }, 30_000);
