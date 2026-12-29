@@ -68,8 +68,8 @@
   text-decoration:underline
 }
 
-/* A link standing where a row's button would be, or at the end of a sentence in the text colour, still reads as a link. */
-.package-connect > a, .save-failure > a, .card-status > a { color:var(--jini-accent-strong); text-decoration:underline }
+/* A link standing where a row's button would be, or in a sentence in the text colour, still reads as a link. */
+:root .workspace-main p > a:not([class]), .package-connect > a, .save-failure > a, .card-status > a { color:var(--jini-accent-strong); text-decoration:underline }
 
 /* Headings carry no margin of their own, so a section under a form's status lines sets its gap. */
 .settings-card .record-storage { margin-block-start:var(--jini-space-5) }

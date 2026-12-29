@@ -54,5 +54,6 @@ it('lines the pause and limit buttons up: the explanation sits above the control
 
 it('draws the sign-in links as links, and keeps the database storage block off the line above it', () => {
   expect(shared).toMatch(/\.save-failure > a, \.card-status > a \{ color:var\(--jini-accent-strong\); text-decoration:underline \}/);
+  expect(shared).toMatch(/:root \.workspace-main p > a:not\(\[class\]\), \.package-connect > a,/);
   expect(shared).toMatch(/\.settings-card \.record-storage \{ margin-block-start:var\(--jini-space-5\) \}/);
 });
