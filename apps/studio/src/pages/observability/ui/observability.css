@@ -52,6 +52,7 @@
 .observability-controls > .jini-field > select { width:auto }
 .observability-page .om-tabpanel > .observability-help { margin:0 0 var(--jini-space-2, 8px) }
 .observability-help, .observability-kind { color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
+.observability-help a { color:var(--jini-link); text-decoration:underline }
 .observability-kind { display:block; font-weight:var(--jini-font-weight-normal, 400) }
 .observability-empty { margin:0 }
 .observability-notes { display:inline-flex; align-items:center; gap:var(--jini-space-1, 4px); margin-inline-start:var(--jini-space-2, 8px); vertical-align:middle }
