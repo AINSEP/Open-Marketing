@@ -1,0 +1,55 @@
+/* The four Office list pages share one layout: filters at the start, then search, import and the main button at the end
+   of one row, and the files under it. Jini builds each list differently, so each is mapped onto that row here. */
+.om-office__plugin :is(.jini-office-page:has(> .jini-office-file-list), .jini-office-pdfs-list) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--jini-space-3, 12px);
+}
+.om-office__plugin .jini-office-page > .jini-office-file-list,
+.om-office__plugin .jini-office-file-list > .jini-office-toolbar { display: contents }
+
+/* Docs and Spreadsheets. */
+.om-office__plugin .jini-office-toolbar > * { order: 1 }
+.om-office__plugin .jini-office-toolbar > .jini-office-search { order: 2; flex: 0 1 20rem; margin-inline-start: auto }
+.om-office__plugin .jini-office-page > .om-office__controls { order: 3; margin: 0 }
+.om-office__plugin .jini-office-page > .om-office__controls:not(:has(> :not([role='status']), > [role='status']:not(:empty))) { display: none }
+.om-office__plugin .jini-office-toolbar > .jini-office-new { order: 4; margin-inline-start: 0 }
+.om-office__plugin .jini-office-file-list > :is(.jini-office-create, .jini-office-notice, .jini-office-results) { order: 5; flex: 0 0 100%; min-inline-size: 0; margin: 0 }
+.om-office__plugin .jini-office-file-list > .jini-office-create:empty { display: none }
+/* The button says what it opens, so the list's label is for screen readers only. */
+.om-office__plugin .jini-office-page .om-office__import { flex: none }
+.om-office__plugin .jini-office-page .om-office__import label { display: block; flex: none; inline-size: 14rem; font-size: 0 }
+.om-office__plugin .jini-office-page .om-office__import label select { font-size: var(--jini-font-size-base) }
+
+/* PDF. Its drop area is the upload button; a file dropped anywhere on the page is still taken. */
+.om-office__plugin .jini-office-pdfs-list > * { order: 5; flex: 0 0 100% }
+.om-office__plugin .jini-office-pdfs-list > .jini-office-pdfs-filters { order: 1; flex: 0 1 20rem; box-sizing: border-box; block-size: var(--jini-control-h, 36px); margin-inline-start: auto }
+.om-office__plugin .jini-office-pdfs-list > .jini-office-pdfs-drop {
+  order: 2; display: inline-flex; flex: none; flex-direction: row; align-items: center; gap: var(--jini-space-2, 8px);
+  box-sizing: border-box; inline-size: auto; block-size: var(--jini-control-h, 36px); min-block-size: 0; padding: 0 var(--jini-space-3, 12px);
+  border: 0; border-radius: var(--jini-radius-sm); background: var(--om-action-fill); color: var(--om-action-ink); cursor: pointer;
+}
+.om-office__plugin .jini-office-pdfs-list > .jini-office-pdfs-drop[data-over='true'] { outline: 2px dashed var(--jini-accent); outline-offset: 2px }
+/* Jini sizes the icon inline. */
+.om-office__plugin .jini-office-pdfs-drop > i { display: inline-flex; inline-size: 16px !important; block-size: 16px !important; font-size: 16px !important; line-height: 1 !important }
+:root .workspace-main .om-office__plugin .jini-office-pdfs-drop > strong { color: inherit; font-size: var(--jini-font-size-base) }
+.om-office__plugin .jini-office-pdfs-drop > span { display: none }
+
+/* One bordered list with one short line per file. */
+.om-office__plugin :is(.jini-office-files, .jini-office-pdfs-rows) { overflow: hidden; border: var(--jini-border-width, 1px) solid var(--jini-border); border-radius: var(--jini-radius-md) }
+.om-office__plugin :is(.jini-office-file, .jini-office-pdfs-row) { box-sizing: border-box; min-block-size: 3rem; margin: 0; padding-block: var(--jini-space-1, 4px); padding-inline: var(--jini-space-3, 12px); border-block-end: var(--jini-border-width, 1px) solid var(--jini-border) }
+.om-office__plugin :is(.jini-office-file, .jini-office-pdfs-row):last-child { border-block-end: 0 }
+.om-office__plugin .jini-office-pdfs-row + .jini-office-pdfs-row { border-block-start: 0 }
+.om-office__plugin .jini-office-pdfs-row-name { display: flex; align-items: center; gap: var(--jini-space-3, 12px) }
+.om-office__plugin .jini-office-pdfs-row-name > a { flex: 1; min-inline-size: 0; font-weight: 400 }
+.om-office__plugin .jini-office-pdfs-row-name > .jini-office-pdfs-meta { flex: none; font-size: var(--jini-font-size-base) }
+
+/* Slides: import beside the main button, which carries its name, and decks before the imported files. */
+.om-office__plugin .jini-office-deck-list { display: flex; flex-direction: column; gap: var(--jini-space-3, 12px) }
+:root .workspace-main .om-office__plugin .jini-office-deck-list > .jini-office-slide-toolbar {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--jini-space-3, 12px); margin: 0; padding: 0; border: 0; background: none; box-shadow: none; backdrop-filter: none;
+}
+.om-office__plugin .jini-office-deck-list > .jini-office-slides-imports { order: 1; margin-block-start: var(--jini-space-3, 12px) }
+:root .workspace-main .om-office__plugin .jini-office-deck-list > .jini-office-slide-toolbar > button { box-sizing: border-box; block-size: var(--jini-control-h, 36px); min-block-size: 0; margin: 0 }
+:root .workspace-main .om-office__plugin .jini-office-deck-list > .jini-office-slide-toolbar > button.jini-office-default-icon-button:last-child {
+  display: inline-flex; flex: none; align-items: center; gap: var(--jini-space-2, 8px); inline-size: auto; padding-inline: var(--jini-space-3, 12px); font-weight: 600;
+}
+.om-office__plugin .jini-office-deck-list > .jini-office-slide-toolbar > button.jini-office-default-icon-button:last-child::after { content: attr(aria-label) }

@@ -8,6 +8,7 @@ import { useOfficeProblem } from '../model/office-problem.hooks.js';
 import { OfficeFileBar } from './OfficeFileBar.js';
 import { OfficeProblemToast } from './OfficeProblemToast.js';
 import './office.css';
+import './office-lists.css';
 
 /** The Office agent plugin's Slides page, mounted from its trusted fragment. */
 export function OfficePage(props: Omit<OfficePageProps, 'locale'>) {
