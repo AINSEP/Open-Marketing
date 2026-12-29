@@ -175,6 +175,8 @@
 .brand-profile, .campaign-detail { max-inline-size:40rem }
 .canvas-content dl { max-inline-size:40rem }
 .brand-profile fieldset > fieldset { border-block-start:var(--jini-border-width) solid var(--jini-panel-border) }
+/* A floated legend leaves the border, so the section line stays whole with its heading under it. */
+.brand-profile fieldset > fieldset > legend { float:left; grid-column:1 / -1; padding:0; margin:0 }
 .dev-events .dev-events-list { max-block-size:32rem; overflow:auto }
 
 /* The full-page chat keeps a readable line length however wide the window is. */
