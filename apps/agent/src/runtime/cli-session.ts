@@ -13,7 +13,8 @@ export function nativePrompt(required: { system: string; screen: string; drawing
  const screenUpdate = identity.screenDigest === resume?.screenDigest ? '' : screen || (resume ? '\n\nStudio screen context is no longer available for this turn.' : '');
  const current = 'user: ' + userTurn + screenUpdate + required.drawing + attachments;
  const budget = (required.maxBytes ?? Infinity) - Buffer.byteLength([...instructions, current].join('\n\n'));
- if (budget < 0) throw { code: 'unavailable', category: 'cli_failed' };
+ if (budget < 0) throw { code: 'unavailable', category: 'cli_failed',
+  detail: 'This message and its context are too large for the selected runtime. Shorten the message, remove attachments, or choose another runtime.' };
  const history = resume ? [] : recentHistory({ messages, budget }, { note: required.historyNote });
  return { ...identity, prompt: [...instructions, ...history, current].join('\n\n') };
 }
