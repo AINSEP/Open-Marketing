@@ -6,7 +6,7 @@ function fixture() {
  const executeTool = vi.fn(async () => ({ toolCallId: 'approval', content: JSON.stringify({ status: 'cancelled' }), isError: false }));
  const approvals = createCliApprovals({ runFor: () => ({ principalId: 'owner', signal: new AbortController().signal, executeTool }) });
  const ask = (call: { toolName: string; input: Record<string, unknown> }) => approvals.personalToolApproval.approve(
-  { serverName: 'personal', ...call }, { turnId: 'run', principalId: 'owner', signal: new AbortController().signal });
+  { callId: 'call', serverName: 'personal', ...call }, { turnId: 'run', conversationId: 'chat', principalId: 'owner', signal: new AbortController().signal });
  return { ask, executeTool };
 }
 
