@@ -159,8 +159,9 @@ body:has(.om-jini-chat) .jini-runtime-agent__status { flex:1 1 0; min-width:0; p
 /* Jini's button sits in the scroller as a centered sticky child, and its offset stacks on the list's
    padding. Pin it to the pane instead. Jini renders the label as bare text, so the button clips it:
    the icon shows and the accessible name stays. Tooltips.hooks.ts turns the label into the tooltip. */
-.om-jini-chat .jini-message-list__jump {
-  position:absolute; right:var(--jini-space-5); bottom:calc(var(--jini-chat-controls-height,240px) + var(--jini-space-6));
+/* The extra class outranks Jini's dock offset, which set the button on top of the composer. */
+.om-jini-chat .jini-chat-pane .jini-chat-pane__body .jini-message-list__jump {
+  position:absolute; right:var(--jini-space-5); bottom:calc(var(--jini-chat-controls-height,240px) + var(--jini-space-7));
   display:block; height:auto;
 }
 .om-jini-chat .jini-message-list__jump-btn {
