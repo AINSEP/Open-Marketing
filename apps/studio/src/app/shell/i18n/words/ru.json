@@ -1541,6 +1541,5 @@
   "Drawing the screen…": "Рисуем экран…",
   "This screen could not be drawn.": "Не удалось нарисовать этот экран.",
   "This screen was cut off before it finished.": "Этот экран оборвался, не дорисовавшись.",
-  "This screen stopped working.": "Этот экран перестал работать.",
-  "The map could not be loaded.": "Не удалось загрузить карту."
+  "This screen stopped working.": "Этот экран перестал работать."
 }

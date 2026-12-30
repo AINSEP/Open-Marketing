@@ -2,33 +2,20 @@
 /** Fixed OpenUI Lang samples drawn by the real engine behind OM's slot. No model and no network. */
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { ScreenSlot, ScreenSurfaceContext, createScreenEngineRegistry, openUiEntry, screenFence, screenWords, splitReply, type ScreenSurface } from '../src/features/screen-engines/index.js';
 import { openUiEngine } from '../src/features/screen-engines/openui/engine.js';
-import { loadMapLibrary } from '../src/features/screen-engines/openui/map-library.js';
-import { mapFailedWords } from '../src/features/screen-engines/openui/map.js';
-
-const maps = vi.hoisted(() => ({ created: [] as { style: string }[], markers: [] as [number, number][] }));
-vi.mock('../src/features/screen-engines/openui/map-library.js', () => ({ loadMapLibrary: vi.fn(async () => {
-  class Map { constructor(options: { style: string }) { maps.created.push(options); } on() {} remove() {} fitBounds() {} }
-  class Marker { setLngLat = vi.fn((at: [number, number]) => { maps.markers.push(at); return this; }); setPopup() { return this; } addTo() { return this; } remove() {} }
-  class Popup { setText() { return this; } }
-  class LngLatBounds { extend() { return this; } }
-  return { Map, Marker, Popup, LngLatBounds };
-}) }));
-
 beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   // The first import compiles the whole library; do it outside the per-test clock.
   await openUiEntry.load();
 }, 60_000);
-beforeEach(() => { maps.created.length = 0; maps.markers.length = 0; vi.mocked(loadMapLibrary).mockClear(); });
 afterEach(cleanup);
 
 const onAction = vi.fn();
 const engines = createScreenEngineRegistry({ entries: [openUiEntry] });
 const surface = ({ enabled = true }: { enabled?: boolean } = {}): ScreenSurface => ({ enabled, engines, onAction, host: {
-  colorScheme: 'light', mapStyleUrl: 'https://tiles.example/style', resolveImage: ({ url }) => url.startsWith('/api/media/') ? url : null } });
+  colorScheme: 'light', resolveImage: ({ url }) => url.startsWith('/api/media/') ? url : null } });
 
 /** The slot events a reply produces, exactly as the chat builds them. */
 const events = ({ source, closed = true, version = '1' }: { source: string; closed?: boolean; version?: string }) =>
@@ -52,31 +39,6 @@ it('draws a dashboard with boxes and a chart, with no error', async () => {
   expect(screen.getByText('31')).toBeTruthy();
   await waitFor(() => expect(view.container.querySelector('svg')).toBeTruthy());
   expect(screen.queryByRole('alert')).toBeNull();
-});
-
-it('draws a map with places, loading the map only then, with the configured tile style', async () => {
-  render(slot({ events: events({ source: dashboard }) }));
-  await screen.findByText('Campaign results');
-  expect(loadMapLibrary).not.toHaveBeenCalled();
-  cleanup();
-  render(slot({ events: events({ source: 'root = Col([m])\nm = Map([{name: "Louvre", lat: 48.8606, lng: 2.3376, note: "Museum"}, {name: "Nowhere", lat: 400, lng: 0}])' }) }));
-  expect(await screen.findByText('Louvre: Museum')).toBeTruthy();
-  await waitFor(() => expect(maps.markers).toEqual([[2.3376, 48.8606]]));
-  expect(maps.created.map(map => map.style)).toEqual(['https://tiles.example/style']);
-  expect(screen.queryByText('Nowhere')).toBeNull();
-});
-
-it('asks for no tiles when a map has no places', async () => {
-  render(slot({ events: events({ source: 'root = Col([t, m])\nt = Title("Empty")\nm = Map([])' }) }));
-  await screen.findByText('Empty');
-  expect(loadMapLibrary).not.toHaveBeenCalled();
-});
-
-it('says the map failed and still lists the places', async () => {
-  vi.mocked(loadMapLibrary).mockRejectedValueOnce(new Error('blocked'));
-  render(slot({ events: events({ source: 'root = Col([m])\nm = Map([{name: "Louvre", lat: 48.86, lng: 2.33}])' }) }));
-  expect(await screen.findByText(mapFailedWords)).toBeTruthy();
-  expect(screen.getByText('Louvre')).toBeTruthy();
 });
 
 it('updates a calculator when its controls change, without asking the assistant', async () => {
@@ -157,6 +119,6 @@ it('draws nothing and loads nothing outside the full page or when switched off',
 it('tells the model how to fence a screen, and nothing about removed components', () => {
   expect(openUiEngine.instructions).toContain(screenFence(openUiEngine));
   expect(openUiEngine.instructions).not.toMatch(/HtmlView|YouTube/);
-  expect(openUiEngine.instructions).toContain('Map(places');
+  expect(openUiEngine.instructions).not.toContain('Map(places');
   expect(new TextEncoder().encode(openUiEngine.instructions).length).toBeLessThan(65536);
 });

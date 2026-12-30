@@ -1543,6 +1543,5 @@
   "Drawing the screen…": "画面を描画しています…",
   "This screen could not be drawn.": "この画面を描画できませんでした。",
   "This screen was cut off before it finished.": "この画面は完成する前に途切れました。",
-  "This screen stopped working.": "この画面は動作を停止しました。",
-  "The map could not be loaded.": "地図を読み込めませんでした。"
+  "This screen stopped working.": "この画面は動作を停止しました。"
 }

@@ -48,8 +48,6 @@ export interface StudioAppDependencies { readonly root: Root; readonly runtime: 
   readonly scheduler?: StudioSchedulerHost;
   readonly office?: StudioOfficeHost;
   readonly words?: StudioWords;
-  /** Map tile style for drawn screens; its host receives the viewed area. */
-  readonly mapStyleUrl?: string;
   readonly frontend?: { root: HTMLElement; transport: StudioFrontendTransport;
     reducedMotion(required: Record<string, never>): boolean;
     scroll(required: { element: Element; options: ScrollIntoViewOptions }): void };
@@ -97,7 +95,6 @@ export function createStudioApp(required: StudioAppDependencies) {
       let bridge: ReturnType<typeof bindPageActions> | undefined;
       let watch: ReturnType<typeof createWatchMode> | undefined;
       const screens: ScreenAppConfig = {
-        mapStyleUrl: required.mapStyleUrl ?? defaultScreenConfig.mapStyleUrl,
         colorScheme: () => appearance?.root?.getAttribute('data-color-scheme') === 'dark' ? 'dark' : 'light',
       };
       const chatDisplay = createChatDisplay({ storage: required.appearance?.storage });

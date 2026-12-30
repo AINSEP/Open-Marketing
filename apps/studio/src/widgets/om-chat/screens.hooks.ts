@@ -26,9 +26,9 @@ export function useDrawnScreens({ fullPage, storage, config = defaultScreenConfi
   const engine = useCallback(async () => enabledRef.current ? screenEngines.current.load().catch(() => null) : null, []);
   const colorScheme = config.colorScheme();
   const surface = useMemo<ScreenSurface>(() => ({ enabled, engines: screenEngines, onAction, host: {
-    colorScheme, mapStyleUrl: config.mapStyleUrl,
+    colorScheme,
     resolveImage: ({ url }) => mediaContentUrlPattern.test(url) ? url : null,
-  } }), [enabled, colorScheme, config.mapStyleUrl, onAction]);
+  } }), [enabled, colorScheme, onAction]);
   const toggle = fullPage ? { label: t('Drawn screens (trial)'), checked: on,
     onCheckedChange: ({ checked }: { checked: boolean }) => { setOn(checked); saveDrawnScreens({ storage, on: checked }); } } : undefined;
   return { surface, send, engine, toggle };

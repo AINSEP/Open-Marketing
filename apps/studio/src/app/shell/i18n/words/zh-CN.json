@@ -1538,6 +1538,5 @@
   "Drawing the screen…": "正在绘制界面…",
   "This screen could not be drawn.": "无法绘制此界面。",
   "This screen was cut off before it finished.": "此界面在完成前被截断。",
-  "This screen stopped working.": "此界面已停止运行。",
-  "The map could not be loaded.": "无法加载地图。"
+  "This screen stopped working.": "此界面已停止运行。"
 }
