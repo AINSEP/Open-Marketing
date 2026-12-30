@@ -388,7 +388,7 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
                 signal: AbortSignal.timeout(defaultLimits.timeoutMs) }),
         }) : undefined,
         observability: {
-            summary: input => addonRead({ dependencies: required, origin, path: observabilitySummaryPath, schema: observabilitySummarySchema, querySchema: observabilitySummaryQuerySchema, query: { window: input.window, appVersion: input.appVersion }, signal: input.signal }),
+            summary: input => addonRead({ dependencies: required, origin, path: observabilitySummaryPath, schema: observabilitySummarySchema, querySchema: observabilitySummaryQuerySchema, query: { window: input.window, appVersion: input.appVersion, since: input.since, until: input.until }, signal: input.signal }),
             trace: input => addonRead({ dependencies: required, origin, path: observabilityTracesPath + '/' + encodeURIComponent(input.traceId), schema: traceDetailSchema, querySchema: z.strictObject({}), query: {}, signal: input.signal }),
         },
         acknowledgeAlert: ({ noticeId, ...options }) => action({ ...options, name: 'om_alerts_acknowledge', input: { noticeId }, schema: acknowledgedSchema }),

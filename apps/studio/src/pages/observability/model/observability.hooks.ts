@@ -4,15 +4,16 @@ import type { ObservabilityScope } from '@jini-ai/core/contracts/observability-m
 import type { ObservabilitySummary, ObservabilityWindow, Outcome, TraceDetail } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { currentRoute, goToRoute, routeReplacedEvent } from '../../../shared/ui/route-location.js';
+import { withPageNames } from './page-names.js';
 import { addressRoute, exampleKeys, groupKey, pageAddress, rowsAtOnce, stepsAtOnce, windowOf, type SortKey } from './observability.rules.js';
 
 export type ObservabilityHost = { api: StudioApiPort; runtime: StudioRuntime };
 export interface Loaded<T> { readonly value?: T; readonly failed: boolean; readonly loading: boolean; retry(): void }
-type Read<T> = ((required: { signal: AbortSignal }) => Promise<Outcome<T>>) | undefined;
+type Read<T, Stamp = undefined> = ((required: { signal: AbortSignal; stamp: Stamp | undefined }) => Promise<Outcome<T>>) | undefined;
 
 /** One read, repeated when `key`, a retry or a new `stamp` changes it; a new stamp keeps the shown answer meanwhile.
  * No `key` reads nothing. */
-function useRead<T>(required: { runtime: StudioRuntime; key: string; read: Read<T> }, optional: { stamp?: unknown } = {}): Loaded<T> {
+function useRead<T, Stamp>(required: { runtime: StudioRuntime; key: string; read: Read<T, Stamp> }, optional: { stamp?: Stamp | undefined } = {}): Loaded<T> {
   const { runtime, key, read } = required;
   const { stamp } = optional;
   const [attempt, setAttempt] = useState(0);
@@ -25,7 +26,7 @@ function useRead<T>(required: { runtime: StudioRuntime; key: string; read: Read<
     const load = async () => {
       let result: Outcome<T> | undefined;
       try {
-        result = await request.read!({ signal: active.signal });
+        result = await request.read!({ signal: active.signal, stamp: request.stamp });
       } catch {
         // A rejected transport uses the same retry UI as a failed outcome.
       }
@@ -47,6 +48,10 @@ function chosen(event: MouseEvent<HTMLElement>): string { return event.currentTa
 export function useDiagnosticHost(host: ObservabilityHost): ObservabilityHost {
   const { api, runtime } = host;
   return useMemo(() => ({ api, runtime }), [api, runtime]);
+}
+
+export function useNamedDiagnosticPages({ data, t }: Parameters<typeof withPageNames>[0]) {
+  return useMemo(() => withPageNames({ data, t }), [data, t]);
 }
 
 const subscribeRoute: Parameters<typeof useSyncExternalStore>[0] = changed => {
@@ -80,7 +85,9 @@ export function useObservability(host: ObservabilityHost, optional: { header?: O
   const [selection, setSelection] = useState<{ scope: typeof scope; group: string; example: string; steps: number }>();
   const [copiedSelection, setCopiedSelection] = useState<typeof selection>();
   const group = selection?.scope === scope ? selection.group : '';
-  const readSummary = useCallback<NonNullable<Read<ObservabilitySummary>>>(({ signal }) => api!.summary({ window, ...(appVersion !== undefined && { appVersion }), signal }), [api, window, appVersion]);
+  const readSummary = useCallback<NonNullable<Read<ObservabilitySummary, ObservabilityScope>>>(({ signal, stamp }) =>
+    api!.summary({ window, ...(appVersion !== undefined && { appVersion }), ...(stamp && { since: stamp.since, until: stamp.until }),
+      signal }), [api, window, appVersion]);
   const summary = useRead({ runtime, key: window, read: api && readSummary }, { stamp: optional.header });
   const selected = summary.value?.groups.find(item => groupKey({ group: item }) === group);
   const examples = exampleKeys({ entries: selected?.slowest ?? [] });

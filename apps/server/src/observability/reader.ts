@@ -4,6 +4,8 @@
 import { statSync } from 'node:fs';
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import type Database from 'better-sqlite3';
+import type { ObservabilityReader, PagePaintFigure, PagePaintTotalsRow } from '@jini-ai/core/contracts/observability-module';
+import { TraceTimingError } from '@jini-ai/provider-plugins/observability-sqlite-trace/reader';
 import type { ObservabilityGroup, ObservabilitySummary, ObservabilitySummaryQuery, ObservabilityWindow, TraceDetail, TraceSpan } from '@open-marketing/contracts';
 import { isLabelName, shownLabel } from './local-store.js';
 
@@ -17,7 +19,7 @@ const maxTraceSpans = 500;
 type Row = { row: number; kind: string; name: string; trace_id: string; started_at: number; ended_at: number; outcome: string | null; failed: number; attributes: string };
 type DetailRow = Omit<Row, 'row' | 'ended_at'> & { span_id: string; parent_span_id: string | null; ended_at: number | null };
 /** `calls` is above one for a row the store folded repeats into. */
-type Sample = { peakMs: number; durationMs: number; calls: number; traceId: string; startedAt: number; failed: boolean; left: boolean };
+type Sample = { peakMs: number; durationMs: number; calls: number; traceId: string; startedAt: number; failed: boolean; left: boolean; vitals?: TraceSpan['attributes'] };
 
 /** The person moved on before it finished. Never a failure, also for rows stored as one before. */
 function wasLeft({ outcome }: { outcome: string | null }): boolean {
@@ -88,6 +90,26 @@ function group({ key, samples }: { key: { name: string; label: string }; samples
 
 type Groups = Map<string, { key: { name: string; label: string }; samples: Sample[] }>;
 
+function rankedGroups({ groups }: { groups: Groups }) {
+    return [...groups.values()].map(entry => ({ samples: entry.samples, timing: group(entry) }))
+        .sort((left, right) => right.timing.p95Ms - left.timing.p95Ms);
+}
+
+function vitalFigure({ samples, key }: { samples: Sample[]; key: string }): PagePaintFigure {
+    const sorted = samples.map(sample => sample.vitals?.[`om.vital.${key}`])
+        .filter(value => typeof value === 'number').sort((left, right) => left - right);
+    if (!sorted.length) return { samples: 0, p50: null, p95: null };
+    return { samples: sorted.length, p50: percentile({ sorted, rank: 50 }), p95: percentile({ sorted, rank: 95 }) };
+}
+
+/** Count every settled open as Details does. Only completed page draws supply paint metrics. */
+function pageTotal({ samples, timing }: ReturnType<typeof rankedGroups>[number]): PagePaintTotalsRow {
+    return { page: timing.label, views: timing.count, lastSeenAt: samples[0]!.startedAt,
+        firstContentMs: vitalFigure({ samples, key: 'fcpMs' }), largestContentMs: vitalFigure({ samples, key: 'lcpMs' }),
+        firstByteMs: vitalFigure({ samples, key: 'ttfbMs' }), interactionDelayMs: vitalFigure({ samples, key: 'inpMs' }),
+        layoutShift: vitalFigure({ samples, key: 'cls' }) };
+}
+
 /** A folded row stands for `repeat.count` calls, each counted at their mean duration. */
 function timing({ row, attributes }: { row: Row; attributes: TraceSpan['attributes'] }): { calls: number; durationMs: number; peakMs: number } {
     const repeat = attributes['repeat.count'];
@@ -118,6 +140,7 @@ function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): vo
         groups.set(id, entry);
         const left = wasLeft(row);
         entry.samples.push({ traceId: row.trace_id, startedAt: row.started_at, left, failed: row.failed !== 0 && !left,
+            ...(key.name === 'page.open' && row.outcome === 'ok' && { vitals: attributes }),
             ...timing({ row, attributes }) });
     }
 }
@@ -195,16 +218,20 @@ export function createTraceReader(required: { open: () => Database.Database; now
     async function readSummary({ window, appVersion }: ObservabilitySummaryQuery, range: { from: number; to: number }): Promise<ObservabilitySummary> {
         const db = database();
         const read = db ? await readGroups({ db, ...range, appVersion }) : { groups: new Map() as Groups, truncated: false };
-        const groups = [...read.groups.values()].map(group).sort((left, right) => right.p95Ms - left.p95Ms);
+        const groups = rankedGroups(read).map(({ timing }) => timing);
         const stored = storedRecords({ db });
         const status = { ...stored, fileBytes: optional.fileBytes?.() ?? null, saveFailed: unsaved(stored), exporting: exporting() };
         return { window, ...range, recording: true, truncated: read.truncated || groups.length > maxGroups, groups: groups.slice(0, maxGroups), status };
     }
 
+    function rangeOf({ window, since, until }: ObservabilitySummaryQuery) {
+        const to = until ?? required.now();
+        return { from: since ?? Math.max(0, to - windows[window]), to };
+    }
+
     async function summary(query: ObservabilitySummaryQuery): Promise<ObservabilitySummary> {
         const { window } = query;
-        const to = required.now();
-        const range = { from: Math.max(0, to - windows[window]), to };
+        const range = rangeOf(query);
         try {
             const result = await readSummary(query, range);
             warned = false;
@@ -257,7 +284,27 @@ export function createTraceReader(required: { open: () => Database.Database; now
         }
     }
 
-    return { summary, trace, failureCounts, close };
+    const pageTotals: NonNullable<ObservabilityReader['readPagePaintTotals']> = async (query = {}) => {
+        const { limit = 100, appVersion } = query;
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
+            throw new TraceTimingError('sqlite_trace_invalid_timing_query', 'Page totals limit must be a whole number from 1 to 1000.');
+        const range = rangeOf({ window: '24h', ...query });
+        try {
+            const db = database();
+            if (!db) return { rows: [], truncated: false };
+            const read = await readGroups({ db, ...range, appVersion });
+            const groups = rankedGroups(read);
+            warned = false;
+            const pages = groups.slice(0, maxGroups).filter(({ timing }) => timing.name === 'page.open')
+                .sort((left, right) => right.timing.count - left.timing.count);
+            return { rows: pages.slice(0, limit).map(pageTotal), truncated: read.truncated || groups.length > maxGroups || pages.length > limit };
+        } catch (error) {
+            unreadable({ error });
+            return { rows: [], truncated: false, recording: false };
+        }
+    };
+
+    return { summary, trace, failureCounts, pageTotals, close };
 }
 export type TraceReader = ReturnType<typeof createTraceReader>;
 

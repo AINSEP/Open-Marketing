@@ -1,10 +1,10 @@
 /** Owner-only timing reads, and the one endpoint the browser sends its own spans to. */
 import {
-    browserSpanBatchSchema, browserSpanReceiptSchema, observabilitySummarySchema, observabilitySummaryQuerySchema, parseBoundary,
+    browserSpanBatchSchema, browserSpanReceiptSchema, epochSchema, observabilitySummarySchema, observabilitySummaryQuerySchema, parseBoundary,
     traceDetailSchema, traceIdSchema,
 } from '@open-marketing/contracts';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { localFailure } from '../composition/local-auth.js';
 import type { ObservabilityService } from '../observability/service.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
@@ -22,9 +22,13 @@ function respond<T>({ outcome, schema }: { outcome: Outcome<T>; schema: z.ZodTyp
     return { status: result.error.code === 'limit_exceeded' ? 413 : 400, body: result, headers };
 }
 
+const epochParameter = z.string().regex(/^\d+$/).transform(Number).pipe(epochSchema).optional();
+const summarySearch = observabilitySummaryQuerySchema.extend({ since: epochParameter, until: epochParameter });
+
 async function readSummary({ request, service }: { request: HttpRequest; service: ObservabilityService }): Promise<HttpResponse> {
-    const query = parseBoundary({ schema: observabilitySummaryQuerySchema,
-        input: { window: request.query?.window ?? '24h', appVersion: request.query?.appVersion } });
+    const query = parseBoundary({ schema: summarySearch,
+        input: { window: request.query?.window ?? '24h', appVersion: request.query?.appVersion,
+            since: request.query?.since, until: request.query?.until } });
     if (!query.ok) return respond({ outcome: query, schema: observabilitySummarySchema });
     return respond({ outcome: { ok: true, value: await service.summary(query.value) }, schema: observabilitySummarySchema });
 }

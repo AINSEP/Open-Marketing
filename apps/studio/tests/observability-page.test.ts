@@ -252,6 +252,25 @@ it('reads Overview and Details for the selected release', async () => {
   await vi.waitFor(() => expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ window: '24h', appVersion: '2.0.0' })));
 });
 
+it('uses the same unambiguous page names in Pages and Details', async () => {
+  const { props } = testStudio();
+  const groups = ['marketplace-plugins', 'addons-plugins'].map(label => group({ name: 'page.open', label }));
+  const figure = { samples: 0, p50: null, p95: null };
+  const diagnostics = createObservabilityClient({ baseUrl: 'http://localhost/api/observability/data', fetch: async () => Response.json({
+    rows: groups.map(({ label: page }) => ({ page, views: 1, firstContentMs: figure, largestContentMs: figure,
+      firstByteMs: figure, interactionDelayMs: figure, layoutShift: figure, lastSeenAt: 1 })), truncated: false,
+  }) }, { reads: ['readPagePaintTotals'] });
+  const observability = { summary: async () => ({ ok: true as const, value: { ...summary(), groups } }),
+    trace: async () => ({ ok: true as const, value: { traceId, truncated: false, spans: [] } }) };
+  render(createElement(ObservabilityPage, { api: { ...props.api, diagnostics, observability }, runtime: props.runtime }));
+
+  expect(await screen.findByText('Plugins (Marketplace)')).toBeTruthy();
+  expect(screen.getByText('Plugins (Add-ons)')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: 'Details' }));
+  expect(await screen.findByText('Plugins (Marketplace)')).toBeTruthy();
+  expect(screen.getByText('Plugins (Add-ons)')).toBeTruthy();
+});
+
 it('says which recording the Product usage tab is about', async () => {
   openShared({ reads: ['readProductUsage'] });
   fireEvent.click(await screen.findByRole('tab', { name: 'Product usage' }));
