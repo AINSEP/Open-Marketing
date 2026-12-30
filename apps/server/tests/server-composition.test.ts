@@ -20,7 +20,18 @@ it('normalizes a public HTTPS origin and preserves the configured recipient', ()
             port: 0, timezone: 'UTC', ownerEmail: 'Owner@example.test', publicOrigin: 'https://public.example.test',
             appDb: '/fixture/state/om.sqlite',
             // Timing capture is always on and stays in the private state folder.
-            trace: { path: '/fixture/state/observability.sqlite', capture: 'metadata', commit: 'release', scenario: 'default' } } });
+            trace: { path: '/fixture/state/observability.sqlite', capture: 'metadata', commit: 'dev', scenario: 'default' } } });
+});
+
+it.each([
+    { identity: { OM_APP_VERSION: '1.2.3' }, commit: '1.2.3' },
+    { identity: { OM_APP_VERSION: '1.2.3', OM_TRACE_COMMIT: 'abcdef0123456789abcdef0123456789abcdef01' },
+        commit: 'abcdef0123456789abcdef0123456789abcdef01' },
+])('preserves trace build identity ($commit) in default and explicit metadata capture', ({ identity, commit }) => {
+    for (const capture of [{}, { OM_TRACE_PATH: '/fixture/trace.sqlite', OM_TRACE_CAPTURE: 'metadata' }]) {
+        expect(parseBootEnvironment({ env: { ...env, ...identity, ...capture } }))
+            .toMatchObject({ ok: true, value: { trace: { commit, capture: 'metadata' } } });
+    }
 });
 
 it.each([
