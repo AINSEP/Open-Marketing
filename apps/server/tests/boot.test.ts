@@ -196,6 +196,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
             { version: 49, feature: 'server', local: 21, path: 'apps/server/migrations/0021_tool_operation_receipts.sql' },
             { version: 50, feature: 'server', local: 22, path: 'apps/server/migrations/0022_run_receipts.sql' },
             { version: 51, feature: 'server', local: 23, path: 'apps/server/migrations/0023_record_retention.sql' },
+            { version: 52, feature: 'safety', local: 3, path: 'features/safety/migrations/0003_paid_sending_settled.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
         expect(native.prepare('SELECT id FROM om_connector_vault_migrations').all()).toEqual([{ id: '0000_secrets_vault_schema' }]);
