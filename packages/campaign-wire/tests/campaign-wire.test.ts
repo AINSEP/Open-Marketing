@@ -30,3 +30,15 @@ it("carries ad copy on edits and details, and a thumbnail with headline on the l
   expect(campaignSummarySchema.parse(card)).toEqual(card);
   expect(updateCampaignSchema.safeParse({ campaignId: id, expectedRevision: 0, patch: { ads: [{ ...ad, callToAction: "SHOP_NOW" }] } }).success).toBe(false);
 });
+
+it("rejects ads that reuse an image within the same campaign", () => {
+  const image = { creativeId: "asset" };
+  const link = { destinationUrl: "https://example.test" };
+  const change = { campaignId: id, expectedRevision: 0 };
+  expect(updateCampaignSchema.parse({ ...change, patch: { ads: [image, link] } }).patch.ads).toEqual([image, link]);
+  const result = updateCampaignSchema.safeParse({ ...change, patch: { ads: [image, { ...image, ...link }] } });
+  expect(result.error?.issues).toContainEqual(expect.objectContaining({
+    path: ["patch", "ads"],
+    message: "Image IDs must be unique",
+  }));
+});

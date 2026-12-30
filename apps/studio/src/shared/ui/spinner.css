@@ -1,0 +1,5 @@
+/* Jini's loading spinner prints its own words, but its icon stands still. */
+.jini-loading-spinner { display:inline-flex; align-items:center; gap:var(--jini-space-2, 8px) }
+.jini-loading-spinner > :first-child { animation:om-spin .8s linear infinite }
+@keyframes om-spin { to { transform:rotate(360deg) } }
+@media (prefers-reduced-motion:reduce) { .jini-loading-spinner > :first-child { animation:none } }

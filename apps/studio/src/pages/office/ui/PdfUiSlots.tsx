@@ -1,5 +1,7 @@
 import { type ComponentProps, type ReactNode } from 'react';
 import { RemixIcon } from '@jini-ai/ui';
+import { useNativeDialog } from '@jini-ai/ui-kit/react/native';
+import { DialogClose } from '../../../shared/ui/index.js';
 import { pdfUiBindings } from '../model/pdf-ui.hooks.js';
 import type { PieceScope } from '../model/office-piece.js';
 
@@ -7,12 +9,21 @@ function Glyph({ name, size, className }: { name: string; size?: number; classNa
     return <RemixIcon name={name} size={size} className={className} />;
 }
 
-function IconButton({ label, icon, ...props }: Omit<ComponentProps<'button'>, 'type'> & { label: string; icon: string }) {
-    return <button {...props} type="button" aria-label={label} title={label}><Glyph name={icon} size={16} /></button>;
+/**
+ * Jini's page always draws a toggle for sharing a PDF with the assistant and offers no way to leave it out.
+ * The assistant already reads every Library PDF, so this slot omits that one control, known by its icon.
+ */
+export function IconButton({ label, icon, ...props }: Omit<ComponentProps<'button'>, 'type'> & { label: string; icon: string }) {
+    if (icon.startsWith('sparkling-2-')) return null;
+    return <button {...props} className={['om-icon-button', props.className].filter(Boolean).join(' ')} type="button" aria-label={label} title={label}><Glyph name={icon} size={16} /></button>;
 }
 
-function PageHeading({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
-    return <header className="om-office__controls"><h2>{title}</h2>{description && <p>{description}</p>}{actions}</header>;
+/**
+ * Jini's drop area is shown as the upload button beside the search box (office-lists.css).
+ * Jini's description and its add button only repeat that, so this slot draws the title alone.
+ */
+function PageHeading({ title }: { title: string; description?: string; actions?: ReactNode }) {
+    return <header className="om-office__controls"><h2>{title}</h2></header>;
 }
 
 function EmptyState({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
@@ -20,15 +31,18 @@ function EmptyState({ title, hint, action }: { title: string; hint?: string; act
 }
 
 function PageDialog({ title, close, children }: { title: string; close(): void; children: ReactNode }) {
-    return <dialog open aria-label={title}><h2>{title}</h2><IconButton label="Close" icon="close-line" onClick={close} />{children}</dialog>;
+    const modal = useNativeDialog({ open: true, title, className: 'om-office__dialog', onClose: close });
+    return <dialog {...modal.props}><h2 id={modal.titleId}>{title}</h2><DialogClose onClose={close} />{children}</dialog>;
 }
 
-function ViewerSheet({ children, open, onOpen, onClose, content, summary }: {
-    children: ReactNode; open: boolean; onOpen(): void; onClose(): void; content?: ReactNode; summary?: ReactNode;
+/** Jini also passes a `summary` of signing progress with its own buttons. It is ignored until signing is turned on.
+ * TODO: replace with Jini's "signing off" setting (planned for 0.7.47). */
+function ViewerSheet({ children, open, onOpen, onClose, content }: {
+    children: ReactNode; open: boolean; onOpen(): void; onClose(): void; content?: ReactNode;
 }) {
     return <div className="om-office__pdf-sheet">
         {children}
-        <aside><button aria-expanded={open} type="button" onClick={open ? onClose : onOpen}>{summary ?? 'PDF fields'}</button>
+        <aside><button aria-expanded={open} type="button" onClick={open ? onClose : onOpen}>PDF fields</button>
             {open && content}</aside>
     </div>;
 }

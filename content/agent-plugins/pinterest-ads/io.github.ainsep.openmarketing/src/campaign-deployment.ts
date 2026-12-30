@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
-import { callContextSchema, idSchema } from "@open-marketing/contracts";
-import type { CallContext, CallOptions, Outcome } from "@open-marketing/contracts";
+import { callContextSchema, idSchema, pluginConfigurationSchema } from "@open-marketing/contracts";
+import type { CallContext, CallOptions, CampaignDeploymentRequired, Outcome } from "@open-marketing/contracts";
 import { vendorId } from "./commands.js";
 import { campaignDeploymentPlanSchema } from "./campaign-translation.js";
 import { failure } from "./ports.js";
@@ -20,7 +20,9 @@ export interface PinterestDeploymentResult { status: "acknowledged" | "unknown";
  * Its guarded fetch rechecks exact approval, admission, account and halt after token lookup.
  */
 type Checkpoint = (required: { step: string; phase: "dispatch" | "acknowledged"; references: PinterestDeploymentReferences }) => Promise<Outcome<void>>;
-interface Input { context: CallContext; operationId: string; plan: unknown; dependencies: Omit<PinterestDependencies, "gateway">; checkpoint: Checkpoint }
+type DeploymentDependencies = Omit<PinterestDependencies, "gateway" | "deadline"> & Partial<Pick<PinterestDependencies, "deadline">>;
+interface Input { context: CallContext; operationId: string; plan: unknown; dependencies: DeploymentDependencies; checkpoint: Checkpoint }
+type ReadInput = Omit<Input, "checkpoint"> & { references: unknown };
 const inputSchema = z.strictObject({ context: callContextSchema, operationId: idSchema, plan: campaignDeploymentPlanSchema, configuration: configurationSchema });
 type Checked = z.infer<typeof inputSchema> & Pick<Input, "dependencies">;
 
@@ -30,7 +32,28 @@ type Checked = z.infer<typeof inputSchema> & Pick<Input, "dependencies">;
  * @example deployCampaignPaused({ context, operationId, plan, dependencies, checkpoint })
  * @complexity Three singleton POSTs + three GETs at most; each <=15s/1MiB, no retry/activation.
  */
-export async function deployCampaignPaused(required: Input, optional?: CallOptions): Promise<Outcome<PinterestDeploymentResult>> {
+export async function deployCampaignPaused(required: CampaignDeploymentRequired | Input, optional?: CallOptions): Promise<Outcome<PinterestDeploymentResult>> {
+  if ("saved" in required) return withHostedState({ result: await deployHosted(required, optional) });
+  return deployPlan(required, optional);
+}
+
+async function deployHosted(required: CampaignDeploymentRequired, optional?: CallOptions): Promise<Outcome<PinterestDeploymentResult>> {
+  const { saved } = required;
+  if (Object.keys(saved.references).length || saved.record !== null) return readCampaignDeployment(required, optional);
+  const adapted = hostedInput(required);
+  if (!adapted.ok) return adapted;
+  const checked = checkInput({ input: adapted.value });
+  if (!checked.ok) return checked;
+  const accountId = checked.value.plan.accountId;
+  const response = await send({ input: checked.value, request: { method: "GET", url: "https://api.pinterest.com/v5/ad_accounts/" + accountId } }, optional);
+  if (!response.ok) return response;
+  const account = z.object({ id: vendorId, currency: z.string() }).safeParse(response.value.body);
+  if (response.value.status !== 200 || !account.success || account.data.id !== accountId || account.data.currency !== checked.value.plan.currency)
+    return failure({ code: "conflict", message: "The linked account or its currency differs from the paused plan." });
+  return deployPlan(adapted.value, optional);
+}
+
+async function deployPlan(required: Input, optional?: CallOptions): Promise<Outcome<PinterestDeploymentResult>> {
   const checked = checkInput({ input: required });
   if (!checked.ok) return checked;
   if (typeof required.checkpoint !== "function") return failure({ code: "invalid_input" });
@@ -66,7 +89,35 @@ async function createStep(required: { input: Checked & Pick<Input, "checkpoint">
  * @example readCampaignDeployment({ context, operationId, plan, dependencies, references })
  * @complexity At most three <=15s/1MiB GETs; missing references cause zero writes.
  */
-export async function readCampaignDeployment(required: Omit<Input, "checkpoint"> & { references: unknown }, optional?: CallOptions): Promise<Outcome<PinterestDeploymentResult>> {
+export async function readCampaignDeployment(required: CampaignDeploymentRequired | ReadInput, optional?: CallOptions): Promise<Outcome<PinterestDeploymentResult>> {
+  if ("saved" in required) {
+    const adapted = hostedInput(required);
+    return adapted.ok ? withHostedState({ result: await readPlan({ ...adapted.value, references: required.saved.references }, optional) }) : adapted;
+  }
+  return readPlan(required, optional);
+}
+
+function withHostedState({ result }: { result: Outcome<PinterestDeploymentResult> }) {
+  return result.ok ? { ok: true as const, value: { ...result.value, state: "paused" as const } } : result;
+}
+
+/** Adapt context and credentials only. Fetch remains the guarded host port. */
+function hostedInput(required: CampaignDeploymentRequired): Outcome<Input> {
+  const configuration = pluginConfigurationSchema.safeParse(required.dependencies.configuration);
+  const plan = campaignDeploymentPlanSchema.safeParse(required.plan);
+  if (!configuration.success || !plan.success) return failure({ code: "invalid_input" });
+  const { accountId, connectionId, scope, pluginDigest } = configuration.data;
+  if (accountId !== required.accountId || connectionId !== required.connectionId || !isDeepStrictEqual(scope, required.context.scope))
+    return failure({ code: "forbidden" });
+  const { fetch, credentials, clock, observer } = required.dependencies;
+  return { ok: true, value: { context: required.context, operationId: required.operationId, plan: plan.data, checkpoint: required.checkpoint,
+    dependencies: { fetch, clock, observer, configuration: { scope, accountId, connectionId, pluginDigest, currency: plan.data.currency,
+      apiVersion: "v5", bindingId: "paused-campaign" },
+      credentials: { access: (binding, optional) => binding.connectionId === connectionId && binding.accountId === accountId
+        ? credentials.access({ connectionId, accountId }, optional) : Promise.resolve(failure({ code: "forbidden" })) } } } };
+}
+
+async function readPlan(required: ReadInput, optional?: CallOptions): Promise<Outcome<PinterestDeploymentResult>> {
   const checked = checkInput({ input: required });
   if (!checked.ok) return checked;
   const bounded = boundInput({ input: required.references });
@@ -93,8 +144,15 @@ async function readStep(required: { input: Checked; step: Step; references: Pint
   const expected = { ...creationBody(required), id, ad_account_id: input.plan.accountId };
   if (response.value.status !== 200 || !row.success) return failure({ code: "protocol_mismatch" });
   if (!Object.entries(expected).every(([key, value]) => isDeepStrictEqual(row.data[key], value))) return failure({ code: "protocol_mismatch" });
+  if (step === "campaign" && alternateSpendCap({ row: row.data, campaign: input.plan.campaign })) return failure({ code: "protocol_mismatch" });
   return { ok: true, value: expected };
 }
+/** An omitted alternative may be returned as null or zero; a second active cap is drift. */
+function alternateSpendCap({ row, campaign }: { row: Record<string, unknown>; campaign: Checked["plan"]["campaign"] }): boolean {
+  const other = campaign.lifetime_spend_cap === undefined ? row.lifetime_spend_cap : row.daily_spend_cap;
+  return other !== undefined && other !== null && other !== 0;
+}
+
 /** Complete snapshot/closed schema and binding checks before checkpoints/credentials. O(b), <=64KiB. */
 function checkInput(required: { input: Omit<Input, "checkpoint"> }): Outcome<Checked> {
   const input = required.input;

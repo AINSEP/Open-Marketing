@@ -3,7 +3,9 @@ import type { PageDriver } from '@jini-ai/agentic';
 import { chatWatchPreferenceHandle, mayHoldToken } from '@open-marketing/contracts';
 import { frontmostModal, renderedOnPage } from '../../../shared/ui/page-visibility.js';
 
-const header = '.jini-chat-pane > .jini-chat-pane__header';
+// Jini keeps one header across chats and moves it into each pane's header slot, inside one unnamed wrapper.
+// Only the slot is a direct child of the pane with Jini's header marker, so the transcript cannot pose as the header.
+const header = '.jini-chat-pane > [data-jini-chat-header] > div:not([class]) > .jini-chat-pane__header';
 const composer = '.jini-chat-pane__body > .jini-chat-pane__controls';
 const editable = 'input:not([type]), input[type="search"], input[type="text"], textarea';
 const aliases = new Map([
@@ -51,7 +53,7 @@ function runtimePortal({ scope, triggerHandle }: { scope: HTMLElement; triggerHa
 
 function publishedControl({ dock, handle }: { dock: HTMLElement; handle: string }): HTMLElement | undefined {
   const selector = resolveHandleSelector({ handle });
-  if (handle === 'chat-api-keys') return one({ root: dock, selector: '.jini-chat-settings-dialog ' + selector });
+  if (handle === 'chat-api-keys') return one({ root: dock, selector: header + ' ' + selector });
   if (handle.startsWith('chat-watch-')) return one({ root: dock, selector: '.jini-chat-pane > .om-chat-status ' + selector });
   const direct = one({ root: dock, selector: composer + ' ' + selector });
   if (direct || !handle.startsWith('chat-runtime-') && !handle.startsWith('chat-server-effort-')) return direct;

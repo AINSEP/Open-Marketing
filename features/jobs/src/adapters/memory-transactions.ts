@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { CallContext, ClockPort, IdPort, Outcome } from "@open-marketing/contracts";
 import { idSchema } from "@open-marketing/contracts";
 import type { JobRepoPort } from "../ports.js";
@@ -26,7 +27,7 @@ export function createMemoryTransactionalJobs(required: {
     /** Serialize every queue operation with commits to prevent a draft overwriting a concurrent worker update. @complexity O(1) local. */
     function serial<T>(input: { execute: () => Promise<T> }): Promise<T> {
         const operation = tail.then(input.execute);
-        tail = operation.then(() => undefined, () => undefined);
+        tail = operation.then(() => undefined, () => { /* The operation caller receives the rejection. The queue must stay usable. */ return undefined; });
         return operation;
     }
     const outbox: ManagedOutboxStore = {
@@ -82,7 +83,7 @@ function stageIntent(required: {
     if (existing && existing.payload !== payload) return jobFailure({ code: "conflict", message: "Intent identity already binds another effect" });
     let acceptance: Outcome<void> | undefined;
     try { acceptance = required.acceptIntent?.(required); }
-    catch { return jobFailure({ code: "unavailable", message: "Test intent writer unavailable" }); }
+    catch (error) { return failedWithCause({ outcome: jobFailure({ code: "unavailable", message: "Test intent writer unavailable" }), error }); }
     if (acceptance && !acceptance.ok) return acceptance;
     const staged = new Map(required.intents);
     staged.set(key, { jobId: required.receipt.jobId, operationId: required.job.operationId, payload });

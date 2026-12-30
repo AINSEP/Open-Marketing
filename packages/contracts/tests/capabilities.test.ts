@@ -31,9 +31,11 @@ it("types catalog-keyed factories without authority fields or reserved handlers"
 
 it("owns immutable effect-set floors and returns fresh unions without lowering any floor", () => {
   const floors = { "report.metrics.v1": ["read"], "campaign.status.v1": ["read"], "tracking.tag.v1": ["read"], "campaign.validate.v1": ["read"],
+    "traffic.summary.v1": ["read"], "sales.summary.v1": ["read"],
     "campaign.deploy": ["write", "ad_spend"], "campaign.activate-exact.v1": ["ad_spend"], "campaign.cut.v1": ["write"],
     "campaign.limit-readback.v1": ["read"], "campaign.activation-evidence.v1": ["read"], "campaign.halt-stop.v1": ["halt_stop"], "brand.extract.v1": ["read", "generation"],
-    "organic.publish.v1": ["publish"], "audience.member.add.v1": ["write"] };
+    "organic.publish.v1": ["publish"], "organic.publish-image.v1": ["publish"], "audience.member.add.v1": ["write"],
+    "lead.forms-list.v1": ["read"], "lead.submissions-read.v1": ["read"], "ad.choices.list.v1": ["read"], "setup.check.v1": ["read"] };
   for (const capabilityId of capabilityIdSchema.options) {
     expect(capabilityCatalog[capabilityId].requiredEffects).toEqual(floors[capabilityId]);
     expect(Object.isFrozen(capabilityCatalog[capabilityId])).toBe(true);
@@ -50,10 +52,16 @@ it("owns immutable effect-set floors and returns fresh unions without lowering a
 });
 it("types halt handlers separately from the catalog read map", () => {
   const reads: { [K in CallableCapabilityId]: PluginCapability<K> } = {
+    "traffic.summary.v1": async () => ({ ok: true, value: { observedAt: 1, complete: true, timezone: "UTC", totals: { visitors: 0 }, rows: [] } }),
+    "sales.summary.v1": async () => ({ ok: true, value: { observedAt: 1, complete: true, timezone: "UTC", totals: [] } }),
     "report.metrics.v1": async () => ({ ok: false, error: { code: "unavailable", message: "No fixture report", retryable: false } }),
     "campaign.status.v1": async () => ({ ok: true, value: { observedAt: 1, complete: true, campaigns: [] } }),
     "campaign.validate.v1": async () => ({ ok: true, value: { status: "validated" } }),
     "tracking.tag.v1": async () => ({ ok: true, value: { snippet: "", campaignUrlTemplate: "https://example.test" } }),
+    "lead.forms-list.v1": async () => ({ ok: true, value: { forms: [], complete: true } }),
+    "lead.submissions-read.v1": async () => ({ ok: true, value: { submissions: [] } }),
+    "ad.choices.list.v1": async () => ({ ok: true, value: { items: [], hasMore: false } }),
+    "setup.check.v1": async () => ({ ok: true, value: { checks: [{ id: "account", status: "pass", fix: "" }] } }),
   };
   const stop: PluginCapability<"campaign.halt-stop.v1"> = async required => ({ ok: true, value: { status: "acknowledged", entityIds: required.input.entityIds } });
   const handlers: ReturnType<PluginCapabilitiesFactory> = { ...reads, "campaign.halt-stop.v1": stop };
@@ -159,12 +167,15 @@ it("rejects malformed budget currency", () => {
     campaigns: [{ vendorCampaignId: "a", status: "active", disapprovalDescriptions: [], currentBudget: { kind: "daily", amountMicros: "1", currency: "usd" } }] }).success).toBe(false);
 });
 
-it("validates exact-plan dry-run boundaries without accepting unsupported vendor results", () => {
+it("validates exact-plan dry-run boundaries, including a check the vendor cannot make", () => {
   const input = { operationId: "op", plan: { name: "fixture" } };
   expect(campaignValidateInputSchema.parse(input)).toEqual(input);
   expect(campaignValidateInputSchema.safeParse({ ...input, admitted: true }).success).toBe(false);
   expect(campaignValidateOutputSchema.parse({ status: "validated" })).toEqual({ status: "validated" });
-  expect(campaignValidateOutputSchema.safeParse({ status: "unsupported" }).success).toBe(false);
+  const unchecked = { status: "unsupported", notValidated: ["campaign", "adset", "creative", "ad"] };
+  expect(campaignValidateOutputSchema.parse(unchecked)).toEqual(unchecked);
+  expect(campaignValidateOutputSchema.safeParse({ status: "unknown" }).success).toBe(false);
+  expect(campaignValidateOutputSchema.safeParse({ ...unchecked, admitted: true }).success).toBe(false);
   const evidence = { pluginDigest: "a".repeat(64), schemaFingerprint: "b".repeat(64), argumentsDigest: "c".repeat(64), status: "validated", evidenceDigest: "d".repeat(64) };
   expect(campaignValidationEvidenceSchema.parse(evidence)).toEqual(evidence);
   expect(campaignValidationEvidenceSchema.safeParse({ ...evidence, evidenceDigest: "not-hex" }).success).toBe(false);
@@ -179,4 +190,33 @@ it("keeps activation evidence private and requires the exact complete ID selecti
   // @ts-expect-error Only the private activation workflow may invoke this read.
   const readId: CallableCapabilityId = "campaign.activation-evidence.v1";
   expect(readId).toBe("campaign.activation-evidence.v1");
+});
+
+it("bounds traffic summaries and keeps distinct visitor totals independent of channels", () => {
+  expect(capabilityIdSchema.safeParse("traffic.summary.v1").success).toBe(true);
+  const { input, output, requiredEffects } = capabilityCatalog["traffic.summary.v1"];
+  const window = { start: 0, end: 86400000 };
+  expect(requiredEffects).toEqual(["read"]);
+  expect(input.safeParse({ window, limit: 50 }).success).toBe(true);
+  expect(input.safeParse({ window, limit: 51 }).success).toBe(false);
+  expect(input.safeParse({ window: { ...window, end: 367 * 86400000 } }).success).toBe(false);
+  const row = { channel: "Direct", visitors: 8 };
+  const summary = {
+    complete: true, timezone: "UTC", observedAt: 0, totals: { visitors: 10 },
+    rows: [row, { channel: "Referral", visitors: 6 }],
+  };
+  expect(output.safeParse(summary).success).toBe(true);
+  expect(output.safeParse({ ...summary, rows: [row, row] }).success).toBe(false);
+  expect(output.safeParse({ ...summary, rows: [...summary.rows].reverse() }).success).toBe(false);
+});
+
+it("validates signed net sales per unique currency", () => {
+  expect(capabilityIdSchema.safeParse("sales.summary.v1").success).toBe(true);
+  const { output, requiredEffects } = capabilityCatalog["sales.summary.v1"];
+  const total = { currency: "USD", grossMicros: "1000000", refundsMicros: "2000000", netMicros: "-1000000", orders: 1 };
+  const summary = { complete: true, timezone: "UTC", observedAt: 0, totals: [total] };
+  expect(requiredEffects).toEqual(["read"]);
+  expect(output.safeParse(summary).success).toBe(true);
+  expect(output.safeParse({ ...summary, totals: [total, total] }).success).toBe(false);
+  expect(output.safeParse({ ...summary, totals: [{ ...total, netMicros: "1000000" }] }).success).toBe(false);
 });

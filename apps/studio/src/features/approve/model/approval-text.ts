@@ -1,24 +1,22 @@
+import { useMemo } from 'react';
 import { useI18n, type I18nContextValue } from '@jini-ai/ui';
 import { approvalText } from '@jini-ai/core/contracts/site/approval-i18n';
-import { createDictionaryTranslator, interpolate } from '@jini-ai/core/text';
+import { interpolate } from '@jini-ai/core/text';
 import { assistantSettingsSchema, type ConfirmationCard } from '@open-marketing/contracts';
-import { approvalDictionaries } from '../approve-i18n.js';
 
 export type ApprovalText = I18nContextValue['t'];
 
-const translator = createDictionaryTranslator({ featureDictionary: approvalDictionaries });
-
-export function approvalTranslator({ locale = 'en' }: { locale?: string } = {}): ApprovalText {
-  const t: ApprovalText = (key, vars = {}) => {
-    const template = translator({ locale, key });
+/** Studio's own words come first, then the words Jini ships for approval cards. */
+export function approvalTranslator({ locale = 'en', studio }: { locale?: string; studio?: ApprovalText } = {}): ApprovalText {
+  return (key, vars = {}) => {
+    const template = studio?.(key) ?? key;
     return interpolate({ template: template === key ? approvalText({ locale, key }) : template, vars });
   };
-  return t;
 }
 
 export function useApprovalText(): ApprovalText {
-  const { locale } = useI18n();
-  return approvalTranslator({ locale });
+  const { locale, t } = useI18n();
+  return useMemo(() => approvalTranslator({ locale, studio: t }), [locale, t]);
 }
 
 /** Cards saved before runtime changes were approved by default still use the original digest. */

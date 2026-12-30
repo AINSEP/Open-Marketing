@@ -1,14 +1,16 @@
 {
   "id": "addons/agent-plugins",
   "title": "Agent Plugins",
-  "explanation": "Inspect and manage assistant plugin packages, their skills and available tool sources.",
+  "explanation": "Inspect and manage assistant plugin packages, their skills and available tool sources. Inspect package files before using a new instruction source. Use the package connection flow for sign-in. Discover available commands by package or action, read the matching instructions and check the exact command before running it. For a connected tool server whose discovery is unavailable, check its connection and retry discovery after the cooldown.",
   "tools": [
     "addons_list",
     "addons_install",
     "addons_set_enabled",
     "addons_uninstall",
     "search_tools",
-    "describe_tool"
+    "describe_tool",
+    "addons_package_files",
+    "agent_plugin_connect"
   ],
   "approval": "Instructions never grant execution authority. Removal retains exact review."
 }

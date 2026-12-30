@@ -3,14 +3,14 @@ import type { OmTools } from '../om-tools.js';
 /** Browser driver composition: om_owner_settings adapters, backend loading, audit/media adapters and owner routes.
  * Construction is inert: no backend is loaded and no child process starts until a browser tool or route runs. */
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { writeJsonFileAtomicAsync } from '@jini-ai/platform/fs';
 import { z } from 'zod';
 import { defaultFederationMessages } from '@jini-ai/mcp/federation';
 import { browserHandoffBodySchema, browserHandoffInput } from '../browser-handoff.js';
 import type { McpStdioChannel } from '@jini-ai/mcp/federation';
 import { spawnMcpStdioChannel, stdioLaunchResolverFromEnv } from '@jini-ai/mcp/federation/stdio';
-import { browserCompanionInstallationSchema, browserCapabilitiesSchema, browserTabSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
+import { browserCompanionInstallationSchema, browserCapabilitiesSchema, browserTabSchema, browserLogCause, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { BrowserBackendList, BrowserCapabilities, BrowserDriver, CallContext, CallOptions, ClockPort, IdPort, Outcome, SqlSession } from '@open-marketing/contracts';
 import { createBrowserDownloadHandoff, createBrowserService, defaultBrowserSettings } from '@open-marketing/browser';
 import type { BrowserAuditPort, BrowserBackendsPort, BrowserFilesPort, BrowserSettings } from '@open-marketing/browser';
@@ -23,6 +23,7 @@ import type { BrowserDriverModule } from './agent-plugin-backends.js';
 import { createDesktopBridge } from './desktop-bridge.js';
 import type { CdpRelayOpener, DesktopChannel } from './desktop-bridge.js';
 import { localFailure } from './local-auth.js';
+import type { StageBrowserUpload } from './catalog.js';
 import { backendSelectionInput, backendValues, browserSelectionKey, createOwnerBrowserSettings, createOwnerPostingAccounts, readSetting, saveBrowserSelection, valuesKey } from './browser-settings.js';
 
 export { backendValues, createOwnerBrowserSettings } from './browser-settings.js';
@@ -60,7 +61,7 @@ function isDriver(required: { value: unknown }): required is { value: BrowserDri
 }
 
 /** One driver per scope+backend, rebuilt when the plugin bytes or owner values change; the old driver is disposed. */
-function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOpener; openCdpRelay: CdpRelayOpener; stateRoot: string }) {
+function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOpener; openCdpRelay: CdpRelayOpener; stateRoot: string; clock: ClockPort }) {
     type Entry = { key: string; driver: BrowserDriver };
     type Backend = { context: CallContext; backendId: string };
     const drivers = new Map<string, Entry>();
@@ -74,7 +75,8 @@ function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOp
         const profileRoot = join(required.stateRoot, 'browser-profiles', scope);
         try {
             const created = { value: module.create({ openChannel: required.openChannel, openCdpRelay: required.openCdpRelay,
-                settings: values, profileRoot, stateRoot: required.stateRoot }, { clientInfo: { name: 'open-marketing', version: '1' } }) };
+                settings: values, profileRoot, stateRoot: required.stateRoot, clock: required.clock,
+                writeProfileJson: (input: { filePath: string; data: unknown }) => writeJsonFileAtomicAsync(input, { createParent: false }) }, { clientInfo: { name: 'open-marketing', version: '1' } }) };
             if (isDriver(created)) return ok({ value: { key, driver: created.value } });
         } catch { /* Driver factories fail at this boundary. */ }
         return localFailure({ code: 'not_implemented', message: 'Browser backend module unavailable' });
@@ -83,7 +85,7 @@ function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOp
     async function install({ slot, entry }: { slot: string; entry: Entry }): Promise<void> {
         const prior = drivers.get(slot);
         drivers.set(slot, entry);
-        if (prior && prior !== entry) await prior.driver.dispose({}).catch(() => undefined);
+        if (prior && prior !== entry) await prior.driver.dispose({}).catch(() => { /* The old driver is already detached from selection. */ return undefined; });
     }
 
     async function resolve(input: Backend): Promise<Outcome<BrowserDriver>> {
@@ -113,14 +115,14 @@ function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOp
             if (saved.ok) await install({ slot, entry });
             return saved;
         } finally {
-            if (entry !== drivers.get(slot)) await entry.driver.dispose({}).catch(() => undefined);
+            if (entry !== drivers.get(slot)) await entry.driver.dispose({}).catch(() => { /* Best-effort disposal must preserve the readiness or save result. */ return undefined; });
         }
     }
 
     async function dispose(): Promise<void> {
         const all = [...drivers.values()];
         drivers.clear();
-        await Promise.all(all.map(entry => entry.driver.dispose({}).catch(() => undefined)));
+        await Promise.all(all.map(entry => entry.driver.dispose({}).catch(() => { /* A failed driver close must not interrupt shutdown of the other drivers. */ return undefined; })));
     }
     const port: BrowserBackendsPort = { resolve: input => resolve(input).catch(() => localFailure({ message: 'Browser backend unavailable' })) };
     return { port, dispose, select };
@@ -128,15 +130,29 @@ function createBackends(required: { load: Loader; db: Db; openChannel: ChannelOp
 
 const readyTabs = z.object({ tabs: z.array(browserTabSchema).max(1024) });
 
+const loggedReadiness = new WeakMap<BrowserDriver, string>();
+
 async function checkReadiness({ driver }: { driver: BrowserDriver }, options?: CallOptions): Promise<Outcome<void>> {
     const deadline = AbortSignal.timeout(10_000);
     const signal = options?.signal ? AbortSignal.any([deadline, options.signal]) : deadline;
     const unavailable = localFailure<never>({ message: 'The requested browser is not ready. Open or connect it, then try again. Your current browser stays selected.' });
+    // The owner gets fixed advice; the server log keeps why the probe failed. The automatic choice probes
+    // again every half minute, so a driver logs a reason once until it changes or the probe succeeds.
+    const dropped = ({ cause }: { cause: string }) => {
+        const line = browserLogCause({ text: cause });
+        if (loggedReadiness.get(driver) !== line) process.stderr.write('browser.readiness failed: ' + line + '\n');
+        loggedReadiness.set(driver, line);
+        return unavailable;
+    };
     try {
         if (signal.aborted) return unavailable;
         const result = await driver.tabs({ op: 'list' }, { signal });
-        return result.ok && !signal.aborted && readyTabs.safeParse(result.value).success ? ok({ value: undefined }) : unavailable;
-    } catch { return unavailable; }
+        if (!result.ok) return dropped({ cause: result.error.code + ' ' + result.error.message });
+        if (signal.aborted) return unavailable;
+        if (!readyTabs.safeParse(result.value).success) return dropped({ cause: 'tab list has an unexpected shape' });
+        loggedReadiness.delete(driver);
+        return ok({ value: undefined });
+    } catch (error) { return dropped({ cause: String(error) }); }
 }
 
 function auditPort(required: { audit: Pick<AuditService, 'record'> }): BrowserAuditPort {
@@ -147,8 +163,10 @@ function auditPort(required: { audit: Pick<AuditService, 'record'> }): BrowserAu
     } };
 }
 
-/** Screenshots go to the media library; uploads copy a still image into a private per-call folder (the library has no path API). */
-function filesPort(required: { media: Pick<MediaLibrary, 'uploadImage' | 'readImage'>; ids: IdPort; uploadRoot: string }): BrowserFilesPort {
+type BrowserMedia = Pick<MediaLibrary, 'uploadImage'> & Partial<Pick<ReturnType<typeof createJiniLibraryFiles>, 'uploadBrowserFile'>>
+    & { stageBrowserUpload?: StageBrowserUpload };
+
+function filesPort(required: { media: BrowserMedia; uploadRoot: string }): BrowserFilesPort {
     return {
         async save(input, options) {
             const name = input.name + (input.mime === 'image/png' ? '.png' : '.jpg');
@@ -156,15 +174,9 @@ function filesPort(required: { media: Pick<MediaLibrary, 'uploadImage' | 'readIm
             return asset.ok ? ok({ value: { mediaId: String(asset.value.record.id) } }) : asset;
         },
         async localPath(input, options) {
-            const image = await required.media.readImage({ context: input.context, assetId: input.mediaId, maxBytes: 20 * 1024 * 1024 }, options);
-            if (!image.ok) return image;
-            const name = (image.value.asset.record.originalFilename ?? 'upload').replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '').slice(0, 120) || 'upload';
-            const folder = join(required.uploadRoot, required.ids.next({}));
-            try {
-                await mkdir(folder, { recursive: true, mode: 0o700 });
-                await writeFile(join(folder, name), image.value.bytes, { mode: 0o600 });
-                return ok({ value: join(folder, name) });
-            } catch { return localFailure({ message: 'Browser upload file unavailable' }); }
+            const stage = required.media.stageBrowserUpload;
+            return stage ? stage({ ...input, uploadRoot: required.uploadRoot }, options)
+                : localFailure({ message: 'Browser upload file unavailable' });
         },
     };
 }
@@ -187,7 +199,7 @@ async function body<T>(required: { request: HttpRequest; schema: z.ZodType<T> })
 
 /** Wire the browser service. `plugins` is the agent-plugin backend loader (absent when plugins are not bound: every call then asks to pick a browser).
  * @example const browser = bindBrowser({ db, audit, media, ids, stateRoot, env, plugins }); services.browser = browser.tools; */
-export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService, 'record'>; media: Pick<MediaLibrary, 'uploadImage' | 'readImage'> & Partial<Pick<ReturnType<typeof createJiniLibraryFiles>, 'uploadBrowserFile'>>; ids: IdPort; clock?: ClockPort;
+export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService, 'record'>; media: BrowserMedia; ids: IdPort; clock?: ClockPort;
     stateRoot: string; env: Readonly<Record<string, string | undefined>>; plugins?: { browserDriver: Loader; browserDrivers?: Lister }; desktop?: DesktopChannel;
     nativeBrowser?(input: { context: CallContext }): Promise<boolean>;
     agentTask?(input: { context: CallContext }): Outcome<string> }) {
@@ -196,13 +208,13 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
     const settings = createOwnerBrowserSettings({ db: required.db });
     // The in-app browser relay exists only when the desktop app spawned this server with an IPC channel.
     const desktop = createDesktopBridge({ channel: required.desktop, artifactsDir: join(required.stateRoot, 'browser-artifacts') });
-    const backends = createBackends({ load, db: required.db, stateRoot: required.stateRoot,
+    const now = () => required.clock ? required.clock.now({}) : Date.now();
+    const backends = createBackends({ load, db: required.db, stateRoot: required.stateRoot, clock: { now },
         openChannel: createStdioChannelOpener({ env: required.env }), openCdpRelay: desktop.open });
     const automaticByRun = new Map<string, Promise<boolean>>();
     const companionChecks = new Map<string, Promise<boolean>>();
     const notConnectedUntil = new Map<string, number>();
     const workspaceKey = ({ context }: { context: CallContext }) => JSON.stringify([context.scope.ownerId, context.scope.workspaceId]);
-    const now = () => required.clock ? required.clock.now({}) : Date.now();
 
     /** Reads the companion's registration only; nothing is started. */
     async function companionInstalled({ context }: { context: CallContext }): Promise<boolean> {
@@ -277,7 +289,7 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
 
     const postingAccounts = createOwnerPostingAccounts({ db: required.db });
     const service = createBrowserService({ backends: backends.port, settings, postingAccounts, audit: auditPort(required), digest,
-        files: filesPort({ media: required.media, ids: required.ids, uploadRoot: join(required.stateRoot, 'browser-uploads') }),
+        files: filesPort({ media: required.media, uploadRoot: join(required.stateRoot, 'browser-uploads') }),
         // AINSEP's inventory already requires explicit owner sharing. Restored Chrome tabs carry no such grant.
         allowSharedTabs: ({ backendId }) => backendId === companionBackendId,
         effectiveBackend: async input => (await effectiveBackend(input)).backendPluginId,

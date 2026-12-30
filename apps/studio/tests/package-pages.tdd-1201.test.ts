@@ -40,7 +40,7 @@ async function inspect(user: ReturnType<typeof userEvent.setup>) {
   return within(screen.getByRole('dialog', { name: /Watermark proofs package files/ }));
 }
 
-it('P1 announces loading, shows the registry error and returns to empty guidance after refresh', async () => {
+it('P1 announces loading, shows the registry error and returns to empty guidance after a retry, with no Refresh button', async () => {
   const first = Promise.withResolvers<Awaited<ReturnType<List>>>();
   let recovered = false;
   const list: List = ({ query }) => {
@@ -49,13 +49,13 @@ it('P1 announces loading, shows the registry error and returns to empty guidance
   };
   render(createElement(PluginsPage, { ...fixture({ list }) }));
   const installed = within(screen.getByRole('region', { name: 'Installed add-ons' }));
-  const refresh = installed.getByRole('button', { name: 'Refresh' });
+  // The list reads again by itself when add-ons change, so it offers no manual reload.
+  expect(installed.queryByRole('button', { name: 'Refresh' })).toBeNull();
   expect(installed.getByRole('status').textContent).toBe('Updating add-ons…');
-  expect(refresh.matches(':disabled')).toBe(true);
   await act(async () => first.resolve({ ok: false, error }));
   expect(installed.getByRole('alert').textContent).toBe(error.message);
   recovered = true;
-  await userEvent.setup().click(refresh);
+  await userEvent.setup().click(installed.getByRole('button', { name: 'Try again' }));
   const guidance = 'Installed add-ons will appear here. Upload a ZIP or folder to add one.';
   expect((await installed.findByText(guidance)).textContent).toBe(guidance);
   expect(installed.queryByRole('alert')).toBeNull();
@@ -260,6 +260,45 @@ it('P8 announces an empty file listing and offers no phantom file to select', as
   expect(modal.queryByRole('note')).toBeNull();
 });
 
+it('opens package files outside the page card, so a blurred card cannot trap it', async () => {
+  render(createElement(PluginsPage, { ...fixture({ list: pluginList({ items: [addOn] }) }) }));
+  const dialog = await inspect(userEvent.setup());
+  expect(dialog.getByRole('button', { name: 'Close' }).closest('.settings-card')).toBeNull();
+});
+
+it('explains a failed add-on and reloads its status when the owner tries again', async () => {
+  const enabled = { ...addOn, enabled: true };
+  const list = vi.fn<List>().mockImplementationOnce(pluginList({ items: [
+    { ...enabled, catalogFailed: true, catalogFailure: 'package' },
+  ] })).mockImplementation(pluginList({ items: [enabled] }));
+  render(createElement(PluginsPage, fixture({ list })));
+  expect((await screen.findByText('Failed')).className).toContain('package-failed');
+  expect(await screen.findByText('Add-on files could not be read.')).toBeTruthy();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('Enabled')).toBeTruthy();
+  expect(list).toHaveBeenCalledTimes(2);
+});
+
+it('reads a failed add-on again by itself, waiting longer each time, until it loads', async () => {
+  const enabled = { ...addOn, enabled: true };
+  const failed = pluginList({ items: [{ ...enabled, catalogFailed: true, catalogFailure: 'tools' }] });
+  const list = vi.fn<List>().mockImplementationOnce(failed).mockImplementationOnce(failed).mockImplementation(pluginList({ items: [enabled] }));
+  const props = fixture({ list });
+  render(createElement(PluginsPage, props));
+  expect(await screen.findByText('Failed')).toBeTruthy();
+  // The failed row can render before the effect schedules its first retry.
+  await act(async () => {});
+  await act(async () => props.advance({ ms: 1000 }));
+  expect(list).toHaveBeenCalledTimes(2);
+  await act(async () => props.advance({ ms: 1000 }));
+  expect(list).toHaveBeenCalledTimes(2);
+  await act(async () => props.advance({ ms: 1000 }));
+  expect(await screen.findByText('Enabled')).toBeTruthy();
+  expect(screen.queryByText('Failed')).toBeNull();
+  await act(async () => props.advance({ ms: 60000 }));
+  expect(list).toHaveBeenCalledTimes(3);
+});
+
 it('reloads the open package files dialog when Studio reconnects', async () => {
   type ReadFiles = NonNullable<Addons['packageFiles']>;
   const packageFiles = vi.fn<ReadFiles>()
@@ -315,4 +354,64 @@ it('P10 ignores a previous kind’s pending inventory and presents the new kind�
   expect(outdated?.aborted).toBe(true);
   expect(screen.getByRole('heading', { name: 'No skills installed' }).textContent).toBe('No skills installed');
   expect(screen.queryByRole('listitem', { name: addOn.name })).toBeNull();
+});
+
+it('lists the skills that come with agent plugins, built in and added', async () => {
+  const plugin = { kind: 'agent-plugin' as const, description: 'Fixture', version: '1.0', revision: '1', enabled: true };
+  const list: List = async ({ query }) => ({ ok: true, value: { cursor: null, items: query.kind === 'skill' ? [] : [
+    { ...plugin, id: 'om-playbook', name: 'Playbook', builtIn: true, skills: ['om-playbook'] },
+    { ...plugin, id: 'added-pack', name: 'Added pack', skills: ['zeta-skill', 'added-skill'], skillDescriptions: { 'added-skill': 'Does the added thing.' } },
+  ] } });
+  render(createElement(SkillsPage, { ...fixture({ list }) }));
+  expect(within(await screen.findByRole('region', { name: 'Built in' })).getByText('OM playbook')).toBeTruthy();
+  const added = within(screen.getByRole('region', { name: 'From agent plugins' }));
+  expect(added.getAllByRole('listitem').map(row => row.querySelector('strong')?.textContent)).toEqual(['Added skill', 'Zeta skill']);
+  expect(added.getByText('Does the added thing.')).toBeTruthy();
+  await act(async () => { window.location.hash = '#/addons/skills?tab=add'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+  expect(screen.queryByRole('region', { name: 'Built in' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'No skills installed' })).toBeNull();
+});
+
+it('does not say no skills are installed before the agent plugins have been read', async () => {
+  const catalog = Promise.withResolvers<Awaited<ReturnType<List>>>();
+  const list: List = ({ query }) => query.kind === 'skill' ? Promise.resolve({ ok: true, value: { items: [], cursor: null } }) : catalog.promise;
+  render(createElement(SkillsPage, { ...fixture({ list }) }));
+  await act(async () => undefined);
+  expect(screen.queryByRole('heading', { name: 'No skills installed' })).toBeNull();
+  await act(async () => catalog.resolve({ ok: true, value: { items: [], cursor: null } }));
+  expect((await screen.findByRole('heading', { name: 'No skills installed' })).textContent).toBe('No skills installed');
+});
+
+it('P5 filters by account type and gives every agent plugin without a logo the same monogram tile', async () => {
+  const ads: AddonSummary = { id: 'search-ads', kind: 'agent-plugin', name: 'Search Ads', description: '', version: '1', revision: '1', enabled: true, accountKinds: ['ad'] };
+  const social: AddonSummary = { ...ads, id: 'social-posts', name: 'Social Posts', accountKinds: ['social'] };
+  const list: List = async () => ({ ok: true, value: { items: [ads, social], cursor: null } });
+  render(createElement(PackagePage, { ...fixture({ list }), kind: 'agent-plugin' }));
+  const row = await screen.findByRole('listitem', { name: 'Search Ads' });
+  expect(row.querySelector('.package-logo .plugin-logo')?.textContent).toBe('SA');
+  expect(row.querySelector('.package-glyph')).toBeNull();
+  await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Kind' }), 'social');
+  expect(screen.queryByRole('listitem', { name: 'Search Ads' })).toBeNull();
+  expect(screen.queryByRole('listitem', { name: 'Social Posts' })).not.toBeNull();
+});
+
+it('shows only a plugin skill’s own folder, under the skill’s name', async () => {
+  const mailer: AddonSummary = { id: 'mailer', kind: 'agent-plugin', name: 'Mailer', description: 'Sends mail.', version: '1.0', revision: 'rev-1', enabled: true, skills: ['send-email'] };
+  const file = ({ relativePath, content }: { relativePath: string; content: string }) => ({ relativePath, sizeBytes: content.length, content, omitted: null });
+  const list: List = async ({ query }) => ({ ok: true, value: { items: query.kind === 'skill' ? [] : [mailer], cursor: null } });
+  const packageFiles: NonNullable<Addons['packageFiles']> = async () => ({ ok: true, value: { truncated: false, files: [
+    file({ relativePath: 'plugin.json', content: '{}' }), file({ relativePath: 'skills/other/SKILL.md', content: '# Other' }), file({ relativePath: 'skills/send-email/PROVENANCE.md', content: '# Source' }),
+    file({ relativePath: 'skills/send-email/SKILL.md', content: '# Send' }), file({ relativePath: 'skills/send-email/references/limits.md', content: '# Limits' }),
+  ] } });
+  render(createElement(SkillsPage, fixture({ list, packageFiles })));
+  const user = userEvent.setup();
+  expect(await screen.findByText('from Mailer')).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: 'Inspect skill files — Send email' }));
+  const modal = within(screen.getByRole('dialog', { name: /Send email/ }));
+  // The instructions open first, although another file sorts ahead of them.
+  expect(await modal.findByText('# Send')).toBeTruthy();
+  expect(modal.getByRole('button', { name: 'PROVENANCE.md' })).toBeTruthy();
+  expect(modal.getByRole('button', { name: 'limits.md' })).toBeTruthy();
+  expect(modal.queryByRole('button', { name: 'plugin.json' })).toBeNull();
+  expect(modal.getAllByRole('button', { name: 'SKILL.md' })).toHaveLength(1);
 });

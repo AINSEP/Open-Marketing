@@ -96,6 +96,22 @@ it('shows the send tool unavailable reason as-is', async () => {
   expect(screen.queryByText(/segment/)).toBeNull();
 });
 
+it('explains a send refused because the number is no longer saved', async () => {
+  const host = testRuntime();
+  const tool = vi.fn<ToolFn>(async input => input.call.name === 'om_message_send'
+    ? completed({ output: { status: 'failed', reason: 'address_removed' } })
+    : completed({ output: input.call.name === 'om_contacts_resolve' ? { subjectId: 'subject-1' } : { segments: null } }));
+  render(createElement(MessageComposer, { api: { ...createSampleStudioApi({ runtime: host.runtime }), tool }, runtime: host.runtime, connections: [connection] }));
+  fireEvent.change(screen.getByLabelText('Contact phone'), { target: { value: '+15555550100' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Find contact' }));
+  await screen.findByText('OM contact subject-1');
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } });
+  fireEvent.change(screen.getByLabelText('Consent purpose'), { target: { value: 'notice' } });
+  fireEvent.change(screen.getByLabelText('Maximum cost (USD cents)'), { target: { value: '5' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Review and send' }));
+  await screen.findByText('Not sent. That number is no longer saved for this contact. Enter a saved number, then find the contact again.');
+});
+
 it('shows each messaging connection callback URL and copies it', async () => {
   const host = testRuntime();
   const sample = createSampleStudioApi({ runtime: host.runtime });
@@ -108,7 +124,7 @@ it('shows each messaging connection callback URL and copies it', async () => {
   render(createElement(IntegrationsPage, { api, runtime: host.runtime }));
   fireEvent.click(await screen.findByRole('button', { name: 'Connect Fixture messaging' }));
   await screen.findByText(connection.inboundWebhookUrl);
-  expect(screen.getByText('Webhook URL unavailable: set OM_PUBLIC_ORIGIN / bind the account')).toBeTruthy();
+  expect(screen.getByText('Replies can’t arrive here yet, because Open Marketing has no public web address. You can still send messages.')).toBeTruthy();
   expect(tool.mock.calls.filter(([input]) => input.call.name === 'om_message_connections')).toHaveLength(1);
   fireEvent.click(screen.getByRole('button', { name: 'Copy webhook URL' }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith(connection.inboundWebhookUrl));

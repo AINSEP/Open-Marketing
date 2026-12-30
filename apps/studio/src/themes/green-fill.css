@@ -1,0 +1,9 @@
+/* White text on green fills. The brand green stays; only the fill darkens, to reach 4.5:1 with white.
+ * Covers the Green accent, plus the themes whose own default accent is green. Loaded after accents. */
+:root[data-accent="green"][data-color-scheme],
+:root[data-admin-theme="modernist"][data-color-scheme]:not([data-accent]),
+:root[data-admin-theme="neumorphic"][data-color-scheme]:not([data-accent]),
+:root[data-admin-theme="modern-premium"][data-color-scheme="dark"]:not([data-accent]) {
+  --jini-accent: #008766; --jini-accent-hover: #00775a;
+  --jini-accent-ink: #ffffff; --jini-on-accent: #ffffff;
+}

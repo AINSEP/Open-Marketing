@@ -7,6 +7,7 @@ import type { Lead } from '@open-marketing/leads';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { csvCell, reportCsv } from '../src/composition/report-csv.js';
 import { bindSavedReports, rollingDays } from '../src/composition/saved-reports.js';
+import { createSubjectLane } from '../src/composition/subject-lane.js';
 import { bindAudience, segmentQuery } from '../src/composition/audience-segments.js';
 import { savedReportDefinitions } from '../src/om-tools/reports.js';
 import { audienceDefinitions } from '../src/om-tools/audience.js';
@@ -155,6 +156,32 @@ describe('audience segments', () => {
         expect(sent).toMatchObject({ accepted: 1, not_permitted: 1, no_email: 0, failed: 0 });
         expect(uploads).toEqual([expect.objectContaining({ pluginId: 'example-ads', input: { audienceId: 'aud', emailSha256: 'f'.repeat(64) } })]);
         expect(JSON.stringify(sent)).not.toContain('f'.repeat(64));
+    });
+
+    it('shares only permitted contacts from the reviewed audience revision', async () => {
+        const emailSha256 = 'a'.repeat(64);
+        const uploaded: string[] = [];
+        const subjectLane = createSubjectLane({ resolveSubject: async ({ subjectId }) => ({ ok: true, value: {
+            scope: context.scope, subjectId, createdAt: now, creationOrder: 0, mergedInto: null, lineage: [],
+        } }) });
+        const audience = bindAudience({ unit: unit(), clock, leads, subjectLane, contacts: {
+            async identifiersFor(input) {
+                expect(input).toMatchObject({ destination: 'example-ads', purpose: 'custom_audience' });
+                return input.subjectId === 's1' ? { ok: true, value: { subjectId: 's1', identifiers: { email: emailSha256 }, identifierDigests: {} } }
+                    : { ok: false, error: { code: 'forbidden', message: 'No consent', retryable: false } };
+            },
+        } });
+        const { segmentId, name, revision } = ok(await audience.save({ context, operationId: 'exclusion', value: { name: 'Existing subscribers', rules: { tags: ['LA'] } } }));
+        const selection = { segmentId, name, revision };
+        const request = { context, selection, pluginId: 'example-ads', async add(input: { emailSha256: string }) {
+            uploaded.push(input.emailSha256);
+            return { ok: true as const, value: undefined };
+        } };
+        expect(await audience.sendCampaignExclusion(request)).toEqual({ ok: true, value: undefined });
+        expect(uploaded).toEqual([emailSha256]);
+        ok(await audience.save({ context, value: { edit: { segmentId, revision }, name, rules: { stage: 'won' } } }));
+        expect(await audience.sendCampaignExclusion(request)).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(uploaded).toEqual([emailSha256]);
     });
 
     it('cards delete and send, and the send review names the destination and contact count', async () => {

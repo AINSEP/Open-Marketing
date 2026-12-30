@@ -9,6 +9,18 @@ VerifiedEffectResolverPortSuite({ create: () => createMemoryVerifiedEffectResolv
 PlatformLimitEvidencePortSuite({ create: () => createMemoryPlatformLimitEvidence({ evidence: [{ scope: context.scope, evidence: capEvidence() }] }) });
 AccountDispatchLockPortSuite({ create: () => createMemoryAccountDispatchLock(timing()) });
 SafetyAuditPortSuite({ create: () => createMemorySafetyAudit({}) });
+it('revoke keeps an expired unanswered card readable and unanswerable', async () => {
+ const time = timing();
+ const port = createMemoryConfirmationExchange({ ...time, ttlMs: 10 });
+ const presented = await port.present({ context, request: spendRequest() });
+ if (!presented.ok) throw new Error(presented.error.message);
+ const card = presented.value;
+ time.setNow({ now: card.expiresAt });
+ await port.revoke({ context, cardId: card.cardId, retainDecision: true });
+ expect(await port.get({ context, cardId: card.cardId, includeDecision: true })).toEqual({ ok: true, value: card });
+ expect(await port.confirm({ context, approver, response: { cardId: card.cardId, operationId: card.operationId,
+  argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: false, error: { code: 'expired' } });
+});
 it('card listing expires at the injected deadline and reset/revoke dispose existing scope state', async () => {
  const time = timing();
  const port = createMemoryConfirmationExchange({ ...time, ttlMs: 10 });

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { failureCause } from "@open-marketing/contracts";
 /** Executable OM composition. Server-issued run grants choose sandbox or the Jini model runtime. */
 import * as files from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -6,6 +7,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createAgentRuntimeBindings, createNativeAgentRuntime, getRuntimeModelDiscoveryDeps } from '@jini-ai/agent-runtime';
 import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from '@jini-ai/daemon';
+import { createCliFailureSecrets } from '../runtime/cli-failure.js';
 import type { AgentExecutorRuntimePorts } from '@jini-ai/daemon/ports/runtime';
 import { createAtomicWriterPort, createFileLockPort } from '@jini-ai/node-adapters/fs';
 import { createProcessControlPort, nodeCommandShell, nodeSpawnPort } from '@jini-ai/node-adapters/process';
@@ -15,6 +17,7 @@ import { readLoginShellEnvironment } from '@jini-ai/platform/child-environment';
 import { installOwnedJsonAgent, startMcpHttpToolServer } from '@jini-ai/mcp';
 import { createExternalDriverTurn } from './external-driver.js';
 import { createCliExecutors, createCliRuntime } from '../runtime/cli.js';
+import { redactCliDetail } from '../runtime/cli-failure.js';
 import { prepareCliBridge } from '../runtime/cli-bridge.js';
 import { createCliStdioRegistration } from '../runtime/cli-stdio-registration.js';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
@@ -23,7 +26,7 @@ import { createOmModelClient, readCallbackResponse } from '../om-client/index.js
 import { createServer } from 'node:http';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { cliHostEnvironmentSchema, parseBoundary } from '@open-marketing/contracts';
+import { cliHostEnvironmentSchema } from '@open-marketing/contracts';
 import type { ClockPort, ObserverPort, Outcome, StartRunRequest } from '@open-marketing/contracts';
 import { createAgentApp } from './index.js';
 import { takeProviderEnvironment } from './provider-env.js';
@@ -44,7 +47,11 @@ type Configuration = z.infer<typeof environmentSchema>;
  * @example parseAgentEnvironment({ env: childEnv });
  */
 export function parseAgentEnvironment(required: { env: Readonly<Record<string, string | undefined>> }): Outcome<Configuration> {
-    return parseBoundary({ schema: environmentSchema, input: Object.fromEntries(Object.keys(environmentSchema.shape).map(key => [key, required.env[key]])) });
+    const keys = Object.keys(environmentSchema.shape);
+    const parsed = environmentSchema.safeParse(Object.fromEntries(keys.map(key => [key, required.env[key]])));
+    if (parsed.success) return { ok: true, value: parsed.data };
+    const fields = keys.filter(key => parsed.error.issues.some(issue => issue.path[0] === key));
+    return { ok: false, error: { code: 'invalid_input', message: 'Check configuration fields: ' + fields.join(', '), retryable: false } };
 }
 
 /** Callback token is derived per server-issued grant, never serialized into events/receipts.
@@ -54,6 +61,7 @@ function createContextClient(required: { config: Configuration; fetch: typeof fe
     async function call<T>(input: { run: StartRunRequest; operation: 'context' | 'events'; body?: unknown; signal: AbortSignal; schema: z.ZodType<T> }): Promise<Outcome<T>> {
         const authorization = 'Bearer ' + createHmac('sha256', required.config.OM_AGENT_GRANT_KEY).update(input.run.grant.grantId).digest('hex');
         let outcome = 'unavailable';
+        let cause: string | undefined;
         try {
             const response = await required.fetch(required.config.OM_AGENT_SERVER_URL + '/api/agent/v1/runs/' + encodeURIComponent(input.run.runId) + '/' + input.operation, {
                 method: input.operation === 'context' ? 'GET' : 'POST', redirect: 'error',
@@ -62,10 +70,16 @@ function createContextClient(required: { config: Configuration; fetch: typeof fe
             });
             const result = await readCallbackResponse({ response, schema: input.schema, maxResponseBytes: 16384, envelope: 'outcome' });
             outcome = result.ok ? 'ok' : result.error.code;
-            return result;
-        } catch { return { ok: false, error: { code: 'unavailable', message: 'Sandbox server callback unavailable', retryable: false } }; }
+            if (result.ok) return result;
+            const message = redactCliDetail({ text: result.error.message, exactSecrets: [authorization.slice(7),
+                required.config.OM_AGENT_GRANT_KEY, required.config.OM_AGENT_CONTROL_TOKEN] });
+            return { ok: false, error: { ...result.error, message: message ?? '' } };
+        } catch (error) {
+            cause = failureCause({ error });
+            return { ok: false, error: { code: 'unavailable', message: 'Sandbox server callback unavailable', retryable: false } };
+        }
         finally {
-            try { required.observer.observe({ operation: 'agent.om.' + input.operation, outcome, correlationId: input.run.context.correlationId, traceId: input.run.context.traceId, runId: input.run.runId }); }
+            try { required.observer.observe({ operation: 'agent.om.' + input.operation, outcome, correlationId: input.run.context.correlationId, traceId: input.run.context.traceId, runId: input.run.runId, ...(cause ? { vendorMessage: cause } : {}) }); }
             catch { /* Diagnostics do not change callback authority or the recorded outcome. */ }
         }
     }
@@ -92,10 +106,10 @@ export function createNodeCliExecutorPorts(required: { hostEnv: NodeJS.ProcessEn
 /** Compose one sandbox instance, verify the assigned instance on every run, and reap on signals. */
 async function main(): Promise<void> {
     const config = parseAgentEnvironment({ env: process.env });
-    if (!config.ok) { process.stderr.write('Invalid sandbox agent environment\n'); process.exitCode = 1; return; }
+    if (!config.ok) { process.stderr.write(config.error.code + ': ' + config.error.message + '\n'); process.exitCode = 1; return; }
     const clock: ClockPort = { now: () => Date.now() };
     const observer: ObserverPort = { observe(event) { process.stderr.write(JSON.stringify({ service: 'om-agent', ...event }) + '\n'); } };
-    const sandbox = createSandboxRuntime({ clock, ids: { next: () => randomUUID() }, contextClient: createContextClient({ config: config.value, fetch, observer }) });
+    const sandbox = createSandboxRuntime({ clock, ids: { next: () => randomUUID() }, contextClient: createContextClient({ config: config.value, fetch, observer }) }, { observer });
     const providerEnvSource = takeProviderEnvironment({ env: process.env });
     const hostEnv = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, process.env[key]])));
     const driverDirectory = config.value.OM_AGENT_EXTERNAL_DRIVER_DIR;
@@ -111,7 +125,8 @@ async function main(): Promise<void> {
     const externalDriver = agentRuntime.externalDriver && createExternalDriverTurn({ driver: agentRuntime.externalDriver });
     native.state.discoveryDeps = { ...getRuntimeModelDiscoveryDeps({ state: native.state }), clock: { now: () => clock.now({}) } };
     const eventLog = createInMemoryEventLog({}, { now: () => clock.now({}), maxRuns: 32, maxEntriesPerRun: 8192, terminalRetentionMs: 1000 });
-    const lifecycle = createRunLifecycle({ eventLog }, { maxTerminalRuns: 32, terminalRetentionMs: 1000, slowRunThresholdMs: null, dropEventsOnEviction: true, onInternalError() {} });
+    const { retain: retainFailureSecrets, readExactSecrets } = createCliFailureSecrets();
+    const lifecycle = createRunLifecycle({ eventLog }, { readExactSecrets, maxTerminalRuns: 32, terminalRetentionMs: 1000, slowRunThresholdMs: null, dropEventsOnEviction: true, onInternalError() {} });
     await lifecycle.rehydrate({});
     const modelClient = createOmModelClient({ serverOrigin: config.value.OM_AGENT_SERVER_URL, fetch, observer,
         deadline({ timeoutMs }) { const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -120,27 +135,28 @@ async function main(): Promise<void> {
     const stdioRegistration = createCliStdioRegistration({ profileRoot: dirname(config.value.OM_AGENT_CODEX_STORE), home: homedir(), platform: process.platform,
         command: process.execPath, entry: fileURLToPath(new URL('./cli-stdio-entry.js', import.meta.url)), electron: Boolean(process.versions.electron),
         install: installOwnedJsonAgent, files: { fileLock: executorRuntime.fileLock, writer: executorRuntime.writer } });
-    const executors = createCliExecutors({ native, lifecycle, createExecutor: createAgentExecutor, agentRuntime, executorRuntime, stdioRegistration });
-    const cli = createCliRuntime({ native, lifecycle, attachmentFiles: files, cwd: join(dirname(config.value.OM_AGENT_CODEX_STORE), 'cli-workspaces'), system: modelClient.system,
+    const executors = createCliExecutors({ native, lifecycle, createExecutor: createAgentExecutor, agentRuntime, executorRuntime, stdioRegistration,
+        injectRunStop: process.env.OM_AGENT_FAULT === 'run-stop' });
+    const cli = createCliRuntime({ native, lifecycle, retainFailureSecrets, attachmentFiles: files, cwd: join(dirname(config.value.OM_AGENT_CODEX_STORE), 'cli-workspaces'), system: modelClient.system,
         observer, exitDeadline: modelClient.deadline, executors, stdioRegistration,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
         providerEnvSource,
         prepareBridge: input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch }) });
-    const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, adapters: providerTurnAdapters, cli, externalDriver });
-    const runtimes = new Map<string, typeof sandbox | typeof model>();
+    const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, localHome: homedir(), adapters: providerTurnAdapters, cli, externalDriver });
+    const runtimeFor = (input: { runId: string }) => model.hasRun(input) ? model : sandbox;
     const runtime = {
         async startRun(run: StartRunRequest) {
             const selected = run.grant.capabilities.some(capability => capability === 'model' || capability === 'cli') ? model : sandbox;
-            const started = await selected.startRun(run);
-            if (started.ok) runtimes.set(run.runId, selected);
-            return started;
+            const other = selected === model ? sandbox : model;
+            if (other.hasRun(run)) return { ok: false as const, error: { code: 'conflict' as const, message: 'Run already exists', retryable: false } };
+            return selected.startRun(run);
         },
-        cancelRun(input: Parameters<typeof sandbox.cancelRun>[0]) { return (runtimes.get(input.runId) ?? sandbox).cancelRun(input); },
-        events(input: Parameters<typeof sandbox.events>[0]) { return (runtimes.get(input.runId) ?? sandbox).events(input); },
+        cancelRun(input: Parameters<typeof sandbox.cancelRun>[0]) { return runtimeFor(input).cancelRun(input); },
+        events(input: Parameters<typeof sandbox.events>[0]) { return runtimeFor(input).events(input); },
         async dispose(_input: Record<string, never>) { try { await Promise.all([sandbox.dispose({}), model.dispose({})]); }
             finally {
                 try { await executors.closeLiveChats({ shutdown: true }); }
-                finally { await native.dispose({}); runtimes.clear(); }
+                finally { await native.dispose({}); }
             } },
     };
     const listener = createAgentHttpListener({ createServer, token: config.value.OM_AGENT_CONTROL_TOKEN });
@@ -163,14 +179,22 @@ async function main(): Promise<void> {
         stopping ??= (async () => {
             try { await runtime.dispose({}); }
             finally {
-                process.off('SIGTERM', stop); process.off('SIGINT', stop);
-                await app.stop({});
+                process.off('SIGTERM', stop);
+                process.off('SIGINT', stop);
+                const stopped = await app.stop({});
+                if (!stopped.ok) {
+                    process.stderr.write(stopped.error.message + '\n');
+                    process.exitCode = 1;
+                }
             }
-        })();
+        })().catch((error: unknown) => {
+            process.stderr.write(bootFailureLine({ label: 'Sandbox agent shutdown failed', error }));
+            process.exitCode = 1;
+        });
     }
     process.on('SIGTERM', stop); process.on('SIGINT', stop);
     const started = await app.start({});
-    if (!started.ok) { stop(); await stopping; process.exitCode = 1; return; }
+    if (!started.ok) { process.stderr.write(started.error.code + ': ' + started.error.message + '\n'); stop(); await stopping; process.exitCode = 1; return; }
     if (stopping) { await stopping; return; }
     process.stdout.write('OM_AGENT_READY ' + JSON.stringify({ origin: listener.origin({}), pid: process.pid }) + '\n');
 }

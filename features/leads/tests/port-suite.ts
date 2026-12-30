@@ -78,6 +78,22 @@ export function leadsRepoSuite(required: { name: string; create: () => { repo: L
       expect(value(await repo.list({ context, query: { ...query, tag: "Acme" } })).items).toEqual([]);
       expect(value(await repo.get({ context, leadId: lead.leadId }))?.tags).toBeUndefined();
     });
+    it("renames a hand-entered lead and deletes only the one asked for", async () => {
+      const manual = { name: "Riley Finch", source: "Trade show", consent: "unknown" as const };
+      const typed = value(await fixture.repo.capture(record({ lead: { source: { kind: "manual", ref: "typed" }, manual } })));
+      const form = value(await fixture.repo.capture(record({ lead: { leadId: "lead-2", lastEventId: "initial-2" } })));
+      expect(value(await fixture.repo.rename({ context, leadId: typed.leadId, name: "Riley Moss" })))
+        .toEqual({ ...typed, manual: { ...manual, name: "Riley Moss" } });
+      expect(await fixture.repo.rename({ context, leadId: form.leadId, name: "Anyone" })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+      expect(await fixture.repo.purgeLead({ context: otherWorkspace, leadId: typed.leadId })).toMatchObject({ ok: false, error: { code: "unavailable" } });
+      value(await fixture.repo.purgeLead({ context, leadId: typed.leadId }));
+      const erased = value(await fixture.repo.get({ context, leadId: typed.leadId }));
+      expect(erased).toMatchObject({ erased: true, subjectId: null, revision: 1 });
+      expect(erased?.manual).toBeUndefined();
+      expect(value(await fixture.repo.get({ context, leadId: form.leadId }))).toEqual(form);
+      expect(value(await fixture.repo.list({ context, query: { page: { limit: 100 } } })).items.map(item => item.leadId)).toEqual([form.leadId]);
+      expect(await fixture.repo.rename({ context, leadId: typed.leadId, name: "Riley Finch" })).toMatchObject({ ok: false, error: { code: "unavailable" } });
+    });
     it("links spam to its predecessor and appends a correction without changing history", async () => {
       const lead = value(await fixture.repo.capture(record()));
       const spam = value(await fixture.repo.appendStage(stage({ lead, to: "spam", changeId: "spam" })));
@@ -170,8 +186,13 @@ export function leadsRepoSuite(required: { name: string; create: () => { repo: L
       await capture({ id: "second-campaign", createdAt: 1500, campaign: { vendorCampaignId: "campaign-b" } });
       await capture({ id: "unattributed", createdAt: 1500, campaign: null });
       value(await fixture.repo.capture(cohortLead({ id: "other-workspace", createdAt: 1500, campaign: null, context: otherWorkspace })));
+      // Hand-entered leads are never verified; calls and bookings still are.
+      for (const kind of ["manual", "call", "booking"] as const) {
+        await fixture.repo.capture(record({ lead: { leadId: kind + "-lead", lastEventId: "event-" + kind, subjectId: "subject-" + kind,
+          source: { kind, ref: "ref-" + kind }, createdAt: 1500, attribution: { campaign: null, touchId: null, touchedAt: null, modelVersion: "last_paid_touch_30d.v1" } } }));
+      }
       const query = { context, pluginId: "google-ads", accountId: "account", createdAt: { start: 1000, end: 2000 } };
-      expect(value(await fixture.repo.readCohort(query))).toEqual({ counts: [{ vendorCampaignId: "campaign", count: 4 }, { vendorCampaignId: "campaign-b", count: 1 }], unattributed: 1 });
+      expect(value(await fixture.repo.readCohort(query))).toEqual({ counts: [{ vendorCampaignId: "campaign", count: 4 }, { vendorCampaignId: "campaign-b", count: 1 }], unattributed: 3 });
       expect(value(await fixture.repo.readCohort({ ...query, createdAt: { start: 5000, end: 6000 } }))).toEqual({ counts: [], unattributed: 0 });
       expect(await fixture.repo.readCohort({ ...query, createdAt: { start: 0, end: 32 * 86400000 + 1 } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
       expect(await fixture.repo.readCohort({ ...query, createdAt: { start: 2000, end: 2000 } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });

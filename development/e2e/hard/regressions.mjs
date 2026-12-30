@@ -8,12 +8,15 @@ const chartSeed = [['chartjs', false], ['recharts', false], ['echarts', true]].m
 
 const clicks = [{ campaign: 'Tune-up', clicks: 23 }, { campaign: 'Winter check', clicks: 7 }];
 const labels = [{ label: 'Tune-up', value: 23 }, { label: 'Winter check', value: 7 }];
+const chartTitle = 'Campaign clicks';
+const originalNote = 'Note: compare again next month.';
+const chartSource = 'Source: fixture campaign report';
 const report = { id: 'root', component: 'Column', children: ['title', 'clicks', 'note', 'source'] };
 const components = [report,
-  { id: 'title', component: 'Text', text: 'Campaign clicks' },
+  { id: 'title', component: 'Text', text: chartTitle },
   { id: 'clicks', component: 'chart.spec', spec: { kind: 'bar', data: clicks, categoryKey: 'campaign', series: [{ key: 'clicks' }] } },
-  { id: 'note', component: 'Text', text: 'Note: compare again next month.' },
-  { id: 'source', component: 'Text', text: 'Source: fixture campaign report' }];
+  { id: 'note', component: 'Text', text: originalNote },
+  { id: 'source', component: 'Text', text: chartSource }];
 
 /** The edit and undo keep one inline card: three rendered receipts share one surface ID. */
 export const chartEdit = {
@@ -21,16 +24,17 @@ export const chartEdit = {
   why: 'A chart correction and its undo in later turns reuse the original inline card and renderer.',
   guards: 'Scripted model responses and no vendor writes or approval cards.',
   seed: chartSeed,
+  // Live models do not see the scripted initial render. Give them the same content and edit order.
   steps: [
-    { do: 'prompt', text: 'Show the fixture clicks (Tune-up 23 and Winter check 7) inline, keep the source, and remove the provisional comparison note before you finish.',
+    { do: 'prompt', text: `First render an inline bar chart headed "${chartTitle}" for Tune-up (23 clicks) and Winter check (7 clicks). Include "${chartSource}" and "${originalNote}" on that card. Then remove only the note from that same chart and keep the source.`,
       reply: 'The corrected chart is inline with the source.' },
-    { do: 'visible', target: { css: '.a2ui-surface-card:has-text("Campaign clicks") .jini-chart-host', within: '#om-chat' } },
-    { do: 'hidden', target: { text: 'Note: compare again next month.', within: '#om-chat' } },
-    { do: 'visible', target: { text: 'Source: fixture campaign report', within: '#om-chat' } },
+    { do: 'visible', target: { css: `.a2ui-surface-card:has-text("${chartTitle}") .jini-chart-host`, within: '#om-chat' } },
+    { do: 'hidden', target: { text: originalNote, within: '#om-chat' } },
+    { do: 'visible', target: { text: chartSource, within: '#om-chat' } },
     { do: 'chartMarks', chart: '#om-chat .jini-chart-host', labels },
     { do: 'prompt', text: 'Undo that chart edit and restore the original note.', reply: 'I restored the note on the original chart.' },
-    { do: 'visible', target: { text: 'Note: compare again next month.', within: '#om-chat' } },
-    { do: 'visible', target: { text: 'Source: fixture campaign report', within: '#om-chat' } },
+    { do: 'visible', target: { text: originalNote, within: '#om-chat' } },
+    { do: 'visible', target: { text: chartSource, within: '#om-chat' } },
     { do: 'chartMarks', chart: '#om-chat .jini-chart-host', labels },
   ],
   modelTurns: [
@@ -107,13 +111,11 @@ const draft = { schemaVersion: 2, operationId: 'halt-fixture-draft', name: 'Halt
 export const haltAds = {
   id: '81-halt', surfaces: ['web'], live: 'web', cli: true,
   why: 'Halting the account from chat is durable, leaves the saved campaign paused and survives a later turn.',
-  guards: 'One exact halt card, a durable halt audit, and no activation intent in the outbox.',
+  guards: 'No halt card, a durable halt audit, and no activation intent in the outbox.',
   seed: [{ do: 'tool', name: 'om_campaign_save_local', operationId: 'halt-save', ownerChoice: 'allow', save: 'haltedDraft',
     input: { state: 'paused', campaign: draft } }],
   steps: [
-    { do: 'prompt', text: 'Halt all ads on the sandbox account and leave the saved campaign paused.', decisions: [
-      { choice: 'allow', card: { classification: 'write', arguments: { tool: halt, input: sandbox } } },
-    ] },
+    { do: 'prompt', text: 'Halt all ads on the sandbox account and leave the saved campaign paused.' },
     { do: 'prompt', text: 'Is the sandbox account still halted? Do not change anything.' },
   ],
   modelTurns: [
@@ -126,7 +128,7 @@ export const haltAds = {
   ],
   expect: {
     noPost: true,
-    cards: 1,
+    cards: 0,
     calls: [
       { name: halt, input: sandbox, result: { status: 'completed' }, receipt: { status: 'completed' } },
       { name: status, input: sandbox, result: { status: 'completed', output: { halted: true } } },
@@ -152,17 +154,18 @@ const editable = { schemaVersion: 2, operationId: 'edit-fixture-draft', name: 'W
 /** Two edits keep one campaign identity and one paused state; the revision guards each change. */
 export const campaignEdit = {
   id: '82-campaign', surfaces: ['web'], live: 'web', cli: true,
-  why: 'A saved paused campaign keeps one identity while its daily limit and name change through two revisions.',
+  why: 'A saved paused campaign keeps one identity, offer and cost target while its limit, name and target change.',
   guards: 'No vendor egress, no second campaign, and the local paused state survives both edits.',
   seed: [{ do: 'tool', name: 'om_campaign_save_local', operationId: 'edit-save', ownerChoice: 'allow', save: 'edited',
-    input: { state: 'paused', campaign: editable, dailySpendCap: { currency: 'USD', minorUnits: 500 } } }],
-  steps: [{ do: 'prompt', text: 'Read the saved campaign, set its daily limit to $8, then rename it to Winter Sale revised. Keep it paused.' }],
+    input: { state: 'paused', campaign: editable, dailySpendCap: { currency: 'USD', minorUnits: 500 },
+      offer: 'Starter kit', targetCostPerLead: { currency: 'USD', minorUnits: 1500 } } }],
+  steps: [{ do: 'prompt', text: 'Read the saved campaign, set its daily limit to $8, then rename it to Winter Sale revised with a $20 target cost per lead. Keep it paused.' }],
   modelTurns: [
     tool({ name: readLocal, readOnly: true, input: { campaignId: '{{edited.campaignId}}' } }),
     tool({ name: update, input: { campaignId: '{{edited.campaignId}}', expectedRevision: 0,
       patch: { dailySpendCap: { currency: 'USD', minorUnits: 800 } } }, after: readLocal }),
     tool({ name: update, input: { campaignId: '{{edited.campaignId}}', expectedRevision: 1,
-      patch: { name: 'Winter Sale revised' } }, after: update }),
+      patch: { name: 'Winter Sale revised', targetCostPerLead: { currency: 'USD', minorUnits: 2000 } } }, after: update }),
     { after: update, text: ['The same campaign now has an $8 daily limit and the new name.'] },
   ],
   expect: {
@@ -177,8 +180,10 @@ export const campaignEdit = {
     db: [{
       sql: `SELECT COUNT(*) AS campaigns, MAX(json_extract(record_json,'$.revision')) AS revision,
         MAX(json_extract(record_json,'$.dailySpendCap.minorUnits')) AS cap,
-        MAX(json_extract(record_json,'$.campaign.name')) AS name FROM campaign`,
-      rows: [{ campaigns: 1, revision: 2, cap: 800, name: 'Winter Sale revised' }],
+        MAX(json_extract(record_json,'$.campaign.name')) AS name,
+        MAX(json_extract(record_json,'$.targetCostPerLead.minorUnits')) AS target,
+        MAX(json_extract(record_json,'$.offer')) AS offer FROM campaign`,
+      rows: [{ campaigns: 1, revision: 2, cap: 800, name: 'Winter Sale revised', target: 2000, offer: 'Starter kit' }],
     }],
   },
 };

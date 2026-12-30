@@ -1,6 +1,9 @@
+import { omInputExamples } from '../src/om-tools/input-examples.js';
+import { strToU8, zipSync } from 'fflate';
 import { bindHostedConnectors } from '../src/composition/hosted-connectors.js';
 import { connectorCatalogDefinitions } from '../src/om-tools/connectors.js';
 import { createOAuthUrlGuard } from '@jini-ai/oauth';
+import { META_TOOLS, scriptedCall } from '@jini-ai/mcp';
 import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
 import { createMemoryBrowserDriver } from '@open-marketing/browser';
 import { removeStateRoot } from './state-root.js';
@@ -20,6 +23,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
+import { localImportFailureText, toolFailureDetailSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, NeutralCampaignLaunch, ObserverEvent, Outcome, ToolCall, ToolResult, UnitOfWork } from '@open-marketing/contracts';
 import { createMemoryAccountDispatchLock, createMemorySafetyAudit, createMemorySpendPolicy, createMemoryConfirmationExchange, createSqlSafetyRepo, digestArguments } from '@open-marketing/safety';
 import { createSqlCampaignRepo, createMemoryCampaignJob } from '@open-marketing/campaigns';
@@ -34,9 +38,11 @@ import { bindIdentity, createVisitTokens } from '../src/composition/identity.js'
 import { bindOwnerLanguage } from '../src/owner-language.js';
 import { bindManualLeads } from '../src/composition/manual-leads.js';
 import { bindOrganicSchedules } from '../src/composition/organic-schedules.js';
+import { publicationReview } from '../src/composition/organic-image-review.js';
 import { bindLocalImport } from '../src/composition/local-import.js';
 import { createNodeGuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { bindLeadImport } from '../src/composition/lead-import.js';
+import { bindLeadConversions } from '../src/composition/lead-conversions.js';
 import { bindForms, seedSandboxForm } from '../src/composition/forms.js';
 import { bindPrivacy } from '../src/composition/privacy.js';
 import { bindCatalogAudit, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports } from '../src/composition/catalog.js';
@@ -45,7 +51,8 @@ import { bindSandboxCreative } from '../src/composition/creative.js';
 import * as creativeComposition from '../src/composition/creative.js';
 import type { SandboxImageRenderer } from '../src/composition/creative-sandbox.js';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
-import { createNodeBootIo } from '../src/composition/serve.js';
+import { bundledScheduler, createNodeBootIo } from '../src/composition/serve.js';
+import { bindSchedulerTools } from '../src/composition/scheduler.js';
 import { createFormWorkers } from '../src/composition/workers.js';
 import { buildOmToolDefinitions, createOmTools } from '../src/om-tools.js';
 import type { OmFeatureServices } from '../src/om-tools.js';
@@ -54,6 +61,8 @@ import type { OwnerServices } from '../src/inbound/owner.js';
 import { bindAgentPluginBackends, bindAgentPluginJobs } from '../src/composition/agent-plugin-backends.js';
 import { toolSideEffects, type OmToolDefinition } from '../src/om-tool-types.js';
 import { bindAccountTool } from '../src/composition/account-binding.js';
+import { adChoicesTool } from '../src/composition/ad-choices.js';
+import { setupCheckTool } from '../src/composition/setup-check.js';
 import { bindCampaignActivation } from '../src/composition/campaign-activation.js';
 import { createIntegrationConnectionCard } from '../src/integration-connection-card.js';
 import { siteGuideDefinition } from '../src/site-guide.js';
@@ -65,10 +74,13 @@ import { bindOfficeDocuments } from '../src/composition/office-docs.js';
 import { officeDocumentTools } from '../src/composition/office-doc-tools.js';
 import { bindOfficeSheets, officeSheetTools } from '../src/composition/office-sheets.js';
 import { officePdfTools } from '../src/composition/office-pdf.js';
+import { bindOfficeNotes, officeNoteTools } from '../src/composition/office-notes-tools.js';
+import { bindPostDrafts } from '../src/composition/post-drafts.js';
 import { bindSavedReports } from '../src/composition/saved-reports.js';
 import { bindAudience } from '../src/composition/audience-segments.js';
 
 const expectedEffects = {
+    om_diagnostic_export_set: 'external',
     om_status: 'none', om_approvals_list: 'none', integrations_plugin_secret_status: 'none',
     om_resume_account: 'local', om_browser_stop: 'local', om_browser_settings: 'local', om_browser_handoff: 'local',
     om_browser_tabs: 'local', om_runs_cancel: 'local', 'page.click': 'local',
@@ -93,9 +105,18 @@ function answerAudit() {
 }
 
 function value<T>(required: { result: Outcome<T> }): T { if (!required.result.ok) throw new Error('Fixture precondition: ' + required.result.error.message); return required.result.value; }
+/** The smallest package the upload check accepts as a presentation. */
+function presentationBytes(): Buffer {
+    const namespace = 'http://schemas.openxmlformats.org';
+    return Buffer.from(zipSync({
+        '[Content_Types].xml': strToU8(`<Types xmlns="${namespace}/package/2006/content-types"><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>`),
+        '_rels/.rels': strToU8(`<Relationships xmlns="${namespace}/package/2006/relationships"><Relationship Id="rId1" Type="${namespace}/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/></Relationships>`),
+        'ppt/presentation.xml': strToU8(`<presentation xmlns="${namespace}/presentationml/2006/main"/>`),
+    }, { level: 0 }));
+}
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64');
 const imageUrl = 'https://fixture.invalid/generated.png';
-async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxImageRenderer; publisher?: OmToolDefinition } = {}) {
+async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxImageRenderer; publisher?: OmToolDefinition; localImportPrompt?: (input: { stateRoot: string }) => string } = {}) {
     const native = new Database(':memory:'); native.pragma('foreign_keys = ON');
     for (const entry of migrationManifest) native.exec(readFileSync(new URL('../../../' + entry.path, import.meta.url), 'utf8'));
     const clock: ClockPort = { now: () => 1792000000123 }; const ids: IdPort = { next: () => randomUUID() }; const observer = { observe() {} };
@@ -116,6 +137,8 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
     const measureDb: MeasureSqlDatabase = database.workspace;
     const measureRepo = createSqlMeasureRepo({ database: measureDb, jobs: { async enqueue() { return { ok: false, error: { code: 'forbidden', message: 'Fixture conversion denied', retryable: false } }; } } });
     const links = createSqlTrackedLink({ database: measureDb, ids, baseUrl: 'https://sandbox.example.test/l/', allowedOrigins: ['https://sandbox.example.test'] });
+    const reports = sandboxPlatformReports({ clock, ids });
+    const conversions = bindLeadConversions({ database: measureDb, identity, leads: forms.leads, clock, ids, observer, links, reports });
     const privacy = bindPrivacy({ unit: database.unit, subjectLane, identity, subjects: forms.subjects, measure: measureRepo, clock, ids, observer });
     const audit = bindCatalogAudit({ unit: database.unit, clock, ids, observer });
     const stateRoot = await mkdtemp(join(tmpdir(), 'om-creative-media-'));
@@ -133,17 +156,17 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
     const creative = bindSandboxCreative({ unit: database.unit, media, safetyRepo: safety, confirmations, clock, ids, observer, audit, render: required.render });
     const ownerLanguage = bindOwnerLanguage({ db: campaignDb });
     const manual = bindManualLeads({ language: ownerLanguage, unit: database.unit, reads: database.reads, clock, ids, observer, digestKey: new Uint8Array([1, 2, 3]), tokens: visits.tokens, subjectLane });
-    const readLocalImport = bindLocalImport({ stateRoot, filesystem: createNodeGuardedReaderFilesystem({}), async runScope() { return { conversationId: 'fixture-conversation', prompt: '' }; } });
+    const readLocalImport = bindLocalImport({ stateRoot, filesystem: createNodeGuardedReaderFilesystem({}), async runScope() { return { conversationId: 'fixture-conversation', prompt: required.localImportPrompt?.({ stateRoot }) ?? '' }; } });
     const leadEntry = { ...manual, ...bindLeadImport({ manual, readLocalImport, read: media.readAttachment, canRead: async ({ context }) => context.principal.kind === 'owner' }) };
-    const organicSchedules = bindOrganicSchedules({ unit: database.unit, clock, ids, observer, owner,
+    const organicSchedules = bindOrganicSchedules({ unit: database.unit, clock, ids, observer, owner, media,
         definitions: async () => ({ ok: true, value: required.publisher ? [required.publisher] : [] }),
         dispatch: input => tools.dispatch(input), operation: input => tools.operation(input) });
     const workspaceMemory = { stateRoot, notes: createNoteStore({ validTypes: ['fact'], defaultType: 'fact' },
         { filesystem: noteFilesystem, now: () => clock.now({}), ids: () => ids.next({}) }) };
-    const services: OwnerServices & OmFeatureServices = { workspaceMemory, organicSchedules, campaigns, safety, confirmations, ownerLanguage, contacts: identity.contacts, forms: forms.forms, leads: forms.leads, leadEntry, readLocalImport, webEvents: identity.webEvents,
+    const services: OwnerServices & OmFeatureServices = { workspaceMemory, organicSchedules, campaigns, safety, confirmations, ownerLanguage, contacts: identity.contacts, forms: forms.forms, leads: conversions.leads, leadConversions: conversions.settings, leadEntry, readLocalImport, webEvents: identity.webEvents,
         privacy: privacy.privacy, audit, creative, media, ...bindCatalogScope({ database, safetyDb, clock, ids, observer, timezone: 'UTC' }),
         campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: campaigns, safety, clock, ids, observer, audit, media }),
-        measure: bindCatalogMeasure({ repo: measureRepo, links, reports: sandboxPlatformReports({ clock, ids }), clock, observer }) };
+        measure: bindCatalogMeasure({ repo: measureRepo, links, reports, clock, observer }) };
     const tools: ReturnType<typeof createOmTools> = createOmTools({ clock, observer, confirmations, authorize: () => ({ ok: true, value: undefined }),
         definitions: async input => {
             const base = await buildOmToolDefinitions({ ...input, services });
@@ -314,6 +337,25 @@ describe('shared generation completion', () => {
             expect(f.native.prepare('SELECT COUNT(*) AS count FROM job').get()).toEqual({ count: 0 });
         } finally { await f.close(); }
     });
+    it('rests an empty outbox for three ticks, even when the clock does not move', async () => {
+        const f = await fixture();
+        try {
+            let claims = 0;
+            const transaction = f.database.unit.transaction.bind(f.database.unit);
+            Object.assign(f.database.unit, { transaction: (input: Parameters<typeof transaction>[0]) => { claims += 1; return transaction(input); } });
+            const creative = f.services.creative!;
+            creative.service = { ...creative.service, async pollDue() {
+                return { ok: true, value: { claimed: 0, completed: 0, failed: 0, pending: 0, unknown: 0, reconcileCursor: null } };
+            } };
+            value({ result: f.workers.start({}) });
+            await f.tick();
+            const first = claims;
+            await f.tick(); await f.tick(); await f.tick();
+            expect(claims).toBe(first);
+            await f.tick();
+            expect(claims).toBeGreaterThan(first);
+        } finally { await f.close(); }
+    });
     it('waits five seconds after a creative poll that found nothing due', async () => {
         const f = await fixture();
         try {
@@ -323,6 +365,23 @@ describe('shared generation completion', () => {
             creative.service = { ...creative.service, async pollDue() {
                 polls += 1;
                 return { ok: true, value: { claimed: 0, completed: 0, failed: 0, pending: 0, unknown: 0, reconcileCursor: null } };
+            } };
+            value({ result: f.workers.start({}) });
+            await f.tick(); await f.tick(); now += 4999; await f.tick();
+            expect(polls).toBe(1);
+            now += 1; await f.tick();
+            expect(polls).toBe(2);
+        } finally { await f.close(); }
+    });
+    it('waits five seconds after a creative poll that failed', async () => {
+        const f = await fixture();
+        try {
+            let now = f.clock.now({}); let polls = 0;
+            Object.assign(f.clock, { now: () => now });
+            const creative = f.services.creative!;
+            creative.service = { ...creative.service, async pollDue() {
+                polls += 1;
+                return { ok: false, error: { code: 'unavailable', message: 'Generation runtime unavailable', retryable: false } };
             } };
             value({ result: f.workers.start({}) });
             await f.tick(); await f.tick(); now += 4999; await f.tick();
@@ -485,7 +544,9 @@ function bootOnlyDefinitions({ fixture: f }: { fixture: Awaited<ReturnType<typeo
     const connection = createIntegrationConnectionCard({ ids: f.ids, readCredentialCards: unavailable,
         integrations: { connect: unavailable, list: unavailable, setOAuthClient: unavailable, setPluginSecret: unavailable },
         addons: { setEnabled: unavailable }, frontend: { async surface() { throw new Error('Unexpected fixture surface'); } }, surfaceExchanges });
-    return [activation.definition, connection, bindAccountTool({ ...f, context: f.owner, repo: f.services.accountBindings! as Parameters<typeof bindAccountTool>[0]['repo'] })];
+    return [activation.definition, connection, adChoicesTool({ context: f.owner, ids: f.ids }),
+        setupCheckTool({ repo: { listAccountBindings: unavailable } }),
+        bindAccountTool({ ...f, context: f.owner, repo: f.services.accountBindings! as Parameters<typeof bindAccountTool>[0]['repo'] })];
 }
 
 async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeof fixture>> }): Promise<{
@@ -502,9 +563,17 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
         connections: { current: async () => undefined, token: unavailable }, locked: ({ work }) => work() });
     const localAccess = await bindLocalAccessSettings({ db: f.database.workspace, scope: f.owner.scope, ownerKey: 'fixture-local-owner-key',
         sealFile: { async read() { return undefined; }, async rotate() { throw new Error('Unexpected fixture seal rotation'); } } });
-    const services = { ...f.services, tracking: { snippet: unavailable, readiness: unavailable }, reporting, mediaSharing, localAccess,
+    const diagnostics: OwnerServices['observability'] = {
+        exportSettings: { get: () => ({ ok: true, value: { settings: { enabled: false }, environmentConfigured: false } }),
+            set: unavailable, validate: unavailable, storeCredential: unavailable },
+        async summary() { throw new Error('Unexpected fixture summary'); },
+        trace() { throw new Error('Unexpected fixture trace'); },
+        record() { throw new Error('Unexpected fixture span'); },
+    };
+    const services = { ...f.services, observability: diagnostics, tracking: { snippet: unavailable, readiness: unavailable }, reporting, mediaSharing, localAccess,
         formSettings: { forms: f.forms.forms, publications: f.forms.publications, clock: f.clock, ids: f.ids },
-        alerts: { list: unavailable, acknowledge: unavailable }, browser, campaignDeployment, campaignPause: unavailable,
+        alerts: { list: unavailable, acknowledge: unavailable }, budgetAlerts: { get: unavailable, setSwitch: unavailable, setLink: unavailable }, usage: { settings: () => ({ enabled: true }), setSettings: async ({ enabled }: { enabled: boolean }) => ({ enabled }) }, browser, campaignDeployment, campaignPause: unavailable,
+        postDrafts: bindPostDrafts({ unit: f.database.unit, clock: f.clock }),
         savedReports: bindSavedReports({ unit: f.database.unit, clock: f.clock }), audience: bindAudience({ unit: f.database.unit, clock: f.clock, leads: f.services.leads! }) };
     const providerSettings = { unit: { transaction: unavailable }, addons: { list: unavailable }, agentPluginState: unavailable } as never;
     const addons = catalogAddonFixture();
@@ -521,14 +590,18 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
     const sheetTools = officeSheetTools({ sheets: bindOfficeSheets(f.database), library, ids: f.ids });
     const listLibrary = listOfficeLibrary({ media: f.media });
     const pdfTools = officePdfTools({ library: { ...library, listPdfs: input => listLibrary({ ...input, pattern: /\.pdf$/iu }) } });
+    const noteTools = officeNoteTools({ run: bindOfficeNotes({ db: f.native, unit: f.database.unit, ids: f.ids, clock: f.clock }) });
     const hosted = bindHostedConnectors({ kernel: f.database.kernel, workspaceId: f.owner.scope.workspaceId, principalId: f.owner.scope.ownerId,
         clock: f.clock, observer: f.observer, origin: () => null, loadKey: async () => new Uint8Array(32),
         http: { guard: createOAuthUrlGuard({ assertAllowed() {} }), fetchFn: async () => { throw new Error('Unexpected connector transport'); } } });
     const connectorTools = connectorCatalogDefinitions({ hosted, catalog: {
         list: async () => ({ listings: [], dropped: 0, stale: false, nextCursor: null }), find: async () => undefined,
     } });
+    // The Automations page calls these; only their definitions are needed, so no scheduler runs.
+    const scheduler = await bundledScheduler({ projectRoot: fileURLToPath(new URL('../../..', import.meta.url)) });
+    const schedulerTools = value({ result: bindSchedulerTools({ plugin: scheduler!.plugin, port: () => ({}), timeZone: 'UTC', now: () => f.clock.now({}) }) });
     const definitions = [...base, ...value({ result: await backends.definitions({ context: f.owner }) }), ...office.definitions,
-        ...documentTools, ...sheetTools, ...pdfTools, ...connectorTools, ...bootOnlyDefinitions({ fixture: f })];
+        ...documentTools, ...sheetTools, ...pdfTools, ...noteTools, ...connectorTools, ...schedulerTools, ...bootOnlyDefinitions({ fixture: f })];
     return { services, definitions };
 }
 
@@ -624,6 +697,36 @@ describe('real feature catalog composition', () => {
             expect(await tools.dispatch({ context: f.owner, call: corrected })).toMatchObject({ ok: true, value: { status: 'completed' } });
         } finally { await tools.dispose({}); await f.close(); }
     });
+    it('checks plugin IDs for a wrapped draft without state and skips the check for a paused plan', async () => {
+        const f = await fixture();
+        const unavailable = async () => ({ ok: false as const, error: { code: 'unavailable' as const, message: 'Fixture denied', retryable: false } });
+        const addon = { id: 'fixture-ads', kind: 'agent-plugin' as const, name: 'Fixture Ads', description: '', version: '1', revision: 'fixture-revision', enabled: false };
+        const addons = { observer: { observe() {} }, addons: {
+            async list() { return { ok: true as const, value: { items: [addon], cursor: null } }; },
+            describe: unavailable, install: unavailable, setEnabled: unavailable, uninstall: unavailable,
+        }, integrations: { list: unavailable, disconnect: unavailable } };
+        const now = 1792000000123;
+        const tools = createOmTools({ definitions: input => buildOmToolDefinitions({ ...input, services: f.services, addons }),
+            clock: { now: () => now }, observer: addons.observer, confirmations: f.services.confirmations, authorize: () => ({ ok: true, value: undefined }) });
+        try {
+            const budget = { currency: 'USD', minorUnits: 500 };
+            const plan = { schemaVersion: 2, operationId: 'wrapped', name: 'Traffic', objective: 'traffic', schedule: { window: { start: now, end: now + 86400000 }, timezone: 'UTC' },
+                audience: { countries: ['US'] }, ads: [{ destinationUrl: 'https://fixture.invalid/offer' }] };
+            const target = { pluginId: 'unknown-plugin', connectionId: 'fixture-connection', accountId: '123', dailyBudget: budget, expectedExposure: budget };
+            const unknown = { ...plan, targets: [target] };
+            const known = { ...plan, targets: [{ ...target, pluginId: addon.id }] };
+            const save = ({ operationId, input }: { operationId: string; input: ToolCall['input'] }) =>
+                tools.dispatch({ context: f.owner, call: { name: 'om_campaign_save_local', operationId, input } });
+            for (const [operationId, extra] of [['cost', { targetCostPerLead: budget }], ['offer', { offer: 'Spring offer' }]] as const) {
+                expect(await save({ operationId, input: { campaign: unknown, ...extra } }))
+                    .toMatchObject({ ok: false, error: { code: 'invalid_input', message: expect.stringContaining('targets.pluginId') } });
+            }
+            expect(await save({ operationId: 'known', input: { campaign: known, offer: 'Spring offer' } }))
+                .toMatchObject({ ok: true, value: { status: 'completed' } });
+            expect(await save({ operationId: 'paused', input: { state: 'paused', campaign: { ...unknown, operationId: 'wrapped-paused' } } }))
+                .toMatchObject({ ok: true, value: { status: 'completed' } });
+        } finally { await tools.dispose({}); await f.close(); }
+    });
     it('checks mounted route variants, Studio references and side effects against actual catalog bindings', async () => {
         const f = await fixture();
         try {
@@ -641,6 +744,16 @@ describe('real feature catalog composition', () => {
                 }
                 const status = await tools.dispatch({ context: f.agent, call: { name: 'om_status', operationId: 'agent-status', input: {} } });
                 expect(status).toMatchObject({ ok: true, value: { status: 'completed', output: { ready: true } } });
+                expect(await tools.dispatch({ context: f.agent, call: { name: 'om_lead_conversions_get', operationId: 'lead-conversion-status', input: {} } }))
+                    .toMatchObject({ ok: true, value: { status: 'completed', output: { enabled: false, hasAccountAccess: false } } });
+                expect(await tools.dispatch({ context: f.agent, call: { name: 'om_lead_conversions_set', operationId: 'lead-conversion-change', input: { enabled: true } } }))
+                    .toMatchObject({ ok: true, value: { status: 'completed', output: { enabled: true, hasAccountAccess: false } } });
+                const stop = { name: 'om_lead_conversions_set', operationId: 'stop-conversions', input: { enabled: false } };
+                const delegated: CallContext = { ...f.agent, runId: 'delegate', principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'delegate' } };
+                expect(await tools.dispatch({ context: delegated, call: { ...stop, operationId: 'delegated-stop' } }))
+                    .toMatchObject({ ok: true, value: { status: 'completed' } });
+                expect(await tools.dispatch({ context: f.agent, call: stop })).toMatchObject({ ok: true, value: { status: 'completed', output: { enabled: false } } });
+                expect(await tools.card({ context: f.agent, operationId: stop.operationId })).toEqual({ ok: true, value: null });
                 const unavailableFrontend = await tools.dispatch({ context: f.agent, call: {
                     name: 'page.find_elements', operationId: 'agent-frontend', input: {} } });
                 expect(unavailableFrontend).toMatchObject({ ok: false, error: { code: 'not_implemented', retryable: false } });
@@ -681,21 +794,37 @@ describe('real feature catalog composition', () => {
             expect(await f.safety.snapshot({ context: f.owner, accountId })).toMatchObject({ ok: true, value: { halted: false } });
         } finally { await f.close(); }
     });
-    it.each([
-        { found: 'the account name', label: { ok: true as const, value: 'Sandbox Ads' }, name: 'Sandbox Ads' },
-        { found: 'no name because the ad platform is down', name: 'sandbox-account',
-            label: { ok: false as const, error: { code: 'unavailable' as const, message: 'Ad platform unavailable', retryable: true } } },
-    ])('says in plain words what a halt stops when it has $found', async ({ label, name }) => {
+    it('halts an account from chat without a card', async () => {
         const f = await fixture();
+        const tools = createOmTools({ clock: f.clock, observer: { observe() {} }, confirmations: f.services.confirmations,
+            definitions: input => buildOmToolDefinitions({ ...input, services: f.services }), authorize: () => ({ ok: true, value: undefined }) });
         try {
-            f.services.accountLabel = async () => label;
             const call = { name: 'om_halt_account', operationId: 'halt-fixture', input: { accountId: 'sandbox-account' } };
-            expect(await f.tools.dispatch({ context: f.agent, call })).toMatchObject({ ok: true, value: { status: 'pending' } });
-            expect(value({ result: await f.tools.card({ context: f.agent, operationId: call.operationId }) })).toMatchObject({
-                reviewTitle: `Pause all ads on ${name}. Nothing new starts on this account until you resume it.`,
-                reviewFacts: [{ label: 'Account ID', value: 'sandbox-account' }] });
-            expect(await f.safety.snapshot({ context: f.owner, accountId: 'sandbox-account' })).toMatchObject({ ok: true, value: { halted: false } });
-        } finally { await f.close(); }
+            const delegated: CallContext = { ...f.agent, runId: 'delegate', principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'delegate' } };
+            expect(await tools.dispatch({ context: delegated, call: { ...call, operationId: 'delegated-halt' } }))
+                .toMatchObject({ ok: true, value: { status: 'completed' } });
+            expect(await tools.dispatch({ context: f.agent, call })).toMatchObject({ ok: true, value: { status: 'completed' } });
+            expect(value({ result: await tools.card({ context: f.agent, operationId: call.operationId }) })).toBeNull();
+            expect(await f.safety.snapshot({ context: f.owner, accountId: 'sandbox-account' })).toMatchObject({ ok: true, value: { halted: true } });
+        } finally { await tools.dispose({}); await f.close(); }
+    });
+    it('pauses a deployed campaign from the owner assistant tool surface without a card', async () => {
+        const f = await fixture();
+        const pause = vi.fn(async ({ campaignId }: { campaignId: string }) => ({ ok: true as const, value: { campaignId, status: 'paused' as const, remoteCampaigns: 1 } }));
+        const services = { ...f.services, campaignPause: pause };
+        const tools = createOmTools({ clock: f.clock, observer: { observe() {} }, confirmations: services.confirmations,
+            definitions: input => buildOmToolDefinitions({ ...input, services }), authorize: () => ({ ok: true, value: undefined }) });
+        const name = 'om_campaign_pause';
+        const input = { campaignId: 'live-campaign' };
+        try {
+            const delegated: CallContext = { ...f.agent, runId: 'delegate', principal: { kind: 'agent', agentInstanceId: 'fixture', runId: 'delegate' } };
+            expect(await tools.dispatch({ context: delegated, call: { name, input, operationId: 'delegated-pause' } }))
+                .toMatchObject({ ok: true, value: { status: 'completed' } });
+            const result = await tools.model.call({ callContext: f.agent, operationId: 'pause-live', name: META_TOOLS.execute, input: scriptedCall(name, input).input });
+            expect(result, JSON.stringify(result)).toMatchObject({ structuredContent: { status: 'completed' } });
+            expect(pause).toHaveBeenCalledTimes(2);
+            expect(await tools.card({ context: f.agent, operationId: 'pause-live' })).toEqual({ ok: true, value: null });
+        } finally { await tools.dispose({}); await f.close(); }
     });
     it('calls real contacts, form publication/preview, visitor verification and privacy services', async () => {
         const f = await fixture();
@@ -735,6 +864,9 @@ describe('real feature catalog composition', () => {
         try {
             const creativeDigest = value({ result: digestArguments({ arguments: ['sandbox-creative'] }) });
             const draft = { operationId: 'draft-operation', connectionId: 'sandbox-campaigns', accountId: 'sandbox-account', name: 'Sandbox', objective: 'awareness', creativeIds: ['sandbox-creative'], creativeDigest, placements: ['feed'] };
+            expect(omInputExamples.om_campaign_create_paused).toMatchObject({ connectionId: draft.connectionId, accountId: draft.accountId,
+                creativeIds: draft.creativeIds, creativeDigest: draft.creativeDigest });
+            expect(omInputExamples.om_campaign_create_paused).not.toHaveProperty('operationId');
             const created = await f.call({ name: 'om_campaign_create_paused', input: draft });
             expect(created).toMatchObject({ status: 'completed', output: { operationId: draft.operationId, desiredState: 'paused', observedState: 'paused' } });
             const campaignId = (created as unknown as { output: { campaignId: string } }).output.campaignId;
@@ -745,7 +877,8 @@ describe('real feature catalog composition', () => {
             const definitions = value({ result: await buildOmToolDefinitions({ context: f.owner, services: f.services }) });
             expect(definitions.find(tool => tool.name === 'om_campaign_create_paused')?.policy).toBe('write');
             expect(definitions.some(tool => tool.name === 'om_campaign_launch')).toBe(false);
-            expect(await f.call({ name: 'om_halt_account', input: { accountId: 'sandbox-account' } })).toMatchObject({ output: { remoteStatus: 'pending' } });
+            expect(await f.tools.dispatch({ context: f.owner, call: { name: 'om_halt_account', operationId: 'halt-sandbox', input: { accountId: 'sandbox-account' } } }))
+                .toMatchObject({ ok: true, value: { output: { remoteStatus: 'pending' } } });
             expect(await f.services.campaignWorkflow!.createPaused({ context: f.owner, draft: { ...draft, operationId: 'after-halt' } })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         } finally { await f.close(); }
     });
@@ -768,6 +901,86 @@ describe('real feature catalog composition', () => {
             expect(await f.call({ name: 'om_creative_generate', operationId: generationId, input })).toMatchObject({ status: 'completed' });
             await f.workers.processOne();
             expect(value({ result: await media.list({ context: f.owner, query: { limit: 10 } }) }).items.map(({ record }) => record.id)).toEqual([assetId]);
+        } finally { await f.close(); }
+    });
+    it('projects current generation state and charge evidence independently of a past failed operation', async () => {
+        const f = await fixture({ render: failedRender });
+        try {
+            const generationId = 'updated-generation';
+            const input = { prompt: 'Fixture', surface: 'image', model: 'sandbox', rightsEvidenceId: 'fixture-rights', deadlineAt: f.clock.now({}) + 60000 };
+            await f.call({ name: 'om_creative_generate', operationId: generationId, input });
+            await f.workers.processOne();
+            const binding = f.services.creative!;
+            const saved = value({ result: await binding.service.refreshJob({ context: f.owner, generationId }) });
+            expect(saved.operation?.status).toBe('failed');
+            const statuses: GenerationStatus[] = [
+                { ...saved, state: 'cancelled' },
+                { ...saved, state: 'succeeded' },
+                { ...saved, operation: { ...saved.operation!, providerId: 'fixture' } },
+                { ...saved, actualCost: { currency: 'USD', minorUnits: 12 } },
+            ];
+            for (const status of statuses) {
+                binding.service = { ...binding.service, async refreshJob() { return { ok: true, value: status }; } };
+                const result = await f.call({ name: 'om_creative_status', input: { generationId } });
+                expect(result).toMatchObject({ output: { state: status.state, actualCost: status.actualCost } });
+                expect(result).not.toHaveProperty('output.reason');
+                if (status.state === 'failed') expect(result).not.toHaveProperty('output.chargeStatus');
+                else expect(result).toHaveProperty('output.chargeStatus', 'not_charged');
+            }
+        } finally { await f.close(); }
+    });
+    it('reports a typed missing generation without looking up an external charge', async () => {
+        const f = await fixture();
+        try {
+            expect(await f.tools.dispatch({ context: f.agent, call: { name: 'om_creative_status', operationId: 'status-read',
+                input: { generationId: 'missing-generation' } } }))
+                .toMatchObject({ ok: false, error: { code: 'unavailable', reason: 'not_found', retryable: false } });
+            expect(f.fetched).toEqual([]);
+        } finally { await f.close(); }
+    });
+    it('reports a failed sandbox render and its no-charge status without exposing renderer details', async () => {
+        const f = await fixture({ render: async () => ({
+            ok: false, error: { code: 'unavailable', retryable: false, message: 'fixture-private-renderer-detail' },
+        }) });
+        try {
+            const generationId = 'failed-sandbox-render';
+            const input = { prompt: 'Fixture', surface: 'image', model: 'sandbox', rightsEvidenceId: 'fixture-rights', deadlineAt: f.clock.now({}) + 60000 };
+            expect(await f.call({ name: 'om_creative_generate', operationId: generationId, input })).toMatchObject({ output: { generationId } });
+            await f.workers.processOne();
+            const result = await f.call({ name: 'om_creative_status', input: { generationId } });
+            expect(result).toMatchObject({ status: 'completed', output: { state: 'failed', reason: 'render_failed', chargeStatus: 'not_charged', assetIds: [] } });
+            expect(JSON.stringify(result)).not.toContain('fixture-private-renderer-detail');
+            expect(f.fetched).toEqual([]);
+        } finally { await f.close(); }
+    });
+    it('keeps the render result when a status read overlaps dispatch', async () => {
+        const generationId = 'poll-during-render';
+        let poll: () => Promise<ToolResult>;
+        let observed: ToolResult | undefined;
+        const f = await fixture({ render: async () => {
+            observed = await poll();
+            return failedRender();
+        } });
+        try {
+            poll = () => f.call({ name: 'om_creative_status', input: { generationId } });
+            const input = { prompt: 'Fixture', surface: 'image', model: 'sandbox', rightsEvidenceId: 'fixture-rights', deadlineAt: f.clock.now({}) + 60000 };
+            await f.call({ name: 'om_creative_generate', operationId: generationId, input });
+            await f.workers.processOne();
+            expect(observed).toMatchObject({ output: { dispatchState: 'dispatching', state: 'pending' } });
+            expect(await poll()).toMatchObject({ output: { state: 'failed', reason: 'render_failed' } });
+        } finally { await f.close(); }
+    });
+    it('reports a rejected sandbox render and its no-charge status without exposing renderer details', async () => {
+        const f = await fixture({ render: async () => { throw new Error('fixture-private-renderer-detail'); } });
+        try {
+            const generationId = 'rejected-sandbox-render';
+            const input = { prompt: 'Fixture', surface: 'image', model: 'sandbox', rightsEvidenceId: 'fixture-rights', deadlineAt: f.clock.now({}) + 60000 };
+            expect(await f.call({ name: 'om_creative_generate', operationId: generationId, input })).toMatchObject({ output: { generationId } });
+            await f.workers.processOne();
+            const result = await f.call({ name: 'om_creative_status', input: { generationId } });
+            expect(result).toMatchObject({ status: 'completed', output: { state: 'failed', reason: 'render_failed', chargeStatus: 'not_charged', assetIds: [] } });
+            expect(JSON.stringify(result)).not.toContain('fixture-private-renderer-detail');
+            expect(f.fetched).toEqual([]);
         } finally { await f.close(); }
     });
     it('queues zero-cost creative intent without a card and respects cancellation before dispatch', async () => {
@@ -956,7 +1169,7 @@ it('real boot injects direct chart inventory into the catalog as providers enabl
 
 /** Recreate the earlier built-in catalog revision and its pre-pie manifest. */
 async function seedPriorECharts({ root }: { root: string }) {
-    const path = join(root, globSync('addons/*/plugins/charts-echarts/0.1.0/jini.plugin.json', { cwd: root })[0]!);
+    const path = join(root, globSync('addons/*/plugins/charts-echarts/0.1.2/jini.plugin.json', { cwd: root })[0]!);
     const manifest = JSON.parse(readFileSync(path, 'utf8'));
     manifest.browserProviders[0].kinds = ['line', 'bar', 'funnel', 'heatmap'];
     await writeFile(path, JSON.stringify(manifest));
@@ -1151,6 +1364,29 @@ it('remembers a workspace fact in OM and reads it back', async () => {
     } finally { await f.close(); }
 });
 
+it('continues listing workspace facts beyond the first 100 topics', async () => {
+    const f = await fixture();
+    try {
+        const savedIds: string[] = [];
+        for (let index = 0; index < 101; index++) {
+            const saved = await f.call({ name: 'om_memory_save', input: { name: 'Fixture topic ' + index, fact: 'Fixture fact' } });
+            if (saved.status !== 'completed') throw new Error('Fixture fact was not saved');
+            savedIds.push(z.object({ id: z.string() }).parse(saved.output).id);
+        }
+        const page = z.object({ items: z.array(z.object({ id: z.string() })), cursor: z.string().nullable().optional() });
+        const first = await f.call({ name: 'om_memory_list', input: {} });
+        if (first.status !== 'completed') throw new Error('First page did not complete');
+        const { items, cursor } = page.parse(first.output);
+        expect(items).toHaveLength(100);
+        expect(cursor).toEqual(expect.any(String));
+        const next = await f.call({ name: 'om_memory_list', input: { cursor } });
+        if (next.status !== 'completed') throw new Error('Second page did not complete');
+        const last = page.parse(next.output);
+        expect(last.cursor).toBeNull();
+        expect([...items, ...last.items].map(item => item.id).sort()).toEqual(savedIds.sort());
+    } finally { await f.close(); }
+});
+
 it('lists the scoped organic schedule without posting', async () => {
     const f = await fixture();
     try {
@@ -1195,6 +1431,26 @@ it('imports lead rows directly and reports invalid rows without losing the rest'
     } finally { await f.close(); }
 });
 
+it('adds each person once however often a lead file repeats or returns them', async () => {
+    const f = await fixture();
+    try {
+        const file = Buffer.from('name,email,source\r\nRiver,river@example.test,Conference\r\nRiver again,River@example.test,Referral\r\n');
+        const staged = value({ result: await f.services.media!.uploadAttachment!({ context: f.owner, bytes: file, filename: 'repeats.csv',
+            kind: 'document', contentTypes: ['image/png'] }) });
+        const run = ({ operationId }: { operationId: string }) => f.tools.dispatch({ context: f.owner,
+            call: { name: 'om_leads_import', operationId, input: { attachmentId: staged.record.id } } });
+        expect(await run({ operationId: 'repeat-1' })).toMatchObject({ ok: true, value: { output: { added: 1, rejected: [{ row: 3, reason: 'conflict' }] } } });
+        expect(await run({ operationId: 'repeat-2' })).toMatchObject({ ok: true, value: { output: { added: 0, rejected: [{ row: 2, reason: 'conflict' }, { row: 3, reason: 'conflict' }] } } });
+        const sheet = join(f.stateRoot, 'repeats.csv');
+        const workspaceId = createHash('sha256').update(JSON.stringify([f.agent.scope, 'fixture-conversation'])).digest('hex');
+        await mkdir(join(f.stateRoot, 'cli-workspaces', '.om-session-' + workspaceId), { recursive: true });
+        await writeFile(sheet, file);
+        expect(await f.tools.dispatch({ context: f.owner, call: { name: 'om_leads_import', operationId: 'repeat-path', input: { path: sheet } } }))
+            .toMatchObject({ ok: true, value: { output: { added: 0 } } });
+        expect(await f.call({ name: 'om_leads_list', input: { query: { page: { limit: 50 } } } })).toMatchObject({ output: { items: [{ manual: { name: 'River' } }] } });
+    } finally { await f.close(); }
+});
+
 it('imports an owner-named CSV path and a generated image into the Media library', async () => {
     const f = await fixture();
     try {
@@ -1216,6 +1472,48 @@ it('imports an owner-named CSV path and a generated image into the Media library
     } finally { await f.close(); }
 });
 
+it('tells the assistant how to save a graphic it wrote outside the conversation folder', async () => {
+    const f = await fixture();
+    try {
+        const workspaceId = createHash('sha256').update(JSON.stringify([f.agent.scope, 'fixture-conversation'])).digest('hex');
+        const workspace = join(f.stateRoot, 'cli-workspaces', '.om-session-' + workspaceId);
+        await mkdir(workspace, { recursive: true });
+        await mkdir(join(f.stateRoot, 'Graphics'));
+        const outside = join(f.stateRoot, 'Graphics', 'post.png');
+        await writeFile(outside, imageBytes);
+        const refused = await f.tools.dispatch({ context: f.agent, call: { name: 'media_import_file', operationId: 'outside-image', input: { path: outside } } });
+        const result = refused.ok ? refused.value : refused;
+        expect(result).toMatchObject({ error: { code: 'forbidden', message: localImportFailureText.outside } });
+        expect(toolFailureDetailSchema.safeParse(localImportFailureText.outside).success).toBe(true);
+        await writeFile(join(workspace, 'post.png'), imageBytes);
+        expect(await f.tools.dispatch({ context: f.agent, call: { name: 'media_import_file', operationId: 'copied-image', input: { path: 'post.png' } } }))
+            .toMatchObject({ ok: true, value: { status: 'completed', output: { displayUrl: expect.stringMatching(/^\/api\/media\/.+\/content$/) } } });
+    } finally { await f.close(); }
+});
+
+it('imports a video named by the user and returns the Media entry it created', async () => {
+    const f = await fixture({ localImportPrompt: ({ stateRoot }) => 'Save "' + join(stateRoot, 'chosen.mp4') + '" to Media' });
+    try {
+        const workspaceId = createHash('sha256').update(JSON.stringify([f.agent.scope, 'fixture-conversation'])).digest('hex');
+        await mkdir(join(f.stateRoot, 'cli-workspaces', '.om-session-' + workspaceId), { recursive: true });
+        const path = join(f.stateRoot, 'chosen.mp4');
+        const unrelated = join(f.stateRoot, 'unrelated.mp4');
+        const bytes = Buffer.from('000000186674797069736f6d0000000069736f6d6d703432', 'hex');
+        await writeFile(path, bytes);
+        await writeFile(unrelated, bytes);
+        const invoke = ({ source, operationId }: { source: string; operationId: string }) =>
+            f.tools.dispatch({ context: f.agent, call: { name: 'media_import_file', operationId, input: { path: source } } });
+        const denied = await invoke({ source: unrelated, operationId: 'unrelated-video' });
+        expect(denied).toMatchObject({ ok: false });
+        const receipt = value({ result: await invoke({ source: path, operationId: 'chosen-video' }) });
+        expect(receipt).toMatchObject({ status: 'completed', output: { assetId: expect.any(String) } });
+        const output = z.object({ output: z.object({ assetId: z.string(), displayUrl: z.string() }) }).parse(receipt).output;
+        expect(output.displayUrl).toBe('/api/media/' + output.assetId + '/content');
+        const listing = await f.tools.dispatch({ context: f.owner, call: { name: 'om_media_list', operationId: 'video-list', input: {} } });
+        expect(listing).toMatchObject({ ok: true, value: { status: 'completed', output: { items: [{ record: { id: output.assetId, kind: 'video' } }] } } });
+    } finally { await f.close(); }
+});
+
 it('imports a CSV beyond the first page with stable row positions', async () => {
     const f = await fixture();
     try {
@@ -1232,7 +1530,440 @@ it('imports a CSV beyond the first page with stable row positions', async () => 
     } finally { await f.close(); }
 });
 
-it('reschedules and cancels organic work, and the one due post waits for its exact owner card', async () => {
+const organicTool = 'vendor_fixture_organic_publish_v1';
+const organicPublisher = { tool: organicTool, connectionId: 'fake-connection', accountId: 'fake-account', arguments: { text: 'Fixtures only' } };
+
+async function organicFixture(required: { publish?: () => Promise<Outcome<unknown>>; image?: true } = {}) {
+    const publish = vi.fn(required.publish ?? (async () => ({ ok: true as const, value: { status: 'published', postId: 'fake-post' } })));
+    const tool = required.image ? 'vendor_fixture_organic_publish_image_v1' : organicTool;
+    const definition: OmToolDefinition = {
+        name: tool, description: 'Fixture organic publisher', capability: 'Organic publish',
+        typedCapability: required.image ? 'organic.publish-image.v1' : 'organic.publish.v1',
+        effects: ['publish'], policy: 'write', revision: 'fixture-a', ownerOnly: true, inputSchema: { type: 'object' },
+        parse: ({ input }) => ({ ok: true, value: input }), invoke: publish,
+    };
+    const f = await fixture({ publisher: definition });
+    if (required.image) definition.prepareReview = async ({ context, input }) => {
+        const call = input as { accountId: string; arguments: { text: string; image: { assetId: string; sha256: string } } };
+        const card = await publicationReview({ context, media: f.services.media, ...call.arguments.image, caption: call.arguments.text, account: call.accountId });
+        return card.ok ? { ok: true, value: card.value } : card;
+    };
+    const initial = f.clock.now({});
+    const input = { publisher: { ...organicPublisher, tool }, scheduledAt: initial + 60_000, timeZone: 'America/Los_Angeles' };
+    const approver = { kind: 'local_token' as const, ownerId: f.owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' };
+    /** Dispatch without answering any card. */
+    const dispatch = (request: { name: string; input: unknown; operationId: string; context?: CallContext }) =>
+        f.tools.dispatch({ context: request.context ?? f.agent, call: { name: request.name, operationId: request.operationId, input: request.input as ToolCall['input'] } });
+    async function answer(required: { operationId: string; choice: 'allow' | 'cancel' }) {
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId: required.operationId }) })!;
+        value({ result: await f.tools.answer({ context: f.owner, approver, response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: required.choice } }) });
+        await vi.waitFor(async () => expect(value({ result: await f.tools.operation({ context: f.owner, operationId: required.operationId }) }).status).not.toBe('pending'));
+    }
+    async function due(required: { at: number }) {
+        f.clock.now = () => required.at;
+        while ((await f.workers.processOne()).kind !== 'idle') { /* drain every due job */ }
+    }
+    const items = async () => value({ result: await f.services.organicSchedules!.list({ context: f.owner }) }).items;
+    const cards = async () => value({ result: await f.services.confirmations.list({ context: f.owner, query: { limit: 100 } }) }).items;
+    return { ...f, publish, definition, initial, input, dispatch, answer, due, items, cards };
+}
+
+it('asks once when the assistant schedules a post, then publishes it at the due time with no card', async () => {
+    const f = await organicFixture();
+    try {
+        const pending = value({ result: await f.dispatch({ name: 'om_posts_schedule', operationId: 'organic-auto', input: f.input }) });
+        expect(pending).toMatchObject({ status: 'pending' });
+        expect(await f.items()).toEqual([]);
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId: 'organic-auto' }) });
+        expect(card?.allowedChoices).toEqual(['allow', 'cancel']);
+        expect(card?.arguments).toMatchObject({ tool: 'om_posts_schedule', input: f.input });
+        expect(card?.reviewFacts).toEqual(expect.arrayContaining([
+            { label: 'Post text', value: 'Fixtures only' },
+            { label: 'Account', value: expect.stringContaining('fake-account') },
+            { label: 'Publishes at', value: expect.stringContaining('America/Los_Angeles') },
+            { label: 'Media', value: 'None (text only)' },
+        ]));
+        await f.answer({ operationId: 'organic-auto', choice: 'allow' });
+        expect(f.publish).not.toHaveBeenCalled();
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(f.publish.mock.calls[0]).toMatchObject([{ input: { connectionId: 'fake-connection', accountId: 'fake-account', arguments: { text: 'Fixtures only' } } }]);
+        expect(await f.cards()).toEqual([]);
+        expect(await f.items()).toMatchObject([{ scheduleId: 'organic-auto', state: 'published' }]);
+    } finally { await f.close(); }
+});
+
+it.each(['allow', 'cancel'] as const)('holds the assistant’s direct social post for a card and then answers %s', async choice => {
+    const f = await organicFixture({ image: true });
+    try {
+        Object.assign(f.definition, { ownerOnly: false });
+        const { record, blob } = value({ result: await f.services.media!.uploadImage({ context: f.owner, bytes: imageBytes,
+            filename: 'picture.png', contentTypes: ['image/png'] }) });
+        const input = { connectionId: 'fake-connection', accountId: 'fake-account',
+            arguments: { text: 'Fixtures only', image: { assetId: record.id, sha256: blob.sha256 } } };
+        expect(value({ result: await f.dispatch({ name: f.definition.name, operationId: 'direct-post', input }) })).toMatchObject({ status: 'pending' });
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId: 'direct-post' }) });
+        expect(card?.allowedChoices).toEqual(['allow', 'cancel']);
+        expect(card?.arguments).toMatchObject({ picture: { assetId: record.id, sha256: blob.sha256, caption: 'Fixtures only' } });
+        expect(f.publish).not.toHaveBeenCalled();
+        await f.answer({ operationId: 'direct-post', choice });
+        expect(f.publish).toHaveBeenCalledTimes(choice === 'allow' ? 1 : 0);
+    } finally { await f.close(); }
+});
+
+async function scheduleImage({ f, blobName }: { f: Awaited<ReturnType<typeof organicFixture>>; blobName: string }) {
+    const { record, blob } = value({ result: await f.services.media!.uploadImage({ context: f.owner, bytes: imageBytes,
+        filename: blobName, contentTypes: ['image/png'] }) });
+    value({ result: await f.dispatch({ name: 'om_posts_schedule', operationId: 'scheduled-image',
+        input: { ...f.input, imageAssetId: record.id, imageMode: 'publish' } }) });
+    return { record, blob };
+}
+
+it('approves the scheduled image once and sends its exact asset reference at the due time', async () => {
+    const f = await organicFixture({ image: true });
+    try {
+        const { record, blob } = await scheduleImage({ f, blobName: 'picture.png' });
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId: 'scheduled-image' }) });
+        expect(card?.allowedChoices).toEqual(['allow', 'cancel']);
+        expect(card?.arguments).toMatchObject({ input: { imageAssetId: record.id },
+            picture: { assetId: record.id, sha256: blob.sha256, caption: 'Fixtures only' } });
+        expect(card?.reviewFacts).toEqual(expect.arrayContaining([
+            { label: 'Account', value: expect.stringContaining('fake-account') },
+            { label: 'Publishes at', value: expect.stringContaining('America/Los_Angeles') },
+        ]));
+        expect(card?.reviewFacts).toContainEqual({ label: 'Media', value: record.title });
+        expect(await f.items()).toEqual([]);
+        await f.answer({ operationId: 'scheduled-image', choice: 'allow' });
+        await f.due({ at: f.initial + 59_999 });
+        expect(f.publish).not.toHaveBeenCalled();
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ input: expect.objectContaining({
+            arguments: { text: 'Fixtures only', image: { assetId: record.id, sha256: blob.sha256 } },
+        }) }));
+        expect(await f.cards()).toEqual([]);
+        expect(await f.items()).toMatchObject([{ scheduleId: 'scheduled-image', state: 'published' }]);
+    } finally { await f.close(); }
+});
+
+it('keeps an approved image from publishing after the saved asset is trashed', async () => {
+    const f = await organicFixture({ image: true });
+    try {
+        const { record } = await scheduleImage({ f, blobName: 'picture.png' });
+        await f.answer({ operationId: 'scheduled-image', choice: 'allow' });
+        value({ result: await f.services.media!.trash({ context: f.owner, assetId: record.id }) });
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.items()).toMatchObject([{ scheduleId: 'scheduled-image', state: 'review_unavailable' }]);
+    } finally { await f.close(); }
+});
+
+it('does not schedule an image publication with a text-only publisher', async () => {
+    const f = await organicFixture();
+    try {
+        const { record } = value({ result: await f.services.media!.uploadImage({ context: f.owner, bytes: imageBytes,
+            filename: 'picture.png', contentTypes: ['image/png'] }) });
+        const result = await f.dispatch({ name: 'om_posts_schedule', operationId: 'unsupported-image',
+            input: { ...f.input, imageAssetId: record.id, imageMode: 'publish' } });
+        expect(result).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.items()).toEqual([]);
+    } finally { await f.close(); }
+});
+
+const longCaption = 'Picture caption. '.repeat(200).trim();
+
+async function approvedImage(required: { caption?: string } = {}) {
+    const f = await organicFixture({ image: true });
+    const { record, blob } = value({ result: await f.services.media!.uploadImage({ context: f.owner, bytes: imageBytes,
+        filename: 'picture.png', contentTypes: ['image/png'] }) });
+    const caption = required.caption ?? 'Fixtures only';
+    const input = { ...f.input, publisher: { ...f.input.publisher, arguments: { text: caption } }, imageAssetId: record.id, imageMode: 'publish' as const };
+    value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'picture', input }) });
+    const picture = { assetId: record.id, sha256: blob.sha256, caption };
+    const sent = { input: { arguments: { text: caption, image: { assetId: record.id, sha256: blob.sha256 } } } };
+    return { f, record, blob, picture, sent };
+}
+type ImageSchedule = Awaited<ReturnType<typeof approvedImage>>;
+
+async function scheduledImage(required: { caption?: string } = {}) {
+    const post = await approvedImage(required);
+    await post.f.answer({ operationId: 'picture', choice: 'allow' });
+    return post;
+}
+
+/** The owner's own scheduling of a picture still shows the picture and the whole caption first. */
+it('cards the owner’s own picture scheduling with the picture and the whole caption', async () => {
+    const { f, picture } = await approvedImage({ caption: longCaption });
+    try {
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId: 'picture' }) });
+        expect(card?.arguments.picture).toEqual(picture);
+        expect(await f.items()).toEqual([]);
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+    } finally { await f.close(); }
+});
+
+it('publishes an approved picture once after the publisher revision changes and the job runs twice', async () => {
+    const { f, sent } = await scheduledImage({ caption: longCaption });
+    try {
+        Object.assign(f.definition, { revision: 'fixture-b' });
+        await f.due({ at: f.initial + 60_000 });
+        f.native.prepare("UPDATE server_organic_schedule SET state='scheduled'").run();
+        value({ result: await f.services.organicSchedules!.offerReview({ context: f.owner, key: { scheduleId: 'picture', revision: 1 } }) });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(f.publish.mock.calls[0]).toMatchObject([sent]);
+    } finally { await f.close(); }
+});
+
+it('shows a fresh card with the picture and caption when the post is over an hour late', async () => {
+    const { f, picture, sent } = await scheduledImage({ caption: longCaption });
+    try {
+        await f.due({ at: f.initial + 60_000 + 60 * 60_000 + 1 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.items()).toMatchObject([{ state: 'awaiting_approval' }]);
+        expect((await f.cards()).length).toBe(1);
+        const [{ reviewOperationId }] = await f.items();
+        const card = value({ result: await f.tools.card({ context: f.owner, operationId: reviewOperationId }) });
+        expect(card?.arguments.picture).toEqual(picture);
+        await f.answer({ operationId: reviewOperationId, choice: 'allow' });
+        await vi.waitFor(() => expect(f.publish).toHaveBeenCalledTimes(1));
+        expect(f.publish.mock.calls[0]).toMatchObject([sent]);
+    } finally { await f.close(); }
+});
+
+it.each([
+    ['the image was deleted for good', async ({ f, record }: ImageSchedule) => {
+        value({ result: await f.services.media!.trash({ context: f.owner, assetId: record.id }) });
+        value({ result: await f.services.media!.purge({ context: f.owner, assetId: record.id }) });
+    }],
+    ['the image bytes were replaced', async ({ f }: ImageSchedule) => {
+        const media = f.services.media!;
+        const read = media.readImage.bind(media);
+        const bytes = new Uint8Array([9, 9, 9]);
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        media.readImage = async (required, optional) => {
+            const result = await read(required, optional);
+            return result.ok ? { ok: true, value: { bytes, asset: { ...result.value.asset, blob: { ...result.value.asset.blob, sha256 } } } } : result;
+        };
+    }],
+    ['the destination changed', async ({ f }: ImageSchedule) => {
+        Object.assign(f.definition, { sourcePackage: { id: 'other', name: 'Another destination' } });
+    }],
+])('sends nothing and shows the review as unavailable after %s', async (_case, change) => {
+    const post = await scheduledImage();
+    const { f } = post;
+    try {
+        await change(post);
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.cards()).toEqual([]);
+        expect(await f.items()).toMatchObject([{ scheduleId: 'picture', state: 'review_unavailable' }]);
+    } finally { await f.close(); }
+});
+
+it('keeps the approval when only the image’s title changes', async () => {
+    const { f } = await scheduledImage();
+    try {
+        const media = f.services.media!;
+        const read = media.readImage.bind(media);
+        media.readImage = async (required, optional) => {
+            const result = await read(required, optional);
+            return result.ok ? { ok: true, value: { ...result.value, asset: { ...result.value.asset, record: { ...result.value.asset.record, title: 'Renamed' } } } } : result;
+        };
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+    } finally { await f.close(); }
+});
+
+it('moves an approved picture post without another card', async () => {
+    const { f, sent } = await scheduledImage({ caption: longCaption });
+    try {
+        const move = await f.dispatch({ name: 'om_posts_reschedule', operationId: 'move-picture',
+            input: { scheduleId: 'picture', revision: 1, scheduledAt: f.initial + 120_000, timeZone: 'UTC' } });
+        expect(move).toMatchObject({ value: { status: 'completed' } });
+        expect(await f.tools.card({ context: f.owner, operationId: 'move-picture' })).toEqual({ ok: true, value: null });
+        await f.due({ at: f.initial + 120_000 });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(f.publish.mock.calls[0]).toMatchObject([sent]);
+    } finally { await f.close(); }
+});
+
+it('cards a picture the assistant tries to publish directly, and publishes nothing until it is allowed', async () => {
+    const { f, record, blob, picture } = await approvedImage();
+    try {
+        const call = { name: f.definition.name, operationId: 'direct', input: { operationId: 'direct', connectionId: 'fake-connection', accountId: 'fake-account',
+            arguments: { text: 'Fixtures only', image: { assetId: record.id, sha256: blob.sha256 } } } };
+        for (const context of [f.agent, { ...f.agent, runId: 'unattended-run' }]) {
+            const operationId = call.operationId + (context.runId ?? '');
+            expect(value({ result: await f.dispatch({ ...call, context, operationId }) })).toMatchObject({ status: 'pending' });
+            expect(value({ result: await f.tools.card({ context: f.owner, operationId }) })?.arguments.picture).toEqual(picture);
+        }
+        expect(f.publish).not.toHaveBeenCalled();
+    } finally { await f.close(); }
+});
+
+it('never gives a picture schedule to a text-only publisher when the owner schedules it', async () => {
+    const f = await organicFixture();
+    try {
+        const { record } = value({ result: await f.services.media!.uploadImage({ context: f.owner, bytes: imageBytes,
+            filename: 'picture.png', contentTypes: ['image/png'] }) });
+        const result = await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'text-only',
+            input: { ...f.input, imageAssetId: record.id, imageMode: 'publish' } });
+        expect(result).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.items()).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it('never schedules or sends a post whose card the owner declined', async () => {
+    const f = await organicFixture();
+    try {
+        value({ result: await f.dispatch({ name: 'om_posts_schedule', operationId: 'organic-no', input: f.input }) });
+        await f.answer({ operationId: 'organic-no', choice: 'cancel' });
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.items()).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it('treats the owner’s own scheduling and time change as the approval, and a cancelled post never sends', async () => {
+    const f = await organicFixture();
+    try {
+        for (const operationId of ['owner-kept', 'owner-cancelled'])
+            expect(value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId, input: f.input }) })).toMatchObject({ status: 'completed' });
+        value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_reschedule', operationId: 'move',
+            input: { scheduleId: 'owner-kept', revision: 1, scheduledAt: f.initial + 120_000, timeZone: 'UTC' } }) });
+        value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_cancel', operationId: 'drop', input: { scheduleId: 'owner-cancelled', revision: 1 } }) });
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        await f.due({ at: f.initial + 120_000 });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(await f.cards()).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it('lets the assistant move an approved post without losing its approval', async () => {
+    const f = await organicFixture();
+    try {
+        value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'moved', input: f.input }) });
+        const input = { scheduleId: 'moved', revision: 1, scheduledAt: f.initial + 120_000, timeZone: 'UTC' };
+        expect(value({ result: await f.dispatch({ name: 'om_posts_reschedule', operationId: 'move-post', input }) })).toMatchObject({ status: 'completed' });
+        expect(await f.cards()).toEqual([]);
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        await f.due({ at: f.initial + 120_000 });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(await f.cards()).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it('does not take a model-drawn surface button as the owner’s own approval', async () => {
+    const f = await organicFixture();
+    try {
+        const surface = { ...f.owner, runId: 'fixture-run' };
+        expect(value({ result: await f.dispatch({ context: surface, name: 'om_posts_schedule', operationId: 'button', input: f.input }) })).toMatchObject({ status: 'pending' });
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+    } finally { await f.close(); }
+});
+
+it.each([
+    ['a schedule saved before automatic publishing', "json_remove(payload,'$.approval')"],
+    ['changed text', "json_set(payload,'$.publisher.arguments.text','Other words')"],
+    ['a changed account', "json_set(payload,'$.publisher.accountId','other-account')"],
+])('keeps the card at the due time for %s', async (_case, change) => {
+    const f = await organicFixture();
+    try {
+        value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'carded', input: f.input }) });
+        f.native.prepare('UPDATE server_organic_schedule SET payload=' + change).run();
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.items()).toMatchObject([{ state: 'awaiting_approval' }]);
+        expect(await f.cards()).toHaveLength(1);
+    } finally { await f.close(); }
+});
+
+it('publishes an approved post after a publisher revision-only change', async () => {
+    const f = await organicFixture();
+    try {
+        value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'republished', input: f.input }) });
+        Object.assign(f.definition, { revision: 'fixture-b' });
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(await f.cards()).toEqual([]);
+    } finally { await f.close(); }
+});
+
+it.each([
+    ['exactly one hour', 60 * 60_000, 1, 0],
+    ['more than one hour', 60 * 60_000 + 1, 0, 1],
+])('sends an approved post by itself only up to one hour late: %s past its time', async (_case, late, sends, cards) => {
+    const f = await organicFixture();
+    try {
+        value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'late', input: f.input }) });
+        await f.due({ at: f.initial + 60_000 + late });
+        expect(f.publish).toHaveBeenCalledTimes(sends);
+        expect(await f.cards()).toHaveLength(cards);
+    } finally { await f.close(); }
+});
+
+it('binds the card to the publisher it was shown for', async () => {
+    const f = await organicFixture();
+    try {
+        value({ result: await f.dispatch({ name: 'om_posts_schedule', operationId: 'swapped', input: f.input }) });
+        Object.assign(f.definition, { revision: 'fixture-b' });
+        await f.answer({ operationId: 'swapped', choice: 'allow' });
+        await f.due({ at: f.initial + 60_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.cards()).toHaveLength(1);
+    } finally { await f.close(); }
+});
+
+it('never sends again after an uncertain outcome, even when the due job runs twice', async () => {
+    const f = await organicFixture({ publish: async () => ({ ok: false, error: { code: 'unavailable', message: 'Vendor reply lost', retryable: true } }) });
+    try {
+        value({ result: await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'unsure', input: f.input }) });
+        await f.due({ at: f.initial + 60_000 });
+        expect(await f.items()).toMatchObject([{ state: 'unknown' }]);
+        // A crash before the schedule row settled leaves it looking queued when the job is run again.
+        f.native.prepare("UPDATE server_organic_schedule SET state='scheduled'").run();
+        value({ result: await f.services.organicSchedules!.offerReview({ context: f.owner, key: { scheduleId: 'unsure', revision: 1 } }) });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(await f.items()).toMatchObject([{ state: 'unknown' }]);
+    } finally { await f.close(); }
+});
+
+it('shows an organic review cancelled through the jobs tool and frees its draft to be scheduled again', async () => {
+    const tool = 'vendor_fixture_organic_publish_v1';
+    const publish = vi.fn();
+    const f = await fixture({ publisher: {
+        name: tool, description: 'Fixture organic publisher', capability: 'Organic publish', typedCapability: 'organic.publish.v1',
+        effects: ['publish'], policy: 'write', revision: 'fixture-a', ownerOnly: true, inputSchema: { type: 'object' },
+        parse: ({ input }) => ({ ok: true, value: input }), invoke: publish,
+    } });
+    try {
+        const drafts = bindPostDrafts({ unit: f.database.unit, clock: f.clock });
+        const draft = value({ result: await drafts.save({ context: f.owner, operationId: 'fixture-draft', request: { text: 'Fixture caption' } }) });
+        const publisher = { tool, connectionId: 'fixture-connection', accountId: 'fixture-account', arguments: { text: 'Fixture caption' } };
+        const input = { draftId: draft.draftId, publisher, scheduledAt: f.clock.now({}) + 60_000, timeZone: 'UTC' };
+        expect(await f.call({ name: 'om_posts_schedule', operationId: 'first-review', input })).toMatchObject({ status: 'completed' });
+        const jobs = await f.call({ name: 'om_jobs_list', input: { limit: 100 } });
+        if (jobs.status !== 'completed') throw new Error('Expected the review job');
+        const { items } = z.object({ items: z.array(z.object({ jobId: z.string(), handler: z.string() })) }).parse(jobs.output);
+        const jobId = items.find(item => item.handler === 'organic.review')!.jobId;
+        expect(await f.call({ name: 'om_jobs_cancel', input: { jobId } })).toMatchObject({ status: 'completed', output: { cancelled: true } });
+
+        expect.soft(await f.call({ name: 'om_posts_list', input: {} })).toMatchObject({ status: 'completed', output: { items: [
+            expect.objectContaining({ scheduleId: 'first-review', state: 'cancelled' }),
+        ] } });
+        expect(await f.call({ name: 'om_posts_schedule', operationId: 'second-review', input }))
+            .toMatchObject({ status: 'completed', output: { scheduleId: 'second-review', state: 'scheduled' } });
+        expect(publish).not.toHaveBeenCalled();
+    } finally { await f.close(); }
+});
+
+it('keeps a due post review answerable while nobody is at the desk', async () => {
     const publish = vi.fn(async () => ({ ok: true as const, value: { status: 'published', postId: 'fake-post' } }));
     const tool = 'vendor_fixture_organic_publish_v1';
     const f = await fixture({ publisher: {
@@ -1243,38 +1974,19 @@ it('reschedules and cancels organic work, and the one due post waits for its exa
     try {
         const initial = f.clock.now({});
         const publisher = { tool, connectionId: 'fake-connection', accountId: 'fake-account', arguments: { text: 'Fixtures only' } };
-        const input = { publisher, scheduledAt: initial + 60_000, timeZone: 'America/Los_Angeles' };
-        const first = await f.call({ name: 'om_posts_schedule', operationId: 'organic-first', input });
-        expect(first).toMatchObject({ status: 'completed', output: { scheduleId: 'organic-first', revision: 1, ...input } });
-        const second = await f.call({ name: 'om_posts_schedule', operationId: 'organic-cancel', input });
-        expect(second).toMatchObject({ status: 'completed', output: { state: 'scheduled' } });
-        const changed = await f.call({ name: 'om_posts_reschedule', input: { scheduleId: 'organic-first', revision: 1,
-            scheduledAt: initial + 120_000, timeZone: 'America/Los_Angeles' } });
-        expect(changed).toMatchObject({ status: 'completed', output: { revision: 2, scheduledAt: initial + 120_000 } });
-        const cancelled = await f.call({ name: 'om_posts_cancel', input: { scheduleId: 'organic-cancel', revision: 1 } });
-        expect(cancelled).toMatchObject({ status: 'completed', output: { state: 'cancelled' } });
+        const scheduled = await f.call({ name: 'om_posts_schedule', operationId: 'organic-away',
+            input: { publisher, scheduledAt: initial + 60_000, timeZone: 'America/Los_Angeles' } });
+        const { reviewOperationId: operationId } = z.object({ reviewOperationId: z.string() }).parse(scheduled.status === 'completed' ? scheduled.output : null);
+        // Saved before posts published by themselves, so it still asks at the due time.
+        f.native.prepare("UPDATE server_organic_schedule SET payload=json_remove(payload,'$.approval')").run();
         f.clock.now = () => initial + 60_000;
         await f.workers.processOne();
-        expect(publish).not.toHaveBeenCalled();
-        f.clock.now = () => initial + 120_000;
-        await f.workers.processOne();
-        const pending = await f.call({ name: 'om_posts_list', input: {} });
-        expect(pending).toMatchObject({ status: 'completed', output: { items: [
-            expect.objectContaining({ scheduleId: 'organic-cancel', state: 'cancelled' }),
-            expect.objectContaining({ scheduleId: 'organic-first', revision: 2, state: 'awaiting_approval' }),
-        ] } });
-        const { reviewOperationId: operationId } = z.object({ reviewOperationId: z.string() }).parse(changed.status === 'completed' ? changed.output : null);
+        // The owner comes back half an hour after the post came due.
+        f.clock.now = () => initial + 31 * 60_000;
         const card = value({ result: await f.tools.card({ context: f.owner, operationId }) });
-        expect(card?.arguments).toMatchObject({ tool, input: { connectionId: publisher.connectionId, accountId: publisher.accountId, arguments: publisher.arguments } });
-        expect(card?.allowedChoices).not.toContain('always_allow');
-        expect(publish).not.toHaveBeenCalled();
         value({ result: await f.tools.answer({ context: f.owner, approver: { kind: 'local_token', ownerId: f.owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
             response: { cardId: card!.cardId, operationId, argumentsDigest: card!.argumentsDigest, choice: 'allow' } }) });
-        await f.workers.processOne();
-        expect(publish).toHaveBeenCalledTimes(1);
-        expect(await f.call({ name: 'om_posts_list', input: {} })).toMatchObject({ output: { items: expect.arrayContaining([
-            expect.objectContaining({ scheduleId: 'organic-first', state: 'published' }),
-        ]) } });
+        await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
     } finally { await f.close(); }
 });
 
@@ -1287,6 +1999,39 @@ it('stores a TSV attachment with its original filename and bytes', async () => {
         expect(staged.record.originalFilename).toBe('contacts.tsv');
         const read = value({ result: await f.media.readAttachment({ context: f.owner, assetId: staged.record.id, maxBytes: bytes.length }) });
         expect(Buffer.from(read.bytes)).toEqual(bytes);
+    } finally { await f.close(); }
+});
+
+it('renames a document that is in no folder by title alone and keeps its other details', async () => {
+    const f = await fixture();
+    try {
+        const staged = value({ result: await f.services.media!.uploadAttachment!({ context: f.owner, bytes: Buffer.from('name\nPat\n'),
+            filename: 'brief.csv', kind: 'document', contentTypes: ['image/png'] }) });
+        const assetId = staged.record.id;
+        const kept = { alt: 'Alternative', caption: 'Caption', credit: 'Credit' };
+        const update = ({ operationId, details }: { operationId: string; details: Record<string, string> }) =>
+            f.tools.dispatch({ context: f.owner, call: { name: 'om_media_update_details', operationId, input: { assetId, details } } });
+        expect(await update({ operationId: 'describe', details: { title: 'brief', ...kept } })).toMatchObject({ ok: true, value: { status: 'completed' } });
+        expect(await update({ operationId: 'rename', details: { title: 'Signed brief' } })).toMatchObject({
+            ok: true, value: { status: 'completed', output: { title: 'Signed brief', filename: 'brief.csv', ...kept } },
+        });
+        expect(await listOfficeLibrary({ media: f.media })({ context: f.owner, pattern: /\.csv$/iu }))
+            .toMatchObject({ items: [{ id: assetId, name: 'Signed brief.csv' }] });
+        expect((await bindOfficeLibrary({ media: f.media }).read({ context: f.owner, reference: 'LIB:' + assetId })).name).toBe('Signed brief.csv');
+    } finally { await f.close(); }
+});
+
+it('lists pictures and presentations for the Slides pickers', async () => {
+    const f = await fixture({ decodeWithSharp: true });
+    try {
+        const png = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#4499dd' } }).png().toBuffer();
+        const upload = async ({ filename, bytes, kind }: { filename: string; bytes: Buffer; kind: 'media' | 'document' }) =>
+            value({ result: await f.services.media!.uploadAttachment!({ context: f.owner, bytes, filename, kind, contentTypes: ['image/png'] }) }).record.id;
+        const picture = await upload({ filename: 'banner.png', bytes: png, kind: 'media' });
+        const deck = await upload({ filename: 'pitch.pptx', bytes: presentationBytes(), kind: 'document' });
+        const list = listOfficeLibrary({ media: f.media });
+        expect((await list({ context: f.owner, pattern: 'image' })).items.map(({ id }) => id)).toEqual([picture]);
+        expect((await list({ context: f.owner, pattern: /\.pptx$/iu })).items.map(({ id }) => id)).toEqual([deck]);
     } finally { await f.close(); }
 });
 
@@ -1309,7 +2054,7 @@ it('imports a verified XLSX worksheet and erases the local profile with its cont
         const erased = await f.forms.leads.purgeSubject({ context: f.owner, subjectId: subject.subjectId });
         expect(erased.ok).toBe(true);
         const list = await f.call({ name: 'om_leads_list', input: { query: { page: { limit: 50 } } } });
-        expect(list).toMatchObject({ output: { items: [{ erased: true, subjectId: null }] } });
+        expect(list).toMatchObject({ output: { items: [], cursor: null } });
         expect(JSON.stringify(list)).not.toContain('Cameron Doe');
     } finally { await f.close(); }
 });

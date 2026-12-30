@@ -1,19 +1,31 @@
 import { digestSchema, epochSchema } from "@open-marketing/contracts";
 import type { CallContext, ClockPort, Outcome } from "@open-marketing/contracts";
-import type { WebEventRepoPort } from "./ports.js";
+import type { CanonicalSubjectPort, WebEventRepoPort } from "./ports.js";
 import type { AttributionTouch, Visit, WebEvent } from "./types.js";
-import { bindVisit, boundary, checkVisitReplay, failure, replayDigest, storedEvent, validateBinding, validateContext, validateRead, validateRecord, validateSubject, validateVisit } from "./rules.js";
+import { bindVisit, boundary, checkVisitReplay, failure, replayDigest, storedEvent, validateBinding, validateContext, validateRead, validateRecord, validateSummary, validateSubject, validateVisit } from "./rules.js";
+
+import { canonicalVisits, summarizeVisits, visitScanLimit } from "./summary.js";
 
 type Record = { event: WebEvent; touch: AttributionTouch; digest: string };
 /** Instance-owned double; synchronous state changes are atomic and output is cloned.
  * @complexity Appends O(e), visit uniqueness O(v), reads O(e log e); instance records e/v.
  * @example createMemoryWebEventRepo({ clock }).saveVisit({ context, visit })
  */
-export function createMemoryWebEventRepo(required: { clock: ClockPort }): WebEventRepoPort {
+export function createMemoryWebEventRepo(required: { clock: ClockPort }, optional?: { subjects?: CanonicalSubjectPort }): WebEventRepoPort {
   const records = new Map<string, Record>();
   const visits = new Map<string, Visit>();
-  const cursors = new Map<string, number>();
+  const scopedHistory = new Map<string, Record[]>();
+  const anonymousVisits = new Map<string, Visit>();
   return {
+    async visitSummary(input, options) {
+      const invalid = validateSummary({ ...input, options });
+      if (invalid) return invalid;
+      const prefix = scopePrefix(input);
+      const recent = scopedHistory.get(prefix)?.slice(-(visitScanLimit + 1)).reverse() ?? [];
+      const rows = recent.map(({ event }) => summaryEvent({ event, prefix, anonymousVisits }));
+      const events = await canonicalVisits({ events: rows, context: input.context, window: input.window, subjects: optional?.subjects }, options);
+      return events.ok ? summarizeVisits({ events: events.value, window: input.window }) : events;
+    },
     async lastHeartbeat(input, options) {
       const invalid = validateContext({ context: input.context, options });
       if (invalid) return invalid;
@@ -29,7 +41,7 @@ export function createMemoryWebEventRepo(required: { clock: ClockPort }): WebEve
         const digest = replayDigest(input);
         const existing = records.get(key);
         if (existing) return existing.digest === digest ? { ok: true, value: structuredClone(existing.touch) } : failure({ code: "conflict" });
-        return appendRecord({ records, cursors, ...input, clock: required.clock, digest, key });
+        return appendRecord({ records, scopedHistory, ...input, clock: required.clock, digest, key });
       } });
     },
     async saveVisit(input, options) {
@@ -41,8 +53,11 @@ export function createMemoryWebEventRepo(required: { clock: ClockPort }): WebEve
         const key = scopedKey({ context: input.context, id: input.visit.visitId });
         const existing = visits.get(key);
         if (existing) return checkVisitReplay({ existing, visit: input.visit });
-        if (input.visit.subjectId !== null || anonymousExists({ visits, context: input.context, anonymousId: input.visit.anonymousId })) return failure({ code: "conflict" });
-        visits.set(key, structuredClone(input.visit));
+        const anonymousKey = scopedKey({ context: input.context, id: input.visit.anonymousId });
+        if (input.visit.subjectId !== null || anonymousVisits.has(anonymousKey)) return failure({ code: "conflict" });
+        const stored = structuredClone(input.visit);
+        visits.set(key, stored);
+        anonymousVisits.set(anonymousKey, stored);
         return { ok: true, value: structuredClone(input.visit) };
       } });
     },
@@ -53,7 +68,9 @@ export function createMemoryWebEventRepo(required: { clock: ClockPort }): WebEve
         const key = scopedKey({ context: input.context, id: input.visitId });
         const result = bindVisit({ visit: visits.get(key), subjectId: input.subjectId, now: required.clock.now({}) });
         if (!result.ok) return result;
-        visits.set(key, structuredClone(result.value));
+        const stored = structuredClone(result.value);
+        visits.set(key, stored);
+        anonymousVisits.set(scopedKey({ context: input.context, id: stored.anonymousId }), stored);
         return { ok: true, value: structuredClone(result.value) };
       } });
     },
@@ -73,7 +90,10 @@ export function createMemoryWebEventRepo(required: { clock: ClockPort }): WebEve
         if (matchesSubject({ event: record.event, anonymousIds, subjectId: input.subjectId })) record.touch = { ...record.touch, clickIdentifiers: {} };
       }
       for (const [key, visit] of visits) {
-        if (key.startsWith(scopePrefix(input)) && visit.subjectId === input.subjectId) visits.delete(key);
+        if (key.startsWith(scopePrefix(input)) && visit.subjectId === input.subjectId) {
+          visits.delete(key);
+          anonymousVisits.delete(scopedKey({ context: input.context, id: visit.anonymousId }));
+        }
       }
       return { ok: true, value: undefined };
     },
@@ -82,8 +102,12 @@ export function createMemoryWebEventRepo(required: { clock: ClockPort }): WebEve
 function scopePrefix(required: { context: CallContext }): string { return JSON.stringify([required.context.scope.ownerId, required.context.scope.workspaceId]) + ":"; }
 function scopedKey(required: { context: CallContext; id: string }): string { return scopePrefix(required) + required.id; }
 function scopedRecords(required: { records: Map<string, Record>; context: CallContext }): Record[] { return [...required.records].filter(([key]) => key.startsWith(scopePrefix(required))).map(([, value]) => value); }
-function anonymousExists(required: { visits: Map<string, Visit>; context: CallContext; anonymousId: string }): boolean {
-  return [...required.visits].some(([key, visit]) => key.startsWith(scopePrefix(required)) && visit.anonymousId === required.anonymousId);
+function summaryEvent({ event, prefix, anonymousVisits }: { event: WebEvent; prefix: string; anonymousVisits: Map<string, Visit> }) {
+  const visit = event.anonymousId === undefined ? undefined : anonymousVisits.get(prefix + event.anonymousId);
+  return {
+    subjectId: event.subjectId ?? visit?.subjectId ?? null, anonymousId: event.anonymousId ?? null,
+    occurredAt: event.occurredAt, channel: event.properties.utmChannel ?? null,
+  };
 }
 function boundAnonymousIds(required: { visits: Map<string, Visit>; context: CallContext; subjectId: string }): Set<string> {
   return new Set([...required.visits].filter(([key, visit]) => key.startsWith(scopePrefix(required)) && visit.subjectId === required.subjectId).map(([, visit]) => visit.anonymousId));
@@ -100,14 +124,17 @@ function compareTouches(left: AttributionTouch, right: AttributionTouch): number
 }
 /** No state mutation occurs until uniqueness, clock and cursor checks pass.
  * @complexity O(e) touch-ID uniqueness scan, then constant-size append. */
-function appendRecord(required: { records: Map<string, Record>; cursors: Map<string, number>; context: CallContext; event: WebEvent; touch: AttributionTouch; clock: ClockPort; digest: string; key: string }): Outcome<AttributionTouch> {
+function appendRecord(required: { records: Map<string, Record>; scopedHistory: Map<string, Record[]>; context: CallContext; event: WebEvent; touch: AttributionTouch; clock: ClockPort; digest: string; key: string }): Outcome<AttributionTouch> {
   if (scopedRecords(required).some(record => record.touch.touchId === required.touch.touchId)) return failure({ code: "conflict" });
   const prefix = scopePrefix(required);
-  const cursor = (required.cursors.get(prefix) ?? 0) + 1;
+  const history = required.scopedHistory.get(prefix) ?? [];
+  const cursor = history.length + 1;
   const receivedAt = required.clock.now({});
   if (!epochSchema.safeParse(receivedAt).success || !epochSchema.safeParse(cursor).success) return failure({ code: "unavailable" });
   const event = storedEvent({ event: structuredClone(required.event), receivedAt, cursor });
-  required.records.set(required.key, { event, touch: structuredClone(required.touch), digest: required.digest });
-  required.cursors.set(prefix, cursor);
+  const stored = { event, touch: structuredClone(required.touch), digest: required.digest };
+  required.records.set(required.key, stored);
+  history.push(stored);
+  required.scopedHistory.set(prefix, history);
   return { ok: true, value: structuredClone(required.touch) };
 }

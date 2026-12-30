@@ -1,25 +1,32 @@
+import type { AgentCrash } from './crash-channel.js';
+import { observeFailureCause } from '../failure-detail.js';
 /** Independent agent process and scoped authority; optional Jini persistence owns durable observation. */
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { createHmac } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { createHmac, randomUUID } from 'node:crypto';
+import * as fs from 'node:fs/promises';
+import { withFileLock, withOwnedTempRoot } from '@jini-ai/platform/fs';
+import { agentScratchPrefix, agentScratchRoot, verifyScratchRoot } from './diagnostic-files.js';
 import { join } from 'node:path';
 import { createKeyedSerializer } from '@jini-ai/sidecar/supervisor';
 import { z } from 'zod';
-import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata, StartRunRequest } from '@open-marketing/contracts';
+import type { CallContext, ChatFailure, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata, StartRunRequest } from '@open-marketing/contracts';
 import { createAgentControlClient } from '../agent-client/index.js';
 import { failure, routes, type HttpRuntime } from '../cli/http.js';
-import type { AssistantRuns } from '../runs.js';
-import type { OwnerRunPort } from '../ports.js';
+import type { AssistantRuns, RunAi } from '../runs.js';
+import type { OwnerRunOptions, OwnerRunPort } from '../ports.js';
+import { runSurface } from '../product-usage/capture.js';
 import { runDeadlineMs } from '../run-limits.js';
-import { agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliProviderEnvAllowed, cliProviderEnvValue, cliSessionSchema, modelFailureSchema, reportedUsageSchema } from '@open-marketing/contracts';
+import { chatFailureSchema, agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliProviderEnvAllowed, cliProviderEnvValue, cliRunSchema, cliSessionSchema, modelFailureSchema, reportedUsageSchema } from '@open-marketing/contracts';
 import { publicAssistantEvent } from '../conversation-cli-sessions.js';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
-import type { AssistantRunRequest, StudioScreen } from '@open-marketing/contracts';
+import type { StudioScreen } from '@open-marketing/contracts';
 import { readCliDiagnostics, type CliDiagnostic } from './agent-cli-diagnostics.js';
 import { redactFailureText } from '../failure-detail.js';
+import { createRestartPolicy, type RestartScheduler } from './restart-policy.js';
+import { helperInterrupted, helperUnavailable, type AssistantHelperState } from '../assistant-helper-status.js';
+import type { AssistantHelperStatus } from '@open-marketing/contracts';
 import { createRunFailure, type AssistantTraceHost } from './assistant-trace.js';
 
 type RunPage = z.infer<typeof routes.runEvents.schema>;
@@ -29,9 +36,14 @@ type RunTrace = Pick<CallContext, 'correlationId' | 'traceId'>;
 interface LocalRun {
     context: CallContext; grant: RunGrantMetadata; status: RunStatus; events: RunEvent[]; mode: 'sandbox' | 'model' | 'cli';
     bytes: number; controlReady: boolean; cancelOnStart?: RunTrace;
+    cancellation?: ReturnType<OwnerRunPort['cancel']>;
+    interruption?: Promise<Outcome<void>>;
     trace?: ReturnType<AssistantTraceHost['start']>;
     failure: ReturnType<typeof createRunFailure>;
+    authenticatedOwner?: boolean;
 }
+interface AgentCredentials { instanceId: string; controlToken: string; grantKey: string }
+interface RunningAgent extends AgentCredentials { control: AgentControl }
 interface AgentChild { origin: string; pid: number; stop(required: Record<string, never>): Promise<Outcome<void>> }
 /** Concrete process/fetch effects are replaceable by the shared in-memory integration harness. */
 export interface AgentEffects {
@@ -99,13 +111,11 @@ function waitForExit(required: { child: ChildProcess; runtime: HttpRuntime; time
 }
 
 /** SIGTERM first, SIGKILL only after five seconds; await reaping before scratch cleanup. */
-async function stopChild(required: { child: ChildProcess; directory: string; runtime: HttpRuntime }): Promise<Outcome<void>> {
+async function stopChild(required: { child: ChildProcess; runtime: HttpRuntime }): Promise<Outcome<void>> {
     required.child.kill('SIGTERM');
     let stopped = !required.child.pid || await waitForExit({ ...required, timeoutMs: 5000 });
     if (!stopped) { required.child.kill('SIGKILL'); stopped = await waitForExit({ ...required, timeoutMs: 1000 }); }
     if (!stopped) return failure({ code: 'unavailable', message: 'Sandbox agent could not be reaped' });
-    try { await rm(required.directory, { recursive: true, force: true }); }
-    catch { return failure({ code: 'unavailable', message: 'Agent scratch cleanup failed' }); }
     return { ok: true, value: undefined };
 }
 
@@ -113,7 +123,7 @@ async function stopChild(required: { child: ChildProcess; directory: string; run
  * store path, sandbox configuration and validated host login identity. No server keys, DB path or owner token.
  * @example const effects = createNodeAgentEffects({ projectRoot, stateRoot, ids });
  */
-export function createNodeAgentEffects(required: { projectRoot: string; stateRoot: string; ids: IdPort; hostEnvironment?: Readonly<Record<string, string | undefined>>; externalDriverDirectory?: string }): AgentEffects {
+export function createNodeAgentEffects(required: { projectRoot: string; stateRoot: string; ids: IdPort; hostEnvironment?: Readonly<Record<string, string | undefined>>; externalDriverDirectory?: string; recordCrash?(input: AgentCrash): void }): AgentEffects {
     if (required.externalDriverDirectory && (process.env.NODE_ENV === 'production' || process.env.JINI_PACKAGED === '1' || process.versions.electron))
         throw new Error('External driver requires an unpackaged fixture host');
     const hostEnvironment = { ...agentProviderEnvironment({ env: required.hostEnvironment ?? {} }), ...agentHostEnvironment({ env: required.hostEnvironment ?? {} }),
@@ -122,38 +132,88 @@ export function createNodeAgentEffects(required: { projectRoot: string; stateRoo
         const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
         return { signal: controller.signal, dispose: () => clearTimeout(timer) };
     } } };
-    return { runtime, async launch(input) {
-        let directory: string | undefined;
-        let child: ChildProcess | undefined;
-        try {
-            directory = await mkdtemp(join(tmpdir(), 'om-agent-'));
-            child = spawn(process.execPath, [join(required.projectRoot, 'apps/agent/dist/composition/serve.js')], {
-                cwd: directory, env: { ...hostEnvironment, OM_MODE: 'local-sandbox', OM_AGENT_SERVER_URL: input.serverUrl,
-                    OM_AGENT_CODEX_STORE: join(required.stateRoot, 'codex-state'),
-                    OM_AGENT_EXTERNAL_DRIVER_DIR: required.externalDriverDirectory,
-                    OM_AGENT_INSTANCE_ID: input.instanceId, OM_AGENT_CONTROL_TOKEN: input.controlToken, OM_AGENT_GRANT_KEY: input.grantKey },
-                stdio: ['ignore', 'pipe', 'pipe'], shell: false,
-            });
-            child.once('exit', input.exited); child.once('error', input.exited);
-            readCliDiagnostics({ stream: child.stderr, receive: input.cliDiagnostic });
-            const ready = await awaitReadiness({ child, runtime });
-            child.stdout?.resume();
-            if (!ready.ok) { await stopChild({ child, directory, runtime }); return ready; }
-            const owned = child; const scratch = directory;
-            let stopping: Promise<Outcome<void>> | undefined;
-            return { ok: true, value: { ...ready.value, stop: () => stopping ??= stopChild({ child: owned, directory: scratch, runtime }) } };
-        } catch {
-            await cleanupLaunch({ child, directory, runtime });
-            return failure({ code: 'unavailable', message: 'Sandbox agent launch failed' });
-        }
-    } };
+    return { runtime, launch: input => launchOwnedAgent({ runtime, input, stateRoot: required.stateRoot, recordCrash: required.recordCrash, spawnAgent: ({ directory }) =>
+        spawn(process.execPath, [join(required.projectRoot, 'apps/agent/dist/composition/serve.js')], {
+            cwd: directory, env: { ...hostEnvironment, OM_MODE: 'local-sandbox', OM_AGENT_SERVER_URL: input.serverUrl,
+                OM_AGENT_CODEX_STORE: join(required.stateRoot, 'codex-state'),
+                OM_AGENT_EXTERNAL_DRIVER_DIR: required.externalDriverDirectory,
+                OM_AGENT_FAULT: agentFault({ env: required.hostEnvironment ?? {} }),
+                OM_AGENT_INSTANCE_ID: input.instanceId, OM_AGENT_CONTROL_TOKEN: input.controlToken, OM_AGENT_GRANT_KEY: input.grantKey },
+            stdio: ['ignore', 'pipe', 'pipe'], shell: false,
+        }) }) };
 }
 
-/** Failed launches reap an owned child before removing its scratch directory. */
-async function cleanupLaunch(required: { child?: ChildProcess; directory?: string; runtime: HttpRuntime }): Promise<void> {
-    if (!required.directory) return;
-    if (required.child) { await stopChild({ child: required.child, directory: required.directory, runtime: required.runtime }); return; }
-    await rm(required.directory, { recursive: true, force: true });
+type OwnedLaunch = { runtime: HttpRuntime; stateRoot: string; input: Parameters<AgentEffects['launch']>[0];
+    spawnAgent(input: { directory: string }): ChildProcess; recordCrash?(input: AgentCrash): void };
+
+/** The app's temporary-root lock spans the full owned process lifetime, including failed startup. */
+async function launchOwnedAgent({ runtime, stateRoot, input, spawnAgent, recordCrash }: OwnedLaunch): Promise<Outcome<AgentChild>> {
+    const started = Promise.withResolvers<Outcome<AgentChild>>();
+    let cleanupFailed = false;
+    const cleanup = prepareScratch({ stateRoot }).then(parent =>
+        withOwnedTempRoot({ parent, prefix: agentScratchPrefix, id: randomUUID, fs, lock: withFileLock,
+            async work({ root }) {
+                const child = spawnAgent({ directory: root });
+                const watched = watchAgentExit({ child, input, recordCrash });
+                const stopChildExpected = () => {
+                    watched.expectStop();
+                    return stopChild({ child, runtime });
+                };
+                let stopping: Promise<Outcome<void>> | undefined;
+                const stop = () => stopping ??= stopOwnedAgent({ stopChildExpected, cleanup: () => cleanup, failed: () => cleanupFailed });
+                const ready = await prepareOwnedAgent({ child, runtime, input, stopChildExpected }).catch(async () => {
+                    await stopChildExpected();
+                    return failure<never>({ code: 'unavailable', message: 'Sandbox agent launch failed' });
+                });
+                started.resolve(ready.ok ? { ok: true, value: { ...ready.value, stop } } : ready);
+                await watched.ended;
+            },
+        }, { onRemovalError: () => { cleanupFailed = true; } })).catch(() => {
+        cleanupFailed = true;
+        started.resolve(failure({ code: 'unavailable', message: 'Sandbox agent launch failed' }));
+    });
+    return started.promise;
+}
+
+async function prepareScratch({ stateRoot }: { stateRoot: string }): Promise<string> {
+    const parent = await agentScratchRoot({ stateRoot });
+    await fs.mkdir(parent, { recursive: true, mode: 0o700 });
+    if (!await verifyScratchRoot({ parent })) throw new Error('Agent scratch directory must be private');
+    return parent;
+}
+
+function watchAgentExit({ child, input, recordCrash }: Pick<OwnedLaunch, 'input' | 'recordCrash'> & { child: ChildProcess }) {
+    const ended = Promise.withResolvers<void>();
+    let expected = false;
+    let settled = false;
+    function finish(details: AgentCrash) {
+        if (settled) return;
+        settled = true;
+        ended.resolve();
+        try { if (!expected) recordCrash?.(details); }
+        catch { /* Crash recording must not block run revocation. */ }
+        if (!expected) input.exited();
+    }
+    child.once('exit', (exitCode, signal) => finish({ exitCode, reason: signal ?? (exitCode === 0 ? 'unexpected-exit' : 'nonzero-exit') }));
+    child.once('error', () => finish({ exitCode: null, reason: 'spawn-error' }));
+    return { ended: ended.promise, expectStop: () => { expected = true; } };
+}
+
+async function prepareOwnedAgent({ child, runtime, input, stopChildExpected }: Pick<OwnedLaunch, 'runtime' | 'input'> & {
+    child: ChildProcess; stopChildExpected(): Promise<Outcome<void>>;
+}) {
+    readCliDiagnostics({ stream: child.stderr, receive: input.cliDiagnostic, exactSecrets: [input.controlToken, input.grantKey] });
+    const ready = await awaitReadiness({ child, runtime });
+    child.stdout?.resume();
+    if (!ready.ok) await stopChildExpected();
+    return ready;
+}
+
+async function stopOwnedAgent(required: { stopChildExpected(): Promise<Outcome<void>>; cleanup(): Promise<void>; failed(): boolean }): Promise<Outcome<void>> {
+    const stopped = await required.stopChildExpected();
+    if (!stopped.ok) return stopped;
+    await required.cleanup();
+    return required.failed() ? failure({ code: 'unavailable', message: 'Agent scratch cleanup failed' }) : stopped;
 }
 
 /** Only fixed sandbox event payloads may enter owner observation. No tools/business receipts. */
@@ -165,12 +225,20 @@ const sandboxEvent = z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('error'), payload: z.strictObject({ code: z.literal('unavailable') }) }),
 ]);
 
-function observe(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }): void {
-    try { required.observer.observe({ operation: required.operation, outcome: required.outcome, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
+function observe(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }, optional: { vendorMessage?: string } = {}): void {
+    try { required.observer.observe({ operation: required.operation, outcome: required.outcome, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId, ...(optional.vendorMessage ? { vendorMessage: optional.vendorMessage } : {}) }); }
     catch { /* Diagnostics cannot widen or revoke committed authority. */ }
 }
 
 /** Cross-field event binding and fixed payload admission precede any mutation. */
+/** Only a classified failure's category and bounded detail cross to the browser. An unclassified one keeps
+ * the chat's plain interruption card, whose raw upstream text would say less. */
+function reportedFailure({ event }: { event: RunEvent }): { failure?: ChatFailure } {
+    if (event.kind !== 'error') return {};
+    const failure = chatFailureSchema.strip().safeParse(event.payload).data;
+    return failure?.category ? { failure } : {};
+}
+
 function validEvent(required: { run: LocalRun; event: RunEvent }): boolean {
     const { run, event } = required;
     return event.runId === run.grant.runId && event.correlationId === run.context.correlationId && event.traceId === run.context.traceId
@@ -179,7 +247,7 @@ function validEvent(required: { run: LocalRun; event: RunEvent }): boolean {
 }
 
 const modelEndedPayloadSchema = z.strictObject({ usage: reportedUsageSchema.optional() });
-const cliEndedPayloadSchema = modelEndedPayloadSchema.extend({ cliSession: cliSessionSchema.optional() });
+const cliEndedPayloadSchema = modelEndedPayloadSchema.extend({ cliSession: cliSessionSchema.optional(), cliRun: cliRunSchema.optional() });
 
 /** Model display events use the shared payload contracts; tool execution stays in R3. */
 function validModelPayload(required: { event: RunEvent; run: LocalRun }): boolean {
@@ -243,8 +311,19 @@ function releaseFinishedRun(required: { runs: Map<string, LocalRun>; tokens: Map
     return { ok: true, value: undefined };
 }
 
-/** Server-owned token map, grants, cancellation and bounded run projection. There is one child,
- * no automatic restart; Jini persistence is supplied by the server composition root.
+function dispatchFailure(input: { text: string; exactSecrets: readonly string[] }): ChatFailure | undefined {
+    const detail = redactFailureText(input);
+    return detail ? { detail } : undefined;
+}
+
+const scheduleNodeRestart: RestartScheduler = ({ delayMs, run }) => {
+    const timer = setTimeout(() => { void run(); }, delayMs);
+    timer.unref();
+    return () => clearTimeout(timer);
+};
+
+/** Server-owned token map, grants, cancellation and bounded run projection. The local child
+ * can be replaced after a crash. Jini persistence owns the durable run history.
  * @example const agent = createLocalAgent({ effects, clock, ids, observer, randomToken });
  * @complexity <=32 live projections, <=8,192 events/2 MiB per run; reconciliation reads <=128 events.
  */
@@ -253,29 +332,38 @@ export function createLocalAgent(required: {
     randomToken(required: Record<string, never>): string;
     control?: (required: { baseUrl: string; token: string; runtime: HttpRuntime; observer: ObserverPort }) => AgentControl;
     persistence?: AssistantRuns; frontend?: FrontendSessions; trace?: AssistantTraceHost; exactSecrets?: readonly string[];
-    onRevoked?(required: { context: CallContext; runId: string; status: Exclude<RunStatus, 'running'> }): Promise<void>;
+    scheduleRestart?: RestartScheduler;
+    /** `failure` is the classified reason the run ended. */
+    onRevoked?(required: { context: CallContext; runId: string; status: Exclude<RunStatus, 'running'>; failure?: ChatFailure }): Promise<void>;
 }) {
     const runs = new Map<string, LocalRun>();
     const tokens = new Map<string, LocalRun>();
     const writes = createKeyedSerializer({});
-    const instanceId = required.ids.next({});
-    const controlToken = required.randomToken({});
-    const grantKey = required.randomToken({});
-    const exactSecrets = [...(required.exactSecrets ?? []), controlToken, grantKey];
+    const restartPolicy = createRestartPolicy({ now: () => required.clock.now({}), schedule: required.scheduleRestart ?? scheduleNodeRestart });
     let child: AgentChild | undefined;
-    let client: AgentControl | undefined;
-    let available = false;
+    let launchId: string | undefined;
+    let running: RunningAgent | undefined;
+    let serverUrl: string | undefined;
+    let state: AssistantHelperState = 'stopped';
+    let launchInProgress: Promise<Outcome<void>> | undefined;
     let stopping: Promise<Outcome<void>> | undefined;
+    let interruption = Promise.resolve();
+
+    function unavailable(): Outcome<never> {
+        return serverUrl ? { ok: false, error: helperUnavailable({ state }) }
+            : failure({ code: 'unavailable', message: 'OM agent unavailable' });
+    }
 
     /** Revocation is immediate. Persist before a slow frontend or tool cleanup can hide interruption. */
-    async function terminate(input: { run: LocalRun; status: 'cancelled' | 'interrupted'; detail?: string }): Promise<Outcome<void>> {
+    async function terminate(input: { run: LocalRun; status: 'cancelled' | 'interrupted'; failure?: ChatFailure; expired?: true }): Promise<Outcome<void>> {
         input.run.grant.revoked = true;
+        const code = input.expired ? 'expired' : 'unavailable';
         return writes.run({ key: input.run.grant.runId, fn: async () => {
             if (input.run.status !== 'running') return { ok: true, value: undefined };
             const event: RunEvent = { protocolVersion: 1, eventId: required.ids.next({}), runId: input.run.grant.runId,
                 correlationId: input.run.context.correlationId, traceId: input.run.context.traceId,
                 sequence: input.run.events.length + 1, kind: input.status === 'cancelled' ? 'cancelled' : 'error',
-                payload: input.status === 'cancelled' ? {} : { code: 'unavailable', ...(input.detail ? { detail: input.detail } : {}) } };
+                payload: input.status === 'cancelled' ? {} : { code, ...input.failure } };
             const reported = incidentEvent({ run: input.run, event });
             if (required.persistence) {
                 const saved = await required.persistence.record({ context: input.run.context, event: reported });
@@ -284,22 +372,113 @@ export function createLocalAgent(required: {
             input.run.status = input.status; input.run.events.push(event);
             input.run.trace?.observe(reported);
             observe({ ...required, context: input.run.context, operation: 'server.agent.run', outcome: input.status });
-            const cleanup = cleanRevokedRun(input);
+            const cleanup = cleanRevokedRun({ ...input, ...reportedFailure({ event: reported }) });
             if (input.status === 'cancelled') await cleanup;
             return { ok: true, value: undefined };
         } });
     }
-    async function cleanRevokedRun({ run, status }: { run: LocalRun; status: 'cancelled' | 'interrupted' }): Promise<void> {
-        try { await required.onRevoked?.({ context: run.context, runId: run.grant.runId, status }); }
-        catch { observe({ ...required, context: run.context, operation: 'server.agent.cleanup', outcome: 'unavailable' }); }
+    async function cleanRevokedRun({ run, status, failure }: { run: LocalRun; status: 'cancelled' | 'interrupted'; failure?: ChatFailure }): Promise<void> {
+        try { await required.onRevoked?.({ context: run.context, runId: run.grant.runId, status, ...(failure ? { failure } : {}) }); }
+        catch (error) {
+            observeFailureCause({ observer: required.observer, context: run.context, operation: 'server.agent.cleanup', error }, { classOnly: true });
+            observe({ ...required, context: run.context, operation: 'server.agent.cleanup', outcome: 'unavailable' });
     }
-    async function lost() {
-        available = false;
-        await Promise.allSettled([...runs.values()].map(run => terminate({ run, status: 'interrupted' })));
     }
-    function cliDiagnostic({ runId, outcome }: CliDiagnostic): void {
+    function disconnect({ instanceId, crashed }: { instanceId?: string; crashed: boolean }): void {
+        running = undefined;
+        tokens.clear();
+        const affected = [...runs.values()].filter(run => run.grant.agentInstanceId === instanceId && run.status === 'running');
+        if (!affected.length) return;
+        const interrupted = affected.map(run => run.interruption ??= terminate({ run, status: 'interrupted',
+            failure: crashed ? helperInterrupted : undefined }));
+        interruption = Promise.allSettled([interruption, ...interrupted]).then(() => undefined);
+    }
+
+    function recoveryEvent({ instanceId, outcome, context }: { instanceId: string; outcome: string; context?: CallContext }): void {
+        try { required.observer.observe({ operation: 'server.agent.restart', outcome,
+            correlationId: context?.correlationId ?? instanceId, traceId: context?.traceId ?? instanceId }); }
+        catch { /* Observability is independent of helper availability. */ }
+    }
+
+    function scheduleRecovery(input: { instanceId: string }): void {
+        if (stopping) return;
+        state = restartPolicy.retry({ run: async () => { await restartAttempt({ reason: 'automatic' }); } }) ? 'restarting' : 'stopped';
+        recoveryEvent({ ...input, outcome: state === 'stopped' ? 'limit_reached' : 'scheduled' });
+    }
+
+    function childExited({ instanceId }: { instanceId: string }): void {
+        if (launchId !== instanceId) return;
+        child = undefined;
+        if (running?.instanceId !== instanceId) return;
+        disconnect({ instanceId, crashed: true });
+        scheduleRecovery({ instanceId });
+    }
+
+    async function checkChild(input: { identity: AgentCredentials; candidate: AgentChild; exited(): boolean }): Promise<Outcome<void>> {
+        const control = (required.control ?? createAgentControlClient)({ baseUrl: input.candidate.origin, token: input.identity.controlToken,
+            runtime: required.effects.runtime, observer: required.observer });
+        const health = await control.health().catch(() => failure<never>({ code: 'unavailable', message: 'Assistant helper health check failed.' }));
+        if (input.exited() || stopping) return unavailable();
+        if (!health.ok) {
+            await reapChild();
+            return health;
+        }
+        running = { ...input.identity, control };
+        restartPolicy.healthy();
+        state = 'running';
+        return { ok: true, value: undefined };
+    }
+
+    async function reapChild(): Promise<Outcome<void>> {
+        const owned = child;
+        if (!owned) return { ok: true, value: undefined };
+        const stopped = await owned.stop({}).catch(() => failure<never>({ code: 'unavailable', message: 'Could not stop the assistant helper.' }));
+        if (stopped.ok && child === owned) child = undefined;
+        return stopped;
+    }
+
+    async function launchChild(input: { serverUrl: string; identity: AgentCredentials }): Promise<Outcome<void>> {
+        const reaped = await reapChild();
+        if (!reaped.ok) return reaped;
+        if (stopping) return unavailable();
+        let exited = false;
+        const launched = await required.effects.launch({ serverUrl: input.serverUrl, ...input.identity, exited: () => {
+            if (exited) return;
+            exited = true;
+            childExited(input.identity);
+        }, cliDiagnostic: diagnostic => { if (running?.instanceId === input.identity.instanceId) cliDiagnostic(diagnostic); } });
+        if (!launched.ok) return launched;
+        if (exited) return unavailable();
+        child = launched.value;
+        if (stopping) return unavailable();
+        return checkChild({ identity: input.identity, candidate: child, exited: () => exited });
+    }
+
+    function startAttempt({ url }: { url: string }): { identity: AgentCredentials; result: Promise<Outcome<void>> } {
+        state = 'restarting';
+        const identity = { instanceId: required.ids.next({}), controlToken: required.randomToken({}), grantKey: required.randomToken({}) };
+        launchId = identity.instanceId;
+        const result = launchChild({ serverUrl: url, identity }).catch(() => failure<never>({ code: 'unavailable', message: 'Could not start the assistant helper.' }))
+            .finally(() => { launchInProgress = undefined; });
+        launchInProgress = result;
+        return { identity, result };
+    }
+
+    async function restartAttempt(input: { reason: 'automatic' | 'manual'; context?: CallContext }): Promise<Outcome<AssistantHelperStatus>> {
+        if (!serverUrl || stopping) return unavailable();
+        const { identity, result } = startAttempt({ url: serverUrl });
+        const started = await result;
+        recoveryEvent({ ...input, instanceId: identity.instanceId, outcome: input.reason + (started.ok ? ':running' : ':failed') });
+        if (!started.ok) {
+            scheduleRecovery(identity);
+            return started;
+        }
+        return { ok: true, value: { state } };
+    }
+
+    function cliDiagnostic({ runId, outcome, vendorMessage }: CliDiagnostic): void {
         const run = runs.get(runId);
-        if (run?.mode === 'cli') observe({ ...required, context: run.context, operation: 'agent.cli.progress', outcome });
+        if (run?.mode === 'cli') observe({ ...required, context: run.context, operation: 'agent.cli.progress', outcome }, { vendorMessage });
     }
 
     function ownerRun(input: { context: CallContext; runId: string }): Outcome<LocalRun> {
@@ -313,6 +492,11 @@ export function createLocalAgent(required: {
         if (!run || run.grant.grantId !== input.grant.grantId) return failure({ code: 'forbidden', message: 'Run grant mismatch' });
         if (run.grant.revoked || run.grant.expiresAt <= required.clock.now({})) return failure({ code: 'expired', message: 'Run authority unavailable' });
         return { ok: true, value: run };
+    }
+
+    async function revokeFinished({ run, event }: { run: LocalRun; event: RunEvent }): Promise<void> {
+        if (run.status === 'running') return;
+        await required.onRevoked?.({ context: run.context, runId: run.grant.runId, status: run.status, ...reportedFailure({ event }) });
     }
 
     /** Duplicates must match the entire validated event; gaps/conflicting IDs fail closed. */
@@ -335,7 +519,7 @@ export function createLocalAgent(required: {
         }
         commitEvent({ run, event });
         run.trace?.observe(reported);
-        if (run.status !== 'running') await required.onRevoked?.({ context: run.context, runId: run.grant.runId, status: run.status });
+        await revokeFinished({ run, event });
         observe({ ...required, context: run.context, operation: 'server.agent.event', outcome: event.kind });
         return { ok: true, value: { recorded: true } };
     }
@@ -365,14 +549,17 @@ export function createLocalAgent(required: {
     /** Reconcile a single bounded control page. A transport or validation failure interrupts,
      * and never retries or invents continuity. Callback/poll duplicates share the same append rule.
      */
-    async function reconcile(input: { run: LocalRun; control: AgentControl }): Promise<void> {
+    async function reconcile(input: { run: LocalRun; agent: RunningAgent }): Promise<void> {
         try {
-            const source = input.control.events({ runId: input.run.grant.runId, after: input.run.events.length,
-                path: '/internal/v1/runs/' + encodeURIComponent(input.run.grant.runId) + '/events', authorization: 'Bearer ' + controlToken });
+            const source = input.agent.control.events({ runId: input.run.grant.runId, after: input.run.events.length,
+                path: '/internal/v1/runs/' + encodeURIComponent(input.run.grant.runId) + '/events', authorization: 'Bearer ' + input.agent.controlToken });
             for await (const event of source) {
                 if (!event.ok || !(await record({ grant: input.run.grant, event: event.value })).ok) { await terminate({ run: input.run, status: 'interrupted' }); break; }
             }
-        } catch { await terminate({ run: input.run, status: 'interrupted' }); }
+        } catch (error) {
+            observeFailureCause({ observer: required.observer, context: input.run.context, operation: 'server.agent.reconcile', error }, { classOnly: true });
+            await terminate({ run: input.run, status: 'interrupted' });
+        }
     }
 
     async function cancelAgent(input: { control: AgentControl; runId: string; trace: RunTrace }): ReturnType<OwnerRunPort['cancel']> {
@@ -382,25 +569,30 @@ export function createLocalAgent(required: {
     }
 
     /** Only the control acknowledgement is detached. Refusals become events on the admitted run. */
-    async function dispatchRun(input: { control: AgentControl; run: LocalRun; request: StartRunRequest }): Promise<void> {
+    async function dispatchRun(input: { control: AgentControl; run: LocalRun; request: StartRunRequest; exactSecrets: readonly string[] }): Promise<void> {
         const { control, run, request } = input;
-        const started = await control.start(request).catch(() => failure<never>({ code: 'unavailable', message: 'Agent start unavailable' }));
+        const started = await control.start(request).catch(error => {
+            observeFailureCause({ observer: required.observer, context: run.context, operation: 'server.agent.start', error }, { classOnly: true });
+            return failure<never>({ code: 'unavailable', message: 'Agent start unavailable' });
+        });
         if (!started.ok || started.value.runId !== request.runId) {
             const text = started.ok ? 'The agent returned a different run ID.' : started.error.message;
-            if (!run.grant.revoked) await terminate({ run, status: 'interrupted', detail: redactFailureText({ text, exactSecrets: [...exactSecrets, request.runBearer ?? ''] }) });
+            if (!run.grant.revoked) await terminate({ run, status: 'interrupted', failure: dispatchFailure({ text, exactSecrets: [...input.exactSecrets, request.runBearer ?? ''] }) });
             return;
         }
+        if (run.interruption) return;
         run.controlReady = true;
         observe({ ...required, context: run.context, operation: 'server.agent.start', outcome: run.mode });
         const trace = run.cancelOnStart;
         run.cancelOnStart = undefined;
-        if (trace) await cancelAgent({ control, runId: request.runId, trace });
+        if (trace) await (run.cancellation ??= cancelAgent({ control, runId: request.runId, trace }));
     }
 
     /** Control acceptance happens only after Jini has committed the question and assistant stub. */
-    async function begin(input: { context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[]; watch?: boolean; screen?: StudioScreen }): ReturnType<OwnerRunPort['start']> {
-        const control = client;
-        if (!control || !available) return failure({ code: 'unavailable', message: 'OM agent unavailable' });
+    async function begin(input: { agent?: RunningAgent; context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; ai?: RunAi; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[]; watch?: boolean; screen?: StudioScreen; replyLength?: StartRunRequest['replyLength']; authenticatedOwner?: boolean }): ReturnType<OwnerRunPort['start']> {
+        if (!input.agent || input.agent !== running) return unavailable();
+        const { control, instanceId, grantKey, controlToken } = input.agent;
+        const exactSecrets = [...(required.exactSecrets ?? []), controlToken, grantKey];
         const grant: RunGrantMetadata = { protocolVersion: 1, grantId: required.ids.next({}), agentInstanceId: instanceId,
             scope: structuredClone(input.context.scope), conversationId: input.conversationId, runId: input.runId,
             capabilities: input.mode === 'sandbox' ? ['context', 'events'] : ['context', 'events', input.mode, 'tools'],
@@ -410,42 +602,48 @@ export function createLocalAgent(required: {
         if (bound && !bound.ok) return required.persistence
             ? failure({ code: 'unavailable', message: 'Studio disconnected after the turn was saved.' }) : bound;
         const bearer = createHmac('sha256', grantKey).update(grant.grantId).digest('hex');
-        const trace = required.trace?.start({ context, runId: input.runId, conversationId: input.conversationId, prompt: input.prompt, bearer });
+        const trace = required.trace?.start({ context, runId: input.runId, conversationId: input.conversationId, prompt: input.prompt, bearer, ai: input.ai });
         const diagnostics = createRunFailure({ exactSecrets: [...exactSecrets, bearer], trace: trace?.modelTrace });
-        const run: LocalRun = { context, grant, status: 'running', events: [], mode: input.mode, bytes: 0, controlReady: false, trace, failure: diagnostics };
+        const run: LocalRun = { context, grant, status: 'running', events: [], mode: input.mode, bytes: 0, controlReady: false, trace, failure: diagnostics, authenticatedOwner: input.authenticatedOwner };
         runs.set(input.runId, run); tokens.set('Bearer ' + bearer, run);
         const request: StartRunRequest = { protocolVersion: 1, context, agentInstanceId: instanceId,
             conversationId: input.conversationId, runId: input.runId, grant, prompt: input.prompt,
-            ...(input.mode !== 'sandbox' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, screen: input.frontendSessionId ? input.screen : undefined };
-        void dispatchRun({ control, run, request }).catch(() =>
-            observe({ ...required, context, operation: 'server.agent.dispatch', outcome: 'unavailable' }));
+            ...(input.mode !== 'sandbox' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, screen: input.frontendSessionId ? input.screen : undefined, replyLength: input.replyLength };
+        void dispatchRun({ control, run, request, exactSecrets }).catch(error =>
+            observeFailureCause({ observer: required.observer, context, operation: 'server.agent.dispatch', error }, { classOnly: true }));
         return { ok: true, value: { runId: input.runId, status: 'pending', expiresAt: grant.expiresAt,
             conversationId: input.conversationId, mode: input.mode } };
     }
 
     const owner: OwnerRunPort = {
-        async start({ context, prompt }, options: Omit<AssistantRunRequest, 'prompt'> = {}) {
-            if (!available || !client) return failure({ code: 'unavailable', message: 'OM agent unavailable' });
-            // A stale attachment is retryable only while no durable turn exists.
-            const attachment = required.frontend?.checkAttachment({ context, ...options });
-            if (attachment && !attachment.ok) return attachment;
-            const capacity = releaseFinishedRun({ runs, tokens });
-            if (!capacity.ok) return capacity;
+        async start({ context, prompt }, options: OwnerRunOptions = {}) {
+            // Recovering a receipt does not consume capacity or require a live agent or attachment.
+            const agent = running;
+            const beforeAccept = (): Outcome<void> => {
+                if (!agent || agent !== running) return unavailable();
+                const attachment = required.frontend?.checkAttachment({ context, ...options });
+                if (attachment && !attachment.ok) return attachment;
+                return releaseFinishedRun({ runs, tokens });
+            };
             if (required.persistence) {
-                const { frontendSessionId, frontendBindToken, watch, screen } = options;
+                const { frontendSessionId, frontendBindToken, watch, screen, replyLength } = options;
                 const excludedAgentPluginIds = options.excludedAgentPluginIds?.slice();
-                return required.persistence.start({ context, prompt, conversationId: options.conversationId, attachments: options.attachments,
-                    launch: input => begin({ ...input, context, prompt, frontendSessionId, frontendBindToken, excludedAgentPluginIds, watch, screen }) });
+                const authenticatedOwner = options.authenticatedOwner === true && !options.automation && context.principal.kind === 'owner' && !context.runId;
+                return required.persistence.start({ beforeAccept, context, prompt, typed: options.typed, conversationId: options.conversationId, attachments: options.attachments, surface: runSurface(options),
+                    launch: input => begin({ ...input, agent, context, prompt, frontendSessionId, frontendBindToken, excludedAgentPluginIds, watch, screen, replyLength, authenticatedOwner }) });
             }
+            const admission = beforeAccept();
+            if (!admission.ok) return admission;
             if (options.attachments?.length) return failure({ code: 'invalid_input', message: 'Choose a local CLI or model connection to send attachments.' });
-            return begin({ context, prompt, ...options, mode: 'sandbox', runId: required.ids.next({}), conversationId: options.conversationId ?? required.ids.next({}), expiresAt: required.clock.now({}) + runDeadlineMs });
+            return begin({ agent, context, prompt, ...options, mode: 'sandbox', runId: required.ids.next({}), conversationId: options.conversationId ?? required.ids.next({}), expiresAt: required.clock.now({}) + runDeadlineMs });
         },
         async events(input) {
             const result = ownerRun(input);
             if (!result.ok) return required.persistence ? required.persistence.events(input) : result;
             const run = result.value;
-            if (run.grant.expiresAt <= required.clock.now({})) await terminate({ run, status: 'interrupted' });
-            if (run.controlReady && !run.grant.revoked && run.status === 'running' && client) await reconcile({ run, control: client });
+            if (run.grant.expiresAt <= required.clock.now({})) await terminate({ run, status: 'interrupted', expired: true });
+            if (run.controlReady && !run.grant.revoked && run.status === 'running' && running) await reconcile({ run, agent: running });
+            await run.interruption;
             if (required.persistence) return required.persistence.events(input);
             const events = run.events.filter(event => event.sequence > input.after).slice(0, 128);
             const terminal = events.at(-1)?.kind;
@@ -458,15 +656,16 @@ export function createLocalAgent(required: {
             const run = result.value;
             if (run.status === 'cancelled') return { ok: true, value: { runId: input.runId, status: 'cancelled' } };
             if (run.status !== 'running') return failure({ code: 'conflict', message: 'Run already terminal' });
+            const agent = running;
             const terminal = await terminate({ run, status: 'cancelled' });
             if (!terminal.ok) return terminal;
-            if (!client) return failure({ code: 'unavailable', message: 'Authority revoked; agent control unavailable' });
+            if (!agent || agent !== running) return unavailable();
             const trace = { correlationId: input.context.correlationId, traceId: input.context.traceId };
             if (!run.controlReady) {
                 run.cancelOnStart = trace;
                 return { ok: true, value: { runId: input.runId, status: 'cancelled' } };
             }
-            return cancelAgent({ control: client, runId: input.runId, trace });
+            return run.cancellation ??= cancelAgent({ control: agent.control, runId: input.runId, trace });
         },
     };
     function authorizedToolRun(input: { context: CallContext }): Outcome<LocalRun> {
@@ -474,11 +673,15 @@ export function createLocalAgent(required: {
         if (!owned.ok) return owned;
         const run = owned.value;
         const principal = input.context.principal;
-        if (principal.kind !== 'agent' || principal.runId !== run.grant.runId || principal.agentInstanceId !== instanceId
+        if (principal.kind !== 'agent' || principal.runId !== run.grant.runId || principal.agentInstanceId !== running?.instanceId
             || run.status !== 'running' || !run.grant.capabilities.includes('tools')) return failure({ code: 'forbidden', message: 'Tool run authority unavailable' });
         return currentGrant({ grant: run.grant });
     }
-    return { owner, grants, callbacks,
+    function isAuthenticatedOwnerRun(input: { context: CallContext }): boolean {
+        const current = authorizedToolRun(input);
+        return current.ok && current.value.authenticatedOwner === true;
+    }
+    return { owner, grants, callbacks, isAuthenticatedOwnerRun,
         traceScope({ context }: { context: CallContext }) {
             const owned = ownerRun({ context, runId: context.runId ?? '' });
             if (!owned.ok || !owned.value.trace) return;
@@ -486,13 +689,14 @@ export function createLocalAgent(required: {
         },
         modelTrace: ({ runId }: { runId: string }) => runs.get(runId)?.failure.modelTrace,
         /** The running agent's OS pid, or null before start and after stop. */
-        pid(_input: Record<string, never>): number | null { return stopping ? null : child?.pid ?? null; },
-        inventory(input: { refresh?: boolean; providerEnv?: Record<string, string[]> }) {
-            return client && available ? client.inventory(input) : Promise.resolve(failure<import('@open-marketing/contracts').CliInventory>({ code: 'unavailable', message: 'Agent inventory unavailable', retryable: true }));
+        pid(_input: Record<string, never>): number | null { return running ? child?.pid ?? null : null; },
+        state(_input: Record<string, never>): AssistantHelperState { return state; },
+        inventory(input: { refresh?: boolean; providerEnv?: Record<string, string[]>; preferredRuntimeId?: string }) {
+            return running ? running.control.inventory(input) : Promise.resolve(unavailable());
         },
         async closeLiveChat({ context, conversationId }: { context: CallContext; conversationId: string }): Promise<Outcome<void>> {
-            if (!client || !available) return { ok: true, value: undefined };
-            const closed = await client.closeLiveChat({ chatId: conversationId, principalId: context.scope.ownerId,
+            if (!running) return { ok: true, value: undefined };
+            const closed = await running.control.closeLiveChat({ chatId: conversationId, principalId: context.scope.ownerId,
                 correlationId: context.correlationId, traceId: context.traceId });
             return closed.ok ? { ok: true, value: undefined } : closed;
         },
@@ -506,21 +710,45 @@ export function createLocalAgent(required: {
             return current.ok ? { ok: true, value: current.value.grant.conversationId } : current;
         },
         async start(input: { serverUrl: string }): Promise<Outcome<void>> {
-            if (child || stopping) return failure({ code: 'conflict', message: 'Sandbox agent lifecycle already started' });
-            const launched = await required.effects.launch({ ...input, instanceId, controlToken, grantKey, exited: () => { void lost(); }, cliDiagnostic });
-            if (!launched.ok) return launched;
-            child = launched.value;
-            client = (required.control ?? createAgentControlClient)({ baseUrl: child.origin, token: controlToken, runtime: required.effects.runtime, observer: required.observer });
-            const health = await client.health();
-            if (!health.ok) { await child.stop({}); return health; }
-            available = true;
-            return { ok: true, value: undefined };
+            if (serverUrl || stopping) return failure({ code: 'conflict', message: 'Sandbox agent lifecycle already started' });
+            serverUrl = input.serverUrl;
+            const started = await startAttempt({ url: serverUrl }).result;
+            if (!started.ok) state = 'stopped';
+            return started;
+        },
+        async restart({ context }: { context: CallContext }): Promise<Outcome<AssistantHelperStatus>> {
+            if (context.principal.kind !== 'owner' || context.runId !== undefined)
+                return failure({ code: 'forbidden', message: 'Only the owner can restart the assistant helper.' });
+            if (!serverUrl || stopping || state !== 'stopped')
+                return failure({ code: 'conflict', message: 'The assistant helper cannot be restarted in its current state.' });
+            restartPolicy.reset();
+            return restartAttempt({ reason: 'manual', context });
         },
         stop(_input: Record<string, never>): Promise<Outcome<void>> {
-            stopping ??= (async () => { await lost(); const result = child ? await child.stop({}) : { ok: true as const, value: undefined }; runs.clear(); tokens.clear(); return result; })();
+            if (stopping) return stopping;
+            restartPolicy.cancel();
+            state = 'stopped';
+            stopping = Promise.resolve().then(async () => {
+                await launchInProgress;
+                const result = await reapChild();
+                await interruption;
+                runs.clear();
+                return result;
+            });
+            disconnect({ instanceId: running?.instanceId, crashed: false });
             return stopping;
         },
     };
+}
+
+/** The fault that has to happen inside the agent process. `OM_FAULT=agent.runStop:unavailable` makes every
+ * local CLI run stop, in development and test only, so that error state can be shown without a real outage.
+ * @example agentFault({ env: { NODE_ENV: 'development', OM_FAULT: 'agent.runStop:unavailable' } }) // 'run-stop'
+ */
+export function agentFault(required: { env: Readonly<Record<string, string | undefined>> }): 'run-stop' | undefined {
+    const { NODE_ENV: mode, OM_FAULT: faults } = required.env;
+    if (mode !== 'development' && mode !== 'test') return undefined;
+    return faults?.split(',').some(entry => entry.trim().startsWith('agent.runStop:')) ? 'run-stop' : undefined;
 }
 
 /** Project injected host identity through the same schema used by the agent composition. */

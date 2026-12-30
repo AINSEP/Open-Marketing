@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { attachInSidebar } from "./actions.js";
 import { defaultFederationMessages } from "@jini-ai/mcp/federation";
 import type { McpClientInfo, McpSessionPort, McpStdioChannel, RemoteToolResult } from "@jini-ai/mcp/federation";
 import { connectMcpStdioSession } from "@jini-ai/mcp/federation/stdio";
@@ -19,7 +21,23 @@ export interface AinsepSession {
   close(required: Record<string, never>): Promise<void>;
 }
 
-type Live = { session: McpSessionPort; sent: { id?: unknown }; cancel: (required: { id: unknown }) => void };
+type Live = { uploadPaths?: boolean; session: McpSessionPort; sent: { id?: unknown }; cancel: (required: { id: unknown }) => void };
+
+const uploadSchema = z.object({ properties: z.object({ paths: z.unknown().optional() }) });
+const uploadVariants = z.object({ oneOf: z.array(uploadSchema).optional(), anyOf: z.array(uploadSchema).optional() });
+
+function advertisesPaths({ inputSchema }: { inputSchema?: unknown }): boolean {
+  const variants = uploadVariants.safeParse(inputSchema).data;
+  const direct = uploadSchema.safeParse(inputSchema).data;
+  return [direct, ...(variants?.oneOf ?? []), ...(variants?.anyOf ?? [])].some(schema => schema?.properties.paths !== undefined);
+}
+
+async function supportsPaths({ live }: { live: Live }, options?: CallOptions): Promise<boolean> {
+  if (live.uploadPaths !== undefined) return live.uploadPaths;
+  const tools = await live.session.listTools({ signal: options?.signal, budget: { maxTools: 100, maxBytes: 262144 } });
+  live.uploadPaths = tools.filter(tool => tool.name === "browser_upload").some(advertisesPaths);
+  return live.uploadPaths;
+}
 
 /** Records the id of each outgoing tools/call so an abort can send MCP `notifications/cancelled` (AINSEP then declines its
  * pending sidebar approval), and reports channel loss. Shim: drop once Jini's session cancels on abort itself. */
@@ -81,6 +99,17 @@ export function createAinsepSession(required: { openChannel: AinsepChannelPort; 
       if (current === connecting) current = undefined;
       return { ok: false, kind: "unavailable", message: live };
     }
+    if (input.name === "browser_upload" && "paths" in input.args) {
+      try {
+        if (!await supportsPaths({ live }, options)) return { ok: false, kind: "unavailable", message: attachInSidebar };
+      } catch {
+        return { ok: false, kind: "unavailable", message: "Could not check browser uploads. Try again." };
+      }
+    }
+    return sendTool({ live, input }, options);
+  }
+
+  async function sendTool({ live, input }: { live: Live; input: { name: string; args: Record<string, unknown> } }, options?: CallOptions): Promise<AinsepReply> {
     live.sent.id = undefined;
     const pending = live.session.callTool({ name: input.name, arguments: input.args }, { signal: options?.signal });
     const id = live.sent.id;

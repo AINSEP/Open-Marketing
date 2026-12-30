@@ -1,8 +1,10 @@
 import type { ChatPaneAgentSelection } from '@jini-ai/chat/react/chat-pane';
+import type { PendingParts } from './pending-parts.hooks.js';
 import { pickerSelection, runtimeInventory, useStudioRuntimeInventory } from '../../widgets/om-chat/index.js';
 import { useInstalledAddons } from '../../shared/api/installed-addons.hooks.js';
 import type { WorkspaceLanguageProps } from '../../pages/sections/index.js';
 import { useHistoryNav } from "./history-nav.hooks.js";
+import { timeoutReason } from "../../shared/api/index.js";
 import { useAppearance, usePortSnapshot } from "../../shared/ui/index.js";
 import type { AppearanceHost } from "../../shared/ui/index.js";
 import { useT } from "@jini-ai/ui";
@@ -18,7 +20,7 @@ import { rememberChatHistory, restoreChatHistory } from './chat-history.js';
 import type { StudioApiPort, StudioSnapshot } from "../../shared/api/index.js";
 import type { StudioRuntime } from "../../shared/api/index.js";
 import type { StudioChartHost } from '../../features/chart-providers/index.js';
-import { NAV_TOP, ROUTES, SOON_TARGETS, isAddonTarget, isCanvasTarget, isMarketplaceTarget, isPlannedTarget, navigationGroups } from "../../shared/navigation/index.js";
+import { NAV_GROUPS, NAV_TOP, ROUTES, SOON_TARGETS, isAddonTarget, isCanvasTarget, isMarketplaceTarget, isPlannedTarget, navigationGroups } from "../../shared/navigation/index.js";
 import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
 import { stopBrowser } from '../../pages/browser/index.js';
 import { emptyOperationReview } from '../../shared/api/tool-operation.js';
@@ -28,9 +30,11 @@ import { useProjectionRevision } from '../../shared/api/projections.js';
 import type { WatchMode } from "../../features/chat-run/index.js";
 import type { ConnectorUiPorts } from '@jini-ai/connectors/react';
 import type { StudioCalendarHost } from "../../pages/calendar/index.js";
+import type { StudioSchedulerHost } from "../../pages/automations/index.js";
 import type { StudioOfficeHost } from "../../pages/office/index.js";
 import { goToRoute } from '../../shared/ui/route-location.js';
-export interface ShellProps { readonly watch?: WatchMode; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly chatDisplay?: import('../../shared/ui/chat-display.js').ChatDisplay; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly calendar?: StudioCalendarHost; readonly connectorSignIn?: string; readonly connectorPorts?: Pick<ConnectorUiPorts, 'catalog' | 'installer'>; readonly office?: StudioOfficeHost; readonly online?: boolean; readonly reconnectVersion?: number; readonly addonRevision?: number }
+import { useDockOpen } from './dock-open.hooks.js';
+export interface ShellProps { readonly watch?: WatchMode; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly chatDisplay?: import('../../shared/ui/chat-display.js').ChatDisplay; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly calendar?: StudioCalendarHost; readonly connectorSignIn?: string; readonly connectorPorts?: Pick<ConnectorUiPorts, 'catalog' | 'installer'>; readonly scheduler?: StudioSchedulerHost; readonly office?: StudioOfficeHost; readonly online?: boolean; readonly reconnectVersion?: number; readonly quietReconnectVersion?: number; readonly addonRevision?: number }
 export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly active: boolean; readonly soon?: string; readonly title?: string; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
 export interface NavGroup { readonly label: string; readonly id: string; readonly links: readonly NavLink[]; readonly open: boolean; readonly toggle: () => void }
 const emptyReview = { getSnapshot: () => emptyOperationReview, subscribe: () => () => undefined };
@@ -60,6 +64,11 @@ const addonDestinations: Partial<Record<StudioNavigationTarget, StudioNavigation
 function addonDestination({ target }: { target: StudioNavigationTarget }): StudioNavigationTarget {
   return addonDestinations[target] ?? target;
 }
+/** Model runtimes are keyed on AI Agents, so their add-on rows link there. */
+export function modelProviderIds({ settings }: ChatState) {
+  return settings?.runtimes?.filter(item => item.mode !== 'cli').map(item => item.id);
+}
+
 /** App owns shared routing and boot data; widgets receive only downward ports and state. */
 export function useShell(required: ShellProps) {
   const t = useT();
@@ -76,7 +85,7 @@ export function useShell(required: ShellProps) {
   const [snapshotRevision, setSnapshotRevision] = useState(0);
   const refreshSnapshot = (): void => setSnapshotRevision(value => value + 1);
   const overviewRevision = useOverviewCampaignRevision({ api: required.api, target });
-  const { snapshot, error } = useWorkspaceSnapshot({ ...required, workspaceOperationId, snapshotRevision: snapshotRevision + overviewRevision });
+  const { snapshot, error, retry, retrying } = useWorkspaceSnapshot({ ...required, workspaceOperationId, snapshotRevision: snapshotRevision + overviewRevision });
   const chatRoute = useChatRoute({ target, navigation: required.navigation });
   const { chatOpen, setChatOpen } = chatRoute;
   const assistant = useWorkspaceAssistant({ ...required, snapshot });
@@ -97,10 +106,16 @@ export function useShell(required: ShellProps) {
   const plannedTarget: PlannedNavigationTarget | null = !connectorTarget && isPlannedTarget(route) ? route.target : null;
   const canvasTarget: NavigationTarget | null = isCanvasTarget(route) ? route.target : null;
   const page = ROUTES[target];
+  useTabTitle({ doc: required.doc, page: t(page.label) });
   const connection = connectionLabels({ snapshot, error, online: required.online });
-  return { history, target, addonTarget, marketplaceTarget, plannedTarget, connectorTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, ...pageFocus, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, ...assistant, chatRoute,
-    server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, allowanceTab, settingsReady };
+  return { history, target, requestedTarget: originalTarget, addonTarget, marketplaceTarget, plannedTarget, connectorTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, ...pageFocus, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, ...assistant, chatRoute,
+    server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, retry, retrying, allowanceTab, settingsReady };
 
+}
+
+/** Browser tabs, history entries and the desktop window name the page that is open. */
+function useTabTitle({ doc, page }: { doc: Document | undefined; page: string }): void {
+  useEffect(() => { if (doc) doc.title = `${page} · Open Marketing`; }, [doc, page]);
 }
 
 /** The settings shortcut owns return focus when its page is left. */
@@ -120,12 +135,21 @@ function useShellPageFocus({ originalTarget, navigation }: { originalTarget: Stu
       returnToSettings.current = false;
       settingsRef.current?.focus();
     } else headingRef.current?.focus({ preventScroll: true });
-    navigation.rendered({ target: originalTarget });
-    return navigation.subscribe({ listener: () => {
-      if (navigation.getSnapshot() === originalTarget) navigation.rendered({ target: originalTarget });
-    } });
-  }, [originalTarget, navigation]);
+  }, [originalTarget]);
   return { headingRef, settingsRef, openSettings };
+}
+
+/** Acknowledges the route once its page is mounted, and again when the same route is opened while it stays up. */
+export function useRouteMounted({ target, navigation, parts }: { target: StudioNavigationTarget; navigation: NavigationController; parts: PendingParts }): void {
+  useEffect(() => {
+    const report = () => { if (!parts.size()) navigation.rendered({ target }); };
+    report();
+    const stopParts = parts.subscribe({ listener: report });
+    const stopRoutes = navigation.subscribe({ listener: () => {
+      if (navigation.getSnapshot() === target) report();
+    } });
+    return () => { stopParts(); stopRoutes(); };
+  }, [target, navigation, parts]);
 }
 
 /** Every consumer reads the same session and catalog revision for this workspace. */
@@ -141,14 +165,20 @@ function useWorkspaceAssistant({ api, runtime, session, online, addonRevision, r
 /** Route changes request focus independently of dock toggles and preserve the mounted draft. */
 function useChatRoute({ target, navigation }: { target: StudioNavigationTarget; navigation: NavigationController }) {
   const fullPageChat = target === '/chat';
-  const [dockOpen, setChatOpen] = useState(target === 'playground');
+  const [dockOpen, setChatOpen] = useDockOpen();
   const [focusRequest, requestFocus] = useState(0);
   const [sampleSelection, setSampleSelection] = useState(() => pickerSelection({ settings: null, runtimes: runtimeInventory({ sample: true, settings: null }) }));
   const focusChat = useCallback(() => { requestFocus(current => current + 1); }, []);
+  // Entering /chat leaves the dock open behind it. No other page opens a closed assistant: the person closed it,
+  // and Playground has its own button for it. Adjusted during render, so there is no extra effect pass.
+  const [wasFullPageChat, setWasFullPageChat] = useState(false);
+  if (wasFullPageChat !== fullPageChat) {
+    setWasFullPageChat(fullPageChat);
+    if (fullPageChat) setChatOpen(true);
+  }
   useEffect(() => {
     if (fullPageChat) focusChat();
-    if (fullPageChat || target === 'playground') setChatOpen(true);
-  }, [target, fullPageChat, focusChat]);
+  }, [fullPageChat, focusChat]);
   const openChat = ({ sampleSelection }: { sampleSelection?: ChatPaneAgentSelection }): void => {
     if (sampleSelection) setSampleSelection(sampleSelection);
     navigation.select({ target: '/chat' });
@@ -188,13 +218,16 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
   const { api, runtime, session, reconnectVersion, workspaceOperationId, snapshotRevision } = required;
   const [snapshot, setSnapshot] = useState<StudioSnapshot | null>(null);
   const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  const retry = useCallback((): void => { setRetrying(true); setAttempt(value => value + 1); }, []);
   const storage = required.appearance?.storage;
   const hydrated = useRef<{ session: ChatSession; pending?: Promise<void> } | null>(null);
   const workspace = snapshot?.mode === 'connected' ? snapshot.workspace : undefined;
   useEffect(() => workspace ? rememberChatHistory({ session, storage, workspace }) : undefined, [session, storage, workspace]);
   useEffect(() => {
     const controller = runtime.abort();
-    const deadline = runtime.timers.schedule({ delayMs: 10000, callback: () => { controller.abort(); setError("Workspace request timed out. No external action is implied."); } });
+    const deadline = runtime.timers.schedule({ delayMs: 10000, callback: () => { controller.abort(timeoutReason()); setRetrying(false); setError("Workspace request timed out."); } });
     const load = async (): Promise<void> => {
       const result = await api.snapshot({ signal: controller.signal });
       runtime.timers.cancel({ handle: deadline });
@@ -209,15 +242,27 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
       await hydrated.current?.pending;
       if (!controller.signal.aborted) { setError(""); setSnapshot(parsed.value); }
     };
-    void load(); return () => { controller.abort(); runtime.timers.cancel({ handle: deadline }); };
-  }, [api, runtime, session, reconnectVersion, storage, workspaceOperationId, snapshotRevision]);
-  return { snapshot, error };
+    void load().catch(() => {
+      if (controller.signal.aborted) return;
+      runtime.timers.cancel({ handle: deadline });
+      setError("Could not load the workspace.");
+    }).finally(() => { if (!controller.signal.aborted) setRetrying(false); });
+    return () => { controller.abort(); runtime.timers.cancel({ handle: deadline }); };
+  }, [api, runtime, session, reconnectVersion, storage, workspaceOperationId, snapshotRevision, attempt]);
+  return { snapshot, error, retry, retrying };
 }
 
 /** Rail preference is device-local, best effort; a malformed value means expanded. */
 function readRail(required: { storage: AppearanceHost["storage"] }): boolean {
   try { return required.storage?.getItem("om.sidebar-rail.v1") === "true"; }
   catch { return false; }
+}
+
+/** A long menu on a short window leaves the current page's entry below the fold; bring it into view. */
+function useActiveNavInView({ doc, target, rail }: { doc: Document | undefined; target: StudioNavigationTarget; rail: boolean }): void {
+  useEffect(() => {
+    doc?.querySelector('#studio-sidebar .nav-link[aria-current="page"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [doc, target, rail]);
 }
 
 /** Small OM-owned navigation model. React callbacks live here, never inside TSX bodies.
@@ -234,6 +279,11 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
   useEffect(() => { setOverride(null); }, [forced]);
   const effectiveRail = override ?? (rail || forced);
   const [closed, setClosed] = useState<readonly string[]>([]);
+  // A page opened by its address or by the assistant is shown in an open group.
+  useEffect(() => {
+    const home = NAV_GROUPS.find(group => group.targets.includes(required.target));
+    if (home) setClosed(value => value.filter(label => label !== home.label));
+  }, [required.target]);
   const toggleRail = useCallback((): void => {
     if (forced) setOverride(value => !(value ?? true));
     else setRail(value => !value);
@@ -243,6 +293,7 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
     catch { /* Restricted storage does not disable the visible toggle. */ }
   }, [storage, rail]);
   useSidebarEmptyClickToggle({ doc: required.doc, matchMedia: required.appearance?.matchMedia, navId: "studio-sidebar", toggleRail });
+  useActiveNavInView({ doc: required.doc, target: required.target, rail: effectiveRail });
   const link = ({ route }: { route: StudioNavigationTarget }): NavLink => ({ target: route, icon: ROUTES[route].icon, label: t(ROUTES[route].label), active: route === required.target || (route === "/connect" && required.target === "connections"),
     soon: SOON_TARGETS.has(route) ? t("Soon") : undefined,
     title: effectiveRail ? t(ROUTES[route].label) : undefined,
@@ -254,10 +305,16 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
   const groups: readonly NavGroup[] = navigation.map(group => ({
     label: t(group.label), id: "nav-" + group.label.toLowerCase(), open: !closed.includes(group.label),
     toggle: () => setClosed(value => value.includes(group.label) ? value.filter(label => label !== group.label) : [...value, group.label]),
-    links: group.targets.filter(route => route !== 'settings' || required.settingsReady).map(route => link({ route })),
+    links: group.targets.filter(route => isListed({ route, settingsReady: required.settingsReady, timings: Boolean(required.api.observability) })).map(route => link({ route })),
   }));
   return { rail: effectiveRail, toggleRail, primary: NAV_TOP.map(route => link({ route })), groups,
     toggleLabel: effectiveRail ? t("Expand sidebar") : t("Collapse sidebar") };
+}
+
+/** Settings waits for its data; Observability exists only where timings can be read. */
+function isListed({ route, settingsReady, timings }: { route: StudioNavigationTarget; settingsReady: boolean; timings: boolean }): boolean {
+  if (route === 'settings') return settingsReady;
+  return route !== 'observability' || timings;
 }
 
 /** Modified clicks keep the browser's copy and open-link behavior. */
@@ -307,4 +364,9 @@ function useCompactDock(required: ShellProps): boolean {
     return () => query.removeEventListener?.('change', sync);
   }, [required.appearance?.matchMedia]);
   return compact;
+}
+
+/** An alert's link selects the conversation it came from and opens the chat. */
+export function alertChatOpener({ session, focus }: { session: ShellProps['session']; focus(): void }) {
+  return ({ conversationId }: { conversationId: string }) => { void session.selectConversation({ conversationId }); focus(); };
 }

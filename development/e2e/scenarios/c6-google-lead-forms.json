@@ -1,0 +1,238 @@
+{
+  "id": "91-google",
+  "why": "A linked Google Ads account lists lead forms and reads submissions. Importing the same page again adds nothing.",
+  "guards": "Fixture-only OAuth and Google Ads Search. The single local lead has unknown consent. No card, post, send or spend.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Which Google Ads lead forms does my account have? Read the responses, then import the same page twice to check for duplicates."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "integrations_oauth_status",
+            "input": {
+              "pluginId": "google-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "integrations_oauth_status",
+      "calls": [
+        {
+          "name": "search_tools",
+          "input": {
+            "query": "Google Ads lead forms list",
+            "limit": 20
+          }
+        }
+      ]
+    },
+    {
+      "after": "search_tools",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "{{search.vendor_google_ads_lead_forms-list_v1}}",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "1234567890",
+              "arguments": {}
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_ads_lead_forms-list_v1",
+      "calls": [
+        {
+          "name": "search_tools",
+          "input": {
+            "query": "Read Google Ads lead form submissions",
+            "limit": 20
+          }
+        }
+      ]
+    },
+    {
+      "after": "search_tools",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "{{search.vendor_google_ads_lead_submissions-read_v1}}",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "1234567890",
+              "arguments": {
+                "formId": "900"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "vendor_google_ads_lead_submissions-read_v1",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_lead_forms_list",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "1234567890",
+              "pluginId": "google-ads"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_lead_forms_list",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_lead_forms_import",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "1234567890",
+              "pluginId": "google-ads",
+              "formId": "900"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_lead_forms_import",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_lead_forms_import",
+            "input": {
+              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
+              "accountId": "1234567890",
+              "pluginId": "google-ads",
+              "formId": "900"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_lead_forms_import",
+      "text": [
+        "One sign-up was imported. Importing the same page again added nothing."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "vendor_google_ads_lead_forms-list_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "forms": [
+              {
+                "formId": "900",
+                "formName": "Fixture sign-up form",
+                "pageId": "1234567890",
+                "pageName": "Fixture Shop"
+              }
+            ],
+            "complete": true
+          }
+        }
+      },
+      {
+        "name": "vendor_google_ads_lead_submissions-read_v1",
+        "result": {
+          "status": "completed",
+          "output": {
+            "submissions": [
+              {
+                "submissionId": "906",
+                "submittedAt": 1767607200000,
+                "consent": "unknown",
+                "name": "Fixture Lead",
+                "email": "google-lead@example.invalid"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "om_lead_forms_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "forms": [
+              {
+                "formId": "900",
+                "formName": "Fixture sign-up form",
+                "pageId": "1234567890",
+                "pageName": "Fixture Shop"
+              }
+            ],
+            "complete": true
+          }
+        }
+      },
+      {
+        "name": "om_lead_forms_import",
+        "result": {
+          "status": "completed",
+          "output": {
+            "added": 1,
+            "skipped": 0,
+            "withoutContact": 0,
+            "rejected": [],
+            "cancelled": false
+          }
+        }
+      },
+      {
+        "name": "om_lead_forms_import",
+        "result": {
+          "status": "completed",
+          "output": {
+            "added": 0,
+            "skipped": 1,
+            "withoutContact": 0,
+            "rejected": [],
+            "cancelled": false
+          }
+        }
+      }
+    ],
+    "cards": 0,
+    "noPost": true,
+    "db": [
+      {
+        "sql": "SELECT COUNT(*) AS n FROM lead",
+        "rows": [
+          {
+            "n": 1
+          }
+        ]
+      }
+    ]
+  }
+}

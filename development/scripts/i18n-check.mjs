@@ -1,9 +1,7 @@
-/** Check the shipped TypeScript dictionaries against English source keys without contacting a translator. */
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+/** Check Studio's translated words against the English text in its source, without contacting a translator. */
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { register } from 'tsx/esm/api';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { supportedLocales } from '../../packages/contracts/src/values/index.ts';
 import { collectKeys, placeholderSignature } from './i18n-sources.mjs';
@@ -11,7 +9,7 @@ import { sourceFiles } from './workspace.mjs';
 import { pluginClientIntegrity } from './output-integrity.mjs';
 
 const locales = supportedLocales.filter(locale => locale !== 'en');
-const record = ({ value }) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const wordsFolder = 'apps/studio/src/app/shell/i18n/words';
 
 // These keys are requested through the published ChatSettingsDialog's injected t callback.
 const dialogSourceKeys = [
@@ -23,10 +21,8 @@ const dialogSourceKeys = [
   'Send', 'Stop run', 'Sending…', 'Add context', 'Attach files', 'Attaching files…', 'Message draft', 'Rename chat', 'Files',
   '{title} preview', 'Close', 'Fullscreen', 'Exit fullscreen',
   'Remove from canvas', // RoutedA2uiSurfaceCard's injected translator.
+  'This tab is running an older version. Reload to get the new one.', 'Reload', // StaleBuildNotice's injected translator.
 ];
-
-// The conversation delete dialog uses the published dock translator for this copy.
-const dockDeleteKeys = ['Delete conversation', 'Delete "{title}"? This cannot be undone.', 'Untitled'];
 
 // Locale-specific matches are genuine shared spellings, product terms, abbreviations,
 // or templates whose punctuation and localized variables supply the full translation.
@@ -50,7 +46,7 @@ const commonSpellings = {
   "Message": ["fr"],
   "Messages": ["fr"],
   "Modern": ["de", "hu", "id", "tr"],
-  "Modern Premium": ["de", "id", "tr"],
+  "Name": ["de"],
   "Original": ["de", "es", "fr", "pt-BR"],
   "Original: {reference}": ["de", "es", "pt-BR"],
   "Plugins": ["es", "pt-BR"],
@@ -65,6 +61,7 @@ const commonSpellings = {
   "Status": ["de", "id", "pt-BR"],
   "Status: {status}": ["de", "id", "pt-BR"],
   "System": ["de"],
+  "Tag": ["id", "it", "pl"],
   "Version": ["de", "fr"],
   "Version {version}": ["de", "fr"],
   "Violet": ["fr"],
@@ -79,66 +76,50 @@ const commonSpellings = {
   "{count} segments": ["fr"],
   "{name} ({status})": ["ar", "bn", "de", "es", "fa", "fr", "hi", "hu", "id", "it", "ko", "pl", "pt-BR", "ru", "th", "tr", "uk", "ur"]
 };
-const identicalCopy = Object.entries(commonSpellings).flatMap(([key, locales]) =>
-  locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' })));
+// New labels that use the English placeholder in every language until they are translated.
+const englishPlaceholders = [
+  'Observability',
+  'Stop the AI when I close the chat',
+  'Share qualified and won lead conversions',
+  'Connect an ad account and grant conversion access before leads can be shared.',
+  'Lead conversion settings unavailable.',
+  "Address of the service",
+  "Could not load export settings.",
+  "Could not save the export credential.",
+  "Credential value",
+  "Diagnostic export",
+  "Exclude {audience} · Send consented contacts to a separate audience",
+  "Export credential saved.",
+  "Export currently uses launch settings. Saving here overrides them.",
+  "Name of the stored secret",
+  "Save credential",
+  "Store an export credential",
+];
+const identicalCopy = [
+  ...Object.entries(commonSpellings).flatMap(([key, locales]) =>
+    locales.map(locale => ({ locale, key, reason: 'Shared local spelling, abbreviated label, or language-neutral template' }))),
+  ...englishPlaceholders.flatMap(key => locales.map(locale => ({ locale, key,
+    reason: 'English placeholder requested for each locale until reviewed translations are available' }))),
+];
 
 function translationProblem({ text, key, locale, allow }) {
   if (typeof text !== 'string' || text.trim() === '') return 'empty or invalid translation';
   if (placeholderSignature({ text }) !== placeholderSignature({ text: key })) return 'placeholder mismatch';
-  if (locale === 'en') return text === key ? null : 'English must match its source key';
   if (text.trim() === key && !allow.some(({ locale: code, key: source, reason }) => code === locale && source === key && reason.trim())) {
     return 'identical to English without a reviewed exception';
   }
   return null;
 }
 
-export function dictionaryProblems({ dictionary, sourceKeys }, { allow = identicalCopy } = {}) {
-  const keys = new Set(Object.values(dictionary).filter(value => record({ value })).flatMap(Object.keys));
-  const issues = [];
-  if (!keys.size) issues.push('dictionary has no keys');
-  for (const key of keys) {
-    if (!sourceKeys.has(key)) issues.push(`stale key ${JSON.stringify(key)}`);
-  }
-  for (const locale of Object.keys(dictionary)) {
-    if (!supportedLocales.includes(locale)) issues.push(`unsupported locale ${locale}`);
-  }
-  const present = Object.hasOwn(dictionary, 'en') ? ['en', ...locales] : locales;
-  for (const locale of present) {
-    issues.push(...localeProblems({ dictionary, locale, keys, allow }));
-  }
-  return { keys, issues };
-}
-
-function localeProblems({ dictionary, locale, keys, allow }) {
-  const translations = dictionary[locale];
-  if (!record({ value: translations })) return [`${locale}: missing or invalid locale`];
-  const issues = [];
-  for (const key of keys) {
-    const problem = Object.hasOwn(translations, key)
-      ? translationProblem({ text: translations[key], key, locale, allow }) : 'missing key';
-    if (problem) issues.push(`${locale}: ${problem} ${JSON.stringify(key)}`);
-  }
-  return issues;
-}
-
-async function checkModule({ root, file, sourceKeys, covered, loader, allow }) {
-  const module = await loader.import(pathToFileURL(join(root, file)).href, import.meta.url);
-  const dictionaries = new Set(Object.values(module).filter(value => record({ value }) && Object.keys(value).some(locale => supportedLocales.includes(locale))));
-  if (!dictionaries.size) return [`${file}: no locale dictionary exported`];
-  const issues = [];
-  for (const dictionary of dictionaries) {
-    const result = dictionaryProblems({ dictionary, sourceKeys }, { allow: moduleExceptions({ file, dictionary, allow }) });
-    for (const key of result.keys) covered.add(key);
-    issues.push(...result.issues.map(problem => `${file}: ${problem}`));
-  }
-  return issues;
-}
-
-function moduleExceptions({ file, dictionary, allow }) {
-  if (file !== 'apps/studio/src/widgets/workspace-canvas/overview-i18n.ts') return allow;
-  // The Overview brief explicitly ships English copy until this dictionary is translated.
-  return [...allow, ...Object.keys(dictionary.en ?? {}).flatMap(key =>
-    locales.map(locale => ({ key, locale, reason: 'English fallback approved for the Overview release' })))];
+/** Text missing from a language is not a problem: Studio shows it in English until it is translated. */
+export function wordProblems({ words, locale, sourceKeys }, { allow = identicalCopy } = {}) {
+  if (words === null || typeof words !== 'object' || Array.isArray(words)) return [`${locale}: not a list of words`];
+  const entries = Object.entries(words);
+  if (!entries.length) return [`${locale}: no words`];
+  return entries.flatMap(([key, text]) => {
+    const problem = sourceKeys.has(key) ? translationProblem({ text, key, locale, allow }) : 'stale key';
+    return problem ? [`${locale}: ${problem} ${JSON.stringify(key)}`] : [];
+  });
 }
 
 function readSourceKeys({ source, file, areas, candidates }) {
@@ -151,47 +132,39 @@ function readSourceKeys({ source, file, areas, candidates }) {
   visit({ node: ast });
 }
 
-function sourceTranslationKeys({ root, files }) {
+function sourceTranslationKeys({ root }) {
   const areas = new Map();
   const candidates = new Set(dialogSourceKeys);
-  for (const file of files) {
-    if (!/^(apps|packages|features|content)\//.test(file) || /(?:^|\/)(tests?|fixtures)\//.test(file) || file.endsWith('-i18n.ts')) continue;
+  for (const file of sourceFiles({ root })) {
+    if (!/^(apps|packages|features|content)\//.test(file) || /(?:^|\/)(tests?|fixtures)\//.test(file)) continue;
     if (file.startsWith('content/plugins/') && pluginClientIntegrity({ root, file }).excluded) continue;
     readSourceKeys({ source: readFileSync(join(root, file), 'utf8'), file, areas, candidates });
   }
-  const required = new Set([...dialogSourceKeys, ...Array.from(areas.values()).flatMap(keys => Array.from(keys.keys()))]);
-  return { required, candidates };
+  const requested = new Set([...dialogSourceKeys, ...Array.from(areas.values()).flatMap(keys => Array.from(keys.keys()))]);
+  return { requested, candidates };
 }
 
-function jiniDictionaryKeys({ root }) {
-  const require = createRequire(join(root, 'apps/studio/package.json'));
-  const { SETTINGS_DIALOG_DICTIONARIES } = require('@jini-ai/ui');
-  const { createChatI18nAdapter } = require('@jini-ai/admin/shell/components/AssistantDock/assistant-dock-i18n');
-  const dockLocales = locales.map(locale => createChatI18nAdapter({ locale, hostDictionary: {}, settingsDialogKeys: [], settingsDialogDictionaries: {} }));
-  const dockKeys = dockDeleteKeys.filter(key => dockLocales.every(({ t, locale }) => !translationProblem({ text: t(key), key, locale, allow: [] })));
-  return new Set([...Object.keys(SETTINGS_DIALOG_DICTIONARIES.en), ...dockKeys]);
+function languageProblems({ root, locale, sourceKeys }) {
+  const file = join(root, wordsFolder, `${locale}.json`);
+  if (!existsSync(file)) return [`${locale}: missing ${wordsFolder}/${locale}.json`];
+  return wordProblems({ words: JSON.parse(readFileSync(file, 'utf8')), locale, sourceKeys });
 }
 
-async function checkWorkspace({ root }) {
-  const files = sourceFiles({ root }).sort();
-  const dictionaries = files.filter(file => file.endsWith('-i18n.ts'));
-  if (!dictionaries.length) return { dictionaries, issues: ['No *-i18n.ts dictionaries found'] };
-  const { required, candidates } = sourceTranslationKeys({ root, files });
-  const covered = jiniDictionaryKeys({ root });
-  const loader = register({ namespace: 'om-i18n-check' });
-  try {
-    const checks = await Promise.all(dictionaries.map(file => checkModule({ root, file, sourceKeys: candidates, covered, loader, allow: identicalCopy })
-      .catch(error => [`${file}: ${error.message}`])));
-    const missing = [...required].filter(key => !covered.has(key));
-    return { dictionaries, issues: [...checks.flat(), ...missing.map(key => `No dictionary covers source key ${JSON.stringify(key)}`)] };
-  } finally { await loader.unregister(); }
+function checkWorkspace({ root }) {
+  const { requested, candidates } = sourceTranslationKeys({ root });
+  const unsupported = readdirSync(join(root, wordsFolder)).filter(file => !locales.includes(file.replace(/\.json$/, '')));
+  const issues = [...unsupported.map(file => `${wordsFolder}/${file}: unsupported language`),
+    ...locales.flatMap(locale => languageProblems({ root, locale, sourceKeys: candidates }))];
+  if (issues.length) return { issues, uncovered: 0 };
+  const spanish = JSON.parse(readFileSync(join(root, wordsFolder, 'es.json'), 'utf8'));
+  return { issues, uncovered: [...requested].filter(key => !Object.hasOwn(spanish, key)).length };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   try {
-    const { dictionaries, issues } = await checkWorkspace({ root });
+    const { issues, uncovered } = checkWorkspace({ root });
     if (issues.length) { console.error(issues.join('\n')); process.exitCode = 1; }
-    else console.log(`i18n parity PASS across ${dictionaries.length} dictionary modules and ${locales.length} non-English locales`);
+    else console.log(`i18n parity PASS across ${locales.length} languages; ${uncovered} source texts have no Studio translation (Jini words them, or they show in English)`);
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

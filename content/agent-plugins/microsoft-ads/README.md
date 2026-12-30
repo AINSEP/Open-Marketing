@@ -1,5 +1,5 @@
 # Microsoft Advertising — R2
-Disabled/unadmitted by default. After server integration, existing OM HTTP, assistant and CLI tool routes can list accounts, list **Search** campaigns and request daily account-scoped campaign metrics. R2 adds server-owned paused Search deployment and narrow enhanced offline conversions; those backends are not assistant mutation tools. No live account verification has occurred.
+Existing OM HTTP, assistant and CLI tool routes can list accounts, list **Search** campaigns and request daily account-scoped campaign metrics. R2 adds server-owned paused Search deployment and narrow enhanced offline conversions; those backends are not assistant mutation tools. No live account verification has occurred.
 
 Connect through the existing server paste-token route, with the developer token supplied as **secrets.developerToken** on that bound credential by the host. Plugin-secret card saving waits for the A4 integration change. Never supply secrets as tool arguments. OAuth metadata is provided for O1's confidential-web/S256 flow; sign-in remains unavailable until the integrator registers the exact OM callback and loads the descriptor. Microsoft allows HTTP 127.0.0.1 registration through `replyUrlsWithType`; application consent/account permissions and a production developer token are still required.
 

@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { campaignDetailSchema } from '@open-marketing/campaign-wire';
 import { createSampleStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
@@ -39,6 +39,13 @@ it('never claims a pause the ad platform did not confirm', async () => {
   await act(async () => { f.result.current.pause(); await vi.waitFor(() => expect(f.refresh).toHaveBeenCalled()); });
   expect(f.result.current.status).toBe('');
   expect(f.result.current.notice).toBe('We couldn’t verify the change. Check status before trying again.');
+});
+
+it.each(['cancelled', 'expired'] as const)('does not say a %s pause changed nothing', async code => {
+  const f = fixture({ row: sent, tool: async () => ({ ok: false, error: { code, message: 'Capability deadline or cancellation', retryable: false } }) });
+  act(() => { f.result.current.pause(); });
+  // State written inside an act scope is only published when it closes, so wait outside it.
+  await waitFor(() => expect(f.result.current.notice).toBe('The pause may already have taken effect. It is safe to try again.'));
 });
 
 it('offers no ad-platform pause for a campaign that was never sent', () => {

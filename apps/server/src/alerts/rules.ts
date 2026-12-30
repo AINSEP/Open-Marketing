@@ -1,6 +1,7 @@
 /** Server-local alert decisions. Reporting supplies normalized evidence; no vendor I/O. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { weekAt } from '@open-marketing/safety';
 import { calendarParts, dayKey } from '../composition/local-calendar.js';
 import { campaignKeySchema, campaignStatusOutputSchema, epochSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { AppError, CallContext, CampaignKey, CampaignStatusOutput, Outcome } from '@open-marketing/contracts';
@@ -33,6 +34,8 @@ export const alertEvidenceSchema = z.strictObject({
     pendingCards: z.array(z.strictObject({ cardId: idSchema, status: z.enum(['pending', 'answered', 'expired']), expiresAt: epochSchema })).max(100),
     statuses: z.array(statusBatch).max(100).refine(batches => batches.reduce((count, batch) => count + batch.campaigns.length, 0) <= 100),
     pacing: z.array(pacingEvidenceSchema).max(100),
+    weeklyPacing: z.strictObject({ weekStart: z.iso.date(), timezone: idSchema, elapsedDays: z.number().int().min(1).max(6),
+        currency, spendMicros: micros, capMicros: micros }).optional(),
 });
 export type AlertEvidence = z.infer<typeof alertEvidenceSchema>;
 /** Stored weekly evidence reuses result rows, including source labels and missingness.
@@ -50,14 +53,27 @@ export const weeklyReportSchema = z.strictObject({
 });
 export type WeeklyReport = z.infer<typeof weeklyReportSchema>;
 export const alertCandidateSchema = z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('failure_burst'), dedupKey: idSchema }),
     z.strictObject({ kind: z.literal('approval_waiting'), dedupKey: idSchema, cardId: idSchema }),
     z.strictObject({ kind: z.literal('ad_disapproved'), dedupKey: idSchema, campaign: campaignKeySchema,
         reasons: z.array(z.string().min(1).max(1000)).max(20) }),
     z.strictObject({ kind: z.literal('pacing'), dedupKey: idSchema, campaign: campaignKeySchema, localDay: z.iso.date(),
-        rules: z.array(z.enum(['today', 'month', 'lifetime'])).min(1).max(2) }),
+        rules: z.array(z.enum(['today', 'month', 'lifetime'])).min(1).max(2),
+        /** Money already spent past the budget, not a projection; only this pauses a campaign. */
+        overspent: z.literal(true).optional() }),
+    z.strictObject({ kind: z.literal('weekly_pacing'), dedupKey: idSchema, weekStart: z.iso.date(),
+        currency, spendMicros: micros, capMicros: micros }),
+    z.strictObject({ kind: z.literal('budget_pause'), dedupKey: idSchema, campaign: campaignKeySchema, localDay: z.iso.date(),
+        outcome: z.enum(['paused', 'not_paused']),
+        reason: z.enum(['already_paused', 'ended', 'no_longer_over', 'no_current_figures', 'figures_incomplete', 'other_currency',
+            'status_unavailable', 'pause_unconfirmed']).optional(),
+        campaignName: z.string().min(1).max(200).optional(),
+        spendMicros: micros.optional(), budgetMicros: micros.optional(), currency: currency.optional() }),
     z.strictObject({ kind: z.literal('weekly_report'), dedupKey: idSchema, report: weeklyReportSchema }),
     z.strictObject({ kind: z.literal('new_lead'), dedupKey: idSchema, leadId: idSchema,
         source: leadSourceSchema, replyDraft: z.string().min(1).max(1000) }),
+    z.strictObject({ kind: z.literal('reminder'), dedupKey: idSchema, title: z.string().min(1).max(200),
+        body: z.string().min(1).max(4000), conversationId: idSchema.optional() }),
 ]).refine(candidate => new TextEncoder().encode(JSON.stringify(candidate)).length <= 32768);
 export type AlertCandidate = z.infer<typeof alertCandidateSchema>;
 
@@ -148,6 +164,30 @@ export function dailyPacingEvidence(required: { campaign: CampaignKey; observati
 export const LIFETIME_HISTORY_DAYS = 310;
 const DAY_MS = 86400000;
 
+/** The workspace calendar matches the cap's Monday-to-Sunday calendar. */
+export function spendWeek(required: { timezone: string; now: number }) {
+    const day = accountLocalDay(required);
+    if (day === null) return null;
+    const ordinal = Date.parse(day) / DAY_MS;
+    const { first } = weekAt({ day: ordinal });
+    return { start: new Date(first * DAY_MS).toISOString().slice(0, 10), end: day, elapsedDays: ordinal - first };
+}
+
+/** Compare the exact elapsed share at 110%, with the same minimum reported spend as month pacing. */
+function aheadOfPace({ spent, elapsed, period = 1n }: { spent: bigint; elapsed: bigint; period?: bigint }): boolean {
+    return spent >= 10000000n && spent * 10n * period > elapsed * 11n;
+}
+
+function weeklyPacingCandidate(required: { evidence: NonNullable<AlertEvidence['weeklyPacing']>; now: number }): AlertCandidate[] {
+    const { timezone, elapsedDays, ...figures } = required.evidence;
+    const week = spendWeek({ timezone, now: required.now });
+    if (week?.start !== figures.weekStart || week.elapsedDays !== elapsedDays) return [];
+    const spent = BigInt(figures.spendMicros);
+    const limit = BigInt(figures.capMicros);
+    if (spent >= limit || !aheadOfPace({ spent, elapsed: limit * BigInt(elapsedDays), period: 7n })) return [];
+    return [{ kind: 'weekly_pacing', ...figures, dedupKey: fingerprint({ parts: ['weekly_pacing', figures.weekStart] }) }];
+}
+
 /** Calendar-date arithmetic on ISO dates; local dates carry no instant. O(1).
  * @example shiftDay({ day: '2026-10-01', days: 31 }) // '2026-11-01'
  */
@@ -209,11 +249,11 @@ export function lifetimePacingEvidence(required: { campaign: CampaignKey; observ
 function dailyRules(required: { evidence: PacingEvidence; budget: z.infer<typeof dailyBudget> }): ('today' | 'month')[] {
     const { evidence, budget } = required;
     const rules: ('today' | 'month')[] = [];
-    if (comparable({ spend: evidence.today, currency: budget.currency }) && BigInt(evidence.today!.micros) > BigInt(budget.dailyMicros) * 2n) rules.push('today');
+    if (realOverspend({ evidence })) rules.push('today');
     if (Number(evidence.localDay.slice(8)) < 3 || budget.elapsedMonthMicros === null) return rules;
     if (!comparable({ spend: evidence.month, currency: budget.currency })) return rules;
     const month = BigInt(evidence.month!.micros);
-    if (month >= 10000000n && month * 10n > BigInt(budget.elapsedMonthMicros) * 11n) rules.push('month');
+    if (aheadOfPace({ spent: month, elapsed: BigInt(budget.elapsedMonthMicros) })) rules.push('month');
     return rules;
 }
 /** Whole-budget overspend inside the flight always qualifies. Otherwise spend strictly above the
@@ -226,6 +266,23 @@ function lifetimeRules(required: { evidence: PacingEvidence; budget: z.infer<typ
     if (budget.elapsedMicros === null || required.now - budget.flightStart < DAY_MS) return [];
     return spent > BigInt(budget.elapsedMicros) ? ['lifetime'] : [];
 }
+/** Whole-budget figures for the evidence's budget kind: today's spend or flight-to-date spend. O(1). */
+export function budgetFigures({ evidence }: { evidence: PacingEvidence }) {
+    const budget = evidence.budget;
+    return budget.kind === 'daily' ? { spend: evidence.today, limitMicros: budget.dailyMicros, currency: budget.currency }
+        : { spend: evidence.lifetime, limitMicros: budget.totalMicros, currency: budget.currency };
+}
+/** Real overspend only, never month pace or linear share. A day may strictly exceed twice the daily
+ * budget (platforms may spend up to that); a lifetime budget may not be exceeded at all. O(1). */
+export function realOverspend({ evidence }: { evidence: PacingEvidence }): boolean {
+    const { spend: spent, limitMicros, currency: budgetCurrency } = budgetFigures({ evidence });
+    if (!comparable({ spend: spent, currency: budgetCurrency })) return false;
+    return BigInt(spent!.micros) > BigInt(limitMicros) * (evidence.budget.kind === 'daily' ? 2n : 1n);
+}
+/** Dedup identity of one campaign's pacing notice and pause job for one account-local day. O(1). */
+export function budgetPauseKey(required: { parts: unknown[] }): string {
+    return fingerprint({ parts: ['budget_pause', ...required.parts] });
+}
 /** One notice per campaign/local day, even when both daily rules fire. O(1). */
 function pacingCandidate(required: { evidence: PacingEvidence; now: number }): AlertCandidate[] {
     const { evidence } = required;
@@ -234,6 +291,7 @@ function pacingCandidate(required: { evidence: PacingEvidence; now: number }): A
         : lifetimeRules({ ...required, budget: evidence.budget });
     if (!rules.length) return [];
     return [{ kind: 'pacing', campaign: evidence.campaign, localDay: evidence.localDay, rules,
+        ...(realOverspend({ evidence }) ? { overspent: true as const } : {}),
         dedupKey: fingerprint({ parts: ['pacing', evidence.campaign, evidence.localDay] }) }];
 }
 /** Explicit rejection observations only; normalize descriptions independently of observation time.
@@ -249,15 +307,16 @@ function disapprovalCandidates(required: { batch: z.infer<typeof statusBatch>; n
 /** Produce notices only from validated positive evidence. Unknown statuses never imply rejection.
  * Returns invalid_input for malformed/oversized pages, no effects.
  * @example alertCandidates({ pendingCards: [], statuses: [], pacing: [], now: 0 })
- * @complexity O(n + r log r) time, O(n + r) space; <=300 entities and <=20 reasons per campaign.
+ * @complexity O(n + r log r) time, O(n + r) space; <=301 entities and <=20 reasons per campaign.
  */
 export function alertCandidates(required: AlertEvidence & { now: number }): Outcome<readonly AlertCandidate[]> {
     const parsed = parseBoundary({ schema: alertEvidenceSchema.extend({ now: epochSchema }), input: required });
     if (!parsed.ok) return parsed;
-    const { now, pendingCards, statuses, pacing } = parsed.value;
+    const { now, pendingCards, statuses, pacing, weeklyPacing } = parsed.value;
     const candidates: AlertCandidate[] = pendingCards.filter(card => card.status === 'pending' && card.expiresAt > now)
         .map(card => ({ kind: 'approval_waiting', cardId: card.cardId, dedupKey: fingerprint({ parts: ['approval', card.cardId] }) }));
     for (const batch of statuses) candidates.push(...disapprovalCandidates({ batch, now }));
     for (const evidence of pacing) candidates.push(...pacingCandidate({ evidence, now }));
+    if (weeklyPacing) candidates.push(...weeklyPacingCandidate({ evidence: weeklyPacing, now }));
     return { ok: true, value: [...new Map(candidates.map(candidate => [candidate.dedupKey, candidate])).values()] };
 }

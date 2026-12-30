@@ -1,8 +1,9 @@
 import { it, expect } from 'vitest';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { releaseAssets } from '../../apps/desktop/electron-builder.config.mjs';
 import { desktopBuildOptions, nodeProvenance, stageTransitiveDependencies } from '../scripts/package-desktop.mjs';
 
@@ -47,6 +48,18 @@ it('stages electron-updater and Jini desktop host into the shell, not electron o
  for (const name of shellRuntimePackages) expect(manifest.dependencies[name]).toBeTruthy();
 });
 
+it('imports at run time only what the packaged shell carries', async () => {
+ const { shellRuntimePackages } = await import('../scripts/package-desktop.mjs');
+ const src = fileURLToPath(new URL('../../apps/desktop/src', import.meta.url));
+ const runtimeImport = /(?:^(?:import|export)\s+(?!type\b)(?:[^'"`;=]*?\sfrom\s+)?|\b(?:import|require)\()['"]([^'"]+)['"]/gm;
+ const carried = ({ name }) => name.startsWith('.') || name.startsWith('node:') || name === 'electron'
+  || shellRuntimePackages.some(pkg => name === pkg || name.startsWith(pkg + '/'));
+ const missing = readdirSync(src, { recursive: true }).filter(file => /\.c?ts$/.test(file))
+  .flatMap(file => [...readFileSync(join(src, file), 'utf8').matchAll(runtimeImport)].map(match => match[1]))
+  .filter(name => !carried({ name }));
+ expect(missing).toEqual([]);
+});
+
 it('selects the builder target and architecture per platform', () => {
  expect(mac({ arch: 'arm64' })).toMatchObject({ mac: [], arm64: true, publish: 'never' });
  expect(mac({ arch: 'x64' })).toMatchObject({ mac: [], x64: true });
@@ -70,11 +83,30 @@ it('accepts the three release hosts for the official Node runtime', () => {
  expect(() => nodeProvenance({ platform: 'win32', arch: 'arm64' })).toThrow('Windows');
 });
 
-function fixturePackage({ directory, name, version = '1.0.0', dependencies = {}, code = 'module.exports = "fixture";' }) {
+function fixturePackage({ directory, name, version = '1.0.0', dependencies = {}, peerDependencies = {}, peerDependenciesMeta = {}, code = 'module.exports = "fixture";' }) {
  mkdirSync(directory, { recursive: true });
- writeFileSync(join(directory, 'package.json'), JSON.stringify({ name, version, main: 'index.js', dependencies }));
+ writeFileSync(join(directory, 'package.json'), JSON.stringify({ name, version, main: 'index.js', dependencies, peerDependencies, peerDependenciesMeta }));
  writeFileSync(join(directory, 'index.js'), code);
 }
+
+it.each([true, false])('stages an installed Electron peer only when required (optional: %s)', (optional) => {
+ const root = mkdtempSync(join(tmpdir(), 'om-packaging-'));
+ try {
+  const source = join(root, 'source');
+  const outDir = join(root, 'staged');
+  fixturePackage({ directory: source, name: 'server', dependencies: { office: '1.0.0' } });
+  fixturePackage({ directory: join(source, 'node_modules/office'), name: 'office',
+   peerDependencies: { electron: '1.0.0', zod: '1.0.0' }, peerDependenciesMeta: { electron: { optional }, zod: { optional: true } } });
+  fixturePackage({ directory: join(source, 'node_modules/electron'), name: 'electron' });
+  fixturePackage({ directory: join(source, 'node_modules/zod'), name: 'zod' });
+
+  stageTransitiveDependencies({ source, outDir });
+
+  expect(existsSync(join(outDir, 'node_modules/office/package.json'))).toBe(true);
+  expect(existsSync(join(outDir, 'node_modules/zod/package.json'))).toBe(true);
+  expect(existsSync(join(outDir, 'node_modules/electron/package.json'))).toBe(!optional);
+ } finally { rmSync(root, { recursive: true, force: true }); }
+});
 
 it('hoists the first version, nests the conflicting version, and resolves both after relocation', () => {
  const root = mkdtempSync(join(tmpdir(), 'om-packaging-'));

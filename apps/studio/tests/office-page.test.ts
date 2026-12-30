@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { useT } from '@jini-ai/ui';
-import { createElement } from 'react';
+import { createElement, type ComponentType, type ReactNode } from 'react';
 import { act, cleanup, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import type { OfficePage as OfficePageData, OfficeReply, Outcome } from '@open-marketing/contracts';
@@ -130,6 +130,19 @@ it('runs a page edit through the assistant tool, then hands Jini the whole deck'
   } finally { toolOperations.dispose(); }
 });
 
+it('reads version history and restores a version as the signed-in user, even after the page is left', async () => {
+  const { runtime } = testRuntime();
+  const page = new AbortController();
+  const officeCommand = vi.fn(async (_input: { name: string; signal?: AbortSignal }): Promise<Outcome<OfficeReply>> => ({ ok: true, value: { kind: 'value', value: [] } }));
+  const invoke = officeInvoke({ api: createSampleStudioApi({ runtime }), runtime, officeCommand, signal: page.signal });
+  await expect(invoke('deck.history', { id: 'd1', revision: 4 })).resolves.toEqual([]);
+  expect(officeCommand).toHaveBeenLastCalledWith({ name: 'deck.history', input: { id: 'd1', revision: 4 }, signal: page.signal });
+  page.abort();
+  await invoke('deck.restore', { id: 'd1', revision: 4, version: 0 });
+  expect(officeCommand).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'deck.restore', input: { id: 'd1', revision: 4, version: 0 } }));
+  expect(officeCommand.mock.lastCall![0].signal?.aborted).toBe(false);
+});
+
 it('finishes a deck edit after the owner leaves the page, but stops its reads', async () => {
   const { runtime } = testRuntime();
   const page = new AbortController();
@@ -195,7 +208,7 @@ function fakeChat() {
 }
 
 interface MountOptions { initial: unknown; locale?: string; disabledPieces: string[]; loaders: { slides(): Promise<{ mount(context: Readonly<Record<string, unknown>>): Promise<unknown> }> } }
-interface SlidesContext { deleteDeck: unknown; ui: { renderStructured: unknown }; onChanged(required: { listener: () => void }): () => void; host: string }
+interface SlidesContext { deleteDeck: unknown; ui: { renderStructured: unknown; PageHeading: ComponentType<{ title: string; actions: ReactNode }> }; onChanged(required: { listener: () => void }): () => void; host: string }
 
 /** Stands in for the plugin's two modules and records what the page gives them. */
 function fakeOffice() {
@@ -234,6 +247,11 @@ it('mounts only Slides at the deck in the address, refreshes it on a chat write,
   expect(context.host).toBe('kept');
   expect(context.deleteDeck).toBeTypeOf('function');
   expect(context.ui.renderStructured).toBeTypeOf('function');
+  // The top bar holds the only level-one heading, so the deck list draws its button without Jini's title.
+  const heading = render(createElement(context.ui.PageHeading, { title: 'Slides', actions: createElement('button', null, 'New deck') }));
+  expect(within(heading.container).queryByRole('heading')).toBeNull();
+  expect(within(heading.container).getByRole('button', { name: 'New deck' })).toBeDefined();
+  heading.unmount();
   const refresh = vi.fn();
   const stop = context.onChanged({ listener: refresh });
   act(() => add({ operationId: 'read', name: 'om_deck_get' }));
@@ -248,23 +266,28 @@ it('mounts only Slides at the deck in the address, refreshes it on a chat write,
   expect(office.removeStylesheet).toHaveBeenCalledTimes(page.assets.filter(path => path.endsWith('.css')).length);
 });
 
-it('keeps the server error text and code when the plugin is on but its page fails', async () => {
+it('logs the server error code instead of showing it when the plugin is on but its page fails', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const office = fakeOffice();
   const reply: Outcome<OfficePageData> = { ok: false, error: { code: 'protocol_mismatch', message: 'Deck store unreadable', retryable: false } };
   render(createElement(OfficePage, { ...officeApi({ reply }), session: fakeChat().chat, host: office.host }));
   const note = await screen.findByRole('note');
   expect(note.textContent).toContain('Your slides could not open.');
-  expect(note.textContent).toContain('protocol_mismatch Deck store unreadable');
+  expect(note.textContent).toBe('Your slides could not open.Try again');
+  await waitFor(() => expect(warn).toHaveBeenCalledWith('A plugin page did not open.', 'protocol_mismatch', 'Deck store unreadable'));
   expect(within(note).queryByRole('link')).toBeNull();
   expect(office.host.importModule).not.toHaveBeenCalled();
+  warn.mockRestore();
 });
 
 it('names a plugin module that lacks its mount function instead of asking the owner to switch the plugin on', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const host: StudioOfficeHost = { ...fakeOffice().host, importModule: async () => ({}) };
   render(createElement(OfficePage, { ...officeApi(), session: fakeChat().chat, host }));
   const note = await screen.findByRole('note');
   expect(note.textContent).toContain('Your slides could not open.');
-  expect(note.textContent).toContain('The Office plugin module does not export mountOffice');
+  await waitFor(() => expect(warn).toHaveBeenCalledWith('A plugin page did not open.', 'protocol_mismatch', 'The Office plugin module does not export mountOffice'));
+  warn.mockRestore();
 });
 
 it('loads the Office modules by absolute URL so the dev server cannot add a query the asset route refuses', async () => {

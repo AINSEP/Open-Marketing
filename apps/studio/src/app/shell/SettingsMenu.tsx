@@ -29,7 +29,7 @@ export function SettingsMenu(props: SettingsMenuProps) {
         data-agent-element="topbar-go-to-settings" data-agent-label={t('Go to settings')} data-agent-role="button">{t('Go to settings')}</button>
       <button type="button" role="menuitemcheckbox" tabIndex={-1} aria-checked={menu.dark} onClick={menu.toggleDark}
         data-agent-element="topbar-dark-mode" data-agent-label={t('Dark mode')} data-agent-role="button"><span>{t('Dark mode')}</span><span className="topbar-menu-switch" aria-hidden="true" /></button>
-      <MemoryMonitor api={props.api} />
+      <MemoryMonitor api={props.api} active={menu.open} />
     </div>
   </div>;
 }

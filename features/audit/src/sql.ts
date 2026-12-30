@@ -197,7 +197,7 @@ async function nextSequence(required: { session: AuditSqlSession; context: CallC
  * @complexity One indexed lookup, O(log n).
  */
 async function cursorSequence(required: { session: AuditSqlSession; context: CallContext; query: AuditQuery }): Promise<Outcome<number>> {
-  if (required.query.cursor === undefined) return { ok: true, value: 0 };
+  if (required.query.cursor === undefined) return { ok: true, value: required.query.newestFirst ? Number.MAX_SAFE_INTEGER + 1 : 0 };
   const row = await findRow({ ...required, entryId: required.query.cursor });
   if (!row) return failure({ code: "invalid_input" });
   if (required.query.operationId !== undefined && row.entry.operationId !== required.query.operationId) return failure({ code: "invalid_input" });
@@ -209,24 +209,27 @@ async function listSql(required: { session: AuditSqlSession; context: CallContex
   const cursor = await cursorSequence(required);
   if (!cursor.ok) return cursor;
   if (optional?.signal?.aborted) return failure({ code: "cancelled" });
+  const { newestFirst, limit, operationId } = required.query;
+  const comparison = newestFirst ? "<" : ">";
+  const order = newestFirst ? "DESC" : "ASC";
   const values: unknown[] = [required.context.scope.ownerId, required.context.scope.workspaceId, cursor.value];
   let filter = "";
-  if (required.query.operationId !== undefined) {
+  if (operationId !== undefined) {
     filter = " AND operation_id = $4";
-    values.push(required.query.operationId);
+    values.push(operationId);
   }
-  values.push(required.query.limit + 1);
+  values.push(limit + 1);
   const result = await query({ session: required.session,
-    text: `SELECT ${columns} FROM audit_entry WHERE owner_id = $1 AND workspace_id = $2 AND sequence > $3${filter} ORDER BY sequence ASC LIMIT $${values.length}`,
+    text: `SELECT ${columns} FROM audit_entry WHERE owner_id = $1 AND workspace_id = $2 AND sequence ${comparison} $3${filter} ORDER BY sequence ${order} LIMIT $${values.length}`,
     values,
   });
   if (optional?.signal?.aborted) return failure({ code: "cancelled" });
-  if (result.rows.length > required.query.limit + 1) throw new AuditStorageError({ code: "protocol_mismatch" });
+  if (result.rows.length > limit + 1) throw new AuditStorageError({ code: "protocol_mismatch" });
   const rows = result.rows.map(row => scopedRow({ row, context: required.context }));
   if (!validPageRows({ rows, query: required.query, after: cursor.value })) throw new AuditStorageError({ code: "protocol_mismatch" });
-  const selected = rows.slice(0, required.query.limit);
+  const selected = rows.slice(0, limit);
   return { ok: true, value: {
-    items: selected.map(row => row.entry),
+    items: selected.map(({ entry, receipt }) => newestFirst ? { ...entry, receipt } : entry),
     cursor: rows.length > selected.length ? selected[selected.length - 1].receipt.entryId : null,
   } };
 }
@@ -238,7 +241,7 @@ function validPageRows(required: { rows: readonly StoredRow[]; query: AuditQuery
   let previous = required.after;
   const seen = new Set<string>();
   for (const row of required.rows) {
-    if (row.sequence <= previous) return false;
+    if (required.query.newestFirst ? row.sequence >= previous : row.sequence <= previous) return false;
     if (seen.has(row.receipt.entryId)) return false;
     if (required.query.operationId !== undefined && row.entry.operationId !== required.query.operationId) return false;
     seen.add(row.receipt.entryId);

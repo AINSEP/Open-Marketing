@@ -83,6 +83,12 @@
       "target": {
         "text": "Spend by campaign"
       }
+    },
+    {
+      "do": "visible",
+      "target": {
+        "css": ".report-card .jini-chart-host[aria-busy='false'] canvas >> nth=0"
+      }
     }
   ],
   "modelTurns": [

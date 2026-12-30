@@ -1,6 +1,7 @@
 import { verify, X509Certificate } from "node:crypto";
 import { z } from "zod";
 import { signSigV4 } from "@jini-ai/platform";
+import { readFetchResponseText } from "@jini-ai/platform/fetch-with-timeout";
 import type { CallOptions, Outcome, ClockPort } from "@open-marketing/contracts";
 import type { MailProviderModule, MailProviderCallContext, MailFeedbackParser, MailerSendRequired, MailerSendResult, MailerOptional, OutboundEmail } from "@jini-ai/platform/mail";
 import { configurationSchema, identitySchema, sesCredentialSchema, type SesCredentials } from "./commands.js";
@@ -287,7 +288,7 @@ async function prepareFeedback(required: { args: FeedbackArgs; rawBody: Uint8Arr
     fetching = true;
     const response = await args.fetch(envelope.SigningCertURL, { method: "GET", redirect: "error", signal });
     if (response.status !== 200 || response.redirected) { await response.body?.cancel(); return feedbackFailure({ code: "unavailable" }); }
-    const pem = await readCertificate({ response });
+    const pem = await readCertificate({ response, signal });
     signal.throwIfAborted();
     const cert = new X509Certificate(pem);
     const fetchedAt = z.number().int().nonnegative().max(8640000000000000).parse(args.clock.now({}));
@@ -296,22 +297,12 @@ async function prepareFeedback(required: { args: FeedbackArgs; rawBody: Uint8Arr
     return { ok: true, value: undefined };
   } catch { return feedbackFailure({ code: fetching ? "unavailable" : "invalid_input" }); }
 }
-/** Count streamed bytes before PEM parsing; Content-Length is not a bound. */
-async function readCertificate(required: { response: Response }): Promise<Buffer> {
-  if (!required.response.body) throw new TypeError("missing_certificate");
-  const reader = required.response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 16384) { await reader.cancel(); throw new TypeError("certificate_too_large"); }
-      chunks.push(chunk.value);
-    }
-    return Buffer.concat(chunks);
-  } finally { reader.releaseLock(); }
+/** Count streamed bytes before PEM parsing (Content-Length is not a bound); abort interrupts a stalled read. */
+async function readCertificate(required: { response: Response; signal: AbortSignal }): Promise<string> {
+  const { response, signal } = required;
+  if (!response.body) throw new TypeError("missing_certificate");
+  const { text } = await readFetchResponseText({ response, maxResponseBytes: 16384, strictUtf8: true, result: "details", signal });
+  return text;
 }
 function feedbackFailure(required: { code: "cancelled" | "invalid_input" | "unavailable" | "unauthenticated" }): Outcome<never> {
   return { ok: false, error: { code: required.code, message: "SNS certificate " + required.code, retryable: required.code === "unavailable" } };

@@ -8,6 +8,9 @@ import { ALERT_EMAIL_DEFINITION_DIGEST, appendAlerts, dispatchAlertEmail, listAl
 import { ALERT_EVALUATION_INTERVAL_MS, evaluateAlerts } from '../src/alerts/index.js';
 import { bindAlerts } from '../src/composition/alerts.js';
 import { bindReporting } from '../src/composition/reporting.js';
+import { formRetryPolicy } from '../src/composition/forms.js';
+import { createFormWorkers } from '../src/composition/workers.js';
+import { createSqlJobRepo } from '@open-marketing/jobs';
 import type { AccountBindingListPort, AccountBinding } from '@open-marketing/workspaces';
 import type { MetricDay } from '@open-marketing/measure';
 import { createHash } from 'node:crypto';
@@ -171,6 +174,29 @@ describe('B1 alert composition', () => {
             } };
             await expect(bindAlerts({ ...f, unit }).seed({ context })).rejects.toThrow('Alert evaluation seed failed: unavailable');
         } finally { f.close(); }
+    });
+    it('resumes recurring evaluations after a restart in the same slot as an abandoned lease', async () => {
+        const f = fixture({});
+        let instant = now;
+        const clock = { now: () => instant };
+        const cadence = ALERT_EVALUATION_INTERVAL_MS;
+        const slot = Math.floor(now / cadence);
+        const restarted = bindAlerts({ ...f, clock });
+        const sources = vi.fn(restarted.sources);
+        const worker = createFormWorkers({ ...f, clock, alerts: { ...restarted, sources },
+            forms: { async accept() { throw new Error('Unexpected forms job'); } } });
+        try {
+            await bindAlerts({ ...f, clock }).seed({ context });
+            const jobs = createSqlJobRepo({ ...f, database: f.unit, clock, retryPolicy: formRetryPolicy });
+            const abandoned = await jobs.claim({ worker: { workerId: 'abandoned-worker' } });
+            expect(abandoned).toMatchObject({ ok: true, value: { lease: { state: 'leased' }, job: { payload: { slot } } } });
+
+            await restarted.seed({ context });
+            instant = (slot + 1) * cadence;
+            expect(await worker.processOne()).toMatchObject({ kind: 'completed', state: 'succeeded' });
+            expect(sources).toHaveBeenCalledTimes(1);
+            expect(f.native.prepare("SELECT available_at FROM job WHERE state='pending'").all()).toEqual([{ available_at: (slot + 2) * cadence }]);
+        } finally { await worker.stop({}); f.close(); }
     });
 });
 
@@ -446,4 +472,28 @@ describe('W22 lifetime pacing sources', () => {
             expect(f.enqueue.mock.calls[2]?.[0].request.syncId).not.toBe(f.enqueue.mock.calls[0]?.[0].request.syncId);
         } finally { f.close(); }
     });
+});
+
+it('asks an account that keeps being refused for nothing, until its next try is due', async () => {
+    const f = evidenceFixture({ accounts: ['account-a', 'account-b'] });
+    try {
+        const tenant = JSON.stringify([context.scope.ownerId, context.scope.workspaceId]);
+        const payload = JSON.stringify({ payload: { pluginId: 'fixture-ads', connectionId: 'connection-account-a', accountId: 'account-a' } });
+        f.native.prepare(`INSERT INTO job (id,tenant_id,idempotency_key,request_digest,operation,payload,state,attempts,available_at,created_at)
+            VALUES ('refused',?,'refused','digest','measure.sync_metrics',?,'failed',1,?,?)`).run(tenant, payload, now, now);
+        const event = f.native.prepare(`INSERT INTO job_attempt (job_id,sequence,tenant_id,attempt,event_type,state,observed_at,evidence_id)
+            VALUES ('refused',?,?,1,?,?,?,?)`);
+        event.run(1, tenant, 'reporting.failed', 'dispatching', now - 1000, JSON.stringify({ code: 'forbidden' }));
+        event.run(2, tenant, 'complete', 'failed', now - 1000, null);
+        const refreshed = () => f.enqueue.mock.calls.map(([input]) => input.request.accountId);
+        const statusAsked = () => f.invokeCapability.mock.calls.map(([input]) => input.connection?.accountId);
+        await bindAlerts(f).sources({ context });
+        expect(refreshed()).toContain('account-b');
+        expect(refreshed()).not.toContain('account-a');
+        expect(statusAsked()).toEqual(['account-b']);
+        vi.spyOn(f.clock, 'now').mockReturnValue(now + ALERT_EVALUATION_INTERVAL_MS);
+        await bindAlerts(f).sources({ context });
+        expect(refreshed()).toContain('account-a');
+        expect(statusAsked()).toContain('account-a');
+    } finally { f.close(); }
 });

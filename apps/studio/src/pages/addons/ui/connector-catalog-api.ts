@@ -5,8 +5,9 @@ import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js'
 const listingSchema = z.object({
   id: z.string(), name: z.string(), publisher: z.string(), title: z.string(),
   description: z.string(), version: z.string(), transport: z.enum(['remote', 'local']),
-  remoteUrl: z.string().optional(), auth: z.enum(['oauth', 'headers', 'none']),
-  requiredHeaders: z.array(z.string()), verifiedPublisher: z.boolean(), source: z.enum(['registry', 'curated', 'url']),
+  remoteUrl: z.string().optional(), auth: z.enum(['oauth', 'headers', 'none', 'unknown']),
+  requiredHeaders: z.array(z.string()), verifiedPublisher: z.boolean(), source: z.enum(['registry', 'curated', 'folder', 'url']),
+  publisherName: z.string().optional(), iconUrl: z.string().optional(),
 });
 const pageSchema = z.object({ listings: z.array(listingSchema), nextCursor: z.string().nullable(), dropped: z.number(), stale: z.boolean() });
 
@@ -63,7 +64,7 @@ function completeConnectorAction({ receipt }: { receipt?: Awaited<ReturnType<Non
 
 
 /** Preserve domain codes already present in OM error messages. */
-export function connectorErrorText({ message, code, fallbackCode }: { message: string; code?: unknown; fallbackCode: string }): string {
+function connectorErrorText({ message, code, fallbackCode }: { message: string; code?: unknown; fallbackCode: string }): string {
   if (/^(?:CONNECTOR|OAUTH)_[A-Z0-9_]+: /.test(message)) return message;
   const domainCode = typeof code === 'string' && /^(?:CONNECTOR|OAUTH)_[A-Z0-9_]+$/.test(code) ? code : undefined;
   return (domainCode ?? fallbackCode) + ': ' + message;

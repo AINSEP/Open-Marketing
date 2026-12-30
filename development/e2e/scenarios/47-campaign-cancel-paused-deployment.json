@@ -1,7 +1,7 @@
 {
   "id": "47-campaign",
-  "why": "Explicit deployment: Review a zero-spend send, cancel in Studio, and see the outcome in Campaigns.",
-  "guards": "Fake model and vendors, no provider POST, approval policy unchanged.",
+  "why": "Cancel the owner's exact paused deployment review and verify the cancellation remains visible in Campaigns.",
+  "guards": "The direct owner API still requires exact approval. Cancelling leaves no provider POST, and subsequent assistant activation remains unavailable.",
   "surfaces": [
     "web"
   ],
@@ -93,53 +93,73 @@
       }
     },
     {
-      "do": "prompt",
-      "text": "Send Tune-up review to the connected Meta Ads account, but leave it paused. Ask me first.",
-      "approvalInCanvas": true,
-      "decisions": [
-        {
-          "choice": "cancel",
-          "card": {
-            "classification": "write",
-            "arguments": {
-              "tool": "om_campaign_deploy_paused",
-              "input": {
-                "campaignId": "{{remote.campaignId}}"
-              }
-            }
-          },
-          "labels": [
-            "Send paused to ad platforms",
-            "Meta Ads",
-            "Account 123",
-            "No ad spend"
-          ]
+      "do": "api",
+      "path": "/api/tools/call",
+      "body": {
+        "name": "om_campaign_deploy_paused",
+        "operationId": "cancel-paused-deployment-47",
+        "input": {
+          "campaignId": "{{remote.campaignId}}"
         }
-      ],
-      "facts": [
-        "Nothing was sent."
-      ]
+      },
+      "expect": {
+        "status": "pending",
+        "operationId": "cancel-paused-deployment-47"
+      },
+      "save": "pendingDeployment"
     },
     {
-      "do": "click",
-      "target": {
-        "text": "Used 1 tool",
-        "within": "#om-chat"
+      "do": "api",
+      "path": "/api/safety/approvals/{{pendingDeployment.cardId}}",
+      "expect": {
+        "cardId": "{{pendingDeployment.cardId}}",
+        "operationId": "cancel-paused-deployment-47",
+        "classification": "write",
+        "allowedChoices": [
+          "allow",
+          "cancel"
+        ],
+        "arguments": {
+          "tool": "om_campaign_deploy_paused",
+          "input": {
+            "campaignId": "{{remote.campaignId}}"
+          },
+          "campaign": {
+            "name": "Tune-up review",
+            "creativeDigest": "{{imageDigest}}",
+            "targets": [
+              {
+                "pluginId": "meta-ads",
+                "connectionId": "fixture-meta",
+                "accountId": "123"
+              }
+            ]
+          },
+          "review": "Allow sends this campaign and its images to the listed ad accounts. It stays paused or in draft. No spend. Turning ads on requires separate approval."
+        }
+      },
+      "save": "deploymentCard"
+    },
+    {
+      "do": "api",
+      "path": "/api/safety/approvals/{{pendingDeployment.cardId}}/answer",
+      "body": {
+        "cardId": "{{pendingDeployment.cardId}}",
+        "operationId": "cancel-paused-deployment-47",
+        "argumentsDigest": "{{deploymentCard.argumentsDigest}}",
+        "choice": "cancel"
       }
     },
     {
-      "do": "click",
-      "target": {
-        "css": ".jini-tool-group .op-card-head",
-        "within": "#om-chat"
+      "do": "api",
+      "path": "/api/tools/operations/cancel-paused-deployment-47",
+      "expect": {
+        "status": "cancelled",
+        "operationId": "cancel-paused-deployment-47"
       }
     },
     {
-      "do": "visible",
-      "target": {
-        "text": "Cancelled",
-        "within": "#om-chat"
-      }
+      "do": "reload"
     },
     {
       "do": "visible",
@@ -171,25 +191,6 @@
     }
   ],
   "modelTurns": [
-    {
-      "calls": [
-        {
-          "name": "execute_delegated_tool",
-          "input": {
-            "toolId": "om_campaign_deploy_paused",
-            "input": {
-              "campaignId": "{{remote.campaignId}}"
-            }
-          }
-        }
-      ]
-    },
-    {
-      "after": "om_campaign_deploy_paused",
-      "text": [
-        "I kept the campaign here. Nothing was sent."
-      ]
-    },
     {
       "calls": [
         {
@@ -226,18 +227,16 @@
     }
   ],
   "expect": {
-    "cards": 1,
+    "cards": 0,
     "calls": [
-      {
-        "name": "om_campaign_deploy_paused",
-        "receipt": {
-          "status": "cancelled"
-        }
-      },
       {
         "name": "om_campaign_activate",
         "result": {
           "status": "failed"
+        },
+        "input": {
+          "campaignId": "{{remote.campaignId}}",
+          "deploymentOperationId": "cancel-paused-deployment-47"
         }
       }
     ],
@@ -253,6 +252,10 @@
       {
         "sql": "SELECT json_extract(payload,'$.call.name') AS tool,status FROM server_tool_operations WHERE json_extract(payload,'$.call.name') IN ('om_campaign_deploy_paused','om_campaign_activate') ORDER BY tool",
         "rows": [
+          {
+            "tool": "om_campaign_activate",
+            "status": "failed"
+          },
           {
             "tool": "om_campaign_deploy_paused",
             "status": "cancelled"

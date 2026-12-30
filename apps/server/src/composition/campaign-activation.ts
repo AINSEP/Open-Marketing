@@ -2,12 +2,15 @@ import { z } from 'zod';
 import { campaignActivationInputSchema as selection, campaignActivationName as name, campaignActivationReviewSchema as reviewSchema, boundedJsonSchema, capabilityCatalog, digestSchema, neutralCampaignLaunchSchema,
     type CallContext, type CallOptions, type ClockPort, type IdPort, type Money, type ObserverPort, type Outcome, type ToolCall } from '@open-marketing/contracts';
 import type { CampaignRepoPort } from '@open-marketing/campaigns';
+import type { AccountBindingLookupPort } from '@open-marketing/workspaces';
 import { createSafetyService, type AccountDispatchLockPort, type AdSpendCapView, type ActivationLimitEvidence, type CampaignConstituent, type ConfirmationExchangePort,
     type DispatchPermit, type EffectRequest, type FrozenDispatchRequest, type SafetyAuditPort, type SafetyRepoPort, type SpendPolicyPort } from '@open-marketing/safety';
 import type { ActivationGuard, OmToolDefinition } from '../om-tool-types.js';
 import { checkedDigest } from '../om-tools/dispatch-operation.js';
+import { scopedReadContext } from '../om-tools/service-definition.js';
 import { toolInputSchema } from '../om-tool-schema.js';
 import type { ActivationReadback, bindCampaignActivationJobs } from './campaign-activation-jobs.js';
+import { activationOutcomeUnknown } from './campaign-activation-jobs.js';
 import { localFailure } from './local-auth.js';
 
 const readId = 'campaign.activation-evidence.v1', writeId = 'campaign.activate-exact.v1';
@@ -25,7 +28,7 @@ export type ActivationCapability = typeof readId | typeof writeId;
 export type ActivationBinding = { pluginDigest: string; schemaFingerprint: string;
     invoke(input: { capabilityId: ActivationCapability; arguments: Record<string, unknown>; signal?: AbortSignal;
         authorization?: FrozenDispatchRequest; permit?: DispatchPermit; guard?: Invocation['activationGuard'] }): Promise<Outcome<unknown>> };
-/** A serving host injects scoped billing verification from reviewed provider evidence. Installed metadata cannot opt in. */
+/** The host binds the exact account to the evidence read. The provider adapter must still prove its limits. */
 export type CampaignActivationHost = { mode: 'desktop' | 'self_hosted'; drafts: Pick<CampaignRepoPort, 'getNeutral'>; repo: SafetyRepoPort;
     audit: SafetyAuditPort; policy: SpendPolicyPort; ids: IdPort;
     billingProof(input: Scope & { pluginDigest: string }, options?: CallOptions): Promise<Outcome<string>> };
@@ -42,6 +45,24 @@ type Dependencies = { host: CampaignActivationHost; clock: ClockPort; observer: 
 
 const unavailable = () => localFailure<never>({ message: 'Campaign activation requires a verified provider-enforced billing cap' });
 const changed = () => localFailure<never>({ code: 'conflict', message: 'Campaign, deployment or spending evidence changed. Request a fresh launch review.' });
+
+/** Only the current saved connection for this bound account can request provider billing evidence. */
+export function servingCampaignActivationHost(required: Omit<CampaignActivationHost, 'policy' | 'billingProof'> & { accounts: AccountBindingLookupPort }): CampaignActivationHost {
+    const { accounts, ...host } = required;
+    return { ...host, policy: { async assess({ envelope }) {
+        const allowed = envelope.accountId !== null && envelope.effects.join() === 'ad_spend'
+            && envelope.moneyExposure !== null && envelope.requiredLimit?.semantics === 'maximum_billed';
+        return { ok: true, value: { allowed } };
+    } }, async billingProof({ context, pluginId, connection, pluginDigest }, options) {
+        const bound = await accounts.find({ context: scopedReadContext({ context }), pluginId, externalAccountId: connection.accountId }, options);
+        if (!bound.ok) return bound;
+        const account = bound.value;
+        const expected = { scope: context.scope, connectionId: connection.connectionId, externalAccountId: connection.accountId };
+        if (!account || !same({ left: expected, right: { scope: account.scope, connectionId: account.connectionId, externalAccountId: account.externalAccountId } }))
+            return localFailure({ code: 'forbidden', message: 'Activation account is no longer bound to this connection.' });
+        return { ok: true, value: checkedDigest({ value: { account, pluginId, pluginDigest } }) };
+    } };
+}
 
 /** Keep one catalog definition, one Safety barrier and one durable per-deployment claim. */
 export function bindCampaignActivation(required: Dependencies) {
@@ -71,9 +92,15 @@ export function bindCampaignActivation(required: Dependencies) {
             ? dispatchBudget({ ...input, args: args.data, jobs: required.jobs, verifyEgress })
             : activationDispatch(input);
     };
-    const definition: OmToolDefinition = { name, description: 'Review an exact campaign launch or ad set daily budget increase',
+    const definition: OmToolDefinition = { name, description: `Review taking a paused campaign live or increasing an ad set's daily budget.
+Use when: The owner explicitly asks to launch an eligible paused deployment or increase its daily budget.
+Don't use when: The campaign is only saved locally, or the owner wants to pause it.
+Arguments: Supply campaignId and deploymentOperationId. For a daily budget increase, supply its exact dailyBudget and spendCap.
+Returns: An exact spend approval card, then an activation or budget receipt after owner approval.
+Side effects: Launch or budget changes can spend money. A lifetime budget can be spent in one day and counts in full against the daily cap.
+Fails when: Provider billing evidence is missing (unavailable), the owner request is missing or the account is halted (forbidden), or reviewed details changed (conflict)`,
         capability: 'Exact campaign launch or budget increase', inputSchema: toolInputSchema({ schema: selection }), effects: ['ad_spend'],
-        revision: '1', policy: 'spend', ownerOnly: true, sideEffects: 'external', safety, activationDispatch: dispatch,
+        revision: '2', policy: 'spend', ownerOnly: true, authenticatedOwnerOnly: true, sideEffects: 'external', safety, activationDispatch: dispatch,
         parse: ({ input }) => selection.safeParse(input).success ? { ok: true, value: selection.parse(input) }
             : localFailure({ code: 'invalid_input', message: 'Choose a campaign and its paused deployment' }),
         prepareEffect: (input, options) => prepare({ ...input, dependencies: required }, options),
@@ -146,7 +173,7 @@ async function prepare({ context, call, dependencies }: { context: CallContext; 
     const evidence = await readEvidence({ ...source.value, signal: options?.signal });
     if (!evidence.ok) return evidence;
     const budget = reviewBudget({ input: input.data, evidence: evidence.value, draft: source.value.draft,
-        amount: source.value.target.dailyBudget });
+        target: source.value.target });
     if (!budget.ok) return budget;
     const { coverage, accountLimit } = evidence.value;
     const { target, draft, draftDigest, binding } = source.value;
@@ -160,13 +187,16 @@ async function prepare({ context, call, dependencies }: { context: CallContext; 
 }
 
 function reviewBudget(required: { input: Selection['input']; evidence: Evidence; draft: { schedule: { window: Evidence['coverage'] } };
-    amount: Money }): Outcome<string | undefined> {
-    const { evidence, input: { budgetIncrease }, draft, amount } = required;
+    target: { dailyBudget?: Money; lifetimeBudget?: Money } }): Outcome<string | undefined> {
+    const { evidence, input: { budgetIncrease }, draft, target } = required;
     if (!same({ left: evidence.coverage, right: draft.schedule.window })) return changed();
+    if (Boolean(target.lifetimeBudget) !== (evidence.budgetKind === 'lifetime')) return changed();
+    if (budgetIncrease && target.lifetimeBudget)
+        return localFailure({ code: 'invalid_input', message: 'Budget increases apply to daily budgets only. Activate the lifetime budget as saved.' });
     if (budgetIncrease) return reviewedBudgetEntity({ evidence, ...budgetIncrease });
     if (evidence.entities.every(entity => entity.configured === 'active'))
         return localFailure({ code: 'conflict', message: 'Campaign is already active' });
-    if (!same({ left: evidence.configuredBudget, right: amount }) || !evidence.entities.every(entity => entity.configured === 'paused')) return changed();
+    if (!same({ left: evidence.configuredBudget, right: target.lifetimeBudget ?? target.dailyBudget }) || !evidence.entities.every(entity => entity.configured === 'paused')) return changed();
     return { ok: true, value: undefined };
 }
 
@@ -203,7 +233,7 @@ function reviewRequest(input: { operationId: string; input: Selection['input']; 
     const args = { tool: name, input: input.input, activation };
     return { ok: true, value: { arguments: args, activation: { pluginId, reviewedRoom: accountLimit.room }, pluginDigest: input.binding.pluginDigest, schemaFingerprint: input.binding.schemaFingerprint,
         envelope: { operationId: input.operationId, accountId, connectionId, effects: ['ad_spend'], argumentsDigest: checkedDigest({ value: args }),
-            moneyExposure: { amount: flightCeiling, dailyCeiling, window: input.window },
+            moneyExposure: { amount: flightCeiling, dailyCeiling, window: input.window, ...(input.evidence.budgetKind && { lifetimeBudget: true as const }) },
             requiredLimit: { amount: dailyCeiling, timezone, semantics: 'maximum_billed', evidenceId: materialDigest } } } };
 }
 
@@ -271,6 +301,9 @@ async function activate({ context, authorization, permit, signal, activationGuar
     return result.error.code === 'conflict' ? changed() : unavailable();
 }
 
+/** The plugin also reports an unread change as a successful call, with an unknown status. */
+const budgetObserved = z.object({ status: z.literal('budget_observed') });
+
 /** Budget changes use the existing scoped plugin job claim. The authenticated request and
  * Safety permit bind a single decoded amount to one ad set before any native mutation. */
 async function dispatchBudget(required: Parameters<NonNullable<OmToolDefinition['activationDispatch']>>[0] & {
@@ -282,6 +315,8 @@ async function dispatchBudget(required: Parameters<NonNullable<OmToolDefinition[
     const expected = args.input.budgetIncrease?.dailyBudget.minorUnits;
     const entityId = args.activation.budgetEntityId;
     let used = false;
+    let sent = false;
+    let claimed = false;
     const guard: ActivationGuard = async mutation => {
         if (used || mutation.action !== 'raise_daily_budget' || mutation.operationId !== operationId
             || mutation.entityId !== entityId || mutation.dailyBudgetMinor !== expected
@@ -289,11 +324,17 @@ async function dispatchBudget(required: Parameters<NonNullable<OmToolDefinition[
             return localFailure({ code: 'forbidden', message: 'Budget mutation differs from the approved values' });
         used = true;
         const verified = await required.verifyEgress({ context, request, signal });
-        return verified.ok ? mutation.send() : verified;
+        if (!verified.ok) return verified;
+        sent = true;
+        return mutation.send();
     };
-    return required.jobs.dispatch({ context, pluginId: args.activation.pluginId,
+    const result = await required.jobs.dispatch({ context, pluginId: args.activation.pluginId,
         input: { operationId, connectionId, accountId, arguments: z.record(z.string(), boundedJsonSchema).parse(args) },
-        execute: () => required.dispatch({ activationGuard: guard }) });
+        execute: () => { claimed = true; return required.dispatch({ activationGuard: guard }); } });
+    const observed = result.ok && budgetObserved.safeParse(result.value).success;
+    // A sent change not seen to apply, or an operation another job already claimed, may have applied.
+    const uncertain = sent ? !observed : !claimed && !result.ok && result.error.code === 'conflict';
+    return uncertain ? activationOutcomeUnknown : result;
 }
 
 function same({ left, right }: { left: unknown; right: unknown }): boolean {

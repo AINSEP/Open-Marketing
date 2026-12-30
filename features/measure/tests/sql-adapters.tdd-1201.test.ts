@@ -14,7 +14,8 @@ function error({ code, message }: { code: string; message: string }) {
   return { ok: false as const, error: { code, message, retryable: false } };
 }
 const invalid = error({ code: "invalid_input", message: "Boundary validation failed" });
-const unavailable = error({ code: "unavailable", message: "Measurement boundary failed" });
+const thrown = error({ code: "unavailable", message: "Measurement boundary failed" });
+const unavailable = { ...thrown, error: { ...thrown.error, cause: "Error" } };
 const cancelled = error({ code: "cancelled", message: "Measurement operation cancelled" });
 const foreignScope = { ...context.scope, workspaceId: "foreign" };
 const foreignContext = { ...context, scope: foreignScope };

@@ -65,6 +65,23 @@ it.each([{}, { ...long, expires_in: -1 }, { ...long, expires_in: '7200' }, { ...
     expect(f.calls).toHaveLength(2); expectRedacted({ result });
 });
 
+it('stops the OAuth exchange when a streamed reply exceeds one MiB', async () => {
+    let cancelled = false;
+    const reply = new ReadableStream({
+        start(controller) {
+            controller.enqueue(new TextEncoder().encode(JSON.stringify(short)));
+            controller.enqueue(new Uint8Array(1048576).fill(0x20));
+        },
+        cancel() { cancelled = true; },
+    });
+    const f = fixture({ replies: [new Response(reply)] });
+    const result = await f.exchange();
+    expect(result).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+    expectRedacted({ result });
+    expect(f.calls).toHaveLength(1);
+    expect(cancelled).toBe(true);
+});
+
 it('rejects malformed confidential client data before any HTTP without echoing it', async () => {
     const fetch = async () => { throw new Error('unexpected fetch'); };
     const exchange = createOAuthExchange({ fetch, clock: { now: () => 1000 } });

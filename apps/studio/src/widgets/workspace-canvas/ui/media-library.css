@@ -4,7 +4,9 @@
 .media-search .jini-findbar { display:flex; align-items:center; min-height:var(--jini-space-8); padding-inline:var(--jini-space-8) var(--jini-space-2); background:var(--jini-control-bg); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-pill) }
 .media-search .jini-findbar:focus-within { outline:var(--jini-border-width) solid var(--jini-accent-strong); outline-offset:var(--jini-space-1) }
 .media-search-icon { position:absolute; inset-inline-start:var(--jini-space-3); inset-block-start:50%; transform:translateY(-50%); display:grid; color:var(--jini-text-muted); pointer-events:none }
-.media-search .jini-findbar__input { flex:1; min-width:0; padding:var(--jini-space-2) 0; border:0; outline:0; background:none; color:var(--jini-text) }
+/* The extra input selector beats the themed input painting, which drew a second box inside the pill. */
+.media-search .jini-findbar input.jini-findbar__input:not([type=radio]):not([type=checkbox]) { flex:1; min-width:0; min-height:0; padding:var(--jini-space-2) 0; border:0; border-radius:0; outline:0; background:none; box-shadow:none; color:var(--jini-text) }
+.media-toolbar button[data-agent-element="media-refresh"] { min-width:var(--jini-control-height,35px); min-height:var(--jini-control-height,35px) }
 .media-search .jini-findbar__count,.media-search .jini-findbar__act:not(.jini-findbar__close),.media-search[data-has-query="false"] .jini-findbar__close { display:none }
 .media-search .jini-findbar__close { display:grid; place-items:center; width:var(--jini-space-7); min-height:var(--jini-space-7); padding:0; border:0; border-radius:var(--jini-radius-pill); background:none; color:var(--jini-text-muted) }
 .media-search .jini-findbar__close:hover { color:var(--jini-text) }
@@ -27,14 +29,14 @@
 /* Tovu's host layout for Jini's renderer, scoped to Studio's gallery. */
 .media-library .jini-media-library { display:grid; gap:var(--jini-space-4) }
 .media-library .jini-media-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%, 13rem),1fr)); gap:var(--jini-space-4) }
-.media-library .jini-media-card { min-width:0; overflow:hidden; border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-lg); background:var(--jini-surface) }
-.media-library .jini-media-card-preview { position:relative; display:grid; place-items:center; aspect-ratio:4/3; overflow:hidden; background:var(--jini-bg-subtle) }
-.media-library .jini-media-card-preview .jini-media-card-media { display:block; width:100%; height:100%; object-fit:cover }
+.media-library .jini-media-card { min-width:0; overflow:hidden; border:var(--jini-border-width) solid var(--jini-card-border, var(--jini-panel-border)); box-shadow:var(--jini-card-shadow, var(--jini-panel-shadow)); border-radius:var(--jini-radius-lg); background:var(--jini-card-bg, var(--jini-bg)) }
+.media-library .jini-media-card-preview { position:relative; display:grid; place-items:center; aspect-ratio:4/3; overflow:hidden; background:var(--jini-bg); border-block-end:var(--jini-border-width) solid var(--jini-panel-border) }
+.media-library .jini-media-card-preview .jini-media-card-media { display:block; width:100%; height:100%; object-fit:contain }
 .media-library .jini-media-card-preview > video { position:absolute; inset:0; pointer-events:none }
 .media-library .jini-media-card-expand-fill { position:absolute; inset:0; display:block; width:100%; height:100%; padding:0; border:0; border-radius:0; background:none; box-shadow:none; cursor:zoom-in }
 .media-library .jini-media-card-expand-fill:hover:enabled { background:none; box-shadow:none }
 .media-library .jini-media-card-expand-fill:focus-visible { outline-offset:calc(-1 * var(--jini-focus-width)) }
-.media-library .jini-media-card-expand-fill > svg,.media-library .jini-media-card-edit,.media-library .jini-media-card-expand:not(.jini-media-card-expand-fill) {
+.media-library .jini-media-card-expand-fill > svg,.media-library .jini-media-card-preview .jini-media-card-edit,.media-library .jini-media-card-expand:not(.jini-media-card-expand-fill) {
   position:absolute; display:grid; place-items:center; box-sizing:border-box; width:var(--jini-space-7); height:var(--jini-space-7); min-height:0;
   border:0; border-radius:var(--jini-radius-sm); padding:0; background:var(--jini-control-media-bg); color:var(--jini-control-media-ink); box-shadow:none
 }
@@ -47,18 +49,24 @@
 .media-library .jini-media-card-expand:not(.jini-media-card-expand-fill) { width:var(--jini-space-8); height:var(--jini-space-8); border-radius:var(--jini-radius-pill) }
 .media-library :is(.jini-media-card-edit,.jini-media-card-expand:not(.jini-media-card-expand-fill)):hover:enabled { background:var(--jini-control-media-bg-hover) }
 @media (hover:hover) {
-  .media-library .jini-media-card:not(:hover):not(:focus-within) .jini-media-card-edit { opacity:0 }
+  .media-library .jini-media-card:not(:hover):not(:focus-within) :is(.jini-media-card-edit,.jini-media-card-expand-fill > svg) { opacity:0 }
 }
 /* Title gets the full card width; size and date share the second line with the bare Share and ⋯ icons. */
 .media-library .jini-media-card-body { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 var(--jini-space-1); padding:var(--jini-space-3) var(--jini-space-2) var(--jini-space-2) var(--jini-space-3) }
-.media-library .jini-media-card-title { grid-column:1 / -1; margin:0; padding-inline-end:var(--jini-space-1); white-space:normal; overflow-wrap:anywhere; font-size:var(--jini-font-size-base); line-height:1.3 }
+.media-library .jini-media-card-title { grid-column:1 / -1; margin:0; padding-inline-end:var(--jini-space-1); display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; white-space:normal; overflow-wrap:anywhere; font-size:var(--jini-font-size-base); line-height:1.3 }
 .media-library .jini-media-card-meta { grid-area:2 / 2; display:flex; align-items:center; gap:0 }
 .media-library .jini-media-card-meta > .media-share-trigger { order:-1 }
 .media-library .jini-media-card-size { grid-area:2 / 1; margin:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
 .media-library .jini-editor-actions { display:flex; gap:var(--jini-space-2); align-items:center; justify-content:space-between }
-.media-batch-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-2); margin-block-end:var(--jini-space-3) }
-/* Nothing to select or empty: the batch actions would only point at an empty grid. */
-.media-library [role="tabpanel"]:not(:has(.jini-media-card)) .media-batch-toolbar { display:none }
+/* Each batch action belongs to one tab, and has nothing to act on in an empty grid. */
+.media-library:not(:has([data-tab-id="trash"][aria-selected="true"])) .media-empty-control,
+.media-library:has([data-tab-id="trash"][aria-selected="true"]) .media-select-control,
+.media-library:not(:has([role="tabpanel"]:not([hidden]) .jini-media-card)) :is(.media-select-control,.media-empty-control) { display:none }
+.media-empty-control { margin-inline-start:auto }
+:is(.media-select-control,.media-empty-control) button { display:inline-flex; align-items:center; gap:var(--jini-space-2) }
+.media-library .media-empty-control button { border-color:var(--jini-danger); color:var(--jini-danger); background:transparent }
+.media-trash-hint { margin:0 0 var(--jini-space-3); color:var(--jini-text-muted); font-size:var(--jini-font-size-sm) }
+.media-sort-icon { display:none }
 .media-library .jini-media-lightbox-media video { max-width:100%; max-height:75vh }
 .media-library .jini-media-lightbox[open] {
   inset-inline-end:var(--jini-dock-width, 0px);
@@ -68,4 +76,56 @@
 .media-library .jini-media-lightbox .jini-lightbox-stage {
   --jini-lightbox-media-max-w:calc(100vw - var(--jini-dock-width, 0px) - var(--jini-lightbox-edge) * 2);
 }
-.media-batch-choices { display: grid; gap: .5rem; max-height: 14rem; overflow: auto; margin-block: .5rem; }
+.media-library .media-batch-selection { min-width:0; margin:var(--jini-space-3) 0 var(--jini-space-4); padding:0; border:0 }
+.media-batch-selection > legend { position:absolute; inline-size:1px; block-size:1px; overflow:hidden; clip-path:inset(50%) }
+.media-batch-actions { display:flex; flex-wrap:wrap; gap:var(--jini-space-2); margin-block-end:var(--jini-space-3) }
+.media-batch-choices { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,11rem),1fr)); gap:var(--jini-space-3) }
+/* The label covers its whole tile, so a click on the picture ticks the box. */
+.media-batch-choice { position:relative; display:grid; grid-template-rows:8rem auto; overflow:hidden; border:var(--jini-border-width) solid var(--jini-control-border); border-radius:var(--jini-radius-lg); cursor:pointer }
+.media-batch-choice[data-checked="true"] { border-color:var(--jini-card-emphasis); box-shadow:0 0 0 var(--jini-border-width) var(--jini-card-emphasis) }
+.media-batch-choice[data-disabled="true"] { opacity:.5; cursor:default }
+.media-batch-preview { display:grid; place-items:center; min-height:0; overflow:hidden; color:var(--jini-text-muted); border-block-end:var(--jini-border-width) solid var(--jini-control-border) }
+.media-batch-preview > :is(img,video) { inline-size:100%; block-size:100%; min-height:0; object-fit:contain }
+.media-batch-choice > label { display:flex; align-items:center; gap:var(--jini-space-2); min-width:0; margin:0; padding:var(--jini-space-2) var(--jini-space-3); overflow-wrap:anywhere; cursor:inherit }
+.media-batch-choice > label::after { content:""; position:absolute; inset:0 }
+/* The same files are on the tiles above; showing the library under them would list each one twice. */
+.media-library .media-batch-selection + .media-drop-area { display:none }
+:root .jini-row-menu-item:is([data-om-media-action="trash"],[data-om-media-action="delete"],[data-om-media-action="purge"]) { color:var(--jini-danger) }
+:root .jini-field-readonly-row > .jini-btn-ghost { color:var(--jini-accent-strong); text-decoration:underline }
+/* Jini's library ships no stylesheet, so the parts Studio shows are laid out here. */
+.media-library .jini-empty-state { padding:var(--jini-space-6); text-align:center; color:var(--jini-text-muted) }
+.media-library .jini-media-folder-bar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-3) }
+.media-library .jini-media-folder-bar > nav,.media-library .jini-media-folder-bar > form { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-2); min-width:0 }
+.media-library .jini-media-folder-bar button { overflow-wrap:anywhere }
+.media-library .jini-media-folder-bar select { max-width:min(100%, 16rem) }
+.media-library .jini-media-folder-popover[open] { display:flex; flex-wrap:wrap; gap:var(--jini-space-2) }
+.media-library .jini-media-card-placeholder,.media-library .jini-media-card-placeholder-link { display:grid; place-items:center; gap:var(--jini-space-2); padding:var(--jini-space-3); color:var(--jini-text-muted); text-align:center; overflow-wrap:anywhere }
+/* The editor opens in a portal, outside .media-library. */
+.jini-media-edit-dialog { inline-size:min(32rem,calc(100% - var(--jini-space-6))); max-block-size:calc(100% - var(--jini-space-6)); padding:var(--jini-space-5); overflow:auto; overflow-wrap:anywhere }
+.jini-media-edit-modal-body,.jini-media-edit-modal-body .jini-field-group,.jini-media-edit-modal-body .jini-field { display:flex; flex-direction:column; gap:var(--jini-space-3); min-width:0 }
+.jini-media-edit-modal-body .jini-field { gap:var(--jini-space-1) }
+.jini-media-edit-modal-body .jini-field-group-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(10rem,1fr)); gap:var(--jini-space-3) }
+.jini-media-edit-modal-body .jini-field-readonly-row { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-2); min-width:0 }
+.jini-media-edit-modal-body .jini-field-mono { font-family:var(--jini-font-mono,monospace); font-size:var(--jini-font-size-sm) }
+.jini-media-edit-modal-body .jini-field-readonly { flex:1; min-width:0; color:var(--jini-text-muted); overflow-wrap:anywhere }
+.jini-media-edit-modal-body .jini-field-error { color:var(--jini-danger); margin:0 }
+.jini-media-edit-modal-body .jini-media-replace-controls,.jini-media-edit-modal-body .jini-editor-actions { display:flex; flex-wrap:wrap; gap:var(--jini-space-2); align-items:center; justify-content:space-between }
+
+/* Phones: search on the first row; sort, refresh and select as icons beside Upload; two cards across. */
+@media (max-width:650px) {
+  .media-toolbar { gap:var(--jini-space-2) }
+  .media-toolbar button[data-agent-element="media-refresh"] { min-width:44px; min-height:44px }
+  .media-search { flex-basis:100% }
+  .media-sort { position:relative; display:grid; place-items:center; box-sizing:border-box; width:44px; height:44px; border:var(--jini-border-width) solid var(--jini-control-border); border-radius:var(--jini-radius-sm); background:var(--jini-control-bg) }
+  .media-sort:not(:has(select)) { display:none }
+  .media-sort:focus-within { outline:var(--jini-focus-width) solid var(--jini-accent-strong) }
+  .media-sort-icon { display:grid }
+  .media-sort [data-media-sort-for] { position:absolute; inset:0; overflow:hidden; opacity:0 }
+  .media-sort .jini-field > label { display:none }
+  .media-sort .jini-select { width:44px; height:44px }
+  .media-select-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+  .media-select-control button { position:relative; justify-content:center; min-width:44px }
+  .media-library .jini-media-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%, 8rem),1fr)); gap:var(--jini-space-3) }
+  .media-library .jini-media-card-size { grid-area:2 / 1 / auto / -1 }
+  .media-library .jini-media-card-meta { grid-area:3 / 1 / auto / -1; justify-content:flex-end }
+}

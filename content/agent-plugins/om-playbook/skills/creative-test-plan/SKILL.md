@@ -15,6 +15,17 @@ Identify the audience, control creative, proposed variable, business outcome, ba
 and denominator, available traffic, timing, and constraints. Ask only for information
 that changes the design. Write a useful draft even when sizing is pending.
 
+## Swipe notes and competitor gaps
+
+When the owner supplies inspiration (ads, posts, screenshots, links or pasted text) or
+audience pain points, note for each item: where it came from, the hook, the offer, the
+format and the pain it speaks to. Then list the gaps: supplied pains or angles that none
+of the items, or none of the owner's own creative, addresses. Turn a gap into a hypothesis
+for the test below. Start with what was supplied, and look up competitors’ public ads when that
+would help; say where each one came from. Borrow the idea, never another brand's wording or images. A gap in a small supplied
+set is a lead to test, not proof about the market. To keep the notes, save them with
+`om_memory_save`.
+
 ## Method
 
 1. State the observed problem and one hypothesis: changing the named variable is

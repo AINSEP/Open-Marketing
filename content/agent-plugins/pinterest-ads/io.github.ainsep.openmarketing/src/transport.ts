@@ -1,3 +1,4 @@
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import type { PluginCapabilitiesFactory, PluginCapabilityDependencies } from "@open-marketing/contracts";
 import { context, envelope, account as metricsAccount, campaign as statusCampaign, projectMetrics, projectStatus } from "./metrics-status.js";
 import { createHash } from "node:crypto";
@@ -8,6 +9,7 @@ import { cursor, encodeCommand, invocationSchema, vendorId } from "./commands.js
 import { failure } from "./ports.js";
 import type { PinterestAdsAdapter, PinterestDependencies, PinterestInvocation, PinterestResult, PinterestWireRequest, PinterestWriteRequest } from "./ports.js";
 import { decodeReport } from "./reporting.js";
+import { campaignChoices, campaignChoicesRequest } from "./ad-choices.js";
 
 /** Shared binding schema for reads and internal server jobs; parsing performs no effects. */
 export const configurationSchema = z.strictObject({ scope: scopeSchema, connectionId: idSchema, accountId: vendorId.nullable(), currency: z.string().regex(/^[A-Z]{3}$/).nullable(), apiVersion: z.literal("v5"), pluginDigest: digestSchema, bindingId: idSchema });
@@ -106,7 +108,7 @@ export function boundInput(required: { input: unknown }): Outcome<unknown> {
 }
 
 /** Fresh broker lookup; validate tainted token and redact opaque broker faults. O(1) I/O. */
-export async function resolveCredential(required: { dependencies: Omit<PinterestDependencies, "gateway"> }, optional?: CallOptions): Promise<Outcome<z.infer<typeof credentialSchema>>> {
+export async function resolveCredential(required: { dependencies: Pick<PinterestDependencies, "configuration" | "credentials"> }, optional?: CallOptions): Promise<Outcome<z.infer<typeof credentialSchema>>> {
   const { dependencies } = required;
   if (optional?.signal?.aborted) return failure({ code: "cancelled" });
   try {
@@ -163,25 +165,15 @@ function statusFailure(required: { status: number }): Outcome<never> {
 /** Abort also cancels stalled response streams; Content-Length is never trusted. @complexity O(b), b<=1MiB. */
 async function readBody(required: { response: Response; signal: AbortSignal; exactMetrics?: true }): Promise<Outcome<unknown>> {
   if (!required.response.body) return failure({ code: "protocol_mismatch" });
-  const reader = required.response.body.getReader();
-  const cancel = () => { void reader.cancel().catch(() => undefined); };
-  required.signal.addEventListener("abort", cancel, { once: true });
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
   try {
-    while (!required.signal.aborted) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 1048576) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      chunks.push(chunk.value);
-    }
+    const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: 1048576, signal: required.signal, result: "details" });
     if (required.signal.aborted) return failure({ code: "unavailable" });
-    const text = Buffer.concat(chunks).toString("utf8");
     if (required.exactMetrics) return parseExactIntegerJson({ text }, { numericTextKeys: ["SPEND_IN_MICRO_DOLLAR", "TOTAL_IMPRESSION", "TOTAL_CLICKTHROUGH", "TOTAL_CONVERSIONS"] });
     return { ok: true, value: JSON.parse(text) as unknown };
-  } catch { return failure({ code: "protocol_mismatch" }); }
-  finally { required.signal.removeEventListener("abort", cancel); reader.releaseLock(); }
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded" });
+    return failure({ code: required.signal.aborted ? "unavailable" : "protocol_mismatch" });
+  }
 }
 
 /** Reject a whole page for duplicate/foreign records, strip unconsumed fields and return only cursor.
@@ -241,6 +233,16 @@ function prepareCapability(required: { dependencies: CapabilityDependencies; inp
   if (scope.ownerId !== config.scope.ownerId || scope.workspaceId !== config.scope.workspaceId) return failure({ code: "forbidden" });
   if (connection.connectionId !== config.connectionId || connection.accountId !== config.accountId) return failure({ code: "forbidden" });
   return { ok: true, value: parsed.data };
+}
+
+/** Audience names are not offered: campaigns only. One guarded read, no paging. */
+async function adChoices(required: { dependencies: CapabilityDependencies; input: Parameters<PluginCapability<"ad.choices.list.v1">>[0] }, optional?: CallOptions) {
+  const checked = prepareCapability(required, optional);
+  if (!checked.ok) return checked;
+  if (required.input.input.kind !== "campaign") return failure({ code: "not_implemented" });
+  const request = campaignChoicesRequest({ accountId: checked.value.connection.accountId });
+  const response = await requestCapability({ dependencies: required.dependencies, context: checked.value.context, request }, optional);
+  return response.ok ? campaignChoices({ body: response.value }) : response;
 }
 
 /** Account DAY analytics default to UTC for every account; local-time beta is not selected.
@@ -316,6 +318,10 @@ async function readAccount(required: { dependencies: CapabilityDependencies; con
 export const createCapabilities: PluginCapabilitiesFactory = required => {
   const configuration = pluginConfigurationSchema.extend({ accountId: vendorId }).safeParse(required.configuration);
   return {
+    "ad.choices.list.v1": async (input, options) => {
+      if (!configuration.success) return failure({ code: "invalid_input" });
+      return adChoices({ dependencies: { ...required, configuration: configuration.data }, input }, options).catch(() => failure({ code: options?.signal?.aborted ? "cancelled" : "unavailable" }));
+    },
     "report.metrics.v1": async (input, options) => {
       if (!configuration.success) return failure({ code: "invalid_input" });
       return reportMetrics({ dependencies: { ...required, configuration: configuration.data }, input }, options).catch(() => failure({ code: options?.signal?.aborted ? "cancelled" : "unavailable" }));

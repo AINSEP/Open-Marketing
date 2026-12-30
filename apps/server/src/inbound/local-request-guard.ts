@@ -23,10 +23,12 @@ function sameLocalOrigin({ request, origin }: { request: HttpRequest; origin: st
     return site === undefined || site === 'same-origin' || site === 'none' || isPageNavigation({ request });
 }
 
-/** A browser opening a Studio page from a link or an extension. Framed loads and the API keep the site rule. */
+const connectorOAuthCallback = /^\/api\/connectors\/oauth\/callback\/[A-Za-z0-9_-]{1,100}$/;
+
+/** A browser opening a Studio page or connector OAuth callback; framed loads and other API routes keep the site rule. */
 function isPageNavigation({ request: { method, path, headers = {} } }: { request: HttpRequest }): boolean {
     return method === 'GET' && headers.upgrade === undefined && headers['sec-fetch-mode'] === 'navigate' && headers['sec-fetch-dest'] === 'document'
-        && !path.startsWith('/api/');
+        && (!path.startsWith('/api/') || connectorOAuthCallback.test(path));
 }
 
 /** A separately configured public authority can serve only public resources. */

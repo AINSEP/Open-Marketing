@@ -4,6 +4,8 @@ import type { BrowserCondition, BrowserElement, BrowserSnapshot, Outcome } from 
 import type { TabState } from "./connection.js";
 
 const lookTimeoutMs = 2000;
+const outlineTimeoutMs = 8000;
+const pageChanged = "The page changed while it was being read. Take a fresh snapshot.";
 const outlineLimit = 40_960;
 /** Roles whose snapshot line can carry a value; each one is reported in `fields` with its DOM attributes. */
 const fieldRoles = new Set(["textbox", "searchbox", "combobox", "listbox", "spinbutton", "slider", "checkbox", "radio", "switch", "option"]);
@@ -16,11 +18,43 @@ function describeElement(element: Element) {
   const el = element as HTMLInputElement;
   const tag = el.tagName.toLowerCase();
   const attribute = (input: { name: string }) => el.getAttribute(input.name) ?? undefined;
-  const type = tag === "input" ? (el.type || "text") : tag === "button" ? (attribute({ name: "type" }) ?? "submit") : undefined;
-  const submits = (tag === "button" && type === "submit") || (tag === "input" && (type === "submit" || type === "image"));
+  const type = typeOf({ element: el, tag });
+  const form = formFacts({ element: el, tag, type });
+  const dialog = el.closest("dialog,[role=dialog],[role=alertdialog]");
+  const dialogContext = dialog ? (labelOf({ element: dialog }) ?? dialog.textContent)?.trim().slice(0, 512) : undefined;
+
+  function typeOf({ element, tag }: { element: HTMLInputElement; tag: string }) {
+    if (tag === "input") return element.type || "text";
+    if (tag === "button") return element.type;
+  }
+
+  function formFacts({ element, tag, type }: { element: HTMLInputElement; tag: string; type?: string }) {
+    const form = element.form;
+    if (!form) return { submitsForm: false };
+    const submitsForm = type === "submit" || (tag === "input" && type === "image");
+    const enterSubmitsForm = tag === "input" && /^(text|search|url|tel|email|password|number)$/.test(type ?? "");
+    return { submitsForm, enterSubmitsForm, formContext: describeForm({ form, enterSubmitsForm }) };
+  }
+
+  function labelOf({ element }: { element: Element }): string | null | undefined {
+    const labelledBy = element.getAttribute("aria-labelledby")?.split(/\s+/).slice(0, 8);
+    const label = labelledBy?.map(id => element.ownerDocument.getElementById(id)?.textContent).filter(Boolean).join(" ");
+    return element.getAttribute("aria-label") ?? (label || element.querySelector("legend,h1,h2,h3")?.textContent);
+  }
+
+  function describeForm({ form, enterSubmitsForm }: { form: HTMLFormElement; enterSubmitsForm: boolean }): string {
+    const submit = enterSubmitsForm ? form.querySelector("button:not([type]),button[type=submit],input[type=submit]") : null;
+    const submitLabel = submit && (submit.getAttribute("aria-label") ?? submit.getAttribute("value") ?? submit.textContent);
+    const fields = Array.from(form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, [contenteditable], input[name]")).slice(0, 12)
+      .map(field => field.getAttribute("aria-label") ?? field.labels?.[0]?.textContent ?? field.getAttribute("name") ?? field.getAttribute("placeholder"));
+    const facts = [labelOf({ element: form }), form.name, form.id, form.getAttribute("action")?.split(/[?#]/)[0], submitLabel, ...fields];
+    return facts.filter(Boolean).join(" ").replace(/[_/-]/g, " ").slice(0, 512);
+  }
+
   return { tag: tag.slice(0, 32), inputType: tag === "input" ? type : undefined, autocomplete: attribute({ name: "autocomplete" })?.slice(0, 64),
-    fieldName: attribute({ name: "name" })?.slice(0, 128), fieldId: el.id ? el.id.slice(0, 128) : undefined, submitsForm: submits && el.form !== null,
-    disabled: el.matches(":disabled") || attribute({ name: "aria-disabled" }) === "true", frameOrigin: location.origin.slice(0, 512) };
+    fieldName: attribute({ name: "name" })?.slice(0, 128), fieldId: el.id ? el.id.slice(0, 128) : undefined, ...form,
+    ...(dialogContext && { dialogContext }),
+    disabled: el.matches(":disabled") || attribute({ name: "aria-disabled" }) === "true", frameOrigin: (el.ownerDocument.location?.origin ?? "").slice(0, 512) };
 }
 
 /** Our ref `<generation>.<playwright ref>` → a locator, or stale_ref when the generation moved on or the element left the page. */
@@ -29,7 +63,7 @@ export async function locate(required: { tab: TabState; ref: string }): Promise<
   const known = native === undefined ? undefined : required.tab.refs.get(native);
   if (Number(generation) !== required.tab.generation || !known) return browserRefusal({ reason: "stale_ref" });
   const locator = required.tab.page.locator("aria-ref=" + native);
-  if (await locator.count().catch(() => 0) === 0) return browserRefusal({ reason: "stale_ref" });
+  if (await locator.count().catch(() => { /* A detached target is unusable and already returns a typed stale-reference refusal. */ return 0; }) === 0) return browserRefusal({ reason: "stale_ref" });
   return ok({ value: { locator, ...known } });
 }
 
@@ -49,7 +83,7 @@ export async function describe(required: { tab: TabState; ref: string }): Promis
 async function describeLive(required: { tab: TabState; ref: string }): Promise<Outcome<BrowserElement>> {
   const { tab } = required;
   const generation = tab.generation;
-  const raw = await tab.page.ariaSnapshot({ mode: "ai", timeout: 10_000 });
+  const raw = await tab.page.ariaSnapshot({ mode: "ai", timeout: outlineTimeoutMs });
   if (tab.generation !== generation) return browserRefusal({ reason: "stale_ref" });
   readOutline({ tab, raw });
   return describe(required);
@@ -91,16 +125,30 @@ function capFields(required: { fields: BrowserElement[] }): BrowserElement[] {
 /** aria snapshot (pierces open shadow roots and out-of-process iframes) plus DOM attributes for every field line. */
 export async function snapshot(required: { tab: TabState; includeText: boolean; snapshotId: string }): Promise<Outcome<BrowserSnapshot>> {
   const { tab } = required;
-  const raw = await tab.page.ariaSnapshot({ mode: "ai", timeout: 10_000 });
+  const generation = tab.generation;
+  const raw = await tab.page.ariaSnapshot({ mode: "ai", timeout: outlineTimeoutMs });
+  if (tab.generation !== generation) return browserRefusal({ reason: "stale_ref", detail: pageChanged });
   const read = readOutline({ tab, raw });
-  const described = await Promise.all(read.fieldRefs.map(ref => describe({ tab, ref })));
+  const [described, heading] = await Promise.all([
+    Promise.all(read.fieldRefs.map(ref => describe({ tab, ref }))),
+    snapshotHeading({ page: tab.page, includeText: required.includeText }),
+  ]);
+  if (tab.generation !== generation) return browserRefusal({ reason: "stale_ref", detail: pageChanged });
   const fields = capFields({ fields: described.flatMap(item => item.ok ? [item.value] : []) });
   const top = originOf({ url: tab.page.url() });
   const frames = tab.page.frames().slice(1).map(frame => originOf({ url: frame.url() })).filter((origin): origin is string => !!origin && origin !== top)
     .slice(0, 32).map(origin => ({ origin, shared: true }));
-  const text = required.includeText ? (await tab.page.locator("body").innerText({ timeout: lookTimeoutMs }).catch(() => "")).slice(0, 16_384) : undefined;
-  return ok({ value: { snapshotId: required.snapshotId, url: tab.page.url().slice(0, 2048), title: (await tab.page.title().catch(() => "")).slice(0, 512),
-    outline: read.outline, ...(text === undefined ? {} : { text }), fields, frames, truncated: read.truncated } });
+  return ok({ value: { snapshotId: required.snapshotId, url: tab.page.url().slice(0, 2048), ...heading,
+    outline: read.outline, fields, frames, truncated: read.truncated } });
+}
+
+async function snapshotHeading({ page, includeText }: { page: Page; includeText: boolean }): Promise<{ title: string; text?: string }> {
+  // Read the current document without waiting for load or for a separate body query. A page that is too busy to
+  // answer still gets its outline, with an empty title. Omit unavailable text so only a successful read can report empty text.
+  return page.locator(":root").evaluate((root, withText) => ({
+    title: root.ownerDocument.title.slice(0, 512),
+    ...(withText && root.ownerDocument.body ? { text: root.ownerDocument.body.innerText.slice(0, 16_384) } : {}),
+  }), includeText, { timeout: lookTimeoutMs }).catch(() => ({ title: "" }));
 }
 
 export function originOf(required: { url: string }): string | undefined {
@@ -108,9 +156,12 @@ export function originOf(required: { url: string }): string | undefined {
 }
 
 /** Element matches by accessible name (case-insensitive), from a fresh snapshot. */
-export async function find(required: { tab: TabState; query: string; role?: string; snapshotId: string }): Promise<Outcome<BrowserElement[]>> {
-  const taken = await snapshot({ tab: required.tab, includeText: false, snapshotId: required.snapshotId });
-  if (!taken.ok) return taken;
+export async function find(required: { tab: TabState; query: string; role?: string }): Promise<Outcome<BrowserElement[]>> {
+  const { tab } = required;
+  const generation = tab.generation;
+  const raw = await tab.page.ariaSnapshot({ mode: "ai", timeout: outlineTimeoutMs });
+  if (tab.generation !== generation) return browserRefusal({ reason: "stale_ref", detail: pageChanged });
+  readOutline({ tab, raw });
   const query = required.query.toLowerCase();
   const refs = [...required.tab.refs.entries()].filter(([, entry]) => entry.name.toLowerCase().includes(query) && (!required.role || entry.role === required.role)).slice(0, 25);
   const matches = await Promise.all(refs.map(([native]) => describe({ tab: required.tab, ref: required.tab.generation + "." + native })));
@@ -129,8 +180,13 @@ async function elementState(required: { locator: Locator; state: Extract<Browser
   }
 }
 
-async function pageText(required: { page: Page }): Promise<string> {
-  return required.page.locator("body").innerText({ timeout: lookTimeoutMs }).catch(() => "");
+async function pageText(required: { page: Page }): Promise<Outcome<string>> {
+  try {
+    return ok({ value: await required.page.locator("body").innerText({ timeout: lookTimeoutMs }) });
+  } catch {
+    // An unreadable document cannot establish that text is absent.
+    return browserRefusal({ reason: "stale_ref", detail: pageChanged });
+  }
 }
 
 /** One evaluation of a condition. A stale ref is a refusal, not a false. */
@@ -138,7 +194,9 @@ export async function holds(required: { tab: TabState; condition: BrowserConditi
   const { condition, tab } = required;
   if (condition.kind === "url_contains") return ok({ value: tab.page.url().includes(condition.text) });
   if (condition.kind !== "element" && condition.kind !== "value") {
-    const present = (await pageText({ page: tab.page })).includes(condition.text);
+    const text = await pageText({ page: tab.page });
+    if (!text.ok) return text;
+    const present = text.value.includes(condition.text);
     return ok({ value: condition.kind === "text_present" ? present : !present });
   }
   const found = await locate({ tab, ref: condition.ref });

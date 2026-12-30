@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "meta-ads",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read the Meta Ads guide for campaign setup, account checks and status.\nUse when: choosing a Meta ad setup or readback procedure before making a request.\nDon't use when: You need a workspace result immediately — use om_campaign_reconcile_deployment instead.\nArguments: Use the listed Meta Ads skill for its workflow instructions.\nReturns: The selected Meta Ads guidance and the source package identity.\nSide effects: None; read-only.\nFails when: The Meta Ads guide is no longer available at the selected revision (conflict).",
   "license": "Apache-2.0",
   "extensions": {
@@ -17,7 +17,9 @@
       },
       "toolInputSchemas": {
         "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["201"]}]},
-        "campaign_deploy_paused": {"examples": [{"plan": {"campaign": {"kind": "create-campaign", "name": "Example campaign", "objective": "OUTCOME_TRAFFIC", "specialAdCategories": []}, "adset": {"kind": "create-adset", "name": "Example group", "campaignId": {"from": "campaign"}, "targeting": {"age_min": 18, "age_max": 65}, "billingEvent": "IMPRESSIONS", "optimizationGoal": "LINK_CLICKS", "dailyBudgetMinor": 1000, "schedule": {"start": 1911945600000, "end": 1912032000000}}, "ad": {"kind": "create-ad", "name": "Example ad", "adsetId": {"from": "adset"}, "creativeId": "123", "destinationUrl": "https://example.test"}}}]},
+        "ad.choices.list.v1": {"examples": [{"kind": "campaign"}]},
+        "campaign.validate.v1": {"examples": [{"operationId": "example-reference", "plan": {"campaign": {"kind": "create-campaign", "name": "Example campaign", "objective": "OUTCOME_TRAFFIC", "specialAdCategories": []}, "adset": {"kind": "create-adset", "name": "Example group", "campaignId": {"from": "campaign"}, "targeting": {"countries": ["US"], "age_min": 18, "age_max": 65}, "billingEvent": "IMPRESSIONS", "optimizationGoal": "LINK_CLICKS", "dailyBudgetMinor": 1000, "schedule": {"start": 1911945600000, "end": 1912032000000}}, "ad": {"kind": "create-ad", "name": "Example ad", "adsetId": {"from": "adset"}, "creativeId": "123", "destinationUrl": "https://example.test"}}}]},
+        "campaign_deploy_paused": {"examples": [{"plan": {"campaign": {"kind": "create-campaign", "name": "Example campaign", "objective": "OUTCOME_TRAFFIC", "specialAdCategories": []}, "adset": {"kind": "create-adset", "name": "Example group", "campaignId": {"from": "campaign"}, "targeting": {"countries": ["US"], "age_min": 18, "age_max": 65}, "billingEvent": "IMPRESSIONS", "optimizationGoal": "LINK_CLICKS", "dailyBudgetMinor": 1000, "schedule": {"start": 1911945600000, "end": 1912032000000}}, "ad": {"kind": "create-ad", "name": "Example ad", "adsetId": {"from": "adset"}, "creativeId": "123", "destinationUrl": "https://example.test"}}}]},
         "instagram_media_insights": {"examples": [{"mediaId": "804"}]},
         "instagram_post_status": {"examples": [{"igUserId": "789", "containerId": "803"}]},
         "instagram_publish_post": {"examples": [{"kind": "image", "igUserId": "789", "imageUrl": "https://example.com/image.png", "caption": "Example post review"}]},
@@ -31,6 +33,11 @@
             "hint": "Numeric dataset ID for conversion events",
             "kind": "string",
             "format": "decimal-id"
+          },
+          {
+            "name": "leadEventNames", "label": "Lead stage event names",
+            "hint": "Defaults to QualifiedLead and WonLead. Enter qualified or won = event name to change it.",
+            "kind": "string-map", "format": "code", "optional": true
           }
         ]
       },
@@ -44,6 +51,7 @@
           "usedFor": [
             "Read and manage Meta advertising campaigns and performance",
             "Publish Instagram posts and read account insights",
+            "Publish approved Page photo posts when the connection has Page publishing permission",
             "Deliver consented conversions through server measurement jobs"
           ],
           "helpUrl": "https://developers.facebook.com/docs/facebook-login/facebook-login-for-business/",
@@ -56,6 +64,7 @@
             "Advertising reads and management (ads_read, ads_management)",
             "Business assets (business_management)",
             "Page discovery (pages_show_list, pages_read_engagement)",
+            "Optional Page photo publishing (pages_manage_posts)",
             "Instagram accounts and publishing (instagram_basic, instagram_content_publish)",
             "Instagram insights (instagram_manage_insights)"
           ]
@@ -135,7 +144,7 @@
           "capabilityId": "campaign.create-paused.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "a989d2f05ca25d0ddfca81a2675744bf78303b9ca22a4538b1f885ac36aa3a61",
+          "schemaFingerprint": "c186a42da070354a052fffba240978559b050e7e9ac664872188fc71ae0e31a8",
           "admitted": true,
           "effects": [
             "write"
@@ -145,7 +154,7 @@
           "capabilityId": "campaign.activate-exact.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "7af7d652cf4d194c222aa264abc661b7ec9e8cc38561c080eb9ab811ded2ceaf",
+          "schemaFingerprint": "373ac85cf2d65531d94a69237154063a329d89541ab481e8fc97a23b9a06aec3",
           "admitted": true,
           "effects": [
             "ad_spend"
@@ -155,7 +164,7 @@
           "capabilityId": "campaign.cut.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "7af7d652cf4d194c222aa264abc661b7ec9e8cc38561c080eb9ab811ded2ceaf",
+          "schemaFingerprint": "373ac85cf2d65531d94a69237154063a329d89541ab481e8fc97a23b9a06aec3",
           "admitted": true,
           "effects": [
             "write"
@@ -165,7 +174,7 @@
           "capabilityId": "campaign.stop-only.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "7af7d652cf4d194c222aa264abc661b7ec9e8cc38561c080eb9ab811ded2ceaf",
+          "schemaFingerprint": "373ac85cf2d65531d94a69237154063a329d89541ab481e8fc97a23b9a06aec3",
           "admitted": true,
           "effects": [
             "halt_stop"
@@ -175,7 +184,7 @@
           "capabilityId": "campaign.activation-evidence.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "a5bddfa7ba728d7cd75825d7a450da4621573c41007438d89aedeebf6393bb44",
+          "schemaFingerprint": "d3b9ee99e2a1f29b9df1f841b204abdda2792197520b8dff9de06715fd0c4409",
           "admitted": true,
           "effects": [
             "read"
@@ -185,7 +194,7 @@
           "capabilityId": "conversion.signup-trial.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "701b41444c81cefa2fe56155344c1fc71ff0446360d99b6067ce071b3a0f9471",
+          "schemaFingerprint": "afe102014d02cb37e300eea40779e409eef2ab8e184cdc0c06b06ceffef072df",
           "admitted": true,
           "effects": [
             "conversion"
@@ -205,7 +214,7 @@
           "capabilityId": "accounts.discover.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "0e9600c918bd0708d9c0a238a0da916442d281e3be8852b46d3b0164c3b2b69d",
+          "schemaFingerprint": "6ba69ffa8d02f4e806134cacce9461b72c3b5da52d4f5b6d802c9cc45656e51b",
           "admitted": true,
           "effects": [
             "read"
@@ -225,7 +234,7 @@
           "capabilityId": "instagram.accounts.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "38a64d5ffec81ccb7c5a57cd7644bb0e9053a6add412732a793c2c4629a58c06",
+          "schemaFingerprint": "0921da3800852c16826450c3df95c7035402353af5ed712931d1f0fde7689118",
           "admitted": true,
           "effects": [
             "read"
@@ -235,7 +244,7 @@
           "capabilityId": "instagram.publish-post.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "38a64d5ffec81ccb7c5a57cd7644bb0e9053a6add412732a793c2c4629a58c06",
+          "schemaFingerprint": "0921da3800852c16826450c3df95c7035402353af5ed712931d1f0fde7689118",
           "admitted": true,
           "effects": [
             "publish"
@@ -245,7 +254,7 @@
           "capabilityId": "instagram.post-status.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "38a64d5ffec81ccb7c5a57cd7644bb0e9053a6add412732a793c2c4629a58c06",
+          "schemaFingerprint": "0921da3800852c16826450c3df95c7035402353af5ed712931d1f0fde7689118",
           "admitted": true,
           "effects": [
             "read"
@@ -255,7 +264,17 @@
           "capabilityId": "instagram.media-insights.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "38a64d5ffec81ccb7c5a57cd7644bb0e9053a6add412732a793c2c4629a58c06",
+          "schemaFingerprint": "0921da3800852c16826450c3df95c7035402353af5ed712931d1f0fde7689118",
+          "admitted": true,
+          "effects": [
+            "read"
+          ]
+        },
+        {
+          "capabilityId": "campaign.validate.v1",
+          "version": 1,
+          "pluginId": "meta-ads",
+          "schemaFingerprint": "8c0b2cda70bec0595990fe849e561b446fd638dfe3fd374bda0de8fcec0fdba3",
           "admitted": true,
           "effects": [
             "read"
@@ -265,7 +284,7 @@
           "capabilityId": "report.metrics.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "6c114dece28a02d8d1c1be5a777fb40a3744ffc5d7a5b4a68ab87d7cbc3a06b6",
+          "schemaFingerprint": "8c0b2cda70bec0595990fe849e561b446fd638dfe3fd374bda0de8fcec0fdba3",
           "admitted": true,
           "effects": [
             "read"
@@ -275,7 +294,7 @@
           "capabilityId": "campaign.status.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "6c114dece28a02d8d1c1be5a777fb40a3744ffc5d7a5b4a68ab87d7cbc3a06b6",
+          "schemaFingerprint": "8c0b2cda70bec0595990fe849e561b446fd638dfe3fd374bda0de8fcec0fdba3",
           "admitted": true,
           "effects": [
             "read"
@@ -285,7 +304,27 @@
           "capabilityId": "tracking.tag.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "6c114dece28a02d8d1c1be5a777fb40a3744ffc5d7a5b4a68ab87d7cbc3a06b6",
+          "schemaFingerprint": "8c0b2cda70bec0595990fe849e561b446fd638dfe3fd374bda0de8fcec0fdba3",
+          "admitted": true,
+          "effects": [
+            "read"
+          ]
+        },
+        {
+          "capabilityId": "lead.forms-list.v1",
+          "version": 1,
+          "pluginId": "meta-ads",
+          "schemaFingerprint": "0732efacf34a158333096ec2a16048e522248eab97a921d6ff45934be5fafa52",
+          "admitted": true,
+          "effects": [
+            "read"
+          ]
+        },
+        {
+          "capabilityId": "lead.submissions-read.v1",
+          "version": 1,
+          "pluginId": "meta-ads",
+          "schemaFingerprint": "0732efacf34a158333096ec2a16048e522248eab97a921d6ff45934be5fafa52",
           "admitted": true,
           "effects": [
             "read"
@@ -295,10 +334,20 @@
           "capabilityId": "audience.member.add.v1",
           "version": 1,
           "pluginId": "meta-ads",
-          "schemaFingerprint": "de792910d4f0918655c42313779010260665312b6835b946754d167c7630ebb5",
+          "schemaFingerprint": "d572cd32a40cd33b5c24f1a7db0a2259921056a7e42e1742b3bf0e5c63d0e507",
           "admitted": true,
           "effects": [
             "write"
+          ]
+        },
+        {
+          "capabilityId": "ad.choices.list.v1",
+          "version": 1,
+          "pluginId": "meta-ads",
+          "schemaFingerprint": "c332787029424c9fddab309700448cd8cbbc86f73dac2ebe7ec3ebcf13e33968",
+          "admitted": true,
+          "effects": [
+            "read"
           ]
         },
         {
@@ -309,6 +358,16 @@
           "admitted": true,
           "effects": [
             "read"
+          ]
+        },
+        {
+          "capabilityId": "organic.publish-image.v1",
+          "version": 1,
+          "pluginId": "meta-ads",
+          "schemaFingerprint": "c30e0d54987895329d7dc4a773310f8d868d75d9dd6157b98e04d11176632271",
+          "admitted": true,
+          "effects": [
+            "publish"
           ]
         }
       ]

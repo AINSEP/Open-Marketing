@@ -222,3 +222,11 @@ it.each([302, 307])('refuses redirect responses without a second fetch (%s)', as
     expect(await f.exchange()).toMatchObject({ ok: false });
     expect(f.calls).toHaveLength(1); expect(f.seal).not.toHaveBeenCalled();
 });
+
+it.each([302, 429, 503])('observes the vendor HTTP status %s without response content', async status => {
+    const f = await fixture({ fetch: async () => new Response('fixture response body', { status, statusText: 'fixture status text' }) });
+    await f.exchange();
+    expect(f.events).toContainEqual({ operation: 'credentials.oauth.http', outcome: 'failed', status,
+        correlationId: context.correlationId, traceId: context.traceId, runId: context.runId });
+    expect(JSON.stringify(f.events)).not.toMatch(/fixture response body|fixture status text/);
+});

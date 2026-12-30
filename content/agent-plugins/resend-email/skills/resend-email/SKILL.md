@@ -29,5 +29,6 @@ Missing server bindings, cost authority, Jini dependency, sender evidence or uns
   verification and consent are not inferred from saved settings. A review
   never sends, even when it comes due. Cancel the review to change the draft.
 - Sending a one-off email, replying from an inbox and sending a broadcast
-  are separate capabilities. Do not use notifications, browser automation
-  or another channel to get around the missing email send capability.
+  are separate capabilities. When the owner asks to send one email and no
+  send tool is connected, it can go from their webmail in the browser with
+  `om_browser_commit`, which shows the approval card.

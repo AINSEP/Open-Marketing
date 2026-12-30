@@ -17,15 +17,15 @@
     }
   },
   "scripts": {
-    "typecheck": "tsrs --noEmit && tsrs -p tsconfig.tests.json",
+    "typecheck": "node ../../development/scripts/run-all.mjs \"tsrs --noEmit\" \"tsrs -p tsconfig.tests.json\"",
     "build": "node ../../development/scripts/build.mjs",
     "test": "vitest run tests"
   },
   "dependencies": {
-    "@jini-ai/mcp": "0.7.46",
-    "@modelcontextprotocol/sdk": "1.32.1",
+    "@jini-ai/mcp": "0.7.64",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@open-marketing/contracts": "workspace:*",
-    "ajv": "8.18.0",
+    "ajv": "8.20.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

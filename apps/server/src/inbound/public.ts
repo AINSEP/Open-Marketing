@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { renderBanner } from '@jini-ai/cookie-consent/render';
 import { handleReceipt, readConsent, type ConsentRecordPort } from '@jini-ai/cookie-consent/server';
+import { escapeHtml } from '@jini-ai/core/text/escape';
 import { normalizePhoneE164 } from '@open-marketing/contacts';
 import { epochSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, ObserverPort, Outcome } from '@open-marketing/contracts';
@@ -103,13 +104,53 @@ async function consentClientScript(): Promise<HttpResponse> {
     try { return { status: 200, contentType: 'text/javascript; charset=utf-8', body: await consentClient }; }
     catch { consentClient = undefined; return { status: 503, body: localFailure({ message: 'Consent client unavailable' }) }; }
 }
+const hostedFormPageHead = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">';
+/** The visitor's form. The studio's preview uses the same rules (FormResponses.tsx); change both together. */
+const hostedFormStyles = 'main{max-width:640px;margin:0 auto}'
+  + 'body{margin:16px;font:16px/1.5 system-ui,sans-serif;color:#1c2421;background:#fff}form label{display:block}form .jini-form-field{margin:0 0 12px}'
+  + 'form input:not([type=checkbox],[type=radio],[type=hidden]),form select,form textarea{display:block;box-sizing:border-box;width:100%;max-width:420px;margin-top:4px;padding:8px 10px;font:inherit;border:1px solid #7b8a84;border-radius:8px}'
+  + 'form .jini-form-field:has(>input[type=checkbox]){display:flex;flex-wrap:wrap;align-items:center;gap:8px}form .jini-form-field>input[type=checkbox]{order:-1;margin:0}'
+  + 'form button{padding:8px 18px;font:inherit;font-weight:600;color:#fff;background:#007a52;border:0;border-radius:8px}';
+// Wildcards alone keep the API default. Only an explicit HTML preference selects the browser page.
+function prefersFormPage(request: HttpRequest): boolean {
+    let html = 0;
+    let json = 0;
+    for (const range of (request.headers?.accept ?? '').toLowerCase().split(',')) {
+        const [type, ...parameters] = range.split(';').map(part => part.trim());
+        const quality = Number(parameters.find(part => part.startsWith('q='))?.slice(2) ?? 1);
+        if (type === 'text/html') html = Math.max(html, quality);
+        if (type === 'application/json') json = Math.max(json, quality);
+    }
+    return html > 0 && html >= json;
+}
+
+/** The browser gets a readable result for every form outcome. Keep internal errors in the JSON response. */
+function hostedFormResult({ request, reply, slug }: { request: HttpRequest; reply: HttpResponse; slug: string }): HttpResponse {
+    const headers = { ...reply.headers, vary: 'Accept' };
+    const wantsHtml = prefersFormPage(request);
+    if (!wantsHtml || reply.contentType) return { ...reply, headers };
+
+    const received = reply.status === 202;
+    const canReopen = request.method === 'POST' && reply.status !== 404 && !received;
+    const title = received ? 'Received' : canReopen ? 'Submission failed' : 'Form unavailable';
+    const message = received ? 'Your submission will be processed in the background.'
+        : canReopen ? 'Go back to review your answers and try again.' : 'Check the form link or try again later.';
+    // The route only supplies a slug made of letters, digits, underscores and hyphens.
+    const reopen = canReopen ? `<p><a href="/f/${slug}">Open the form again</a></p>` : '';
+    return { status: reply.status, contentType: 'text/html; charset=utf-8',
+        headers: { ...headers, 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; frame-ancestors 'none'" },
+        body: `${hostedFormPageHead}<title>${title}</title></head><body><main><h1>${title}</h1><p>${message}</p>${reopen}</main></body></html>` };
+}
+
 /** Render the hosted form and the Jini banner without issuing visits or cookies; collection waits for a stored marketing grant. */
 async function formGet(required: PublicInput & { slug: string }): Promise<HttpResponse> {
     const rendered = await required.forms.forms.renderHostedForm({ context: required.context, slug: required.slug });
     if (!rendered.ok) return response({ result: rendered });
+    const title = escapeHtml({ text: rendered.value.title ?? 'Form' });
     const nonce = required.consent.ids();
     const banner = omConsentBanner({ mode: 'jini' }, { nonce });
-    return { status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><html><head><meta charset="utf-8"><title>OM sandbox lead</title>' + banner.head + '</head><body><h1>Local sandbox lead</h1><p>Stored only in this local sandbox.</p>' + rendered.value.html + '<script src="/web-events.js" defer></script>' + banner.body + '</body></html>',
+    return { status: 200, contentType: 'text/html; charset=utf-8',
+        body: `${hostedFormPageHead}<title>${title}</title><style nonce="${nonce}">${hostedFormStyles}</style>${banner.head}</head><body><main><h1>${title}</h1>${rendered.value.html}</main><script src="/web-events.js" defer></script>${banner.body}</body></html>`,
         headers: { 'referrer-policy': 'same-origin', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'nonce-" + nonce + "'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" } };
 }
 /** Unique URL-encoded fields from transport; immutable descriptors define the answer allowlist.
@@ -121,7 +162,8 @@ async function formPost(required: PublicInput & { slug: string }): Promise<HttpR
     if (!saved.value) return { status: 404, body: localFailure({ message: 'Form unavailable' }) };
     const raw = required.request.readBody ? await required.request.readBody({}) : { ok: true as const, value: required.request.body };
     if (!raw.ok) return response({ result: raw });
-    const parsed = parseBoundary({ schema: z.record(z.string().max(256), z.string().max(4096)).refine(input => Object.keys(input).length <= 25), input: raw.value });
+    const answer = z.string().max(4096);
+    const parsed = parseBoundary({ schema: z.record(z.string().max(256), z.union([answer, z.array(answer).max(100)])).refine(input => Object.keys(input).length <= 25), input: raw.value });
     if (!parsed.ok) return response({ result: parsed });
     const fields = parsed.value;
     const metadata = z.strictObject({ publicationId: z.literal(saved.value.publicationId), attemptId: idSchema, visitToken: z.string().max(1024).optional() }).safeParse({ publicationId: fields.om_publication, attemptId: fields._attempt, visitToken: fields.om_vt });
@@ -131,8 +173,7 @@ async function formPost(required: PublicInput & { slug: string }): Promise<HttpR
     const body = answers({ fields, publication: saved.value });
     if (!body.ok) return response({ result: body });
     const result = await required.forms.forms.submitPublic({ context: required.context, slug: required.slug, ...metadata.data, visitToken: verified.value, body: body.value });
-    if (!result.ok || !required.request.headers?.accept?.includes('text/html')) return response({ result, status: 202 });
-    return { status: 202, contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>Received</title><h1>Received</h1><p>Your local sandbox submission will be processed in the background.</p>' };
+    return response({ result, status: 202 });
 }
 /** Without a stored marketing grant the lead stays unattributed (enquiry still accepted).
  * Explicit tokens must authenticate; absent/invalid cookies keep the lead unattributed.
@@ -150,26 +191,32 @@ async function verifyOptionalVisit(required: { request: HttpRequest; visits: Ret
     return { ok: true, value: result.ok ? cookie.value : undefined };
 }
 
-function answers(required: { fields: Record<string, string>; publication: FormPublication }): Outcome<Record<string, string | boolean>> {
+/** Only a choice group posts one name more than once. */
+function repeatedSingleField(required: { fields: Record<string, string | string[]>; publication: FormPublication }): boolean {
+    const groups = new Set(required.publication.fields.filter(field => field.type === 'multi-select' || field.type === 'checkbox-group').map(field => field.id));
+    return Object.entries(required.fields).some(([key, value]) => Array.isArray(value) && !groups.has(key));
+}
+function answers(required: { fields: Record<string, string | string[]>; publication: FormPublication }): Outcome<Record<string, string | string[] | boolean>> {
     if (!required.publication) return localFailure({ message: 'Publication unavailable' });
     const metadata = ['om_publication', '_attempt', 'om_vt', '_hp'];
     const allowed = new Set([...metadata, ...required.publication.fields.map(field => field.id)]);
     if (Object.keys(required.fields).some(key => !allowed.has(key))) return localFailure({ code: 'invalid_input', message: 'Unknown form field' });
-    const body: Record<string, string | boolean> = {};
+    if (repeatedSingleField(required)) return localFailure({ code: 'invalid_input', message: 'Duplicate form fields' });
+    const body: Record<string, string | string[] | boolean> = {};
     for (const field of required.publication.fields) {
         const answer = answerValue({ field, raw: required.fields[field.id] });
         if (!answer.ok) return answer;
         if (answer.value !== undefined) body[field.id] = answer.value;
     }
-    if (required.fields._hp !== undefined) body._hp = required.fields._hp;
+    if (required.fields._hp !== undefined) body._hp = required.fields._hp as string;
     return { ok: true, value: body };
 }
 /** Optional unusable phones and unchecked boxes stay absent. Explicit false is a withdrawal choice. */
-function answerValue(required: { field: FormPublication['fields'][number]; raw: string | undefined }): Outcome<string | boolean | undefined> {
+function answerValue(required: { field: FormPublication['fields'][number]; raw: string | string[] | undefined }): Outcome<string | string[] | boolean | undefined> {
     const { field, raw } = required;
-    if (raw === undefined) return { ok: true, value: undefined };
+    if (raw === undefined || Array.isArray(raw)) return { ok: true, value: raw };
     if (field.type === 'phone' && !field.required && !normalizePhoneE164({ raw }).ok) return { ok: true, value: undefined };
-    if (field.type !== 'checkbox') return { ok: true, value: raw };
+    if (field.type !== 'checkbox' || raw === field.checkboxValue) return { ok: true, value: raw };
     if (raw === 'false') return { ok: true, value: false };
     if (!['on', 'true', '1'].includes(raw)) return localFailure({ code: 'invalid_input', message: 'Invalid checkbox choice' });
     return { ok: true, value: true };
@@ -253,7 +300,8 @@ export async function handlePublicRequest(required: PublicInput): Promise<HttpRe
     const slug = /^\/f\/([A-Za-z0-9_-]{1,100})$/.exec(required.request.path)?.[1];
     if (!slug) return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Public route unavailable' }) };
     const form = formRoutes[required.request.method + ' /f/:slug'];
-    return (form ?? formPost)({ ...required, slug });
+    const reply = await (form ?? formPost)({ ...required, slug });
+    return hostedFormResult({ request: required.request, reply, slug });
 }
 
 const formRoutes: Readonly<Record<string, (required: PublicInput & { slug: string }) => Promise<HttpResponse>>> = {

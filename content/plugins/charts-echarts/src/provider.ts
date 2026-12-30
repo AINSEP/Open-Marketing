@@ -6,7 +6,7 @@ import { GridComponent, TooltipComponent, LegendComponent, VisualMapComponent, G
 import { LabelLayout, LegacyGridContainLabel } from 'echarts/features';
 import { CanvasRenderer } from 'echarts/renderers';
 import { chartSpecSchema } from '@jini-ai/ui/charts';
-import type { ChartInstance, ChartMountOptions, ChartRenderInput, ChartSpec } from '@jini-ai/core/contracts/charts';
+import { chartColumnValue, chartKindProblem, chartPlotSpec, formatChartColumn, type ChartInstance, type ChartMountOptions, type ChartRenderInput, type ChartSpec } from '@jini-ai/core/contracts/charts';
 import { renderHeading } from './heading.js';
 import { appearanceAttributes, appearanceKey, chartOption } from './options.js';
 import { applyChartTheme } from '@jini-ai/ui/charts/browser';
@@ -31,34 +31,53 @@ function validate({ spec }: { spec: ChartSpec }): ChartSpec {
   if (spec?.data?.length > 5000 || spec?.series?.length > 16) throw new ChartProviderError({ code: 'invalid_spec' });
   const parsed = chartSpecSchema.safeParse(spec);
   if (!parsed.success) throw new ChartProviderError({ code: 'invalid_spec', cause: parsed.error });
-  const next = parsed.data;
-  if (!kinds.includes(next.kind) || !next.categoryKey) throw new ChartProviderError({ code: 'invalid_spec' });
-  if (!validSeriesCount({ spec: next }) || next.data.length * next.series.length > 5000) throw new ChartProviderError({ code: 'invalid_spec' });
-  if (next.kind === 'heatmap' && next.data.length === 0) throw missingHeatmapValue({ key: next.series[0]!.key });
+  const shape = parsed.data;
+  if (!kinds.includes(shape.kind)) throw new ChartProviderError({ code: 'invalid_spec', message: 'ECharts does not support the requested chart kind.' });
+  const problem = chartKindProblem({ spec: shape });
+  if (problem !== undefined) throw new ChartProviderError({ code: 'invalid_spec', message: problem });
+  const next = chartPlotSpec({ spec: shape.kind === 'funnel' ? { ...shape, series: shape.series.slice(0, 1) } : shape });
+  validatePlotSize({ spec: next });
+  if (next.kind === 'line' || next.kind === 'bar' || next.kind === 'pie') requireColumns({ spec: next });
   for (const [index, row] of next.data.entries()) validateRow({ row, spec: next, rowNumber: index + 1 });
   return next;
 }
 
-function validSeriesCount({ spec }: { spec: ChartSpec }): boolean {
-  if (spec.kind === 'combo') return spec.series.length === 2;
-  if (isSingleSeries({ kind: spec.kind })) return spec.series.length === 1;
-  return spec.series.length > 0;
+function validatePlotSize({ spec }: { spec: ChartSpec }): void {
+  if (!spec.categoryKey || !spec.series.length || spec.data.length * spec.series.length > 5000)
+    throw new ChartProviderError({ code: 'invalid_spec' });
+  if (spec.kind === 'pie' && spec.series.length !== 1) throw new ChartProviderError({ code: 'invalid_spec' });
+}
+
+/** One row may lack a value; a column that no row has is a wrong key. */
+function requireColumns({ spec }: { spec: ChartSpec }): void {
+  if (spec.data.length === 0) return;
+  for (const { key } of spec.series)
+    if (!spec.data.some(({ [key]: value }) => value !== undefined)) throw invalidCell({ rowNumber: 1, key, expected: 'a number' });
 }
 
 function validateRow({ row, spec, rowNumber }: { row: ChartSpec['data'][number]; spec: ChartSpec; rowNumber: number }): void {
   const categoryKey = spec.categoryKey!;
-  const category = row[categoryKey];
+  const category = row[categoryKey] = categoryCell({ spec, key: categoryKey, row });
   if (typeof category !== 'string' && typeof category !== 'number')
     throw invalidCell({ rowNumber, key: categoryKey, expected: 'a category name or number' });
-  const nonnegative = isSingleSeries({ kind: spec.kind });
+  const nonnegative = spec.kind === 'pie';
   for (const { key } of spec.series)
-    row[key] = numericCell({ value: row[key], rowNumber, key, nonnegative });
+    row[key] = numericCell({ value: chartColumnValue({ spec, key, value: row[key] }), rowNumber, key, nonnegative });
 }
 
+/** A declared date becomes its ISO day, so the axis can shorten it. Other declared cells use their own format. */
+function categoryCell({ spec, key, row }: { spec: ChartSpec; key: string; row: ChartSpec['data'][number] }) {
+  const value = chartColumnValue({ spec, key, value: row[key] });
+  const isDate = spec.columns && Object.hasOwn(spec.columns, key) && spec.columns[key]!.meaning?.kind === 'date';
+  if (isDate && typeof value === 'number') return new Date(value).toISOString().slice(0, 10);
+  return formatChartColumn({ spec, key, value: row[key] }) ?? row[key] ?? null;
+}
+
+/** A missing, null or blank value is a gap in the chart, never a reason to drop it. */
 function numericCell({ value, rowNumber, key, nonnegative }: {
   value: ChartSpec['data'][number][string] | undefined; rowNumber: number; key: string; nonnegative: boolean;
 }): number | null {
-  if (!nonnegative && (value === null || (typeof value === 'string' && !value.trim()))) return null;
+  if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) return null;
   if (typeof value !== 'number' || !Number.isFinite(value)) throw invalidCell({ rowNumber, key, expected: 'a number' });
   if (nonnegative && value < 0) throw invalidCell({ rowNumber, key, expected: 'a nonnegative number' });
   return value;
@@ -66,14 +85,6 @@ function numericCell({ value, rowNumber, key, nonnegative }: {
 
 function invalidCell({ rowNumber, key, expected }: { rowNumber: number; key: string; expected: string }): ChartProviderError {
   return new ChartProviderError({ code: 'invalid_spec', message: `Row ${rowNumber}, column "${key}" must contain ${expected}.` });
-}
-
-function missingHeatmapValue({ key }: { key: string }): ChartProviderError {
-  return new ChartProviderError({ code: 'invalid_spec', message: `Heatmap column "${key}" must contain numeric values.` });
-}
-
-function isSingleSeries({ kind }: { kind: ChartSpec['kind'] }): boolean {
-  return kind === 'funnel' || kind === 'pie';
 }
 
 /** Mount owns a single renderer and resize subscription; synchronous errors retain host fallback.
@@ -84,7 +95,7 @@ function isSingleSeries({ kind }: { kind: ChartSpec['kind'] }): boolean {
  * @example mount({ element, spec, theme }, { onError: reportProviderFailure })
  */
 export function mount({ element, ...input }: RenderInput & { element: HTMLElement }, options: { onError?: ChartMountOptions['onError'] } = {}): ChartInstance {
-  const spec = validate({ spec: input.spec });
+  validate({ spec: input.spec });
   const frame = element.ownerDocument.createElement('div');
   frame.className = 'jini-chart'; frame.dataset.chartProvider = 'plugin.echarts';
   const heading = element.ownerDocument.createElement('div');
@@ -156,7 +167,7 @@ export function mount({ element, ...input }: RenderInput & { element: HTMLElemen
     catch (cause) { options.onError?.(new ChartProviderError({ code: 'render_failed', cause })); }
   }
   try {
-    update({ ...input, spec });
+    update(input);
     const root = element.ownerDocument.documentElement;
     const { scope } = appearanceKey({ element: plot, theme: input.theme });
     const attributeOptions = { attributeFilter: appearanceAttributes };

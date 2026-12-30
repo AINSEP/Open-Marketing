@@ -5,18 +5,22 @@ import { StudioErrorBoundary } from "../app/shell/StudioErrorBoundary.js";
 import { createElement, Fragment } from "react";
 import type { Root } from "react-dom/client";
 import { StudioI18n } from "../app/shell/i18n/StudioI18n.js";
+import { createStudioWords, type StudioWords } from "../app/shell/i18n/studio-words.js";
 import { createSampleStudioApi, createStudioToolOperations, instrumentStudioApi } from "../shared/api/index.js";
+import { createFrontendConnection } from './frontend-connection.js';
 import { createProjectionRevisions } from '../shared/api/projections.js';
+import { startBrowserTelemetry, watchUncaughtErrors, type StudioObservability } from '../shared/observability/index.js';
 import type { StudioApiPort } from "../shared/api/index.js";
-import type { StudioRuntime } from "../shared/api/index.js";
+import type { StudioRuntime, StudioTrack } from "../shared/api/index.js";
 import { studioPageDestinations } from './page-navigation.js';
 import { createNavigationController } from "../features/navigate/index.js";
 import type { BrowserRoutePort } from "../features/navigate/index.js";
 import { bindPageActions, createStudioPageDriver, createChatSession, createWatchMode } from "../features/chat-run/index.js";
 import type { StudioChartHost } from '../features/chart-providers/index.js';
 import type { StudioCalendarHost } from '../pages/calendar/index.js';
+import type { StudioSchedulerHost } from '../pages/automations/index.js';
 import type { StudioOfficeHost } from '../pages/office/index.js';
-import { SIDEBAR_RAIL_HANDLE, HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE, navGroupToggleHandles } from '../shared/navigation/index.js';
+import { WORKSPACE_CANVAS_HANDLE, SIDEBAR_RAIL_HANDLE, HISTORY_BACK_HANDLE, HISTORY_FORWARD_HANDLE, navGroupToggleHandles } from '../shared/navigation/index.js';
 import type { Locale, ObserverPort } from '@open-marketing/contracts';
 import { applyAppearance, pageTabWriteHandles } from "../shared/ui/index.js";
 import type { AppearanceHost } from "../shared/ui/index.js";
@@ -36,9 +40,13 @@ type StudioFrontendTransport = Omit<FrontendTransport, 'openStream'> &
 export interface StudioAppDependencies { readonly root: Root; readonly runtime: StudioRuntime; readonly browser: BrowserRoutePort | null; readonly api?: StudioApiPort; readonly appearance?: AppearanceHost;
   readonly doc?: Document;
   readonly observer?: ObserverPort;
+  /** Times page opens, API calls and web vitals; absent in hosts without a server. */
+  readonly observability?: StudioObservability;
   readonly charts?: StudioChartHost;
   readonly calendar?: StudioCalendarHost;
+  readonly scheduler?: StudioSchedulerHost;
   readonly office?: StudioOfficeHost;
+  readonly words?: StudioWords;
   readonly frontend?: { root: HTMLElement; transport: StudioFrontendTransport;
     reducedMotion(required: Record<string, never>): boolean;
     scroll(required: { element: Element; options: ScrollIntoViewOptions }): void };
@@ -59,22 +67,30 @@ export function createStudioApp(required: StudioAppDependencies) {
       let mounted = true;
       let addonRevision = 0;
       let connectorSignIn: string | undefined;
-      let online: boolean | undefined;
       let reconnectVersion = 0;
+      let quietReconnectVersion = 0;
       let signInRequired = false;
       const projections = createProjectionRevisions();
-      const addonsChanged = () => { if (!mounted) return; addonRevision++; paint(); };
-      const frontendConnection = (input: { online: boolean }): void => {
-        if (!mounted || online === input.online) return;
-        if (online === false && input.online) { reconnectVersion++; addonRevision++; }
-        online = input.online;
-        if (online) for (const projection of Object.values(projections)) projection.invalidate();
+      const addonsChanged = () => { if (!mounted) return; source.sharedReads?.clear(); addonRevision++; paint(); };
+      const connection = createFrontendConnection({ timers: required.runtime.timers,
+        quietReconnect() { quietReconnectVersion++; paint(); }, changed({ reload, reconnected }) {
+        if (!mounted) return;
+        if (reload) source.sharedReads?.clear();
+        if (reload && reconnected) { reconnectVersion++; addonRevision++; }
+        if (reload) {
+          const { language, ...otherProjections } = projections;
+          for (const projection of Object.values(otherProjections)) projection.invalidate();
+          // Startup already reads the saved language. Read it again if a reconnect missed a change.
+          if (reconnected) language.invalidate();
+        }
         paint();
-      };
+      } });
       const source = required.api ?? createSampleStudioApi({ runtime: required.runtime });
       const toolOperations = source.toolOperations ?? createStudioToolOperations();
-      const { api, runtime } = instrumentStudioApi({ api: { ...source, toolOperations, projections }, runtime: required.runtime, observability: createNoopObservabilityPort({}) });
+      const { api, runtime } = instrumentStudioApi({ api: { ...source, toolOperations, projections }, runtime: required.runtime, observability: required.observability ?? createNoopObservabilityPort({}) });
       const navigation = createNavigationController({ browser: required.browser, timers: runtime.timers, timeoutMs: 5000, track: runtime.track });
+      const stopTelemetry = startTelemetry({ doc, observability: required.observability, navigation });
+      const stopErrors = watchStudioErrors({ doc, track: runtime.track, screen: navigation.getSnapshot });
       let bridge: ReturnType<typeof bindPageActions> | undefined;
       let watch: ReturnType<typeof createWatchMode> | undefined;
       const chatDisplay = createChatDisplay({ storage: required.appearance?.storage });
@@ -104,7 +120,7 @@ export function createStudioApp(required: StudioAppDependencies) {
           ? { ...configured, openStream: browserFrontendStream({ fetch: configured.fetchStream, onSignInRequired: requireSignIn }) }
           : configured;
         return bindPageActions({ runtime, driver: page.driver, transport,
-          currentRun: session.currentRun, navigation: destinations?.tools, watch: watch?.execute, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onAddonsChanged: addonsChanged, onConnection: input => { if (!input.online) watch?.end(); frontendConnection(input); },
+          currentRun: session.currentRun, navigation: destinations?.tools, watch: watch?.execute, onBound: session.receiveFrontendBinding, onVoided: session.voidFrontendRun, onSurface: session.receiveSurface, onAddonsChanged: addonsChanged, onConnection: input => { if (!input.online) watch?.end(); connection.report(input); },
           onConnectorSignIn: ({ href }) => { connectorSignIn = href; paint(); },
           onProjectionChanged: ({ projection }) => projections[projection].invalidate(),
           onError: () => { /* Individual requests report typed failures via the server relay. */ } });
@@ -112,17 +128,18 @@ export function createStudioApp(required: StudioAppDependencies) {
       async function reattachFrontend({ signal }: { signal: AbortSignal }) {
         if (signal.aborted || !mounted || !bridge || signInRequired) return;
         bridge.close();
-        frontendConnection({ online: false });
+        connection.report({ online: false });
         bridge = openFrontend();
         return bridge?.rebind({ signal });
       }
       bridge = openFrontend();
       const controller = runtime.abort();
+      const words = required.words ?? createStudioWords();
       let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;
       function paint() {
         if (!language || !mounted) return;
-        const shell = signInRequired ? createElement(StudioSignInRecovery) : createElement(StudioI18n, { api, navigation, session, runtime, appearance, doc, watch, chatDisplay, ...language, online, reconnectVersion, addonRevision, connectorSignIn,
-          charts: required.charts ? { host: required.charts, revision: addonRevision } : undefined, calendar: required.calendar, office: required.office });
+        const shell = signInRequired ? createElement(StudioSignInRecovery) : createElement(StudioI18n, { api, navigation, session, runtime, appearance, doc, watch, chatDisplay, words, ...language, online: connection.isOnline(), reconnectVersion, quietReconnectVersion, addonRevision, connectorSignIn,
+          charts: required.charts ? { host: required.charts, revision: addonRevision } : undefined, calendar: required.calendar, scheduler: required.scheduler, office: required.office });
         const content = createElement(KitProvider, { overlayContainer: doc?.body,
           children: createElement(UiKitProvider, { kit: studioUiKit,
             children: createElement(AdminKitProvider, { kit: studioAdminKit, children: shell }) }) });
@@ -131,21 +148,37 @@ export function createStudioApp(required: StudioAppDependencies) {
       async function loadLanguage() {
         try {
           const result = await api.workspaceLanguage?.({ signal: controller.signal });
-          language = { initialLocale: result?.ok ? result.value.locale : 'en', languageUnavailable: result?.ok === false };
+          const initialLocale = result?.ok ? result.value.locale : 'en';
+          await words.load({ locale: initialLocale });
+          language = { initialLocale, languageUnavailable: result?.ok === false };
         } catch { language = { initialLocale: 'en', languageUnavailable: true }; }
         paint();
       }
-      stopCurrent = () => { mounted = false; controller.abort(); toolOperations.dispose(); bridge?.close(); unsubscribeWatch(); watch?.dispose(); page?.dispose(); required.root.unmount(); packs?.clearPaint(); session.dispose(); navigation.dispose(); };
+      stopCurrent = () => { mounted = false; connection.dispose(); controller.abort(); toolOperations.dispose(); bridge?.close(); unsubscribeWatch(); watch?.dispose(); page?.dispose(); required.root.unmount(); packs?.clearPaint(); session.dispose(); stopTelemetry(); stopErrors(); navigation.dispose(); };
       void loadLanguage();
     },
     stop() { stopCurrent?.(); stopCurrent = null; },
   };
 }
 
+function watchStudioErrors(required: { doc: Document | undefined; track: StudioTrack; screen: ReturnType<typeof createNavigationController>['getSnapshot'] }): () => void {
+  const host = required.doc?.defaultView;
+  if (!host) return () => undefined;
+  return watchUncaughtErrors({ host, report: error => required.track({ name: 'studio.uncaught_error' }, { properties: { screen: required.screen(), ...error } }) });
+}
+
+function startTelemetry(required: { doc: Document | undefined; observability: StudioObservability | undefined;
+  navigation: ReturnType<typeof createNavigationController> }): () => void {
+  const host = required.doc?.defaultView;
+  if (!host || !required.observability) return () => undefined;
+  return startBrowserTelemetry({ host, observability: required.observability, pages: required.navigation,
+    selector: '#' + WORKSPACE_CANVAS_HANDLE + ' .canvas-content' });
+}
+
 function StudioSignInRecovery() {
   return createElement('main', null, createElement(Notice, { tone: 'warning', children: createElement(Fragment, null,
     createElement('h1', null, 'Open Marketing restarted. Sign in again'),
-    createElement('p', null, 'Open the new sign-in link from the terminal where Open Marketing is running. If you use the desktop app, quit and reopen it.'),
+    createElement('p', null, 'In the terminal where Open Marketing is running, press Enter and use the new sign-in link. If you use the desktop app, quit and reopen it.'),
     createElement('a', { href: '/signin' }, 'Get sign-in instructions')) }));
 }
 

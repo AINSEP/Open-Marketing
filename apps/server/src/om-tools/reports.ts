@@ -68,7 +68,7 @@ Fails when: The saved revision is stale (conflict) or the report cannot be found
             async prepareReview({ context, value }) {
                 const found = await reports.get({ context, value: { reportId: value.reportId } });
                 return found.ok ? workspaceItemReview({ title: 'Delete this saved report?', name: found.value.name, kind: 'Saved report' })
-                    : localFailure({ code: 'unavailable', message: 'No saved report with that ID in this workspace.' });
+                    : found;
             },
             invoke: ({ context, value }) => reports.remove({ context, value }) }),
             search: { keywords: ['throw away report', 'delete chart', 'remove report'],

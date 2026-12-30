@@ -7,7 +7,7 @@ import type { CanvasEmptyStateModel } from "./WorkspaceCanvas.hooks.js";
  */
 export function CanvasEmptyState(props: { readonly model: CanvasEmptyStateModel; readonly onOpenChat: () => void }): ReactElement {
   const t = useT();
-  return <article className="canvas-card canvas-empty" aria-label={t('Get started')}>
+  return <article className="canvas-card canvas-empty" data-shell-surface="card" aria-label={t('Get started')}>
     <div className="canvas-card-body">
       <p role="status">{t(props.model.message)}</p>
       <p><a href={props.model.href}>{t(props.model.linkLabel)}</a></p>

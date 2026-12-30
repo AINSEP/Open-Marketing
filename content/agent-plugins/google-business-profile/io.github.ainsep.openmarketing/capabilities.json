@@ -7,10 +7,30 @@
       "capabilityId": "organic.publish.v1",
       "version": 1,
       "pluginId": "google-business-profile",
-      "schemaFingerprint": "f30eb2152e97612246f454e09ca5db58fcb688a115c9c51386447983c67f0432",
+      "schemaFingerprint": "096e985c422a46c739b3398add88088b0916b4f0a2b5dbf6925984ce41a4c134",
       "admitted": true,
       "effects": [
         "publish"
+      ]
+    },
+    {
+      "capabilityId": "inbox.list.v1",
+      "version": 1,
+      "pluginId": "google-business-profile",
+      "schemaFingerprint": "83c14935930d93c8a3f458ef23c77d4c95daf8230bd02d70252329878375f85d",
+      "admitted": true,
+      "effects": [
+        "read"
+      ]
+    },
+    {
+      "capabilityId": "inbox.reply.v1",
+      "version": 1,
+      "pluginId": "google-business-profile",
+      "schemaFingerprint": "83c14935930d93c8a3f458ef23c77d4c95daf8230bd02d70252329878375f85d",
+      "admitted": true,
+      "effects": [
+        "post"
       ]
     }
   ],

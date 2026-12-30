@@ -2,8 +2,7 @@ import { isLoopbackPeerAddress } from '@jini-ai/core/net';
 import { oauthCallbackPath } from '../integration-oauth-contracts.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 
-/** Decline the cross-site write. The page says why and the link lets the owner repeat the exact URL
- * from a local document. The callback consumes and verifies its single-use state on the new request. */
+/** Decline the cross-site write and let the owner repeat the exact OAuth callback URL from a local document. */
 export function oauthNavigationRefusal({ request, origin }: { request: HttpRequest; origin: string }): HttpResponse | undefined {
     if (request.method !== 'GET' || request.path !== oauthCallbackPath) return;
     const headers = request.headers ?? {};

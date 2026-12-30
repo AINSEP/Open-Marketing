@@ -1,6 +1,6 @@
 ---
 name: hubspot
-description: Read and update HubSpot contacts and deals, and log notes, through a private-app token. Bulk writes and deletes need the approval card.
+description: Read and update HubSpot contacts and deals, and log notes, through a private-app token. Deleting contacts needs the approval card.
 ---
 
 Use OM HubSpot tools. Never call the HubSpot API with raw HTTP, and never put a token in chat or tool arguments.
@@ -18,7 +18,7 @@ Every call except `accounts_discover` passes `kind` equal to the tool name; `acc
 - `accounts_discover` reads the portal ID.
 - Reads (run directly): `contacts_list`, `contacts_search`, `deals_list`. Page with the returned cursor (`after`).
 - Single writes (normal write grant): `contact_create`, `contact_update`, `deal_update`, `note_log` (needs a contact id, a deal id or both).
-- Bulk write `contacts_bulk_upsert` (up to 100 contacts, matched by email; it overwrites existing properties) and delete `contact_delete` (HubSpot archives the contact) always show the exact approval card. State how many records and which ones before asking. Never split a bulk write into single calls to avoid the card.
+- Use `contacts_bulk_upsert` for up to 100 contacts matched by email. The supplied properties replace their existing values. Use `contact_delete` to archive a contact after exact approval.
 
 ## Rules
 - Property names are HubSpot internal names, lower case with underscores (`firstname`, `hs_lead_status`, `lifecyclestage`, `dealstage`). Read a record first when unsure.

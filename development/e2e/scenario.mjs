@@ -20,6 +20,7 @@ import { expectedRunStatus } from './hard/workflow-evidence.mjs';
 import { exerciseCoverage } from './coverage.mjs';
 import { chartMarks, screenshotFreeDock, terminalComposition } from './demo-witness.mjs';
 import { visualSweep } from './visual-sweep.mjs';
+import { pagePhotoWitness } from './page-photo-witness.mjs';
 import { pickerWitness } from './picker-fixture.mjs';
 import { backendFallback, fixtureSubmission, handoffRun, newChat, taskTabIsolation } from './browser-trust-witness.mjs';
 import { keyPortal, keysUi, secureClear } from './connection-witness.mjs';
@@ -54,6 +55,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('viewport'), width: z.number().int().min(320).max(1600) }),
   z.object({ do: z.literal('saveSelection'), target: selector, save: text }),
   z.object({ do: z.literal('visible'), target: selector }),
+  z.object({ do: z.literal('count'), target: selector, value: z.number().int().nonnegative() }),
   z.object({ do: z.literal('navigate'), route: studioNavigationTargetSchema }),
   z.object({ do: z.literal('focused'), target: selector }),
   z.object({ do: z.literal('hidden'), target: selector }),
@@ -67,6 +69,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('deviceValue'), key: z.enum(['om.chat-display.v1', 'om.appearance.v1']), value: text }),
   z.object({ do: z.literal('upload'), target: selector, name: text, fixture: z.enum(['e2e-video.mp4', 'alternate-image', 'invalid-pdf', 'damaged-pdf', 'oversized-pdf', 'receipt-pdf']).optional() }),
   z.object({ do: z.literal('fixtureLocalImage') }),
+  z.object({ do: z.literal('fixtureLocalVideo') }),
   z.object({ do: z.literal('fixtureUpload'), save: text, name: text.optional(), alternate: z.boolean().optional(), fixture: z.literal('form-pdf').optional() }),
   z.object({ do: z.literal('api'), path: text, body: z.json().optional(), expect: z.json().optional(), save: text.optional() }),
   z.object({ do: z.literal('backgroundPrompt'), text, save: text }),
@@ -82,6 +85,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('coverage') }),
   z.object({ do: z.literal('visualSweep'), dark: z.boolean() }),
   z.object({ do: z.literal('playgroundReport') }),
+  z.object({ do: z.literal('pagePhotoWitness'), caption: text.optional() }),
   z.object({ do: z.literal('chartMarks'), chart: text, labels: z.array(z.object({ label: text, value: z.number() })).max(8) }),
   z.object({ do: z.literal('dockLayout') }),
   z.object({ do: z.literal('pickerWitness') }),
@@ -116,13 +120,16 @@ const action = z.discriminatedUnion('do', [
 
 const turn = z.object({ calls: z.array(z.object({ name: text, input: z.json() })).max(8).optional(),
   text: z.array(text).max(20).optional(), hold: z.boolean().optional(), failAfterHold: z.literal(true).optional(), unpriced: z.boolean().optional(), after: text.optional(), waitFor: text.optional(),
-  promptIncludes: text.optional(), resultIncludes: z.array(text).optional() });
+  promptIncludes: text.optional(), resultIncludes: z.array(text).optional() })
+  // The agent withholds a trailing character that could start its hex run credential until more text arrives.
+  .refine(({ hold, text: pieces }) => !hold || !/[0-9a-f]$/.test(pieces?.[0] ?? ''), 'A held first piece must not end in a hex digit');
 const list = z.array(text).max(40).default([]);
 const scenario = z.object({
   id: z.string().regex(/^\d\d(?:-[a-z]+)?$/), why: text, guards: text, knownRed: text.optional(), knownRedReason: text.optional(), quarantine: text.optional(), cli: z.literal(true).optional(), ainsep: z.literal('absent').optional(), hardFixture: z.enum(['browser-trust', 'higgsfield', 'analytics', 'single', 'dual', 'hard3-creative', 'hard3-deployment', 'hard3-attribution', 'hard3-organic', 'hard3-leads']).optional(),
+  long: z.object({ turns: z.number().int().positive(), minutes: z.number().int().positive() }).strict().optional(),
   surfaces: z.array(z.enum(['web', 'desktop'])).min(1).max(2), live: z.union([z.literal(false), z.enum(['web', 'desktop'])]),
   seed: z.array(action).max(20), steps: z.array(action).min(1).max(60), modelTurns: z.array(turn).max(80),
-  expect: z.object({ calls: z.array(z.json()).max(60).default([]), forbiddenCalls: list, forbidText: list,
+  expect: z.object({ calls: z.array(z.json()).max(60).default([]), forbiddenCalls: list, forbidText: list, forbidAsk: list,
     operationReceipts: z.array(z.object({ name: text, input: z.record(z.string(), z.json()).optional(),
       state: z.discriminatedUnion('status', [
         z.object({ status: z.literal('completed'), output: z.json() }),
@@ -203,6 +210,7 @@ export async function perform({ ctx, step: raw }) {
     case 'viewport': return page.setViewportSize({ width: step.width, height: 900 });
     case 'saveSelection': return saveSelection({ ctx, step, target });
     case 'visible': return target.waitFor();
+    case 'count': return until({ label: 'element count ' + step.value, check: async () => await target.count() === step.value });
     case 'navigate': return page.goto(new URL('#' + step.route, page.url()).href);
     case 'focused': return until({ label: 'composer focus', check: () => target.evaluate(element => element === element.ownerDocument.activeElement) });
     case 'hidden': return target.waitFor({ state: 'hidden' });
@@ -221,6 +229,12 @@ export async function perform({ ctx, step: raw }) {
       ctx.values.localImage = path;
       return;
     }
+    case 'fixtureLocalVideo': {
+      const path = join(ctx.state, 'fixture-local-video.mp4');
+      await writeFile(path, await readFile(new URL('./fixtures/e2e-video.mp4', import.meta.url)), { mode: 0o600 });
+      ctx.values.localVideo = path;
+      return;
+    }
     case 'fixtureUpload': ctx.values[step.save] = await ctx.api({ path: '/api/attachments?name=' + encodeURIComponent(step.name ?? 'e2e-draft.png'), body: fixtureBytes({ step }) }); return;
     case 'api': return apiStep({ ctx, step });
     case 'backgroundPrompt': return startBackgroundPrompt({ ctx, step });
@@ -236,6 +250,7 @@ export async function perform({ ctx, step: raw }) {
     case 'coverage': return exerciseCoverage({ ctx });
     case 'visualSweep': return visualSweep({ ctx, dark: step.dark });
     case 'playgroundReport': return playgroundReport({ ctx });
+    case 'pagePhotoWitness': return pagePhotoWitness({ ctx, caption: step.caption });
     case 'chartMarks': return chartMarks({ page, target: step.chart, labels: step.labels });
     case 'dockLayout': return screenshotFreeDock({ page });
     case 'pickerWitness': return pickerWitness({ ctx });
@@ -281,7 +296,7 @@ async function promptStep({ ctx, step }) {
 async function playVideo({ target }) {
   await target.evaluate(/** @param {HTMLVideoElement} video */ video => {
     video.muted = true;
-    void video.play().catch(() => {});
+    void video.play().catch(() => { /* The browser may refuse autoplay. The control remains available. */ });
   });
   await until({ check: () => target.evaluate(/** @param {HTMLVideoElement} video */ video => video.currentTime > 0 && video.videoWidth > 0 && !video.error), label: 'MP4 playback advances in the lightbox' });
   await target.evaluate(/** @param {HTMLVideoElement} video */ video => video.pause());
@@ -315,7 +330,10 @@ async function startBackgroundPrompt({ ctx, step }) {
 
 export async function executeScenario({ ctx }) {
   for (const [index, step] of ctx.scenario.seed.entries()) await labelled({ label: 'seed ' + (index + 1) + ' (' + step.do + ')', work: () => perform({ ctx, step }) });
-  await labelled({ label: 'model setup', work: () => ctx.configureModel() });
+  // The startup witness must observe first navigation before configuring a model, which reloads the page.
+  if (ctx.scenario.steps[0]?.do !== 'startupTiming') {
+    await labelled({ label: 'model setup', work: () => ctx.configureModel() });
+  }
   for (const [index, step] of ctx.scenario.steps.entries()) await labelled({ label: 'step ' + (index + 1) + ' (' + step.do + ')', work: () => perform({ ctx, step }) });
   await labelled({ label: 'expectations', work: () => verify({ ctx }) });
 }
@@ -352,7 +370,7 @@ async function verifyGuidance({ ctx, runs, expect }) {
   const guidance = new Set(runs.flatMap(({ guidance: ids }) => ids));
   for (const plugin of expect.guidance) assert(guidance.has(plugin), 'Run did not select ' + plugin);
   if (expect.companion === undefined) return;
-  const companion = await access(join(ctx.state, 'e2e-ainsep.log')).then(() => true, () => false);
+  const companion = await access(join(ctx.state, 'e2e-ainsep.log')).then(() => true, () => { /* The companion marker is optional for the scenario. */ return false; });
   assert.equal(companion, expect.companion, 'AINSEP companion launch differs from expectation');
 }
 

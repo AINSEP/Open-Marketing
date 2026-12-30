@@ -1,0 +1,36 @@
+{
+  "id": "99-leadedit",
+  "why": "Correct a misspelled lead name from chat, then delete that lead behind a card that names the person.",
+  "guards": "Local lead records only. Nothing is sent or posted, and the contact is not erased.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [
+    {"do": "tool", "name": "om_leads_add", "operationId": "e2e-lead-edit", "save": "lead",
+      "input": {"name": "Riley Finsh", "email": "riley@example.test", "source": "Trade show", "consent": "unknown"}}
+  ],
+  "steps": [
+    {"do": "prompt", "text": "Riley's last name is Finch, not Finsh. Fix that lead, then delete it.",
+      "reply": "The name was corrected and the lead was deleted. The contact is still saved.",
+      "decisions": [
+        {"choice": "allow", "labels": ["Delete this lead?", "Riley Finch", "riley@example.test"],
+          "card": {"classification": "destructive", "arguments": {"tool": "om_leads_delete", "input": {"leadId": "{{lead.leadId}}"}}}}
+      ]}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_leads_rename", "input": {"leadId": "{{lead.leadId}}", "name": "Riley Finch"}}}]},
+    {"after": "om_leads_rename", "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_leads_delete", "input": {"leadId": "{{lead.leadId}}"}}}]},
+    {"after": "om_leads_delete", "text": ["The name was corrected and the lead was deleted. The contact is still saved."]}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "om_leads_rename", "result": {"status": "completed", "output": {"manual": {"name": "Riley Finch", "source": "Trade show", "consent": "unknown"}}}},
+      {"name": "om_leads_delete", "result": {"status": "completed", "output": {"deleted": true}}}
+    ],
+    "forbiddenCalls": ["om_privacy_request_erasure", "om_contacts_upsert", "om_message_send"],
+    "cards": 1,
+    "db": [
+      {"sql": "SELECT erased, subject_id, manual_profile FROM lead WHERE lead_id=?", "params": ["{{lead.leadId}}"],
+        "rows": [{"erased": 1, "subject_id": null, "manual_profile": null}]}
+    ]
+  }
+}

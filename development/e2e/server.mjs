@@ -10,7 +10,7 @@ import { fixtureDownload } from './f10-receipt-fixture.mjs';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { readFile, realpath, writeFile } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { root, loopback, paths } from './environment.mjs';
@@ -18,13 +18,15 @@ import { awaitRelease, modelUpstream, setting } from './model.mjs';
 import { installPickerInventory } from './picker-fixture.mjs';
 import { createNodeAgentEffects } from '../../apps/server/dist/composition/agent.js';
 import { bootServer } from '../../apps/server/dist/composition/index.js';
-import { bundledCalendar, bundledOffice, createNodeBootIo } from '../../apps/server/dist/composition/serve.js';
+import { bundledCalendar, bundledOffice, bundledScheduler, createNodeBootIo } from '../../apps/server/dist/composition/serve.js';
+import { createDatabaseBackup } from '../../apps/server/dist/composition/database-backup.js';
+import { createDiagnosticRetention } from '../../apps/server/dist/composition/diagnostic-retention.js';
 import { processChannel } from '../../apps/server/dist/composition/desktop-bridge.js';
 
 const configuration = z.object({
   fixtureOrigin: z.url(), landing: z.url({ protocol: /^https$/ }).optional(), northstar: z.url().optional(), scenario: z.string().optional(), fixture: z.string().optional(),
   live: z.boolean(), liveCli: z.boolean(), key: z.string().min(1), model: setting,
-  turns: z.array(z.json()), replay: z.array(z.object({ digest: z.string(), stream: z.string() })).optional(),
+  turns: z.array(z.json()), byPrompt: z.record(z.string(), z.array(z.json())).optional(), replay: z.array(z.object({ digest: z.string(), stream: z.string() })).optional(),
   values: z.record(z.string(), z.json()), priorMicros: z.number().nonnegative(), maxMicros: z.number().positive(),
 });
 
@@ -191,22 +193,49 @@ function fixtureCreativeRenderer() {
   };
 }
 
+/** The bundled stdio launchers this lane may start, with every package file each one runs. */
+const bundledLaunchers = [
+  { pluginId: 'spreadsheets', entry: 'runtime/server.cjs', imports: [] },
+  { pluginId: 'calendar', entry: 'rpc.mjs', imports: ['plugin.json', 'lib/timing.mjs', 'lib/validate.mjs',
+    ...['availability', 'events', 'http', 'time', 'tools'].map(name => 'providers/remote/' + name + '.mjs')] },
+];
+
+/** The only environment OM adds to a bundled launcher: where the MCP runtime it imports lives. */
+function isHostRuntimeEnv({ env }) {
+  if (!env) return true;
+  const { JINI_PLUGIN_MCP_MODULE: runtime, ...others } = env;
+  return Object.keys(others).length === 0 && /^file:.*\/node_modules\/@jini-ai\/mcp\//.test(runtime ?? '');
+}
+
+/** The launcher runs from its registry package or from the installed snapshot of that package. */
+function isBundledEntry({ launcher: { pluginId, entry, source }, path, addons }) {
+  if (path === join(source, entry)) return true;
+  const installed = new RegExp('^[a-z0-9.-]+/agent-plugins/ws/[a-z0-9.-]+/' + pluginId
+    + '/package/sha256/[a-f0-9]{64}/' + entry.replaceAll('.', '\\.') + '$');
+  return path !== undefined && installed.test(relative(addons, path).replaceAll('\\', '/'));
+}
+
+async function sameAsRegistry({ launcher: { entry, imports, source }, path }) {
+  const packageRoot = path.slice(0, -entry.length);
+  const matches = await Promise.all([entry, ...imports].map(async file =>
+    (await readFile(join(packageRoot, file))).equals(await readFile(join(source, file)))));
+  return matches.every(Boolean);
+}
+
 /** The fixture lane still refuses arbitrary child processes, including lookalike installed files. */
 async function guardBundledStdio({ io, stateRoot, fault }) {
   const require = createRequire(join(root, 'apps/server/package.json'));
-  const entry = 'runtime/server.cjs';
-  const registryEntry = await realpath(require.resolve('@jini-ai/agent-plugins/spreadsheets/' + entry));
-  const expected = await readFile(registryEntry);
+  const launchers = await Promise.all(bundledLaunchers.map(async launcher => ({ ...launcher,
+    source: dirname(await realpath(require.resolve('@jini-ai/agent-plugins/' + launcher.pluginId))) })));
   const open = io.addonFederation.openStdio;
   const addons = await realpath(stateRoot).then(path => join(path, 'addons'));
+  const refused = () => fault({ message: 'External MCP subprocess refused in the fixture lane' });
   io.addonFederation.openStdio = async ({ server, signal }) => {
-    if (server.command !== 'node' || server.args?.length !== 1 || server.env)
-      throw fault({ message: 'External MCP subprocess refused in the fixture lane' });
-    const path = await realpath(server.args[0]).catch(() => undefined);
-    if (path !== registryEntry && (!path || !/^[a-z0-9.-]+\/agent-plugins\/ws\/[a-z0-9.-]+\/spreadsheets\/package\/sha256\/[a-f0-9]{64}\/runtime\/server\.cjs$/.test(relative(addons, path).replaceAll('\\', '/'))))
-      throw fault({ message: 'External MCP subprocess refused in the fixture lane' });
-    const actual = await readFile(path);
-    if (!actual.equals(expected)) throw fault({ message: 'Bundled MCP subprocess bytes differ from the fixture package' });
+    if (server.command !== 'node' || server.args?.length !== 1 || !isHostRuntimeEnv({ env: server.env })) throw refused();
+    const path = await realpath(server.args[0]).catch(() => { /* A command need not be a filesystem path. Resolve only real paths. */ return undefined; });
+    const launcher = launchers.find(candidate => isBundledEntry({ launcher: candidate, path, addons }));
+    if (!launcher) throw refused();
+    if (!await sameAsRegistry({ launcher, path })) throw fault({ message: 'Bundled MCP subprocess bytes differ from the fixture package' });
     return open({ server, signal });
   };
 }
@@ -225,7 +254,7 @@ function configureAgentEffects({ io, env, config }) {
 function fixtureClock({ config, clockFile }) {
   // The OAuth ad cases exercise explicit tool calls, not the next scheduled alert slot.
   const campaignFixtureNow = ['70-oauthads', '72-google'].includes(config.scenario) ? Date.now() : undefined;
-  return () => campaignFixtureNow ?? (Date.now() + ((config.fixture === 'hard3-organic' || config.scenario === '35') && existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8')) : 0));
+  return () => campaignFixtureNow ?? (Date.now() + ((config.fixture === 'hard3-organic' || ['35', 'ui-pass'].includes(config.scenario)) && existsSync(clockFile) ? Number(readFileSync(clockFile, 'utf8')) : 0));
 }
 
 /** The alert tick recurs on the injected clock. Give a run one slot: with the interval equal to the
@@ -270,7 +299,10 @@ async function main() {
   const io = { ...createNodeBootIo({ projectRoot: root, studioRoot: join(root, 'apps/studio/dist'), ready }),
     alertEvaluationIntervalMs: alertIntervalMs({ now: Date.now() }),
     calendar: await bundledCalendar({ projectRoot: root }),
+    routines: await bundledScheduler({ projectRoot: root }),
     office: await bundledOffice({ projectRoot: root }),
+    // The same local storage services the product server wires; without them their settings tabs cannot load.
+    databaseBackup: createDatabaseBackup, diagnosticRetention: createDiagnosticRetention,
     ...(config.fixture === 'hard3-creative' ? { renderSandboxImage: fixtureCreativeRenderer() } : {}) };
   io.connectorRegistryFetch = async () => Response.json({ servers: config.scenario === '82-connectors' ? [{ server: {
     name: 'org.example/gmail', version: '1.0.0', description: 'Fixture email service',

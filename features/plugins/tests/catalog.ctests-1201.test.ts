@@ -98,7 +98,7 @@ function launchServer({ root }: { root: string }) {
         env: { OM_MODE: 'local-sandbox', OM_STATE_ROOT: join(root, 'state'), OM_HOST: '127.0.0.1', OM_PORT: '0' },
         stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const closed = once(child, 'close').catch(() => undefined);
+    const closed = once(child, 'close').catch(() => { /* Process startup errors are asserted by the catalog test. */ return undefined; });
     let diagnostics = '';
     child.stderr.setEncoding('utf8').on('data', chunk => { diagnostics = (diagnostics + chunk).slice(-1500); });
     return {

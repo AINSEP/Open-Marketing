@@ -8,7 +8,8 @@ import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js'
 
 const name = 'om_media_trash';
 type TrashCall = Pick<Parameters<NonNullable<StudioApiPort['tool']>>[0], 'runId' | 'frontendSessionId' | 'watchToken'>;
-type Pending = { id: string; item: MediaItem; result: PromiseWithResolvers<Awaited<ReturnType<MediaApiPort['trash']>>> };
+type Trash = NonNullable<MediaApiPort['trash']>;
+type Pending = { id: string; item: MediaItem; result: PromiseWithResolvers<Awaited<ReturnType<Trash>>> };
 function assetId({ input }: { input: unknown }): string | undefined {
   return input && typeof input === 'object' && 'assetId' in input && typeof input.assetId === 'string' ? input.assetId : undefined;
 }
@@ -76,10 +77,10 @@ export function useMediaTrash(required: { api: StudioApiPort; runtime: StudioRun
     }
   }
 
-  const trash: MediaApiPort['trash'] = async ({ id }) => {
+  const trash: Trash = async ({ id }) => {
     const item = rows.get(id);
     if (!item || pending.current) throw new Error('A media action is already pending or the asset is unavailable.');
-    const result = Promise.withResolvers<Awaited<ReturnType<MediaApiPort['trash']>>>();
+    const result = Promise.withResolvers<Awaited<ReturnType<Trash>>>();
     const current = { id: runtime.ids.next({}), item, result };
     pending.current = current;
     const dispatch = (input: Parameters<Parameters<NonNullable<typeof watch>['submit']>[0]['work']>[0]) => {

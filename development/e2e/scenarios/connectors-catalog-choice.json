@@ -7,7 +7,9 @@
   "seed": [],
   "steps": [
     {"do": "navigate", "route": "/connect"},
+    {"do": "click", "target": {"role": "button", "name": "Add connector"}},
     {"do": "visible", "target": {"role": "heading", "name": "Composio"}},
+    {"do": "click", "target": {"role": "button", "name": "Close", "within": ".jini-connectors-dialog"}},
     {"do": "prompt", "text": "Read the installed Connectors guidance before searching.", "reply": "I read the installed Connectors guidance."},
     {"do": "prompt", "text": "Find connectors for Gmail and show me the options before connecting."}
   ],

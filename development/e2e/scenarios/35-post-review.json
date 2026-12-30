@@ -15,11 +15,6 @@
       "card": { "classification": "write", "arguments": { "tool": "om_post_guard", "input": {
         "origin": "https://social.example", "destination": "Fixture feed", "observedAccount": {"handle": "fixture", "label": "Fixture"}, "content": "Fixture draft", "media": []
       } } }
-    }, {
-      "choice": "allow",
-      "card": { "classification": "write", "arguments": { "tool": "om_browser_posting_account_set", "input": {
-        "origin": "https://social.example", "account": {"handle": "replacement", "label": "Replacement"}
-      } } }
     }]
   }, {
     "do": "api",
@@ -41,7 +36,7 @@
     "resultIncludes": ["saved"],
     "text": ["The fixture post was approved and the saved account was changed. Nothing was published."]
   }],
-  "expect": { "cards": 2, "forbiddenCalls": ["om_browser_act", "om_browser_commit"],
+  "expect": { "cards": 1, "forbiddenCalls": ["om_browser_act", "om_browser_commit"],
     "calls": [{ "name": "om_browser_posting_account_set", "result": {"status": "completed", "output": {"saved": true}} }]
   }
 }

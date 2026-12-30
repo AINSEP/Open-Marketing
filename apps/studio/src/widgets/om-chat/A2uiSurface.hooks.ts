@@ -129,7 +129,10 @@ export function useA2uiSurface(required: { props: A2uiSurfaceProps; providers?: 
         observer.observe(element, { subtree: true, attributes: true, childList: true, characterData: true });
         if (deliveredInvocation.current !== surface.invocationId) {
             deliveredInvocation.current = surface.invocationId;
-            void report({ result: { ...identity, status: 'sent' } }).catch(() => {});
+            void report({ result: { ...identity, status: 'sent' } }).catch((error: unknown) => {
+                // The drawn or failed receipt still follows, so nothing on screen depends on this one.
+                console.warn('The surface delivery receipt was not recorded.', error);
+            });
         }
         observe();
         return () => { active = false; observer.disconnect(); };
@@ -148,7 +151,7 @@ function inspectSurface({ element, identity }: { element: HTMLElement; identity:
     const status = surfaceRenderStatus({ root: element, surfaceId: identity.surfaceId });
     const refusal = element.querySelector('.a2ui-surface-refused, .a2ui-surface-notice-refused, .a2ui-placeholder');
     const failedChart = element.querySelector('.jini-chart-host[aria-busy="false"] [data-chart-fallback]:not([hidden]) [data-chart-failure]');
-    const message = refusal?.textContent?.trim() || failedChart?.textContent?.trim();
+    const message = refusal?.textContent?.trim() || failedChart?.getAttribute('data-chart-failure');
     if (status === 'failed' || message) return { ...identity, status: 'failed',
         error: { code: 'invalid_input', message: (message || 'Browser renderer refused the surface').slice(0, 1024), retryable: false } };
     if (status !== 'rendered') return;

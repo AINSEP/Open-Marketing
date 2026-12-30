@@ -55,6 +55,10 @@ export const statusSchema = z.strictObject({
 export function failure<T>(required: { code: AppError["code"]; message: string; retryable?: boolean }): Outcome<T> {
   return { ok: false, error: { code: required.code, message: required.message, retryable: required.retryable ?? false } };
 }
+/** A scoped miss carries a stable reason without exposing a provider response. */
+export function generationNotFound(): Outcome<never> {
+  return { ok: false, error: { code: "unavailable", reason: "not_found", message: "Generation not found", retryable: false } };
+}
 /** Success constructor. @complexity O(1). */
 export function success<T>(required: { value: T }): Outcome<T> { return { ok: true, value: required.value }; }
 

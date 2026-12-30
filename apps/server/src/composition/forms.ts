@@ -1,3 +1,4 @@
+import { observeFailureCause } from '../failure-detail.js';
 /** Real Jini forms + one ID-only OM jobs outbox. All adapters share the checked kernel. */
 import { createHash } from 'node:crypto';
 import { formDefinitionRepoFor, formSubmissionRepoFor } from '@jini-ai/cms/forms/sql';
@@ -10,10 +11,10 @@ import { createLeadsService, createSqlLeadsRepo, type LeadAttribution, type Lead
 import { leadAlertJob } from '../alerts/new-lead.js';
 import { createSqlMetricsRepo } from '@open-marketing/measure';
 import type { AttributionTouch } from '@open-marketing/web-events';
-import { normalizeEmail, normalizePhoneE164, type IdentifierInput } from '@open-marketing/contacts';
 import { bindIdentity, processingAllowed } from './identity.js';
 import type { bindServerDatabase } from './database.js';
 import { findLeadSubjects } from './lead-identities.js';
+import { bindSubmissionErasure, contactFields, typedIdentifiers } from './forms-erasure.js';
 import { localFailure } from './local-auth.js';
 import type { createSubjectLane } from './subject-lane.js';
 
@@ -30,13 +31,13 @@ function value<T>(required: { result: Outcome<T> }): T {
 /** Capture consent and an optional visit in the acceptance transaction. Deterministic evidence IDs
  * allow replay without new authority; <=20 fields retain their original capture time. */
 async function captureAcceptanceEvidence(required: {
-    input: Parameters<FormAcceptancePort['accept']>[0]; subjectId: string; capturedAt: number; hasPhone: boolean;
+    input: Parameters<FormAcceptancePort['accept']>[0]; subjectId: string; capturedAt: number; hasEmail: boolean; hasPhone: boolean;
     identity: ReturnType<typeof bindIdentity>;
 }): Promise<Outcome<void>> {
     const captures = required.input.consent.flatMap(item => {
         const email = item.purpose === 'marketing_email';
         const phone = item.purpose === 'marketing_sms' || (!email && item.purpose === `marketing_${item.target}`);
-        if (phone && !required.hasPhone) return [];
+        if ((phone && !required.hasPhone) || (email && !required.hasEmail)) return [];
         return [{ item, scope: email || phone ? 'channel' as const : 'destination' as const }];
     });
     for (const { item, scope } of captures) {
@@ -58,7 +59,7 @@ async function captureAcceptanceEvidence(required: {
 
 /** Select the first projected paid claim in newest-first repository order; a page without
  * one stays unattributed. O(n) time, O(1) space, n <=100. */
-function latestPaidTouch(required: { touches: readonly AttributionTouch[] }): LeadAttribution {
+export function latestPaidTouch(required: { touches: readonly AttributionTouch[] }): LeadAttribution {
     for (const touch of required.touches) {
         const campaign = parseCampaignKey({ value: touch.campaignId });
         if (campaign.ok) return { campaign: campaign.value, touchId: touch.touchId, touchedAt: touch.occurredAt, modelVersion: 'last_paid_touch_30d.v1' };
@@ -108,7 +109,8 @@ export function bindForms(required: {
     const submissions = formSubmissionRepoFor({ kernel: required.database.kernel, tables });
     const storage = createSqlFormsStorage({ unitOfWork: required.database.unit });
     const acceptance: FormAcceptancePort = { async accept() { return localFailure({ code: 'forbidden', message: 'Use the subject-serialized acceptance entry point' }); } };
-    function acceptanceFor(held: { subjectIds: readonly string[]; phoneFieldId?: string }): FormAcceptancePort { return { async accept(input) {
+    type Held = { subjectIds: readonly string[] } & ReturnType<typeof contactFields>;
+    function acceptanceFor(held: Held): FormAcceptancePort { return { async accept(input) {
         if (!input.session) return localFailure({ message: 'Acceptance requires the submission transaction' });
         const joined = createSqlFormsStorage({ unitOfWork: input.session });
         const prior = await joined.subjects.find({ context: input.context, submissionId: input.submissionId, session: input.session });
@@ -117,25 +119,21 @@ export function bindForms(required: {
         return acceptNew({ input: { ...input, session: input.session }, joined, ...held });
     } }; }
     /** Resolve both captured identifiers to canonical roots for the lane and its transaction recheck. */
-    async function existing(input: { context: CallContext; data: Record<string, unknown>; publicationId: string; phoneFieldId?: string; unit: UnitOfWork }) {
-        const data = z.object({ email: z.string().min(1).max(320), om_publication: z.literal(input.publicationId) }).parse(input.data);
-        const email = normalizeEmail({ raw: data.email });
-        if (!email.ok) return email;
-        const rawPhone = z.string().catch('').parse(input.data[input.phoneFieldId ?? '']);
-        const phone = normalizePhoneE164({ raw: rawPhone });
-        const identifiers: IdentifierInput[] = [{ kind: 'email', raw: email.value }];
-        if (phone.ok) identifiers.push({ kind: 'phone', raw: phone.value });
+    async function existing(input: { context: CallContext; data: Record<string, unknown>; publicationId: string; unit: UnitOfWork } & ReturnType<typeof contactFields>) {
+        z.object({ om_publication: z.literal(input.publicationId) }).parse(input.data);
+        // A form may ask for an email, a phone or both; the contact is resolved from whichever was given.
+        const identifiers = typedIdentifiers(input);
         const subjects = await findLeadSubjects({ ...input, identifiers, digestKey: required.digestKey });
         return subjects.ok ? { ok: true as const, value: { identifiers, subjectIds: subjects.value } } : subjects;
     }
-    async function acceptNew(input: { input: Parameters<FormAcceptancePort['accept']>[0] & { session: SqlSession }; joined: ReturnType<typeof createSqlFormsStorage>; subjectIds: readonly string[]; phoneFieldId?: string }): Promise<Outcome<{ subjectId: string }>> {
+    async function acceptNew(input: { input: Parameters<FormAcceptancePort['accept']>[0] & { session: SqlSession }; joined: ReturnType<typeof createSqlFormsStorage> } & Held): Promise<Outcome<{ subjectId: string }>> {
         const request = input.input;
         const identity = bindIdentity({ ...required, unit: request.session }, { observedCampaigns: {
             observed: (i, o) => createSqlMetricsRepo({ database: request.session }).observedCampaigns(i, o),
         } });
         const submission = await submissions.findById({ workspaceId: request.context.scope.workspaceId, id: request.submissionId });
         if (!submission) return localFailure({ message: 'Acceptance submission unavailable' });
-        const current = await existing({ ...request, data: submission.data, phoneFieldId: input.phoneFieldId, unit: request.session });
+        const current = await existing({ ...request, data: submission.data, emailFieldId: input.emailFieldId, phoneFieldId: input.phoneFieldId, unit: request.session });
         if (!current.ok) return current;
         if (current.value.subjectIds.some(id => !input.subjectIds.includes(id))) return localFailure({ code: 'conflict', message: 'Acceptance identity changed' });
         const capturedAt = epochSchema.parse(Date.parse(submission.submittedAt));
@@ -145,6 +143,7 @@ export function bindForms(required: {
         if (!allowed.ok) return allowed;
         if (!allowed.value) return localFailure({ code: 'forbidden', message: 'Subject processing blocked' });
         const captured = await captureAcceptanceEvidence({ input: request, subjectId: subject.value.subjectId, capturedAt, identity,
+            hasEmail: current.value.identifiers.some(item => item.kind === 'email'),
             hasPhone: current.value.identifiers.some(item => item.kind === 'phone') });
         if (!captured.ok) return captured;
         const lead = await captureFormLead({ request, identity, subjectId: subject.value.subjectId, capturedAt, clock: required.clock, ids: required.ids });
@@ -168,19 +167,37 @@ export function bindForms(required: {
         const publication = await storage.publications.find(input);
         if (!publication.ok) return publication;
         if (!publication.value) return localFailure({ message: 'Acceptance publication unavailable' });
-        const phoneFieldId = publication.value.fields.find(field => field.type === 'phone')?.id;
-        const found = await existing({ ...input, data: submission.data, phoneFieldId, unit: required.database.reads });
+        const fields = contactFields({ fields: publication.value.fields });
+        const found = await existing({ ...input, data: submission.data, ...fields, unit: required.database.reads });
         if (!found.ok) return found;
         return required.subjectLane.run({ context: input.context, subjectIds: found.value.subjectIds, work: held =>
-            acceptFormSubmission({ ...input, submissions, publications: storage.publications, acceptance: acceptanceFor({ ...held, phoneFieldId }), unitOfWork: required.database.unit }) });
+            acceptFormSubmission({ ...input, submissions, publications: storage.publications, acceptance: acceptanceFor({ ...held, ...fields }), unitOfWork: required.database.unit }) });
     }
     const leads = createLeadsService({ repo: createSqlLeadsRepo({ unitOfWork: required.database.unit }), clock: required.clock, ids: required.ids });
-    return { forms, leads, ...storage, definitions, submissions, acceptance, async accept(input: Parameters<typeof acceptOnce>[0]) {
+    const { policy } = bindIdentity({ ...required, unit: required.database.unit });
+    const erasure = bindSubmissionErasure({ reads: required.database.reads, digestKey: required.digestKey, publications: storage.publications,
+        unaccepted: storage.unaccepted, submissions, async blocked(input) {
+            const allowed = await processingAllowed({ ...input, policy });
+            return allowed.ok ? { ok: true, value: !allowed.value } : allowed;
+        } });
+    /** A person's form answers: those accepted for them, and any other submission that names them. */
+    const subjects: typeof storage.subjects = { ...storage.subjects, async purgeSubject(input, optional) {
+        const accepted = await storage.subjects.purgeSubject(input, optional);
+        return accepted.ok ? erasure.purgeSubject(input) : accepted;
+    } };
+    return { forms, leads, ...storage, subjects, definitions, submissions, acceptance, async accept(input: Parameters<typeof acceptOnce>[0]) {
         try {
             input = structuredClone(input);
-            const result = await acceptOnce(input);
-            return !result.ok && result.error.code === 'conflict' ? acceptOnce(input) : result;
-        } catch { return localFailure<{ subjectId: string }>({ message: 'Acceptance unavailable' }); }
+            const first = await acceptOnce(input);
+            const result = !first.ok && first.error.code === 'conflict' ? await acceptOnce(input) : first;
+            if (result.ok || result.error.code !== 'forbidden') return result;
+            // Unavailable retries the job, so refused answers are not left behind.
+            const erased = await erasure.purgeRefused(input);
+            return erased.ok ? result : localFailure<{ subjectId: string }>({ message: 'Refused answers not yet erased' });
+        } catch (error) {
+            observeFailureCause({ observer: required.observer, context: input.context, operation: 'server.forms.accept', error }, { classOnly: true });
+            return localFailure<{ subjectId: string }>({ message: 'Acceptance unavailable' });
+        }
     } };
 }
 

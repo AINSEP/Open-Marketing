@@ -3,11 +3,13 @@ import { readFileSync } from "node:fs";
 import { URL as FileURL } from "node:url";
 import { afterEach, it, expect, vi } from "vitest";
 import { createElement } from "react";
+import { createRoot } from "react-dom/client";
 import type { ReactNode } from "react";
 import { act, fireEvent, render as renderRoot, renderHook, screen, cleanup, waitFor, within } from "@testing-library/react";
 import { renderWithStudioUi as render } from './support/render.js';
 import { userEvent } from "@testing-library/user-event";
 import { Shell } from "../src/app/shell/Shell.js";
+import { LocalAccessSettings } from "../src/app/shell/LocalAccessSettings.js";
 import { pageTabWriteHandles, usePortSnapshot } from "../src/shared/ui/index.js";
 import { testStudio } from "./support/studio.js";
 import type { StudioApiPort } from "../src/shared/api/index.js";
@@ -38,6 +40,23 @@ function mountShellStyles() {
 afterEach(() => {
   cleanup();
   document.querySelector("style[data-shell-fixture]")?.remove();
+  sessionStorage.clear();
+});
+it.each(['works', 'is blocked'])("keeps the chat dock open across a reload when tab storage %s", async storage => {
+  const blocked = () => { throw new Error('Fixture storage blocked'); };
+  const spies = storage === 'works' ? [] : [vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked),
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked)];
+  const host = testStudio();
+  try {
+    const user = userEvent.setup(); const first = render(createElement(Shell, host.props));
+    await screen.findByText("Local sandbox · preview");
+    await user.click(screen.getByRole("button", { name: "Open assistant" }));
+    expect(screen.getByRole("button", { name: "Close assistant" })).toBeDefined();
+    first.unmount();
+    render(createElement(Shell, host.props));
+    await screen.findByText("Local sandbox · preview");
+    expect(screen.getByRole("button", { name: storage === 'works' ? "Close assistant" : "Open assistant" })).toBeDefined();
+  } finally { spies.forEach(spy => spy.mockRestore()); host.dispose(); }
 });
 it("left navigation changes the center canvas and labels every route as sample data", async () => {
   const host = testStudio();
@@ -62,6 +81,17 @@ it("left navigation changes the center canvas and labels every route as sample d
     expect(screen.getByRole("link", { name: "Campaigns" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByText("The ritual starts here")).toBeDefined();
     expect(host.route()).toBe("campaigns");
+  } finally { host.dispose(); }
+});
+it("names the open page in the browser tab title", async () => {
+  const host = testStudio();
+  try {
+    const user = userEvent.setup(); render(createElement(Shell, { ...host.props, doc: document }));
+    await screen.findByText("Local sandbox · preview");
+    await user.click(screen.getByRole("link", { name: "Campaigns" }));
+    expect(document.title).toBe("Campaigns · Open Marketing");
+    await user.click(screen.getByRole("link", { name: "Media" }));
+    expect(document.title).toBe("Media · Open Marketing");
   } finally { host.dispose(); }
 });
 it("renders Agent Plugins and opens chat with the published Jini surfaces", async () => {
@@ -114,10 +144,106 @@ it("renders the connected allowance and activity rows without optional page data
     expect(screen.getByText("$9.00")).toBeDefined();
     expect(screen.getByText("UTC")).toBeDefined();
     await user.click(screen.getByRole("link", { name: "Activity" }));
-    await user.click(screen.getByRole("tab", { name: "Activity" }));
+    await user.click(await screen.findByRole("tab", { name: "Activity" }));
     expect(await screen.findByRole("heading", { name: activity.title })).toBeDefined();
     expect(screen.getByText(activity.detail)).toBeDefined();
   } finally { host.dispose(); }
+});
+
+it.each(['before', 'after'])('retries a failed add-on read that settles %s reconnecting with the same revision', async timing => {
+  const host = testStudio();
+  const fixture = await host.props.api.snapshot({});
+  if (!fixture.ok) throw new Error('Expected snapshot fixture');
+  const addonApi = host.props.api.addons!;
+  const delayed = Promise.withResolvers<Awaited<ReturnType<typeof addonApi.list>>>();
+  const failure = { ok: false as const, error: { code: 'unavailable' as const, message: 'Server response unavailable', retryable: true } };
+  let offline = false;
+  let failedReads = 0;
+  const list: typeof addonApi.list = async input => {
+    if (!offline) return addonApi.list(input);
+    failedReads++;
+    return delayed.promise;
+  };
+  const props = { ...host.props, api: { ...host.props.api, addons: { ...addonApi, list },
+    snapshot: async () => ({ ok: true as const, value: { ...fixture.value, mode: 'connected' as const } }) } };
+  try {
+    const view = render(createElement(Shell, { ...props, online: true }));
+    act(() => props.navigation.select({ target: '/addons/agent-plugins' }));
+    await screen.findByRole('listitem', { name: 'Sample key service' });
+    offline = true;
+    view.rerender(createElement(Shell, { ...props, online: false }));
+    expect(screen.getByText('Reconnecting to server')).toBeDefined();
+    // Coming back to the window reads the list again.
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(failedReads).toBeGreaterThan(0));
+    if (timing === 'before') {
+      delayed.resolve(failure);
+      await screen.findByText('Server response unavailable');
+    }
+    offline = false;
+    view.rerender(createElement(Shell, { ...props, online: true }));
+    expect(screen.queryByText('Reconnecting to server')).toBeNull();
+    if (timing === 'after') await act(async () => { delayed.resolve(failure); await delayed.promise; });
+    await waitFor(() => expect(screen.queryByText('Server response unavailable')).toBeNull());
+    expect(screen.getByRole('listitem', { name: 'Sample key service' })).toBeDefined();
+  } finally { host.dispose(); }
+});
+
+it('retries a failed add-on read after a quick reconnect without refreshing the workspace', async () => {
+  const { runtime } = testRuntime();
+  const sample = createSampleStudioApi({ runtime });
+  const addons = sample.addons!;
+  const snapshot = vi.fn(async () => {
+    const result = await sample.snapshot({});
+    if (!result.ok) throw new Error('Expected snapshot fixture');
+    return { ok: true as const, value: { ...result.value, mode: 'connected' as const } };
+  });
+  const delayed = Promise.withResolvers<Awaited<ReturnType<typeof addons.list>>>();
+  const list = vi.fn<typeof addons.list>(async () => ({ ok: true, value: { items: [
+    { id: 'fixture-plugin', kind: 'plugin', name: 'Fixture plugin', description: 'Fixture package', version: '1', revision: '1', enabled: true },
+  ], cursor: null } }));
+  const sources: EventTarget[] = [];
+  const container = document.createElement('div');
+  document.body.append(container);
+  const oldUrl = window.location.href;
+  const oldState = window.history.state;
+  window.history.replaceState(null, '', '#/addons/plugins');
+  const app = createStudioApp({ runtime, root: createRoot(container), api: { ...sample, snapshot, addons: { ...addons, list: input => input.query.kind === 'plugin' ? list(input) : addons.list(input) } },
+    browser: browserRoutes({ host: window }),
+    frontend: { root: container, reducedMotion: () => true, scroll() {}, transport: { baseUrl: '', openStream() {
+      const source = Object.assign(new EventTarget(), { close() {} });
+      sources.push(source);
+      return source as unknown as EventSource;
+    } } },
+  });
+  const attach = ({ sessionId }: { sessionId: string }) => sources.at(-1)!.dispatchEvent(new MessageEvent('message', {
+    data: JSON.stringify({ type: 'attached', sessionId, bindToken: 'fixture', changes: 'revision.0' }),
+  }));
+  try {
+    await act(async () => { app.start(); attach({ sessionId: 'initial' }); });
+    await screen.findByRole('listitem', { name: 'Fixture plugin' });
+    const snapshots = snapshot.mock.calls.length;
+    list.mockClear();
+    list.mockImplementationOnce(() => delayed.promise);
+    await act(async () => { sources[0].dispatchEvent(new Event('error')); });
+    // Coming back to the window reads the list again.
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(list).toHaveBeenCalledOnce();
+    await act(async () => { attach({ sessionId: 'recovered' }); });
+    expect(sources).toHaveLength(2);
+    expect(screen.queryByText('Reconnecting to server')).toBeNull();
+    await act(async () => {
+      delayed.resolve({ ok: false, error: { code: 'unavailable', message: 'Server response unavailable', retryable: true } });
+    });
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Server response unavailable')).toBeNull();
+    expect(screen.getByRole('listitem', { name: 'Fixture plugin' })).toBeDefined();
+    expect(snapshot).toHaveBeenCalledTimes(snapshots);
+  } finally {
+    await act(async () => { app.stop(); });
+    container.remove();
+    window.history.replaceState(oldState, '', oldUrl);
+  }
 });
 
 it("refreshes the open add-on view on reattachment and preserves the search and hydrated chat", async () => {
@@ -139,7 +265,8 @@ it("refreshes the open add-on view on reattachment and preserves the search and 
     await user.type(screen.getByRole("searchbox", { name: "Search add-ons" }), "Sample key");
     offline = true; view.rerender(createElement(Shell, { ...props, online: false }));
     expect(screen.getByText("Reconnecting to server")).toBeDefined();
-    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    // Coming back to the window reads the list again.
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     await screen.findByText("Fixture server offline");
     offline = false; view.rerender(createElement(Shell, { ...props, online: true, reconnectVersion: 1 }));
     await waitFor(() => expect(screen.queryByText("Fixture server offline")).toBeNull());
@@ -242,6 +369,54 @@ it("shows Unavailable when a snapshot fails", async () => {
   } finally { host.dispose(); }
 });
 
+it("shows one failed-load message with Try again, then the page once the read works", async () => {
+  const host = testStudio();
+  const original = await host.props.api.snapshot({});
+  let reads = 0;
+  const api = { ...host.props.api, snapshot: async () => reads++ ? original : ({ ok: false, error: { code: "unavailable", message: "fixture", retryable: false } } as const) };
+  try {
+    const user = userEvent.setup();
+    render(createElement(Shell, { ...host.props, api }));
+    expect(await screen.findByText("Could not load the workspace.")).toBeDefined();
+    expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText("Server unavailable")).toBeNull());
+    expect(screen.queryByText("Could not load the workspace.")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  } finally { host.dispose(); }
+});
+
+it("keeps Settings open when the workspace could not be loaded", async () => {
+  const host = testStudio();
+  const api = { ...host.props.api, snapshot: async () => ({ ok: false, error: { code: "unavailable", message: "fixture", retryable: false } } as const) };
+  try {
+    render(createElement(Shell, { ...host.props, api }));
+    expect(await screen.findByText("Could not load the workspace.")).toBeDefined();
+    await act(async () => host.props.navigation.select({ target: "settings" }));
+    expect(await screen.findByRole("tab", { name: "Local access" })).toBeDefined();
+    expect(screen.queryByText("Could not load the workspace.")).toBeNull();
+  } finally { host.dispose(); }
+});
+
+it("replaces the local access choices with Try again while the setting cannot be read", async () => {
+  const host = testStudio();
+  let reads = 0;
+  const localAccess = {
+    read: async () => reads++ ? ({ ok: true, value: { localAccess: "open" } } as const) : ({ ok: false, error: { code: "unavailable", message: "fixture", retryable: true } } as const),
+    lock: async () => ({ ok: false, error: { code: "unavailable", message: "fixture", retryable: true } } as const),
+    requestOpen: async () => ({ ok: false, error: { code: "unavailable", message: "fixture", retryable: true } } as const),
+  };
+  try {
+    const user = userEvent.setup();
+    render(createElement(LocalAccessSettings, { api: { ...host.props.api, localAccess }, runtime: host.props.runtime }));
+    expect(await screen.findByText("Local access unavailable")).toBeDefined();
+    expect(screen.queryByRole("radio")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getAllByRole("radio")).toHaveLength(2));
+    expect(screen.queryByText("Local access unavailable")).toBeNull();
+  } finally { host.dispose(); }
+});
+
 it("rejects malformed snapshot data instead of claiming a connection", async () => {
   const host = testStudio();
   // Deliberately tainted adapter output exercises the Shell's existing parse boundary.
@@ -293,7 +468,7 @@ it("offers one Appearance picker with live theme previews and keyboard-operated 
     await user.selectOptions(screen.getByRole("combobox", { name: "Appearance" }), "dark");
     expect(view.container.querySelector('[data-theme-preview="glass"]')?.getAttribute("data-scheme")).toBe("dark");
     expect(root.getAttribute("data-color-scheme")).toBe("dark");
-    await user.click(screen.getByRole("radio", { name: "Mono" })); expect(root.hasAttribute("data-accent")).toBe(false);
+    await user.click(screen.getByRole("radio", { name: "Modern" })); expect(root.hasAttribute("data-accent")).toBe(false);
     await user.click(screen.getByRole("radio", { name: "Glass" })); expect(root.getAttribute("data-accent")).toBe("violet");
     await user.click(screen.getByRole("radio", { name: "Theme default" })); expect(root.hasAttribute("data-accent")).toBe(false);
     expect(view.container.querySelectorAll('[data-theme-preview]')).toHaveLength(THEMES.length);
@@ -443,8 +618,10 @@ it('uses frontend page calls to switch mounted tabs and operate the sidebar', as
       await go({ route });
       const prefix = route.replace(/^\//, '').replaceAll('/', '-') + '-tab-';
       const handles = pageTabWriteHandles.filter(handle => handle.startsWith(prefix));
-      if (route === 'settings') handles.splice(handles.indexOf('settings-tab-chart-renderer'), 1);
-      await waitFor(() => expect(screen.getAllByRole('tab').map(tab => tab.getAttribute('data-agent-element')).sort()).toEqual(handles.sort()));
+      // This host has no chart renderer or budget alerts, so Settings leaves both tabs out.
+      const absent = ['settings-tab-chart-renderer', 'settings-tab-budget-alerts'];
+      const shown = handles.filter(handle => !absent.includes(handle));
+      await waitFor(() => expect(screen.getAllByRole('tab').map(tab => tab.getAttribute('data-agent-element')).sort()).toEqual(shown.sort()));
     }
     await go({ route: '/addons/agent-plugins?tab=installed' });
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search add-ons' }), { target: { value: 'preserved' } });
@@ -474,7 +651,7 @@ it("executes every composed theme/accent page handle and renders its actual prev
   try {
     await f.startRun();
     // Begin away from Modern so each theme click changes the native checked state.
-    const initial = await f.invoke({ handle: "appearance-theme-mono" });
+    const initial = await f.invoke({ handle: "appearance-theme-glass" });
     expect(await f.response({ invocationId: initial })).toMatchObject({ ok: true });
     for (const theme of THEMES) {
       const themeAction = await f.invoke({ handle: "appearance-theme-" + theme.id });
@@ -502,7 +679,7 @@ it("executes every composed theme/accent page handle and renders its actual prev
       const denied = await f.invoke({ handle });
       expect(await f.response({ invocationId: denied })).toMatchObject({ ok: false, message: expect.stringContaining("No live run") });
     }
-    expect(f.root.getAttribute("data-admin-theme")).toBe("om-ink"); expect(f.root.getAttribute("data-accent")).toBe("violet");
+    expect(f.root.getAttribute("data-admin-theme")).toBe("glass"); expect(f.root.getAttribute("data-accent")).toBe("violet");
     expect([...f.values]).toEqual(saved); expect(f.storage.setItem).toHaveBeenCalledTimes(writes);
     for (const theme of THEMES) expectThemePreview({ container: f.container, theme, scheme: "dark", accent: "violet" });
   } finally { await f.dispose(); }
@@ -553,7 +730,7 @@ it.each(["click", "Enter"])("opens the assistant via %s, keeps the FAB available
     expect(screen.queryByRole("complementary", { name: "Assistant" })).toBeNull();
     expect(getComputedStyle(panel).display).toBe("none");
   } finally { host.dispose(); }
-});
+}, 20000); // Same full-stylesheet lookups as the next test: 3 s on a fast CI machine, 5.5 s on a slow one.
 
 it("applies sidebar, dock and FAB placement rules to the rendered shell", async () => {
   mountShellStyles();
@@ -589,7 +766,7 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     expect(getComputedStyle(shell).getPropertyValue("--jini-dock-width")).toBe("");
     expect(screen.getByRole("button", { name: "Open assistant" })).toBe(fab);
   } finally { host.dispose(); }
-});
+}, 20000); // Style lookups over the full stylesheet take 3–6 s, depending on the CI machine.
 
 it("collapses each group with the keyboard and keeps Creative navigable", async () => {
   const host = testStudio();
@@ -719,6 +896,18 @@ it("opens the full-page assistant from the collapsed sidebar and hides the dock"
   } finally { host.dispose(); }
 });
 
+// B12: opening Playground reopened an assistant the person had closed, and it stayed open on every later page.
+it('leaves a closed assistant closed when Playground opens', async () => {
+  const host = testStudio();
+  try {
+    const user = userEvent.setup();
+    const view = render(createElement(Shell, host.props));
+    await user.click(screen.getByRole('link', { name: 'Playground' }));
+    expect(host.route()).toBe('playground');
+    expect(view.container.firstElementChild?.getAttribute('data-chat-open')).toBe('false');
+  } finally { host.dispose(); }
+});
+
 it('docks the same conversation when the full-page assistant navigates away', async () => {
   const host = testStudio();
   try {
@@ -795,5 +984,30 @@ it('keeps process memory diagnostics out of the settings menu when sampling is u
     render(createElement(Shell, host.props));
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(within(screen.getByRole('menu')).queryByText('Memory use')).toBeNull();
+  } finally { host.dispose(); }
+});
+
+it('retries both failed sender reads once when messaging settings reconnect quietly', async () => {
+  const host = testStudio();
+  try {
+    const fixture = await host.props.api.snapshot({});
+    if (!fixture.ok) throw new Error('Expected snapshot fixture');
+    const failure = { ok: false as const, error: { code: 'unavailable' as const, message: 'Unavailable', retryable: true } };
+    const addons = host.props.api.addons!;
+    const mailProviderSettings = vi.fn(addons.mailProviderSettings).mockResolvedValueOnce(failure);
+    const senders = vi.fn(async () => ({ ok: true as const, value: { status: 'completed' as const, output: { items: [] } } }) as Awaited<ReturnType<NonNullable<typeof host.props.api.tool>>>).mockResolvedValueOnce(failure);
+    const api: typeof host.props.api = { ...host.props.api, addons: { ...addons, mailProviderSettings },
+      tool: input => input.call.name === 'om_message_connections' ? senders() : host.props.api.tool!(input),
+      snapshot: async () => ({ ok: true, value: { ...fixture.value, mode: 'connected' } }) };
+    const props = { ...host.props, api, online: true };
+    const view = render(createElement(Shell, { ...props, quietReconnectVersion: 0 }));
+    act(() => props.navigation.select({ target: '/settings/messaging' }));
+    await screen.findByText('Could not load the mail provider.');
+    await screen.findByText('Could not load SMS and WhatsApp senders.');
+    view.rerender(createElement(Shell, { ...props, quietReconnectVersion: 1 }));
+    await waitFor(() => expect(mailProviderSettings).toHaveBeenCalledTimes(2));
+    await screen.findByText('No SMS or WhatsApp senders are connected.');
+    expect(senders).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Could not load the mail provider.')).toBeNull();
   } finally { host.dispose(); }
 });

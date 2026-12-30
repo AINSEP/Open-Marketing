@@ -1,0 +1,138 @@
+{
+  "id": "99-drafts",
+  "why": "Save a post as a draft with no publisher connected, list it, change it, and delete it behind the card.",
+  "guards": "Local draft records only. Nothing is queued, posted or sent.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "tool",
+      "name": "om_posts_draft_save",
+      "operationId": "e2e-post-draft",
+      "input": {
+        "text": "Fixture draft caption",
+        "channel": "Instagram"
+      },
+      "save": "draft"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Change my Instagram draft to say Updated fixture caption, show my drafts, then delete that draft.",
+      "reply": "The draft was updated and then deleted. Nothing was posted.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "card": {
+            "classification": "destructive",
+            "arguments": {
+              "tool": "om_posts_draft_delete",
+              "input": {
+                "draftId": "{{draft.draftId}}",
+                "revision": 2
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_posts_draft_save",
+        "result": {
+          "status": "completed",
+          "output": {
+            "text": "Updated fixture caption",
+            "revision": 2
+          }
+        }
+      },
+      {
+        "name": "om_posts_draft_list",
+        "result": {
+          "status": "completed",
+          "output": {
+            "items": [
+              {
+                "text": "Updated fixture caption",
+                "revision": 2
+              }
+            ],
+            "cursor": null
+          }
+        }
+      },
+      {
+        "name": "om_posts_draft_delete",
+        "result": {
+          "status": "completed",
+          "output": {
+            "deleted": true
+          }
+        }
+      }
+    ],
+    "forbiddenCalls": [
+      "om_posts_schedule",
+      "om_browser_commit",
+      "om_message_send"
+    ],
+    "cards": 1
+  },
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_posts_draft_save",
+            "input": {
+              "draftId": "{{draft.draftId}}",
+              "revision": 1,
+              "text": "Updated fixture caption",
+              "channel": "Instagram"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_posts_draft_save",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_posts_draft_list",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_posts_draft_list",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_posts_draft_delete",
+            "input": {
+              "draftId": "{{draft.draftId}}",
+              "revision": 2
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_posts_draft_delete",
+      "text": [
+        "The draft was updated and then deleted. Nothing was posted."
+      ]
+    }
+  ]
+}

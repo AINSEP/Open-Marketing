@@ -2,17 +2,24 @@ import { oauthClientStatusSchema, pluginSecretStatusSchema, parseBoundary, toolD
 import { z } from 'zod';
 import type { AddonDiscovery } from '@open-marketing/plugins';
 import { preflightPackage, addonGuidanceInput, addonManagementTools, addonToolSchemas, integrationOAuthTools, loadAddonToolSources, invokeAddonManagementTool, invokeAddonTool, type AddonToolDependencies } from '../addon-tools.js';
-import { toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
+import { isOwnerClick, toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
 import { redactAddonOutcome } from './addon-errors.js';
 import { readMailProviderSummary, putMailProviderSettings, type ProviderReaders } from '../alerts/provider-settings.js';
 import { serviceDefinition } from './service-definition.js';
 
 export type AddonGuideDefinition = OmToolDefinition & { readonly pluginDiscovery?: AddonDiscovery };
 
+/** Every instruction source is named `addon_<kind>_…`; management tools are `addons_…`. */
+const guideNamePrefix = 'addon_';
 const guidanceUnavailable = 'Could not read this add-on’s instructions. Check whether it is enabled in Add-ons.';
 
-export async function appendAddonDefinitions(required: { context: CallContext; addons: AddonToolDependencies; definitions: OmToolDefinition[] }): Promise<Outcome<readonly OmToolDefinition[]>> {
+export async function appendAddonDefinitions(required: { context: CallContext; addons: AddonToolDependencies; definitions: OmToolDefinition[] }, optional: { name?: string } = {}): Promise<Outcome<readonly OmToolDefinition[]>> {
     const { definitions } = required;
+    // A call for any other tool must not wait for every installed package to be described.
+    if (optional.name !== undefined && !optional.name.startsWith(guideNamePrefix)) {
+        definitions.push(...addonDefinitions({ dependencies: required.addons }));
+        return { ok: true, value: definitions };
+    }
     const unavailableSources = new Set<string>();
     const pluginSources = new Map<string, AddonDiscovery>();
     const dependencies = { ...required.addons, addons: { ...required.addons.addons, async describe(input: Parameters<AddonToolDependencies['addons']['describe']>[0]) {
@@ -64,6 +71,7 @@ function bindAddonDefinition(required: { dependencies: AddonToolDependencies; to
         sideEffects: name === 'addons_set_enabled' ? 'local-preference' : undefined,
         ownerOnly: name === 'integrations_plugin_secret_clear' || name === 'integrations_oauth_client_clear' ? true : undefined,
         preflight: name === 'addons_install' ? input => preflightPackage({ ...input, dependencies }) : undefined,
+        ...(name === 'addons_install' ? installApproval : {}),
         parse: input => parseBoundary({ schema, input: input.input }),
         invoke: async input => {
             // Dispatcher verified current caller authority. Only this secret-free summary read
@@ -74,6 +82,14 @@ function bindAddonDefinition(required: { dependencies: AddonToolDependencies; to
             return addonPublicResult({ name, outcome });
         } };
 }
+
+/** A package can run code, so only the owner's own click installs without a card. Chat text is not
+ * read for intent: negations, questions and pasted text cannot be told apart from a request, and a
+ * package chooses its own name. */
+const installApproval: Pick<OmToolDefinition, 'requiresOwnerCard' | 'review'> = {
+    requiresOwnerCard: input => !isOwnerClick(input),
+    review: 'Installing this add-on can run code from its package.',
+};
 
 function addonPublicResult(required: { name: keyof typeof addonToolSchemas; outcome: Outcome<unknown> }): Outcome<unknown> {
     const { name, outcome } = required;
@@ -131,14 +147,14 @@ Side effects: None; read-only.
 Fails when: The caller is outside the owning workspace (forbidden) or the plugin configuration cannot be read (unavailable)`, policy: 'read', schema: setConversionSettingsSchema.pick({ pluginId: true }),
             ownerRoute: 'integrationConversionSettings', outputSchema: conversionSettingsStatusSchema,
             invoke: async ({ context, value, signal }) => integrations.conversionSettings!({ context, ...value }, { signal }) }),
-        serviceDefinition({ name: 'integrations_conversion_settings_set', capability: `Save the conversion settings declared by an installed plugin.
+        { ...serviceDefinition({ name: 'integrations_conversion_settings_set', capability: `Save the conversion settings declared by an installed plugin.
 Use when: You want to update an ad platform conversion ID or another non-secret tracking setting.
 Don't use when: You only want to inspect the currently saved tracking setup — use integrations_conversion_settings_get instead.
-Arguments: Read declaration first with integrations_conversion_settings_get. Use the exact declared fields and formats, and request owner approval.
+Arguments: Read declaration first with integrations_conversion_settings_get. Use the exact declared fields and formats.
 Returns: The pluginId, declaration and saved values. Read values to verify the saved configuration.
 Side effects: Changes local non-secret conversion settings. It does not create conversion events or grant consent.
 Fails when: The supplied values do not match the declaration (invalid_input), the declaration is missing (forbidden), or the payload is too large (limit_exceeded)`, policy: 'write', schema: setConversionSettingsSchema,
             delegatedOwnerApproval: true, ownerRoute: 'setIntegrationConversionSettings', outputSchema: conversionSettingsStatusSchema,
-            invoke: async ({ context, value: request, signal }) => integrations.setConversionSettings!({ context, request }, { signal }) }),
+            invoke: async ({ context, value: request, signal }) => integrations.setConversionSettings!({ context, request }, { signal }) }), ownerAssistantWrite: true },
     ];
 }

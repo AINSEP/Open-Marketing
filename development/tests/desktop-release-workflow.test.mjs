@@ -9,7 +9,7 @@ import { releaseAssets } from '../../apps/desktop/electron-builder.config.mjs';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const workflow = parse(readFileSync(join(repo, '.github/workflows/desktop-release.yml'), 'utf8'));
-const { plan, build, publish } = workflow.jobs;
+const { plan, build, gate, publish } = workflow.jobs;
 const runs = ({ steps }) => steps.flatMap(({ run }) => run ? [run] : []);
 
 it('runs on desktop-v tags and manual dispatch only', () => {
@@ -66,10 +66,12 @@ it('builds the desktop snapshot the way desktop-build.yml does, then packages an
  const commands = runs(build);
  expect(commands).toContain('pnpm install --frozen-lockfile');
  expect(commands).toContain('pnpm --filter @open-marketing/server... --filter @open-marketing/studio... --filter @open-marketing/agent... --filter @open-marketing/desktop... build');
+ expect(commands).toContain('pnpm om:build-charts');
  expect(commands).toContain('pnpm om:build-plugins');
  expect(commands.join('\n').includes('pnpm om:package -- --node-dir')).toBe(true);
  const smoke = build.steps.find(({ run }) => run?.includes('desktop-smoke.mjs'));
- expect(smoke['timeout-minutes']).toBe("${{ runner.os == 'Windows' && 20 || 10 }}");
+ expect(smoke['timeout-minutes']).toBe(20);
+ expect(build['timeout-minutes']).toBe("${{ matrix.name == 'mac-x64' && 80 || 60 }}");
  expect(smoke.run).toContain('--installer');
 });
 
@@ -92,7 +94,7 @@ it('creates one DRAFT release from the built installers, with write access only 
  expect(workflow.permissions).toEqual({ contents: 'read' });
  expect(build.permissions).toBeUndefined();
  expect(publish.permissions).toEqual({ contents: 'write' });
- expect(publish.needs).toBe('build');
+ expect(publish.needs).toEqual(['build', 'gate']);
  const release = runs(publish).join('\n');
  expect(release).toContain('gh release create');
  expect(release).toContain('gh release upload');
@@ -102,6 +104,18 @@ it('creates one DRAFT release from the built installers, with write access only 
  expect(release).not.toMatch(/--latest|--draft=false|--prerelease=false/);
  expect(release).toMatch(/already published; refusing to replace/);
  for (const asset of Object.values(releaseAssets)) expect(release).toContain(asset);
+});
+
+it('publishes only after the gate says the tagged commit is green', () => {
+ expect(gate.needs).toBe('build');
+ expect(gate.if).toBe(publish.if);
+ expect(gate['continue-on-error']).toBeUndefined();
+ expect(gate.permissions).toEqual({ actions: 'read', contents: 'read' });
+ expect(runs(gate)).toEqual(['node development/scripts/release-gate.mjs']);
+ // Without a status function GitHub skips these when the gate fails.
+ expect(publish.if).not.toMatch(/always\(|cancelled\(|failure\(/);
+ expect(workflow.jobs['verify-mac'].needs).toBe('publish');
+ expect(workflow.jobs.finalize.needs).toContain('publish');
 });
 
 it('never pushes a tag or merges', () => {
@@ -203,8 +217,8 @@ it('publishes the draft only after the mac verification passes, and only then', 
  expect(runs(verifyMac).join('\n')).toContain('gh release download "$RELEASE_TAG"');
  expect(runs(verifyMac).join('\n')).toContain('xcrun stapler validate "$dmg"');
  expect(runs(verifyMac).join('\n')).toContain('spctl -a -vvv -t open --context context:primary-signature "$dmg"');
- expect(finalize.needs).toEqual(['publish', 'verify-mac']);
- expect(runs(finalize)).toEqual(['gh release edit "$RELEASE_TAG" --draft=false --latest']);
+ expect(finalize.needs).toEqual(['publish', 'verify-mac', 'build']);
+ expect(runs(finalize).slice(1)).toEqual(['gh release edit "$RELEASE_TAG" --draft=false --latest']);
  const publishing = Object.entries(workflow.jobs).filter(([, job]) => runs(job).join('\n').includes('--draft=false')).map(([name]) => name);
  expect(publishing).toEqual(['finalize']);
 });
@@ -212,4 +226,25 @@ it('publishes the draft only after the mac verification passes, and only then', 
 it('keeps the update files in the release alongside the installers', () => {
  const release = runs(publish).join('\n');
  for (const name of ['latest-mac.yml', 'latest.yml', 'Open-Marketing-mac-arm64.zip.blockmap', 'Open-Marketing-windows-x64.exe.blockmap']) expect(release).toContain(name);
+});
+
+it.each(['publish', 'finalize'])('checks the build output before %s can modify a release', (name) => {
+ const { steps } = workflow.jobs[name];
+ const guard = steps[0];
+ expect(build.outputs.version_tag).toBe('${{ steps.version.outputs.tag }}');
+ expect(build.steps.find(({ id }) => id === 'version').run).toContain('tag=desktop-v$version');
+ expect(guard.env.BUILT_TAG).toBe('${{ needs.build.outputs.version_tag }}');
+ expect(steps.findIndex(({ run }) => /gh release (create|upload|edit)/.test(run ?? ''))).toBeGreaterThan(0);
+ for (const [built, requested, status] of [
+  ['desktop-v1.2.3', 'desktop-v1.2.3', 0],
+  ['desktop-v1.2.3', 'desktop-v1.2.3-win-test', 1],
+  ['desktop-v1.2.3', 'desktop-v1.2.4', 1],
+  ['', '', 1],
+ ]) {
+  const result = spawnSync('bash', ['-ec', guard.run], {
+   env: { ...process.env, BUILT_TAG: built, RELEASE_TAG: requested },
+  });
+  expect(result.status).toBe(status);
+ }
+ expect(JSON.stringify(workflow)).not.toMatch(/gh release delete/);
 });

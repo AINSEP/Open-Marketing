@@ -1,3 +1,8 @@
+import { bindLeadConversions } from '../src/composition/lead-conversions.js';
+import { createLeadsService, createSqlLeadsRepo } from '@open-marketing/leads';
+import { createSqlWorkspaceRepo, rememberWorkspaceConnection } from '@open-marketing/workspaces';
+import { bindMeasurementGrants } from '../src/composition/conversions.js';
+import { createMemoryPlatformReporting, createMemoryTrackedLink } from '@open-marketing/measure';
 import { createEgressLane } from '../src/composition/egress-lane.js';
 import { isDeepStrictEqual } from 'node:util';
 import { createSqlContactRepo } from '@open-marketing/contacts';
@@ -58,7 +63,7 @@ function fixtureCapabilities(required: { pluginId: string; admitted: boolean }) 
         pluginId: required.pluginId, version: 1, schemaFingerprint: 'b'.repeat(64), admitted: required.admitted }));
 }
 
-async function fixture(required: { pluginId?: string; module?: object; clock?: ClockPort; mode?: 'production' | 'paused_campaigns'; wait?: (input: { milliseconds: number }, options?: { signal?: AbortSignal }) => Promise<Outcome<void>>; onFetch?(): Promise<void> } = {}) {
+async function fixture(required: { leadSwitch?: true; pluginId?: string; module?: object; clock?: ClockPort; mode?: 'production' | 'paused_campaigns'; wait?: (input: { milliseconds: number }, options?: { signal?: AbortSignal }) => Promise<Outcome<void>>; onFetch?(): Promise<void> } = {}) {
     const fixtureClock = required.clock ?? clock;
     const selectedPlugin = required.pluginId ?? 'linkedin-ads';
     const native = new Database(':memory:');
@@ -94,10 +99,10 @@ async function fixture(required: { pluginId?: string; module?: object; clock?: C
             return required.module ?? sourceFor({ pluginId: selectedPlugin });
         },
         async wait(input, options) { return required.wait ? required.wait(input, options) : { ok: true, value: undefined }; },
-        async state({ pluginId }) { return pluginId === selectedPlugin ? { enabled, admitted: true, bundled: true, entryUrl: 'file:///fixture/' + pluginId + '/io.github.ainsep.openmarketing/dist/index.mjs', revision: 'a'.repeat(64), capabilities: fixtureCapabilities({ pluginId: selectedPlugin, admitted: true }), metadata: { conversionConfiguration: {
-            accountId: '123', purpose: 'measurement', payloadSchema: 'om.conversion',
-            conversionRules: { purchase: 'urn:lla:llaPartnerConversion:456' },
-        } } } : null; },
+        async state({ pluginId }) { return pluginId === selectedPlugin ? { enabled, admitted: true, bundled: true, entryUrl: 'file:///fixture/' + pluginId + '/io.github.ainsep.openmarketing/dist/index.mjs', revision: 'a'.repeat(64), capabilities: fixtureCapabilities({ pluginId: selectedPlugin, admitted: true }), metadata: { conversionConfiguration: required.leadSwitch
+            ? { accountId: '123', conversionRuleIds: { qualified: '456', won: '457' } }
+            : { accountId: '123', purpose: 'measurement', payloadSchema: 'om.conversion', conversionRules: { purchase: 'urn:lla:llaPartnerConversion:456' } }
+        } } : null; },
         accounts: { async find({ externalAccountId }) { await bindingCallback(); return { ok: true, value: { id: 'binding', scope: context.scope, connectionId: 'connection', externalAccountId } }; } },
         integrations: { async access({ pluginId }) { credentials.push(pluginId); await tokenCallback(); return { ok: true, value: { accessToken: 'fixture-only-token' } }; } },
         fetch: async (url, options) => {
@@ -752,6 +757,59 @@ it('commits erasure first and fences the existing leased conversion without send
         expect(await f.jobs.outbox.get({ tenantId: jobTenant({ context }), id: c.claim.jobId })).toMatchObject({ state: 'reconcile', leaseToken: null });
     } finally { privacy.participants.dispose({}); f.close(); }
 });
+it('orders a real erasure request after admitted delivery and blocks a fresh claim', async () => {
+    const entered = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const f = await fixture();
+    const privacy = bindPrivacy({ unit: f.database.unit, identity: f.identity, subjectLane: f.subjectLane,
+        subjects: createSqlFormsStorage({ unitOfWork: f.database.unit }).subjects,
+        measure: { async purgeSubject() { return { ok: true, value: undefined }; } }, clock, ids: f.ids, observer });
+    let delivering: ReturnType<Awaited<ReturnType<typeof conversions>>['dispatcher']['dispatch']> | undefined;
+    let erasing: ReturnType<typeof privacy.privacy.requestErasure> | undefined;
+    try {
+        const c = await conversions({ f });
+        const queue = async function ({ deliveryId }: { deliveryId: string }) {
+            return value({ result: await f.jobs.enqueue({ context, job: { handler: 'measure.conversion', operationId: deliveryId,
+                idempotencyKey: deliveryId, argumentsDigest: 'e'.repeat(64), payload: { subjectId: event.subjectId, eventId: event.eventId, deliveryId } } }) });
+        };
+        const queued = await queue({ deliveryId: 'queued-before-erasure' });
+        f.onBinding({ async callback() {
+            if (!admissionRows({ f }).length || f.calls.length) return;
+            entered.resolve();
+            await resume.promise;
+        } });
+        delivering = c.dispatcher.dispatch(conversionRequest);
+        await Promise.race([entered.promise, delivering.then(() => { throw new Error('Delivery completed before the admission barrier'); })]);
+        erasing = privacy.privacy.requestErasure({ context, subjectId: event.subjectId });
+        // Allow a bypassed lane to finish its SQLite work before checking what committed.
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(f.native.prepare('SELECT subject_id FROM privacy_request').all()).toEqual([]);
+        expect(f.calls).toEqual([]);
+        resume.resolve();
+        expect(await delivering).toEqual({ ok: true, value: { status: 'delivered' } });
+        expect(await erasing).toMatchObject({ ok: true });
+        expect(f.native.prepare('SELECT subject_id FROM privacy_request').all()).toEqual([{ subject_id: event.subjectId }]);
+        expect(value({ result: await f.identity.policy.snapshot({ context, subjectId: event.subjectId }) }).suppressions)
+            .toContainEqual(expect.objectContaining({ channel: 'om.processing' }));
+        expect(await f.jobs.outbox.get({ tenantId: jobTenant({ context }), id: queued.jobId }))
+            .toMatchObject({ state: 'cancelled', leaseToken: null });
+        // The erasure job is the only remaining pending job. Hold its lease without executing any purge.
+        const erasureJob = value({ result: await f.jobs.claim({ worker: { workerId: 'privacy-worker' } }) });
+        expect(erasureJob).not.toBeNull();
+        const deliveryId = 'queued-after-erasure';
+        const fresh = await queue({ deliveryId });
+        const leased = value({ result: await f.jobs.claim({ worker: { workerId: 'measure-worker' } }) });
+        if (!leased || leased.lease.id !== fresh.jobId || !leased.lease.leaseToken) throw new Error('Missing fresh conversion claim');
+        expect(await c.claimedDispatcher.dispatch({ ...conversionRequest, deliveryId, claim: { jobId: fresh.jobId, leaseToken: leased.lease.leaseToken } }))
+            .toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(f.calls).toHaveLength(1);
+    } finally {
+        resume.resolve();
+        await Promise.allSettled([delivering, erasing]);
+        privacy.participants.dispose({});
+        f.close();
+    }
+});
 it('closes the admission-to-fetch gap while unrelated subjects can commit with SQLite closed', async () => {
     const entered = Promise.withResolvers<void>(); const resume = Promise.withResolvers<void>();
     const f = await fixture(); const c = await conversions({ f });
@@ -942,4 +1000,48 @@ it('acquires the safety barrier before entering the conversion egress lane', asy
         expect(f.lockOrder.indexOf('safety')).toBeLessThan(f.lockOrder.indexOf('lane'));
         expect(f.calls).toHaveLength(1);
     } finally { f.close(); }
+});
+
+it.each([
+    { sharing: false, consent: true, stage: 'qualified', queued: 0, disableBeforeDispatch: false },
+    { sharing: true, consent: false, stage: 'qualified', queued: 0, disableBeforeDispatch: false },
+    { sharing: true, consent: true, stage: 'qualified', queued: 1, disableBeforeDispatch: false },
+    { sharing: true, consent: true, stage: 'won', queued: 1, disableBeforeDispatch: false },
+    { sharing: true, consent: true, stage: 'won', queued: 1, disableBeforeDispatch: true },
+])('processes $stage with sharing=$sharing, consent=$consent and disableBeforeDispatch=$disableBeforeDispatch', async ({ sharing, consent, stage, queued, disableBeforeDispatch }) => {
+    const f = await fixture({ leadSwitch: true });
+    const db = f.database.workspace;
+    const leads = createLeadsService({ ...f, repo: createSqlLeadsRepo({ unitOfWork: f.database.unit }) });
+    const binding = bindLeadConversions({ ...f, database: db, leads, observer, host: f.backend,
+        reports: createMemoryPlatformReporting({}), links: createMemoryTrackedLink({}) });
+    const workers = createFormWorkers({ unit: f.database.unit, clock, ids: f.ids, observer, context, conversions: binding.worker,
+        forms: { async accept() { throw new Error('Unexpected forms job'); } }, schedule() { throw new Error('Manual worker only'); } });
+    try {
+        expect(value({ result: await binding.settings({ context }) })).toEqual({ enabled: false, hasAccountAccess: false });
+        await rememberWorkspaceConnection({ db, scope: context.scope, connectionId: grant.connectionId });
+        value({ result: await createSqlWorkspaceRepo({ db }).bind({ context, binding: { id: 'binding', scope: context.scope,
+            pluginId: f.pluginId, connectionId: grant.connectionId, externalAccountId: grant.accountId } }) });
+        value({ result: await bindMeasurementGrants({ ...f, database: db, observer }).grant({ context, grant: {
+            grantId: grant.grantId, connectionId: grant.connectionId, accountId: grant.accountId, definitionIds: ['qualified', 'won'],
+            destination: f.pluginId, purpose: grant.purpose, expiresAt: grant.expiresAt,
+        } }) });
+        if (sharing) expect(value({ result: await binding.settings({ context, enabled: true }) })).toEqual({ enabled: true, hasAccountAccess: true });
+        if (consent) value({ result: await f.identity.policy.appendEvidence({ context, evidence: {
+            id: 'lead-consent', scope: context.scope, subjectId: event.subjectId, kind: 'consent', recordedAt: 1000, sourceId: 'fixture',
+            consent: { scope: 'destination', target: f.pluginId, purpose: grant.purpose, status: 'granted', start: 1000, end: 100000 },
+        } }) });
+        const lead = value({ result: await leads.capture({ context, subjectId: event.subjectId, source: { kind: 'form', ref: 'submission' },
+            occurredAt: 1000, attribution: { campaign: null, touchId: null, touchedAt: null, modelVersion: 'last_paid_touch_30d.v1' } }) });
+        const change = { context, leadId: lead.leadId, to: stage === 'won' ? 'won' as const : 'qualified' as const, expectedRevision: lead.revision, changeId: 'first-stage' };
+        const qualified = value({ result: await binding.leads.setStage(change) });
+        expect(value({ result: await binding.leads.setStage(change) })).toEqual(qualified);
+        const disqualified = value({ result: await binding.leads.setStage({ ...change, to: 'disqualified', expectedRevision: qualified.revision, changeId: 'disqualified' }) });
+        value({ result: await binding.leads.setStage({ ...change, expectedRevision: disqualified.revision, changeId: 'same-stage-again' }) });
+        expect(f.native.prepare('SELECT count(*) AS count FROM measure_conversion_event').get()).toEqual({ count: queued });
+        if (disableBeforeDispatch) value({ result: await binding.settings({ context, enabled: false }) });
+        const state = disableBeforeDispatch ? 'denied' : 'succeeded';
+        expect(await workers.processOne()).toMatchObject(queued ? { kind: 'completed', state } : { kind: 'idle' });
+        expect(await workers.processOne()).toEqual({ kind: 'idle' });
+        expect(f.calls.filter(call => call.options?.method === 'POST')).toHaveLength(disableBeforeDispatch ? 0 : queued);
+    } finally { await workers.stop({}); f.close(); }
 });

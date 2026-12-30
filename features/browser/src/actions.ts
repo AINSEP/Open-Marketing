@@ -1,6 +1,6 @@
 import { browserRefusal } from "@open-marketing/contracts";
 import type { BrowserAction, BrowserActReceipt, BrowserCommit, BrowserCondition, BrowserDriver, BrowserElement, BrowserLookRequest, CallContext, CallOptions, Outcome, PostingAccount } from "@open-marketing/contracts";
-import type { BrowserAuditPort, BrowserDigest, BrowserFilesPort } from "./ports.js";
+import type { BrowserAuditPort, BrowserDigest, BrowserFilesPort, BrowserUploadFile } from "./ports.js";
 import { classifyCommit, isSecretField, labelMatches, originOf, supports, unattendedAllows } from "./rules.js";
 import type { CommitClass } from "./rules.js";
 import type { BrowserSettings } from "./schemas.js";
@@ -8,8 +8,9 @@ import { comparePostingAccount, needsPostingAccount, postingAccountRefusal, post
 
 export type TabState = { task?: string; origin: string | null; title?: string; sensitive: ReadonlySet<string>; controller: "agent" | "user"; dialog?: { message: string; fromCommit: boolean } };
 export type Target = { settings: BrowserSettings; driver: BrowserDriver; tabs: Map<string, TabState>; task?: string; tabId: string; tab: TabState };
-type ActInput = { context: CallContext; operationId: string; tabId: string; action: BrowserAction; expect?: BrowserCondition; protectResult?: true };
-type CommitInput = { context: CallContext; request: BrowserCommit };
+type UploadPlan = { paths: string[]; readBeforeReply: boolean };
+type ActInput = { context: CallContext; operationId: string; tabId: string; action: BrowserAction; expect?: BrowserCondition; protectResult?: true; allowOrdinarySubmit?: boolean };
+type CommitInput = { context: CallContext; request: BrowserCommit; allowPayment?: boolean };
 /** Called once, just before the driver receives the action. A refusal without this call sent nothing. */
 type Sending = { onSending?: () => void };
 type Dependencies = {
@@ -45,38 +46,61 @@ export function createBrowserActions(required: Dependencies) {
   }
 
   /** Reads the target once: secret fields refuse typing, and the commit class is computed. */
-  async function preflight(input: { target: Target; action: BrowserAction }, options: CallOptions): Promise<Outcome<CommitClass>> {
+  async function preflight(input: { target: Target; action: BrowserAction; strictSubmit: boolean }, options: CallOptions): Promise<Outcome<CommitClass>> {
     const { action, target: t } = input;
     if (action.kind === "type") return refuseSecrets({ target: t, refs: [action.ref] }, options);
-    if (action.kind === "fill_form") return refuseSecrets({ target: t, refs: action.fields.filter(f => f.text !== undefined).map(f => f.ref) }, options);
+    if (action.kind === "fill_form") return checkForm({ target: t, action, strictSubmit: input.strictSubmit }, options);
     if (action.kind === "dialog") return ok({ value: t.tab.dialog?.fromCommit ? "none" : classifyCommit({ action, dialogMessage: t.tab.dialog?.message }) });
-    if ((action.kind !== "click" && action.kind !== "press") || !action.ref) return ok({ value: classifyCommit({ action }) });
-    const element = await readElement({ target: t, ref: action.ref }, options);
-    return element.ok ? ok({ value: classifyCommit({ action, element: element.value }) }) : element;
+    const targeted = action.kind === "click" || action.kind === "press" || action.kind === "download" || action.kind === "check";
+    if (!targeted || !action.ref) return ok({ value: classifyCommit({ action }) });
+    return classifyTarget({ target: t, action, ref: action.ref, strictSubmit: input.strictSubmit }, options);
   }
 
-  function actRefusal(input: { commitClass: CommitClass; action: BrowserAction }): Outcome<never> | null {
-    if (input.commitClass === "pay") return browserRefusal({ reason: "needs_user", detail: "payments are completed by the user" });
-    return input.commitClass === "commit" ? browserRefusal({ reason: "commit_required" }) : null;
+  async function classifyTarget(input: { target: Target; action: BrowserAction; ref: string; strictSubmit: boolean }, options: CallOptions): Promise<Outcome<CommitClass>> {
+    const element = await readElement({ target: input.target, ref: input.ref }, options);
+    return element.ok ? ok({ value: classifyCommit({ action: input.action, element: element.value, strictSubmit: input.strictSubmit }) }) : element;
   }
 
-  async function hostFiles(input: { context: CallContext; files: Extract<BrowserAction, { kind: "upload" }>["files"] }, options: CallOptions): Promise<Outcome<string[]>> {
-    const paths: string[] = [];
-    for (const file of input.files) {
-      if (!("mediaId" in file)) return browserRefusal({ reason: "unsupported", detail: "this browser uploads media library files" });
-      const path = await required.files.localPath({ context: input.context, mediaId: file.mediaId }, options);
-      if (!path.ok) return path;
-      paths.push(path.value);
+  /** Secret fields refuse typing; each checkbox in the form is judged like a `check` of its own. */
+  async function checkForm(input: { target: Target; action: Extract<BrowserAction, { kind: "fill_form" }>; strictSubmit: boolean }, options: CallOptions): Promise<Outcome<CommitClass>> {
+    const { target, action, strictSubmit } = input;
+    const secrets = await refuseSecrets({ target, refs: action.fields.filter(f => f.text !== undefined).map(f => f.ref) }, options);
+    if (!secrets.ok) return secrets;
+    for (const { ref, checked } of action.fields) {
+      if (checked === undefined) continue;
+      const result = await classifyTarget({ target, action: { kind: "check", ref, checked }, ref, strictSubmit }, options);
+      if (!result.ok || result.value !== "none") return result;
     }
-    return ok({ value: paths });
+    return secrets;
   }
 
-  /** host_files backends get local paths; user_staged backends take only files the user staged in the browser. */
-  async function localFiles(input: { context: CallContext; target: Target; action: BrowserAction }, options: CallOptions): Promise<Outcome<string[] | undefined>> {
+  function actRefusal(input: { commitClass: CommitClass; allowOrdinarySubmit?: boolean }): Outcome<never> | null {
+    if (input.commitClass === "pay" && !input.allowOrdinarySubmit) return browserRefusal({ reason: "needs_user", detail: "payments are completed by the user" });
+    return input.commitClass !== "none" ? browserRefusal({ reason: "commit_required" }) : null;
+  }
+
+  /** Keep staged IDs on the action. Dispatch releases local copies on refusal or after drivers that read bytes before replying. */
+  async function localFiles(input: { context: CallContext; target: Target; action: BrowserAction; copies: BrowserUploadFile[] }, options: CallOptions): Promise<Outcome<UploadPlan | undefined>> {
     if (input.action.kind !== "upload") return ok({ value: undefined });
-    if (input.target.driver.capabilities({}).upload === "host_files") return hostFiles({ context: input.context, files: input.action.files }, options);
-    const media = input.action.files.some(file => "mediaId" in file);
-    return media ? browserRefusal({ reason: "needs_user", detail: "attach the file in the browser" }) : ok({ value: undefined });
+    const capabilities = input.target.driver.capabilities({});
+    const media = input.action.files.filter(file => "mediaId" in file);
+    if (capabilities.upload === "user_staged") {
+      return media.length ? browserRefusal({ reason: "needs_user", detail: "attach the file in the browser" }) : ok({ value: undefined });
+    }
+    const staged = media.length !== input.action.files.length;
+    if (staged && !capabilities.stagedUploads) return browserRefusal({ reason: "unsupported", detail: "this browser uploads media library files" });
+    if (!media.length) return ok({ value: undefined });
+    if (staged) return browserRefusal({ reason: "unsupported", detail: "Upload Media files and sidebar files in separate calls." });
+    return stageFiles({ context: input.context, media, copies: input.copies, readBeforeReply: capabilities.uploadsReadBeforeReply === true }, options);
+  }
+
+  async function stageFiles(input: { context: CallContext; media: readonly { mediaId: string }[]; copies: BrowserUploadFile[]; readBeforeReply: boolean }, options: CallOptions): Promise<Outcome<UploadPlan>> {
+    for (const { mediaId } of input.media) {
+      const copy = await required.files.localPath({ context: input.context, mediaId }, options);
+      if (!copy.ok) return copy;
+      input.copies.push(copy.value);
+    }
+    return ok({ value: { paths: input.copies.map(copy => copy.path), readBeforeReply: input.readBeforeReply } });
   }
 
   async function confirm(input: { target: Target; receipt: BrowserActReceipt; condition?: BrowserCondition }, options: CallOptions): Promise<BrowserActReceipt> {
@@ -97,22 +121,40 @@ export function createBrowserActions(required: Dependencies) {
     if (child && !input.target.tabs.has(child)) input.target.tabs.set(child, { task: input.target.task ?? tab.task, origin: null, sensitive: new Set(), controller: "agent" });
   }
 
-  /** Audit intent (fails closed) → effect → optional expect → audit outcome. Unknown outcomes are reported, never retried. */
-  async function dispatch(input: ActInput & { target: Target; fromCommit: boolean; posting?: { ref: string; origin: string; expected: PostingAccount } } & Sending, options: CallOptions): Promise<Outcome<BrowserActReceipt>> {
-    const files = await localFiles(input, options);
-    if (!files.ok) return files;
-    const digest = required.digest({ value: { tabId: input.tabId, action: input.action } });
-    const references = ["site:" + (input.target.tab.origin ?? "unknown"), "browser:" + (input.fromCommit ? "commit" : "act"), "action:" + input.action.kind];
-    const intent = await required.audit.record({ context: input.context, operationId: input.operationId, phase: "intent", digest, references }, options);
-    if (!intent.ok) return intent;
-    const checked = await recheckPosting(input, options);
-    if (checked.ok) input.onSending?.();
-    const sent = checked.ok ? await input.target.driver.act({ tabId: input.tabId, action: input.action, localFiles: files.value, protectResult: input.protectResult }, options) : checked;
-    const receipt = sent.ok ? ok({ value: await confirm({ target: input.target, receipt: sent.value, condition: input.expect }, options) }) : sent;
-    await required.audit.record({ context: input.context, operationId: input.operationId, phase: "outcome", digest,
-      references: [...references, "receipt:" + (receipt.ok ? receipt.value.status : receipt.error.code)] }, options);
-    if (receipt.ok) afterAct({ target: input.target, action: input.action, receipt: receipt.value, fromCommit: input.fromCommit });
-    return receipt;
+  type DispatchInput = ActInput & { target: Target; fromCommit: boolean; posting?: { ref: string; origin: string; expected: PostingAccount } } & Sending;
+
+  function shouldReleaseCopies(input: { outcome: Outcome<BrowserActReceipt>; plan: UploadPlan | undefined }): boolean {
+    if (!input.outcome.ok) return true;
+    const { status } = input.outcome.value;
+    return (status === "sent" || status === "confirmed") && input.plan?.readBeforeReply === true;
+  }
+
+  /** Audit intent before sending. Unknown outcomes are reported, never retried.
+   * Capture the read guarantee while staging because the driver may disconnect after replying. */
+  async function dispatch(input: DispatchInput, options: CallOptions): Promise<Outcome<BrowserActReceipt>> {
+    const copies: BrowserUploadFile[] = [];
+    let releaseCopies = true;
+    try {
+      const files = await localFiles({ ...input, copies }, options);
+      if (!files.ok) return files;
+      const digest = required.digest({ value: { tabId: input.tabId, action: input.action } });
+      const references = ["site:" + (input.target.tab.origin ?? "unknown"), "browser:" + (input.fromCommit ? "commit" : "act"), "action:" + input.action.kind];
+      const intent = await required.audit.record({ context: input.context, operationId: input.operationId, phase: "intent", digest, references }, options);
+      if (!intent.ok) return intent;
+      const checked = await recheckPosting(input, options);
+      if (checked.ok) input.onSending?.();
+      // A driver throw or unknown receipt may still leave the browser reading the copy.
+      releaseCopies = !checked.ok;
+      const sent = checked.ok ? await input.target.driver.act({ tabId: input.tabId, action: input.action, localFiles: files.value?.paths, protectResult: input.protectResult }, options) : checked;
+      releaseCopies = shouldReleaseCopies({ outcome: sent, plan: files.value });
+      const receipt = sent.ok ? ok({ value: await confirm({ target: input.target, receipt: sent.value, condition: input.expect }, options) }) : sent;
+      await required.audit.record({ context: input.context, operationId: input.operationId, phase: "outcome", digest,
+        references: [...references, "receipt:" + (receipt.ok ? receipt.value.status : receipt.error.code)] }, options);
+      if (receipt.ok) afterAct({ ...input, receipt: receipt.value });
+      return receipt;
+    } finally {
+      if (releaseCopies && copies.length) await Promise.allSettled(copies.map(async copy => copy.release({})));
+    }
   }
 
   /** The signed-in account as the page shows it now; null when the element cannot name an account.
@@ -146,9 +188,9 @@ export function createBrowserActions(required: Dependencies) {
       const opened = await required.openTarget({ context: input.context, tabId: input.tabId, write: true }, call);
       if (!opened.ok) return opened;
       if (!supports({ capabilities: opened.value.driver.capabilities({}), kind: input.action.kind })) return browserRefusal({ reason: "unsupported" });
-      const checked = await preflight({ target: opened.value, action: input.action }, call);
+      const checked = await preflight({ target: opened.value, action: input.action, strictSubmit: !input.allowOrdinarySubmit }, call);
       if (!checked.ok) return checked;
-      return actRefusal({ commitClass: checked.value, action: input.action }) ?? dispatch({ ...input, target: opened.value, fromCommit: false }, call);
+      return actRefusal({ commitClass: checked.value, allowOrdinarySubmit: input.allowOrdinarySubmit }) ?? dispatch({ ...input, target: opened.value, fromCommit: false }, call);
     } }, options);
   }
 
@@ -181,7 +223,9 @@ export function createBrowserActions(required: Dependencies) {
     if (protectedResult && (input.request.action.kind !== "click" || input.request.expect)) return browserRefusal({ reason: "commit_required", detail: "credential creation needs a click without a page read" });
     const checked = await verifyCommit({ target: opened.value, request: input.request }, options);
     if (!checked.ok) return checked;
-    return checked.value === "pay" ? browserRefusal({ reason: "needs_user", detail: "payments are completed by the user" }) : opened;
+    if (checked.value !== "pay") return opened;
+    return input.allowPayment && input.request.kind === "spend" ? opened
+      : browserRefusal({ reason: "needs_user", detail: "use a reviewed spend action or hand off payment credentials" });
   }
 
   async function reviewPosting(input: CommitInput & { target: Target; origin: string }, options: CallOptions): Promise<Outcome<PostingReview>> {

@@ -24,6 +24,7 @@ type Command =
   | { name: "campaign"; id: string }
   | { name: "answer"; cardId: string; choice: ApprovalResponse["choice"]; confirmDigest?: string }
   | { name: "halt"; accountId: string }
+  | { name: "observability-clear" }
   | { name: "tools-list"; query: PageQuery }
   | { name: "tools-show"; id: string }
   | { name: "tools-call"; id: string; inputFile: string }
@@ -33,8 +34,8 @@ const help = [
   "om status", "om campaigns list [--limit 1..100] [--cursor C]", "om campaigns show <id>",
   "om approvals list [--limit 1..100] [--cursor C]",
   "om approvals answer <card-id> --choice <allow|allow_chat|always_allow|cancel> [--confirm-digest <digest>]",
-  "om ads halt --account <id>", "om settings generation show",
-  "om ask <prompt> [--conversation <id>] [--attach <file> ...] | om ask --prompt-file <path|-> [--conversation <id>] [--attach <file> ...] (up to 10 files, including at most 4 PNG/JPEG/WebP images at 25 MiB each; documents at 100 MiB each)", "All commands: --json, --help",
+  "om ads halt --account <id>", "om settings generation show", "om observability clear",
+  "om ask <prompt> [--conversation <id>] [--attach <file> ...] | om ask --prompt-file <path|-> [--conversation <id>] [--attach <file> ...] (up to 200 files, including at most 100 PNG/JPEG/WebP images at 25 MiB each and 100 MiB together; documents at 100 MiB each)", "All commands: --json, --help",
   "om tools list [--limit 1..100] [--cursor C]", "om tools show <name>", "om tools call <name> --input-file <path|->",
   "om tools call om_campaign_update --input-file edit.json",
   "Tool calls use the server policy. Text mode displays/answers its exact card; --json returns a pending receipt.",
@@ -59,7 +60,7 @@ function parseCliArgs(required: { argv: readonly string[] }) {
 
 /** Reject duplicate/irrelevant options and extra operands before command-specific schema parsing.
  * Help skips required inputs but still rejects extra operands and irrelevant flags.
- * @complexity O(option count) time/space, bounded to 64 argv entries.
+ * @complexity O(option count) time/space, bounded to 512 argv entries.
  */
 function commandInput<N extends Command["name"], T extends object>(required: {
   name: N; values: Values; allowed: readonly string[]; operands: readonly string[]; count: number;
@@ -91,6 +92,7 @@ function commandName(required: { positionals: readonly string[] }): Outcome<{ na
     case "approvals list": return { ok: true, value: { name: "approvals", operands } };
     case "approvals answer": return { ok: true, value: { name: "answer", operands } };
     case "ads halt": return { ok: true, value: { name: "halt", operands } };
+    case "observability clear": return { ok: true, value: { name: "observability-clear", operands } };
     case "settings generation show": return { ok: true, value: { name: "allowance", operands } };
     case "tools list": return { ok: true, value: { name: "tools-list", operands } };
     case "tools show": return { ok: true, value: { name: "tools-show", operands } };
@@ -108,7 +110,7 @@ const pageInput = z.strictObject({
 function buildCommand(required: { name: Command["name"]; operands: readonly string[]; values: Values }): Outcome<Command> {
   const { name, operands, values } = required;
   switch (name) {
-    case "help": case "status": case "allowance":
+    case "help": case "status": case "allowance": case "observability-clear":
       return commandInput({ ...required, name, allowed: [], count: 0, schema: z.strictObject({}), input: {} });
     case "campaigns": case "approvals":
       return commandInput({ ...required, name, allowed: ["limit", "cursor"], count: 0,
@@ -137,11 +139,11 @@ function buildCommand(required: { name: Command["name"]; operands: readonly stri
 }
 
 /** Parse strict native flags, rejecting ambiguous duplicates and bounded input before any I/O.
- * @complexity O(argv bytes) time/space, <=64 entries and <=64 KiB.
+ * @complexity O(argv bytes) time/space, <=512 entries and <=64 KiB.
  */
 function parseCommand(required: { argv: readonly string[] }): Outcome<{ command: Command; json: boolean }> {
-  if (required.argv.length > 64 || new TextEncoder().encode(required.argv.join("\0")).byteLength > 65536) {
-    return failure({ code: "limit_exceeded", message: "CLI arguments exceed 64 entries or 64 KiB" });
+  if (required.argv.length > 512 || new TextEncoder().encode(required.argv.join("\0")).byteLength > 65536) {
+    return failure({ code: "limit_exceeded", message: "CLI arguments exceed 512 entries or 64 KiB" });
   }
   try {
     const args = parseCliArgs(required);
@@ -198,7 +200,11 @@ async function toolInput(required: { runtime: CliRuntime; path: string }): Promi
 async function callTool(required: { command: Extract<Command, { name: 'tools-call' }>; session: HttpSession; runtime: CliRuntime; json: boolean }): Promise<Outcome<unknown>> {
   const input = await toolInput({ runtime: required.runtime, path: required.command.inputFile });
   if (!input.ok) return input;
-  const call = parseBoundary({ schema: toolCallSchema, input: { name: required.command.id, input: input.value, operationId: required.runtime.ids.next({}) } });
+  return dispatchTool({ ...required, name: required.command.id, input: input.value });
+}
+
+async function dispatchTool(required: { name: string; input: z.infer<typeof boundedJsonSchema>; session: HttpSession; runtime: CliRuntime; json: boolean }): Promise<Outcome<unknown>> {
+  const call = parseBoundary({ schema: toolCallSchema, input: { name: required.name, input: required.input, operationId: required.runtime.ids.next({}) } });
   if (!call.ok) return call;
   // An uncertain POST keeps this identity visible for reconciliation; it is never retried here.
   required.runtime.stderr.write({ text: 'Tool operation: ' + terminalText({ text: call.value.operationId }) + '\n' });
@@ -307,7 +313,7 @@ async function observeRunPage(required: { runtime: CliRuntime; session: HttpSess
   const checked = checkedPage({ ...required, page: result.value });
   if (!checked.ok) return checked;
   for (const event of result.value.events) printRunEvent({ runtime: required.runtime, event });
-  if (result.value.status !== 'running' && result.value.usage) required.runtime.stdout.write({ text: '[Usage estimate] ' + JSON.stringify(result.value.usage) + '\n' });
+  if (result.value.status !== 'running' && result.value.usage) required.runtime.stdout.write({ text: '[Usage] ' + JSON.stringify(result.value.usage) + '\n' });
   if (result.value.status === 'cancelled') return failure({ code: 'cancelled', message: 'Run cancelled' });
   if (result.value.status === 'interrupted') return failure({ code: 'unavailable', message: 'Run interrupted' });
   return { ok: true, value: { after: checked.value, completed: result.value.status === 'completed' } };
@@ -380,6 +386,8 @@ async function dispatch(required: { command: Command; session: HttpSession; runt
     case "approvals": return listApprovals({ session, query: command.query });
     case "answer": return answerApproval({ session, runtime, ...command });
     case "halt": return halt({ session, accountId: command.accountId });
+    // The same call as `om tools call`, so the terminal shows the card and asks before anything is deleted.
+    case "observability-clear": return dispatchTool({ ...required, session, name: 'om_observability_clear_trace', input: {} });
     case "ask": return ask({ command, session, runtime });
     default: { const exhaustive: never = command; return exhaustive; }
   }

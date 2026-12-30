@@ -16,6 +16,16 @@ describe("closed Meta payloads", () => {
     if (command.kind === "create-adset") expect(result).toMatchObject({ value: { arguments: { bid_strategy: "LOWEST_COST_WITHOUT_CAP" } } });
   });
   it.each([
+    ["create-campaign", ["name", "objective", "specialAdCategories"]],
+    ["create-adset", ["name", "campaignId", "targeting", "billingEvent", "optimizationGoal"]],
+    ["create-ad", ["name", "adsetId", "creativeId"]],
+  ] as const)("names the missing required fields for %s", (kind, fields) => {
+    const result = encodeCommand({ input: { kind }, accountId: "123" });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    for (const field of fields) expect(result.error.message).toContain(field + ": ");
+  });
+  it.each([
     { kind: "set-account-cap", amountMinor: 10000 },
     { kind: "set-campaign-cap", campaignId: "456", amountMinor: 0 },
     { kind: "set-campaign-cap", campaignId: "456", amountMinor: 10000, accountSpendCap: 50000 },

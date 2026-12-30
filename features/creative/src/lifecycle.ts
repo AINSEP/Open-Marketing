@@ -17,7 +17,7 @@ export async function requestGeneration(required: { deps: CreativeDependencies; 
   const request = freezeValue({ value: parsed.value });
   const existing = await required.deps.repo.get({ context: required.context, generationId: request.operationId }, optional);
   if (existing.ok) return existingReceipt({ status: existing.value, request });
-  if (existing.error.code !== "unavailable") return existing;
+  if (existing.error.reason !== "not_found") return existing;
   const quoted = await required.deps.generation.quote({ context: required.context, request }, optional);
   if (!quoted.ok) return quoted;
   const quote = validateQuote({ request, quote: quoted.value, now: required.deps.clock.now({}) });

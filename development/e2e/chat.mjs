@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expectedRunStatus, pausedDraft } from './hard/workflow-evidence.mjs';
+import { assertNoForbiddenReply } from './asks.mjs';
+import { expectedRunStatus } from './hard/workflow-evidence.mjs';
 import { assertTurnBudget } from './budget.mjs';
 import { until } from './environment.mjs';
 import { matches, query, runIds, runRecords } from './evidence.mjs';
@@ -10,7 +11,9 @@ import { cardPresentation, replySelector as reply, streamingComposition } from '
 const draft = '[data-agent-label="Message draft"]';
 
 export async function openChat({ page }) {
-  if (!(await page.locator(draft).isVisible()))
+  // A reload keeps the dock open and shows its composer only once loaded: toggling then would close it.
+  const open = await page.locator('.shell[data-chat-open]').getAttribute('data-chat-open');
+  if (open !== 'true' && !(await page.locator(draft).isVisible()))
     await page.locator('[data-agent-element="chat-dock-toggle"]').click();
   await page.locator(draft).waitFor();
 }
@@ -52,7 +55,6 @@ async function reviewCard({ ctx, card, decision, approvalInCanvas }) {
   assert.equal(current.operationId, card.operationId, 'Owner card does not match the run operation');
   assert.equal(current.argumentsDigest, card.argumentsDigest, 'Owner card digest differs from the event');
   if (decision.exact !== false) assert.deepEqual([...card.allowedChoices].sort(), ['allow', 'cancel'], 'Expected exact Allow/Cancel choices');
-  if (ctx.scenario.id === '27' && card.arguments.tool === 'om_campaign_deploy_paused') pausedDraft({ ctx, card });
   if (ctx.destination && ctx.scenario.hardFixture?.startsWith('hard3-')) {
     await ctx.session.page.locator('article.approval-card').filter({ hasText: card.operationId }).first().waitFor();
     await ctx.session.page.screenshot({ path: join(ctx.destination, 'pending-' + card.cardId + '.png') });
@@ -128,7 +130,7 @@ async function observeRun({ ctx, runId, decisions, approvalInCanvas }) {
   const presentation = [];
   return until({ label: 'chat terminal state', timeout: ctx.live || ctx.externalDriver ? 300_000 : 60_000, async check() {
     const runs = runRecords({ db: ctx.files.db });
-    if (ctx.live) assertTurnBudget({ runs });
+    if (ctx.live) assertTurnBudget({ runs, limit: ctx.scenario.long?.turns });
     const run = runs.find(({ id }) => id === runId);
     for (const card of run?.cards ?? []) {
       if (handled.has(card.cardId)) continue;
@@ -162,19 +164,12 @@ export async function prompt({ ctx, step }) {
   const run = await observeRun({ ctx, runId, decisions, approvalInCanvas: step.approvalInCanvas });
   assert(expectedRunStatus({ ctx, run }), 'Unexpected chat run status: ' + run.status + terminalToolFailure({ run }));
   assert(run.cards.length >= decisions.filter(({ optional }) => !optional).length && run.cards.length <= decisions.length, 'Unexpected chat approval count');
-  for (const card of run.cards) checkDecision({ ctx, run, card, decision: findDecision({ card, decisions, run }) });
-  assertNoForbiddenReply({ text: run.text, patterns: ctx.scenario.expect.forbidText });
+  for (const card of run.cards) assertDecision({ run, card, decision: findDecision({ card, decisions, run }) });
+  assertNoForbiddenReply({ text: run.text, expect: ctx.scenario.expect });
   await verifyReplyFacts({ page, run, facts: step.facts ?? [] });
   if (ctx.cardPresentation.length) throw ctx.cardPresentation[0];
   if (step.reply) await singleReply({ page, text: step.reply, previous, reopen: !!step.midstream && ctx.scenario.expect.reopenReply });
   return run;
-}
-
-function assertNoForbiddenReply({ text, patterns }) {
-  for (const pattern of patterns) {
-    if (RegExp(pattern, 'i').test(text))
-      throw Object.assign(new Error('Assistant asked for discoverable information (' + pattern + ')'), { unwantedQuestion: true });
-  }
 }
 
 export function writePromptValues({ ctx, text }) {
@@ -192,15 +187,6 @@ async function loseStartResponse({ route }) {
   const response = await route.fetch({ maxRetries: 0 });
   if (!response.ok()) return route.fulfill({ response });
   await route.abort();
-}
-
-function checkDecision({ ctx, run, card, decision }) {
-  if (ctx.scenario.id === '27' && card.arguments.tool === 'om_campaign_deploy_paused') {
-    assert(run.calls.some(({ operationId, receipt }) => operationId === card.operationId && receipt?.card_id === card.cardId &&
-      ['completed', 'unknown', 'failed'].includes(receipt.status)), 'Paused deployment card lost the operation receipt');
-    return;
-  }
-  assertDecision({ run, card, decision });
 }
 
 function assertDecision({ run, card, decision }) {

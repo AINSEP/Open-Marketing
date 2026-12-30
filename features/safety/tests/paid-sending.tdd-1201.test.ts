@@ -200,7 +200,7 @@ describe("durable paid-sending accounting", () => {
   sqlite.db.exec("CREATE TRIGGER suppress_allowance_update BEFORE UPDATE ON safety_state BEGIN SELECT RAISE(IGNORE); END");
   const operation = { operationId: "retry-after-cas", cents: 500 };
   expect(await open().reserve(send(operation))).toEqual({
-   ok: false, error: { code: "unavailable", message: "Paid sending accounting unavailable", retryable: false },
+   ok: false, error: { code: "unavailable", message: "Paid sending accounting unavailable", retryable: false, cause: "Error" },
   });
   expect(await open().get({ context })).toEqual({
    ok: true, value: { dailyLimit: usd({ cents: 500 }), timezone: "UTC", revision: 0 },
@@ -248,7 +248,7 @@ describe("durable paid-sending accounting", () => {
   const { payload } = sqlite.db.prepare("SELECT payload FROM safety_state").get() as { payload: string };
   sqlite.db.prepare("UPDATE safety_state SET payload=?").run('{"timezone":"UTC","revision":1}');
   expect(await open().get({ context })).toEqual({
-   ok: false, error: { code: "unavailable", message: "Paid sending accounting unavailable", retryable: false },
+   ok: false, error: { code: "unavailable", message: "Paid sending accounting unavailable", retryable: false, cause: "Error" },
   });
   sqlite.db.prepare("UPDATE safety_state SET payload=?").run(payload);
   expect(await open().get({ context })).toEqual({ ok: true, value: settings });

@@ -162,6 +162,19 @@ describe("web-event service", () => {
   it("does not attribute an observed key from another scope", async () => {
     expect(await fixture.service.recordTouch({ context: otherWorkspace, event: event() })).toMatchObject({ ok: true, value: { campaignId: null } });
   });
+  it("records and reads untagged and OM-linked visits when vendor observations are unavailable", async () => {
+    const observe = vi.spyOn(fixture.observedCampaigns, "observed")
+      .mockResolvedValue({ ok: false, error: { code: "unavailable", message: "Reporting unavailable", retryable: true } });
+    const untagged = event({ eventId: "untagged", subjectId: "subject", properties: {} });
+    const linked = event({ eventId: "linked", subjectId: "subject", properties: { campaignId: "om-campaign" } });
+    expect(await fixture.service.recordTouch({ context, event: untagged })).toMatchObject({ ok: true, value: { campaignId: null } });
+    expect(await fixture.service.recordTouch({ context, event: linked })).toMatchObject({ ok: true, value: { campaignId: "om-campaign" } });
+    const query = { context, subjectId: "subject", window: { start: 0, end: 500 }, limit: 100 };
+    expect(await fixture.service.touchesFor(query)).toMatchObject({
+      ok: true, value: [{ eventId: "linked", campaignId: "om-campaign" }, { eventId: "untagged", campaignId: null }],
+    });
+    expect(observe).not.toHaveBeenCalled();
+  });
   it("validates stored touches and batches repeated keys once for 100 touches", async () => {
     const read = { context, subjectId: "subject", window: { start: 0, end: 500 }, limit: 100 };
     const one = await fixture.service.recordTouch({ context, event: event() });

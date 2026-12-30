@@ -8,10 +8,20 @@ export function failure<T>(required: { code: AppError["code"]; message: string }
 }
 
 /** Parse bounded tainted values, returning a stable error. @complexity Schema-dependent bounded traversal. */
-export function parse<T>(required: { schema: z.ZodType<T>; input: unknown }): Outcome<T> {
+export function parse<T>(required: { schema: z.ZodType<T>; input: unknown; explain?: boolean }): Outcome<T> {
   const result = required.schema.safeParse(required.input);
-  if (!result.success) return failure({ code: "invalid_input", message: "Invalid Meta boundary value" });
+  if (!result.success) return failure({ code: "invalid_input", message: required.explain ? explainIssues({ issues: result.error.issues }) : "Invalid Meta boundary value" });
   return { ok: true, value: result.data };
+}
+
+/** Only schema-owned paths and expectations are safe to include in validation errors. */
+function explainIssues({ issues }: { issues: readonly z.core.$ZodIssue[] }): string {
+  return issues.map(issue => {
+    const field = issue.path.join(".") || "input";
+    if (issue.code === "unrecognized_keys") return field + ": remove unsupported fields";
+    if (issue.code === "invalid_union") return field + ": give a supported command kind or field combination";
+    return field + ": " + issue.message;
+  }).join("; ");
 }
 
 /** Canonical key-order independent JSON digest. Call only after a bounded JSON schema parse.

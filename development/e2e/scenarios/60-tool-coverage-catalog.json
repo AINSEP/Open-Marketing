@@ -1,11 +1,26 @@
 {
   "id": "60",
-  "why": "Capture the executable catalog and verify newly reachable vendor inputs and manual qualification.",
-  "guards": "Use one synthetic local lead. Reject malformed vendor arguments before any approval or egress.",
+  "why": "Capture the executable catalog, check vendor inputs and manual qualification, and inspect connector approvals from ordinary owner chat.",
+  "guards": "Use one synthetic local lead and no linked account. Reject malformed tool arguments and unknown connector grants before any approval or egress.",
   "surfaces": ["web"],
   "live": false,
   "seed": [],
-  "steps": [{"do": "toolCoverageCatalog"}],
-  "modelTurns": [],
-  "expect": {"noPost": true}
+  "steps": [
+    {"do": "toolCoverageCatalog"},
+    {"do": "prompt", "text": "Check my saved connector approvals and withdraw the one called fixture-missing.", "reply": "There are no saved connector approvals to withdraw."}
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_connector_grants_list", "input": {}}}]},
+    {"after": "om_connector_grants_list", "calls": [
+      {"name": "execute_delegated_tool", "input": {"toolId": "om_connector_grant_revoke", "input": {"operationId": "fixture-missing"}}}
+    ]},
+    {"after": "om_connector_grant_revoke", "text": ["There are no saved connector approvals to withdraw."]}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "om_connector_grants_list", "result": {"status": "completed", "output": []}},
+      {"name": "om_connector_grant_revoke", "result": {"status": "failed", "error": {"code": "forbidden"}}, "receipt": {"status": "failed"}}
+    ],
+    "noPost": true
+  }
 }

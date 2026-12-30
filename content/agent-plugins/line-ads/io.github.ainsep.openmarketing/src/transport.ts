@@ -1,3 +1,4 @@
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { createHash, createHmac } from "node:crypto";
 import { z } from "zod";
 import { callContextSchema, campaignStatusInputSchema, idSchema, pluginConfigurationSchema, reportMetricsInputSchema, scopeSchema, serviceContextSchema } from "@open-marketing/contracts";
@@ -150,21 +151,10 @@ function transportFailure(required: { signal?: AbortSignal }): Outcome<never> { 
 /** Count streamed bytes before parsing; Content-Length cannot bypass the 1MiB cap. O(b). */
 async function readBody(required: { response: Response; text?: boolean }): Promise<Outcome<unknown>> {
   if (!required.response.body) return failure({ code: "protocol_mismatch" });
-  const reader = required.response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 1048576) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      chunks.push(chunk.value);
-    }
-    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
+    const { text } = await readFetchResponseText({ response: required.response, maxResponseBytes: 1048576, strictUtf8: true, result: "details" });
     return { ok: true, value: required.text ? text : JSON.parse(text) as unknown };
-  } catch { return failure({ code: "protocol_mismatch" }); }
-  finally { reader.releaseLock(); }
+  } catch (error) { return failure({ code: error instanceof ResponseLimitExceededError ? "limit_exceeded" : "protocol_mismatch" }); }
 }
 function rejection(required: { status: number }): Outcome<never> {
   switch (required.status) {

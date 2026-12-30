@@ -7,7 +7,7 @@
   "seed": [],
   "steps": [
     {"do": "prompt", "text": "Where can I see which browser the assistant uses?"},
-    {"do": "visible", "target": {"role": "heading", "name": "Browser backend"}},
+    {"do": "visible", "target": {"role": "heading", "name": "Which browser the assistant uses"}},
     {"do": "prompt", "text": "Where do I connect an account?"},
     {"do": "visible", "target": {"handle": "integrations-ask-connect"}}
   ],

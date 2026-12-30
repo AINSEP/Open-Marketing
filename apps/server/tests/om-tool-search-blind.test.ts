@@ -84,7 +84,7 @@ async function measure({ commands }: { commands: readonly SurfaceCommand[] }) {
             continue;
         }
         const limit = searchLimits[question.kind];
-        const hits = await rankedHits({ surface, question, limit });
+        const hits = await rankedHits({ surface, query: question.q, limit });
         const rank = hits.findIndex(hit => question.expect.includes(hit.id));
         const wrongRank = question.kind === 'sibling' ? hits.findIndex(hit => hit.id === question.wrong) : -1;
         results.push({ question, rank, wrongRank, topScore: hits[0]?.score });
@@ -92,15 +92,15 @@ async function measure({ commands }: { commands: readonly SurfaceCommand[] }) {
     return { results, missing: [...missing].sort() };
 }
 
-async function rankedHits({ surface, question, limit }: {
+async function rankedHits({ surface, query, limit }: {
     surface: ReturnType<typeof bindOmCommandSurface>;
-    question: Question;
+    query: string;
     limit: number;
 }): Promise<Hit[]> {
-    const reply = await surface.call({ name: META_TOOLS.search, input: { query: question.q, limit } },
+    const reply = await surface.call({ name: META_TOOLS.search, input: { query, limit } },
         { context: { callContext: context, operationId: 'blind-ranking' } });
     const [block] = reply.content;
-    if (reply.isError || block?.type !== 'text') throw new Error('Search failed for: ' + question.q);
+    if (reply.isError || block?.type !== 'text') throw new Error('Search failed for: ' + query);
     return JSON.parse(block.text) as Hit[];
 }
 
@@ -134,5 +134,15 @@ it('measures ranking against frozen development questions and screens for copied
         expect(leaks).toEqual([]);
         expect(report.singleTop3 / report.singleTotal).toBeGreaterThanOrEqual(mainRates.singleTop3);
         expect(report.siblingCorrect / report.siblingTotal).toBeGreaterThanOrEqual(mainRates.sibling);
+    } });
+}, 120000);
+
+it('finds navigation near the top for requests to open a workspace page', async () => {
+    await withToolDescriptionCatalog({ async check({ commands }) {
+        const surface = bindOmCommandSurface({ commands, dispatch() { throw new Error('Discovery must not dispatch'); } });
+        for (const query of ['Open the results page', 'Open the reports page', 'Open the add-ons page']) {
+            const hits = await rankedHits({ surface, query, limit: 3 });
+            expect.soft(hits.map(({ id }) => id), query).toContain('navigation.open');
+        }
     } });
 }, 120000);

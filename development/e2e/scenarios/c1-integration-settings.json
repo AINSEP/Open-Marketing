@@ -1,6 +1,6 @@
 {
   "id": "61-integrations",
-  "why": "Read the owner-seeded conversion settings, then clear the sealed plugin secret and disconnect the synthetic account.",
+  "why": "Read the owner-seeded conversion settings, clear the sealed plugin secret, disconnect the synthetic account, then turn on lead conversion sharing.",
   "guards": "Scripted model, synthetic owner credentials and fixture-only provider I/O. No real account, spend, post or send.",
   "surfaces": [
     "web"
@@ -187,6 +187,32 @@
     },
     {
       "after": "integrations_disconnect",
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_lead_conversions_get",
+            "input": {}
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_lead_conversions_get",
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_lead_conversions_set",
+            "input": {
+              "enabled": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_lead_conversions_set",
       "text": [
         "I checked the synthetic integration records."
       ]
@@ -232,6 +258,10 @@
                 {
                   "name": "datasetId",
                   "format": "decimal-id"
+                },
+                {
+                  "name": "leadEventNames",
+                  "format": "code"
                 }
               ]
             }
@@ -266,10 +296,38 @@
             "status": "disconnected"
           }
         }
+      },
+      {
+        "name": "om_lead_conversions_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "enabled": false,
+            "hasAccountAccess": false
+          }
+        }
+      },
+      {
+        "name": "om_lead_conversions_set",
+        "result": {
+          "status": "completed",
+          "output": {
+            "enabled": true,
+            "hasAccountAccess": false
+          }
+        }
       }
     ],
     "cards": 2,
     "db": [
+      {
+        "sql": "SELECT value_json AS sharing FROM om_owner_settings WHERE key='measure.lead-outcomes'",
+        "rows": [
+          {
+            "sharing": "true"
+          }
+        ]
+      },
       {
         "sql": "SELECT json_extract(value_json,'$.datasetId') AS dataset FROM om_owner_settings WHERE key='conversion-settings.meta-ads'",
         "rows": [

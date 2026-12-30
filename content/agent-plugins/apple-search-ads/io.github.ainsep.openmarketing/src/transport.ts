@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { appErrorSchema, callContextSchema, epochSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, ClockPort, ObserverPort, Outcome } from "@open-marketing/contracts";
 import { commandSchema, decodePagination, encodeCommand, failure, moneySchema, paginationSchema, responseIdSchema, vendorIdSchema } from "./commands.js";
@@ -150,31 +151,25 @@ function httpFailure(required: { status: number }): Outcome<never> {
  * @complexity O(b) time/space, b<=1MiB; no partial output on overflow or malformed JSON.
  */
 async function readBody(required: { response: Response; signal: AbortSignal }): Promise<Outcome<unknown>> {
-  if (required.signal.aborted) { await required.response.body?.cancel(); return failure({ code: "unavailable" }); }
-  if (!required.response.body) return failure({ code: "protocol_mismatch" });
-  const reader = required.response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  const cancel = () => { void reader.cancel().catch(() => undefined); }; // Abort callback ABI.
-  required.signal.addEventListener("abort", cancel, { once: true });
+  const { response, signal } = required;
+  if (signal.aborted) { await response.body?.cancel(); return failure({ code: "unavailable" }); }
+  if (!response.body) return failure({ code: "protocol_mismatch" });
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 1048576) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      chunks.push(chunk.value);
-    }
-    if (required.signal.aborted) return failure({ code: "unavailable" });
-    return decodeJson({ chunks });
+    const { text } = await readFetchResponseText({ response, maxResponseBytes: 1048576, strictUtf8: true, result: "details", signal });
+    if (signal.aborted) return failure({ code: "unavailable" });
+    return decodeJson({ text });
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded" });
+    // Only the decoder's rejection is a protocol fault; stream and abort errors stay with the caller.
+    if (error instanceof TypeError && "code" in error && error.code === "ERR_ENCODING_INVALID_ENCODED_DATA") return failure({ code: "protocol_mismatch" });
+    throw error;
   }
-  finally { required.signal.removeEventListener("abort", cancel); reader.releaseLock(); }
 }
 
 /** Validate JSON and bounded v1 errors without exposing provider text. @complexity O(b), b<=1MiB. */
-function decodeJson(required: { chunks: Uint8Array[] }): Outcome<unknown> {
+function decodeJson(required: { text: string }): Outcome<unknown> {
   try {
-    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(required.chunks)));
+    const value: unknown = JSON.parse(required.text);
     const envelope = envelopeSchema.safeParse(value);
     if (!envelope.success || envelope.data.error) return failure({ code: "protocol_mismatch" });
     return { ok: true, value };

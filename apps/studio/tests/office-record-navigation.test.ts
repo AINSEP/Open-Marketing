@@ -15,6 +15,7 @@ const office = [
   { page: 'docs', type: 'doc', read: 'doc.get', url: '/docs/rec-1', editor: '<section data-piece="docs" data-view="editor"></section>' },
   { page: 'spreadsheets', type: 'spreadsheet', read: 'sheet.get', url: '/spreadsheets/rec-1', editor: '<section data-piece="spreadsheets" data-view="editor"></section>' },
   { page: 'pdf', type: 'pdf', read: 'pdf.inspect', url: '/pdf/rec-1', editor: '<section data-piece="pdf" data-view="viewer"></section>' },
+  { page: 'notes', type: 'note', read: 'note.get', url: '/notes/rec-1', editor: '<section data-piece="notes" data-view="editor"></section>' },
 ] as const;
 
 afterEach(() => { window.history.replaceState(null, '', '/'); });
@@ -58,6 +59,26 @@ it.each(office)('navigation.open opens a saved record on $page', async ({ page, 
     expect(window.location.pathname + window.location.hash).toBe(url);
     expect(currentRoute()).toBe('#/' + page + '/rec-1');
     expect(f.navigation.getSnapshot()).toBe('/' + page);
+  } finally { f.navigation.dispose(); }
+});
+
+it('navigation.open starts a presentation from the first slide', async () => {
+  const f = studio({ html: ready({ editor: '<dialog class="jini-office-slide-presenter"></dialog>' }) });
+  f.officeCommand.mockResolvedValue({ ok: true, value: { kind: 'value', value: { id: 'rec-1', slides: [{ id: 'slide-1' }, { id: 'slide-2' }] } } });
+  try {
+    expect(await f.settle(f.tools.execute({ capabilityId: 'navigation.open', input: { page: 'slides', item: 'rec-1', tab: 'present' } }, {})))
+      .toMatchObject({ ok: true, selection: 'confirmed' });
+    expect(window.location.pathname + window.location.hash).toBe('/slides#/slides/rec-1/present/presenter/slide-1');
+  } finally { f.navigation.dispose(); }
+});
+
+it('does not discard signature placements by opening another file', async () => {
+  window.history.replaceState(null, '', '/pdf/rec-0/sign');
+  const f = studio({ html: '' });
+  try {
+    await expect(f.settle(f.tools.execute({ capabilityId: 'navigation.open', input: { page: 'pdf', item: 'rec-1' } }, {})))
+      .rejects.toThrow('A PDF is open for signing');
+    expect(window.location.pathname).toBe('/pdf/rec-0/sign');
   } finally { f.navigation.dispose(); }
 });
 

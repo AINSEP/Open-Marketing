@@ -1,3 +1,6 @@
+import { diagnosticClearDefinitions } from './diagnostic-clear.js';
+import { productUsageSettingsSchema } from '@open-marketing/contracts';
+import { observabilitySummarySchema, observabilityWindowSchema, traceDetailSchema, traceIdSchema } from '@open-marketing/contracts';
 import { createHash } from 'node:crypto';
 import { chartProviderCursorSchema, chartProviderPageSchema, idSchema, pageQuerySchema, memorySnapshotSchema, parseBoundary, recentEventsSchema, workspaceLanguageSchema, type Locale, type Outcome, type CallContext, type ChartProviderList } from '@open-marketing/contracts';
 import { z } from 'zod';
@@ -5,6 +8,7 @@ import { type OwnerServices, readStudioSnapshot } from '../inbound/owner.js';
 import { localFailure } from '../composition/local-auth.js';
 import { readWorkspaceTime, type WorkspaceClock } from '../composition/local-calendar.js';
 import type { OmFeatureServices } from './feature-services.js';
+import { diagnosticExportDefinitions } from './diagnostic-export.js';
 import { serviceDefinition } from './service-definition.js';
 import { routes } from '../cli/http.js';
 
@@ -23,6 +27,9 @@ Fails when: Unexpected arguments are supplied to this zero-input lookup (invalid
                 queries: ['Which workspace am I in?', 'What\'s the name of this workspace?'] } },
     ];
 }
+
+const observabilityToolInput = z.strictObject({ window: observabilityWindowSchema.optional().describe('How far back to summarize: 1h, 24h (default), 7d, 30d or all kept records.'),
+    traceId: traceIdSchema.optional().describe('Trace ID of one slow example, to see that request step by step.') });
 
 /** The owner routes and tools share the same scoped language binding and boot-local buffer. */
 export function workspaceSettingsDefinitions({ services }: { services: OwnerServices }) {
@@ -51,6 +58,9 @@ Fails when: The locale is unsupported (invalid_input) or the language preference
             }) }),
             search: { keywords: ['switch language', 'locale', 'preferences'],
                 queries: ['Can you switch this workspace to French?', 'Set my workspace language to English.'] } },
+        ...usageSharingDefinitions({ services }),
+        ...diagnosticExportDefinitions({ settings: services.observability?.exportSettings }),
+        ...diagnosticClearDefinitions({ clear: services.observability?.clear }),
         { ...serviceDefinition({ name: 'om_diagnostics_memory_get', capability: `Show the app's local memory and CPU use.
 Use when: The app seems slow or you want to inspect resource use by the app, server or agent.
 Don't use when: You are looking for recent errors or developer events — use om_dev_events_list instead.
@@ -64,6 +74,22 @@ Fails when: The local memory diagnostics view is unavailable (unavailable) or it
             } }),
             search: { keywords: ['slow', 'RAM', 'CPU', 'memory usage'],
                 queries: ['Why is this app using so much memory?', 'How much CPU is the assistant using?'] } },
+        { ...serviceDefinition({ name: 'om_observability_summary', capability: `Show how long pages, requests, database queries and jobs took: the speed and errors on the Observability page.
+Use when: Someone says a page or action is slow, or asks for response times, percentiles or failures.
+Don't use when: You need current memory or CPU readings — use om_diagnostics_memory_get instead.
+Arguments: window is 1h, 24h (default), 7d, 30d or all. Pass traceId from a slow example to see that one request step by step.
+Returns: Groups with count, failures, p50Ms, p90Ms, p95Ms, p99Ms and slowest trace ids, slowest p95 first; or one trace's spans.
+Side effects: None; read-only.
+Fails when: The timing records are not available (unavailable)`, policy: 'read', schema: observabilityToolInput,
+            invoke: async ({ value }) => {
+                if (!services.observability) return localFailure({ message: 'Timing records unavailable' });
+                if (value.traceId) return parseBoundary({ schema: traceDetailSchema, input: services.observability.trace({ traceId: value.traceId }) });
+                const summary = await services.observability.summary({ window: value.window ?? '24h' });
+                // The tool answer stays small enough to read; the screen shows every group.
+                return parseBoundary({ schema: observabilitySummarySchema, input: { ...summary, groups: summary.groups.slice(0, 50) } });
+            } }),
+            search: { keywords: ['observability', 'diagnostics', 'speed', 'errors', 'slow', 'performance', 'response time', 'latency', 'p95', 'trace'],
+                queries: ['Why is this page so slow?', 'How long do my pages take to load?'] } },
         { ...serviceDefinition({ name: 'om_dev_events_list', capability: `Show recent local developer events.
 Use when: You want to see what just happened in the app or check recent diagnostic events.
 Don't use when: You need current memory or CPU readings — use om_diagnostics_memory_get instead.
@@ -78,6 +104,35 @@ Fails when: The local developer event feed is not bound (unavailable)`, policy: 
             } }),
             search: { keywords: ['developer log', 'debug', 'recent events'],
                 queries: ['Can you show me the latest developer log?', 'What just happened in the local app?'] } },
+    ];
+}
+
+/** The same switch Settings shows. Off stops the local record and any connected analytics service. */
+function usageSharingDefinitions({ services }: { services: OwnerServices }) {
+    const usage = services.usage;
+    if (!usage) return [];
+    return [
+        { ...serviceDefinition({ name: 'om_usage_sharing_get', capability: `Show whether anonymous usage of the app is recorded.
+Use when: The user asks whether the app records or sends how they use it.
+Don't use when: You mean visitor tracking on the user's public pages — use om_tracking_readiness instead.
+Arguments: None.
+Returns: enabled. True means screens and actions are counted, never typed text or personal details.
+Side effects: None; read-only.
+Fails when: The setting cannot be read (unavailable)`, policy: 'read', schema: z.strictObject({}),
+            outputSchema: productUsageSettingsSchema, invoke: async () => ({ ok: true as const, value: usage.settings({}) }) }),
+            search: { keywords: ['anonymous usage', 'product analytics', 'telemetry'],
+                queries: ['Is my usage of this app being recorded or shared?', 'Do you send analytics about how I use Open Marketing?'] } },
+        { ...serviceDefinition({ name: 'om_usage_sharing_set', capability: `Turn recording of anonymous app usage on or off.
+Use when: The user asks to stop or restart recording or sharing how they use the app.
+Don't use when: You want to change visitor tracking on public pages — use Tracking setup instead.
+Arguments: enabled false stops it, true allows it.
+Returns: enabled, the saved choice.
+Side effects: Saves the switch. Off stops new usage events at once; it does not delete ones already sent.
+Fails when: The setting cannot be saved (unavailable)`, policy: 'write', sideEffects: 'local-preference',
+            schema: productUsageSettingsSchema, outputSchema: productUsageSettingsSchema,
+            invoke: async ({ value }) => ({ ok: true as const, value: await usage.setSettings(value) }) }),
+            search: { keywords: ['anonymous usage', 'stop analytics', 'opt out'],
+                queries: ['Stop recording how I use the app.', 'Turn anonymous usage recording back on.'] } },
     ];
 }
 

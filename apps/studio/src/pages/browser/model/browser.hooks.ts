@@ -23,6 +23,8 @@ function handle(required: { prefix: string; value: string }): string {
   return required.prefix + '-' + (slug || 'item');
 }
 
+const unread = 'Browser unavailable.';
+
 type Command = BrowserCommand | { kind: 'stop' } | { kind: 'resume' } | { kind: 'handback'; tabId: string } | { kind: 'remove-posting-account'; origin: string };
 
 export async function stopBrowser({ api, runtime, signal }: BrowserPageProps & { signal?: AbortSignal }): Promise<boolean> {
@@ -90,7 +92,7 @@ export function useBrowserPage(required: BrowserPageProps) {
     setForm(null);
     setValues({});
     setFormLoading(Boolean(input.pluginId));
-    const next = await readForm({ api, runtime, pluginId: input.pluginId, signal }).catch(() => null);
+    const next = await readForm({ api, runtime, pluginId: input.pluginId, signal }).catch(() => { /* A missing form leaves the browser setup unavailable. */ return null; });
     if (signal.aborted) return;
     setForm(next);
     setValues(next?.values ?? {});
@@ -99,11 +101,20 @@ export function useBrowserPage(required: BrowserPageProps) {
   /** A handoff can arrive during an owner command. Apply only the latest state read. */
   async function refresh(input: { signal: AbortSignal; pick: boolean }) {
     const read = ++stateRead.current;
-    const next = await api.browserState?.({ signal: input.signal }).catch(() => undefined);
+    const next = await api.browserState?.({ signal: input.signal }).catch(() => { /* A failed refresh does not replace the last browser state. */ return undefined; });
     if (input.signal.aborted || read !== stateRead.current) return;
-    if (!next?.ok) { setError('Browser unavailable.'); return; }
+    if (!next?.ok) { setError(unread); return; }
+    setError(current => current === unread ? '' : current);
     setState(next.value);
     if (input.pick) void choose({ pluginId: next.value.settings.backendPluginId ?? '', signal: input.signal });
+  }
+  /** Reads the page again after a failed state read; nothing is sent to the browser. */
+  async function reload() {
+    const controller = active.current;
+    if (!controller || busy) return;
+    setBusy(true);
+    await refresh({ signal: controller.signal, pick: true });
+    if (!controller.signal.aborted) setBusy(false);
   }
   async function invokeCommand({ command, signal }: { command: Command; signal: AbortSignal }): Promise<boolean> {
     if (command.kind === 'stop') return stopBrowser({ api, runtime, signal });
@@ -119,7 +130,7 @@ export function useBrowserPage(required: BrowserPageProps) {
     if (!controller || (!stop && (busy || working.current))) return false;
     if (!stop) { working.current = true; setBusy(true); }
     setError('');
-    const completed = await invokeCommand({ ...input, signal: controller.signal }).catch(() => false);
+    const completed = await invokeCommand({ ...input, signal: controller.signal }).catch(() => { /* The failed-command branch keeps the existing user-facing recovery. */ return false; });
     if (controller.signal.aborted) return false;
     if (!completed) setError(failureText(input));
     await refresh({ signal: controller.signal, pick: false });
@@ -158,7 +169,7 @@ export function useBrowserPage(required: BrowserPageProps) {
       onValueChange, onChange: (event: ChangeEvent<HTMLInputElement>) => onValueChange({ value: event.currentTarget.value }) };
   });
   return {
-    busy, error: error && t(error), ready, stopped, backend, backends, tabs, sites, postingAccounts,
+    busy, error: error && t(error), retry: error === unread ? reload : undefined, ready, stopped, backend, backends, tabs, sites, postingAccounts,
     onStop: () => { void command({ command: { kind: 'stop' } }); }, onResume: () => { void command({ command: { kind: 'resume' } }); },
     siteForm: { url: site.url, mode: site.mode, onSubmit: addSite, options: [{ value: 'read', label: t('Read only') }, { value: 'block', label: t('Blocked') }],
       onUrl: (event: ChangeEvent<HTMLInputElement>) => { const url = event.target.value; setSite(current => ({ ...current, url })); },

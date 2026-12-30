@@ -33,6 +33,15 @@ export function formsStorageSuite(required: { name: string; create: () => Fixtur
       expect(await fixture.publications.listLatest({ context })).toEqual({ ok: true, value: [second] });
       expect(await fixture.publications.listLatest({ context: otherContext })).toEqual({ ok: true, value: [] });
     });
+    it("lists more than ten published forms", async () => {
+      for (let index = 1; index <= 12; index += 1) {
+        const form = { ...publication(), publicationId: `form-${index}`, formDefinitionId: `form-${index}`, slug: `form-${index}` };
+        await fixture.prepare({ publication: form });
+        expect(await append({ publication: form })).toMatchObject({ ok: true });
+      }
+      const listed = await fixture.publications.listLatest({ context });
+      expect(listed.ok && listed.value).toHaveLength(12);
+    });
 
     it("hides erased and foreign submissions from point reads and pages", async () => {
       const published = publication();
@@ -48,6 +57,15 @@ export function formsStorageSuite(required: { name: string; create: () => Fixtur
       expect((await fixture.submissions.listByDefinition(page)).items.map(item => item.id)).toEqual([live.submissionId]);
       expect(await fixture.submissions.findById({ workspaceId: otherContext.scope.workspaceId, id: live.submissionId })).toBeNull();
       expect((await fixture.submissions.listByDefinition({ ...page, workspaceId: otherContext.scope.workspaceId })).items).toEqual([]);
+    });
+    it("counts a form's unerased answers over every version, only in its workspace", async () => {
+      const published = publication();
+      await fixture.prepare({ publication: { ...published, publicationId: "version-two", version: 2 }, receipt: { ...receipt, submissionId: "submission-two", jobId: "job-two" } });
+      const count = (input: { context: typeof context }) => fixture.subjects.countAnswers({ ...input, formDefinitionId: published.formDefinitionId });
+      expect(await count({ context })).toEqual({ ok: true, value: 2 });
+      expect(await count({ context: otherContext })).toEqual({ ok: true, value: 0 });
+      await fixture.erase({ submissionId: receipt.submissionId });
+      expect(await count({ context })).toEqual({ ok: true, value: 1 });
     });
     it("acceptance receipt is scoped, immutable, rollback-safe and retained after idempotent purge", async () => {
       await append(); await appendReceipt();

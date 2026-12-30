@@ -1,0 +1,40 @@
+/* Owner rule: readable text and icons are one neutral off-black (soft white in dark), never grey or
+   tinted. A lighter tone means a state only: disabled, a placeholder, or "Soon".
+   Theme packs keep the palette their author chose. */
+/* The --jini-theme-* pair is set too: Jini derives --jini-text from it again on any element that carries its own
+   data-color-scheme (the spreadsheet surface and its menus). */
+:root:not([data-admin-theme^="pack-"])[data-color-scheme] {
+  --jini-theme-light-text: #222222;
+  --jini-theme-light-muted: #222222;
+  --jini-theme-dark-text: #e8e8e8;
+  --jini-theme-dark-muted: #e8e8e8;
+  --om-sidebar-text: #383838;
+  --jini-text: var(--jini-theme-light-text);
+  --jini-muted: var(--jini-theme-light-muted);
+  --jini-text-secondary: var(--jini-text);
+  --jini-text-faint: var(--jini-text);
+}
+:root:not([data-admin-theme^="pack-"])[data-color-scheme="dark"] {
+  --jini-text: var(--jini-theme-dark-text);
+  --jini-muted: var(--jini-theme-dark-muted);
+  --om-sidebar-text: #d4d4d4;
+}
+/* The sidebar menu is one step softer (owner, 2026-12-28): darker than the old grey, lighter than page text. */
+:root:not([data-admin-theme^="pack-"])[data-color-scheme] #studio-sidebar :is(.nav-groups, .sidebar-footer) {
+  --jini-text: var(--om-sidebar-text);
+  --jini-muted: var(--om-sidebar-text);
+  --jini-text-secondary: var(--om-sidebar-text);
+  --jini-text-faint: var(--om-sidebar-text);
+  --jini-fg-2: var(--om-sidebar-text);
+  --jini-rail-text: var(--om-sidebar-text);
+  --jini-rail-muted: var(--om-sidebar-text);
+}
+
+/* States that are drawn with the muted colour and would otherwise turn as dark as ordinary text. */
+:root[data-color-scheme] :is(:disabled, [aria-disabled="true"], .is-placeholder, .jini-ui-connector-status-dot, .jini-conv-item-check) {
+  --jini-muted: var(--jini-text-disabled);
+  --jini-text-muted: var(--jini-text-disabled);
+  --jini-panel-muted: var(--jini-text-disabled);
+  --jini-chat-muted: var(--jini-text-disabled);
+}
+:root:root[data-color-scheme] :is(input, textarea)::placeholder { color: var(--jini-text-disabled) }

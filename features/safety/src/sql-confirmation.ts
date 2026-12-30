@@ -115,11 +115,12 @@ export function createSqlConfirmationExchange(required: { db: SafetySqlDatabase;
    const parsed = parseBoundary({ schema: cardRevokeSchema, input });
    if (!parsed.ok) return parsed;
    const values = [input.context.scope.ownerId, input.context.scope.workspaceId, input.cardId, input.retainDecision ? 1 : 0];
+   // With retainDecision, an unanswered card that already expired stays readable so the chat can say so. It cannot be answered.
    await session.query({ text: `UPDATE safety_confirmations SET expires_at=0, payload=json_set(payload,'$.card.expiresAt',0)
     WHERE owner_id=$1 AND workspace_id=$2 AND card_id=$3 AND (json_extract(payload,'$.answer.approver.kind')='test_agent'
      OR ($4=1 AND status='answered'))`, values });
    await session.query({ text: `DELETE FROM safety_confirmations WHERE owner_id=$1 AND workspace_id=$2 AND card_id=$3
-    AND coalesce(json_extract(payload,'$.answer.approver.kind'),'')<>'test_agent' AND ($4=0 OR status<>'answered')`, values });
+    AND coalesce(json_extract(payload,'$.answer.approver.kind'),'')<>'test_agent' AND ($4=0 OR (status<>'answered' AND expires_at>$5))`, values: [...values, required.clock.now({})] });
    return success({ value: undefined });
   } }, options),
  };

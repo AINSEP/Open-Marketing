@@ -176,7 +176,7 @@ it("preserves the repository allocation failure and commits the original event o
   } } });
   const service = createMeasureService({ ...fixture, repo }, { authentication: fixture.authentication });
   expect(await service.ingestConversion({ source, event })).toEqual({
-    ok: false, error: { code: "unavailable", message: "Measurement ID allocation failed", retryable: false },
+    ok: false, error: { code: "unavailable", message: "Measurement ID allocation failed", retryable: false, cause: "Error" },
   });
   expect(repo.inspect({ scope })).toEqual(empty);
   canAllocate = true;

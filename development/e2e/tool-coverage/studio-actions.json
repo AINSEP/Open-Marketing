@@ -4,7 +4,7 @@
   {"surface":"Studio","action":"Connectors → Installed connectors","tools":["om_connectors_list"]},
   {"surface":"Studio","action":"Connectors → Connect","tools":["connect_connector"]},
   {"surface":"Studio","action":"Connectors → Disconnect","tools":["om_connector_disconnect"]},
-  {"surface":"Studio","action":"Add-ons → Installed packages → Refresh","tools":["addons_list"]},
+  {"surface":"Studio","action":"Add-ons → Installed packages → Next page","tools":["addons_list"]},
   {"surface":"Studio","action":"Add-ons → Install package","tools":["addons_install"]},
   {"surface":"Studio","action":"Add-ons → Clear staged file selection","tools":["addons_clear_staged_selection"]},
   {"surface":"Studio","action":"Add-ons → Package files → Toggle code wrap","tools":["addons_set_file_wrap"]},

@@ -1,12 +1,18 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["unicorn", "typescript", "oxc", "react"],
   "categories": {
     "correctness": "warn"
   },
   "rules": {
     "no-debugger": "error",
     "no-dupe-keys": "error",
-    "no-duplicate-case": "error"
+    "no-duplicate-case": "error",
+    "react/rules-of-hooks": "warn",
+    "react/exhaustive-deps": "warn",
+    "react/set-state-in-effect": "warn",
+    "react/exhaustive-effect-dependencies": "warn",
+    "react/no-deriving-state-in-effects": "warn"
   },
   "ignorePatterns": [
     "**/node_modules/**",

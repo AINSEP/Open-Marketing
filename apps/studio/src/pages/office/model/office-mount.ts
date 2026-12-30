@@ -1,5 +1,6 @@
 import { currentRoute } from '../../../shared/ui/route-location.js';
-import { exported, type MountedOffice, type OnSaveFailed } from './browser.js';
+import type { MountedOffice, OnSaveFailed } from './browser.js';
+import { exported } from './office-module.js';
 import { officeDeclaredPieces, officePageAsset } from './office-assets.js';
 import { officePieceRoute, type pieceInvoke, type OfficePiece, type PieceAdapter, type PieceConnection, type PieceRoute } from './office-piece.js';
 
@@ -29,6 +30,10 @@ async function loadPiece(input: PieceConnection & { piece: OfficePiece }) {
     if (input.piece === 'spreadsheet') {
         const { connectSpreadsheets } = await import('./office-spreadsheets.js');
         return connectSpreadsheets(input);
+    }
+    if (input.piece === 'notes') {
+        const { connectNotes } = await import('./office-notes.js');
+        return connectNotes(input);
     }
     const { connectDocs } = await import('./office-docs.js');
     return connectDocs(input);

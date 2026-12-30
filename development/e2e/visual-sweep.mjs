@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { visitCoverage } from './coverage.mjs';
 import { inspectDom } from './visual-dom.mjs';
-import { keysDialog } from './journeys.mjs';
+import { keysDialog, keysOpener, showSettings } from './journeys.mjs';
 
 const settling = /^(?:Loading|Checking)(?: (?:your |the )?.+)?(?:…|\.{3})?$/i;
 
@@ -42,7 +42,7 @@ async function draftText({ page, next }) {
     const element = document.querySelector(selector);
     return (element?.value ?? element?.textContent ?? '').trim();
   };
-  await page.waitForFunction(read, { selector: next }, { timeout: 5_000 }).catch(() => undefined);
+  await page.waitForFunction(read, { selector: next }, { timeout: 5_000 }).catch(() => { /* The capture still records the current page when the optional readiness selector times out. */ return undefined; });
   return page.evaluate(read, { selector: next });
 }
 
@@ -61,15 +61,18 @@ async function inspectScreen({ page, scope, dark, evidence }) {
 
 async function dialogReachability({ page }) {
   const keys = await keysDialog({ page });
+  // Rows are sorted and each lands when its own status read answers. One that lands above OpenAI after Save
+  // was scrolled into view pushes it off screen, so measure only once no row is still loading.
+  await keys.locator('li[aria-busy="true"]').first().waitFor({ state: 'detached' });
   const save = keys.getByRole('region', { name: 'OpenAI API key', exact: true }).getByRole('button', { name: 'Save', exact: true });
   await keys.getByRole('region', { name: 'OpenAI API key', exact: true }).getByLabel('API key', { exact: true }).fill('sk-fixture-visual-only');
   await save.click({ trial: true });
   const box = await save.boundingBox();
   assert(box && box.y + box.height <= 770 && box.x + box.width <= 1026, 'Save is outside the narrow viewport');
   await keys.getByRole('button', { name: 'Close API keys' }).click();
-  const settings = page.getByRole('dialog', { name: 'Chat settings' });
   const focused = page.locator(':focus');
-  await settings.getByRole('button', { name: 'API keys', exact: true }).and(focused).waitFor();
+  await keysOpener({ page }).and(focused).waitFor();
+  await showSettings({ page });
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Chat settings', exact: true }).and(focused).waitFor();
 }

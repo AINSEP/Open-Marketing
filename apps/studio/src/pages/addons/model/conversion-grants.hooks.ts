@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { idSchema, measurementGrantSchema, pageQuerySchema } from '@open-marketing/contracts';
 import type { ConfirmationCard, MeasurementGrant, ToolCall } from '@open-marketing/contracts';
 import type { IntegrationsPageProps } from './integrations.hooks.js';
+import { formatDateTime } from '../../../shared/ui/format-date.js';
 
 const grantFieldsSchema = measurementGrantSchema.omit({ scope: true, kind: true, revoked: true, payloadSchema: true, payloadVersion: true });
 const grantPageSchema = z.strictObject({ items: z.array(measurementGrantSchema).max(100), cursor: idSchema.nullable() });
@@ -119,7 +120,7 @@ export function useConversionGrants(required: IntegrationsPageProps) {
   const disabled = busy || pending || !loaded || !required.api.operation;
   return { busy, pending, notice: t(notice), error: t(error), card, cursor, submit, refresh, next, disabled,
     rows: items.map(grant => ({ grant, status: grant.revoked ? t('Revoked') : grant.expiresAt <= required.runtime.clock.now({}) ? t('Expired') : t('Active'),
-      expires: new Date(grant.expiresAt).toLocaleString(locale === 'en' ? undefined : locale), revoke: revokeFor({ grantId: grant.grantId }), disabled: disabled || grant.revoked })) };
+      expires: formatDateTime({ value: grant.expiresAt, locale }), revoke: revokeFor({ grantId: grant.grantId }), disabled: disabled || grant.revoked })) };
 }
 
 /** Presentation consumes hook-prepared callbacks; TSX never builds event closures. */

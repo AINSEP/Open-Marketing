@@ -21,12 +21,30 @@ export function rows({ file }) {
   return readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
 }
 
-export function usage({ db }) {
+// Live runs spend real money, so the harness keeps its own dollar ceiling. The app records token counts
+// only; they are priced here with the installed declaration's rates, for this guard alone.
+function requestMicros({ pricing, usage }) {
+  if (!pricing || usage?.input === undefined || usage.output === undefined) return undefined;
+  const written = usage.cacheWrite ?? {};
+  const short = written['5m'] ?? 0, long = written['1h'] ?? 0, read = usage.cachedRead ?? 0;
+  const parts = [[usage.input - read - short - long, pricing.inputUsdPerMTok], [usage.output, pricing.outputUsdPerMTok],
+    [read, pricing.cachedInputUsdPerMTok], [short, pricing.cacheWriteUsdPerMTok?.['5m']], [long, pricing.cacheWriteUsdPerMTok?.['1h']]];
+  if (parts.some(([tokens, rate]) => tokens < 0 || (tokens > 0 && rate === undefined))) return undefined;
+  // Dollars per million tokens is the same number as millionths of a dollar per token.
+  return Math.ceil(parts.reduce((sum, [tokens, rate]) => sum + tokens * Number(rate ?? 0), 0));
+}
+
+export function usage({ db, pricing, inFlight }) {
   if (!existsSync(db)) return { micros: 0, unpriced: 0 };
-  return query({ db, sql: `SELECT COALESCE(SUM(CAST(json_extract(c.evidence_json,'$.costUsdMicros') AS INTEGER)),0) micros,
-    COUNT(*)-COUNT(json_extract(c.evidence_json,'$.costUsdMicros')) unpriced
-    FROM om_model_usage i LEFT JOIN om_model_usage c ON c.request_id=i.request_id AND c.kind='completion'
-    WHERE i.kind='intent'` })[0];
+  const receipts = query({ db, sql: `SELECT i.request_id, c.evidence_json FROM om_model_usage i
+    LEFT JOIN om_model_usage c ON c.request_id=i.request_id AND c.kind='completion' WHERE i.kind='intent'` });
+  const total = { micros: 0, unpriced: 0 };
+  for (const receipt of receipts) {
+    const micros = requestMicros({ pricing, usage: JSON.parse(receipt.evidence_json ?? '{}').usage });
+    if (micros !== undefined) total.micros += micros;
+    else if (receipt.request_id !== inFlight) total.unpriced += 1;
+  }
+  return total;
 }
 
 export function runIds({ db }) {

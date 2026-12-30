@@ -12,10 +12,13 @@ describe("Meta reporting and reconciliation evidence", () => {
   it("decodes platform spend to exact money with explicit account/period/attribution metadata", () => {
     expect(decodeMetaSpendSnapshot(input)).toEqual({ ok: true, value: { snapshotId: "snapshot", accountId: "123", spend: { currency: "USD", minorUnits: 1234 }, window: query.window, timezone: "UTC", attributionWindow: "7d_click", retrievedAt: now } });
   });
-  it("preserves append-only restatement lineage without editing the earlier snapshot", () => {
+  it("decodes restatement lineage and preserves the supplied data and earlier snapshot", () => {
     const earlier = decodeMetaSpendSnapshot(input);
     const before = structuredClone(earlier);
-    expect(decodeMetaSpendSnapshot({ ...input, snapshotId: "restated", restatementOf: "snapshot", input: { data: [{ ...row, spend: "13.00" }] } })).toMatchObject({ ok: true, value: { snapshotId: "restated", restatementOf: "snapshot", spend: { minorUnits: 1300 } } });
+    const restatement = { ...input, snapshotId: "restated", restatementOf: "snapshot", input: { data: [{ ...row, spend: "13.00" }] } };
+    const supplied = structuredClone(restatement.input);
+    expect(decodeMetaSpendSnapshot(restatement)).toMatchObject({ ok: true, value: { snapshotId: "restated", restatementOf: "snapshot", spend: { minorUnits: 1300 } } });
+    expect(restatement.input).toEqual(supplied);
     expect(earlier).toEqual(before);
     expect(earlier).toMatchObject({ ok: true, value: { snapshotId: "snapshot", spend: { minorUnits: 1234 } } });
   });

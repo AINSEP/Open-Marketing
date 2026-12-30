@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import type { CallContext, ClockPort, IdPort, ObserverEvent, ObserverPort, Outcome } from "@open-marketing/contracts";
 import type { AuditRepoPort, AuditRedactorPort } from "./ports.js";
 import type { AuditEntry, AuditPage, AuditQuery, AuditReceipt } from "./types.js";
@@ -29,7 +30,7 @@ export function createMemoryAuditRepo(required: { clock: ClockPort; ids: IdPort 
         const result = memoryAppend({ ...required, ...parsed.value, scopes, allocatedIds, maxEntries });
         observe({ observer: optional?.observer, context: parsed.value.context, operation: "audit.memory.append", outcome: result });
         return result;
-      } catch { return failure({ code: "unavailable" }); }
+      } catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable" }), error }); }
     },
     async list(input, options) {
       const parsed = validateList({ input }, options);
@@ -70,6 +71,7 @@ function memoryAppend(required: {
 function memoryList(required: { context: CallContext; query: AuditQuery; scopes: Map<string, MemoryScope> }): Outcome<AuditPage> {
   const scope = required.scopes.get(scopeKey(required));
   const rows = (scope?.rows ?? []).filter(row => required.query.operationId === undefined || row.entry.operationId === required.query.operationId);
+  if (required.query.newestFirst) rows.reverse();
   let start = 0;
   if (required.query.cursor !== undefined) {
     const index = rows.findIndex(row => row.receipt.entryId === required.query.cursor);
@@ -78,7 +80,7 @@ function memoryList(required: { context: CallContext; query: AuditQuery; scopes:
   }
   const selected = rows.slice(start, start + required.query.limit);
   const cursor = start + selected.length < rows.length ? selected[selected.length - 1].receipt.entryId : null;
-  return { ok: true, value: structuredClone({ items: selected.map(row => row.entry), cursor }) };
+  return { ok: true, value: structuredClone({ items: selected.map(({ entry, receipt }) => required.query.newestFirst ? { ...entry, receipt } : entry), cursor }) };
 }
 
 /** Local conservative double: withhold references, preserve lineage. No secret-detector claim.

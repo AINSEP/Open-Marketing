@@ -1,0 +1,31 @@
+{
+  "id": "98-controls",
+  "why": "Enabled owner controls change the visible workspace and reflect the resulting state.",
+  "guards": "Uses an isolated workspace with no linked accounts. Clicks only local navigation, an empty setup check, and the browser stop control.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "modelTurns": [],
+  "steps": [
+    {"do": "click", "target": {"role": "link", "name": "Media"}},
+    {"do": "click", "target": {"role": "tab", "name": "Trash"}},
+    {"do": "visible", "target": {"css": "[data-agent-element='media-library-tab-trash'][aria-selected='true']"}},
+    {"do": "hidden", "target": {"role": "button", "name": "Upload media"}},
+    {"do": "click", "target": {"role": "tab", "name": "Library"}},
+    {"do": "visible", "target": {"role": "button", "name": "Upload media"}},
+    {"do": "click", "target": {"role": "link", "name": "Activity"}},
+    {"do": "visible", "target": {"css": "[data-agent-element='activity-tab-leads'][aria-selected='true']"}},
+    {"do": "click", "target": {"role": "tab", "name": "Alerts"}},
+    {"do": "visible", "target": {"role": "region", "name": "Needs you"}},
+    {"do": "click", "target": {"role": "button", "name": "Launch setup"}},
+    {"do": "visible", "target": {"text": "No linked ad accounts with setup checks on this page."}},
+    {"do": "click", "target": {"role": "button", "name": "Launch setup"}},
+    {"do": "hidden", "target": {"text": "No linked ad accounts with setup checks on this page."}},
+    {"do": "click", "target": {"role": "link", "name": "Browser"}},
+    {"do": "visible", "target": {"role": "region", "name": "Open tabs"}},
+    {"do": "click", "target": {"role": "button", "name": "Stop all browser actions", "within": ".om-browser-status"}},
+    {"do": "visible", "target": {"role": "heading", "name": "Stopped", "within": ".om-browser-status"}},
+    {"do": "visible", "target": {"role": "button", "name": "Resume browser actions", "within": ".om-browser-status"}}
+  ],
+  "expect": {"noPost": true}
+}

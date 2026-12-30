@@ -26,9 +26,9 @@
     {"do": "prompt", "text": "Put the appendix first in the turned agreement, then drop the payment page."},
     {"do": "navigate", "route": "/pdf"},
     {"do": "click", "target": {"css": ".jini-office-pdfs-row a[href$='/{{rotated.libraryId}}']"}},
-    {"do": "visible", "target": {"css": ".jini-office-pdfs-open-head h1:has-text('Creator agreement.pdf')"}},
+    {"do": "visible", "target": {"css": ".om-office__tabs [role=tab][aria-selected=true]:has-text('Creator agreement.pdf')"}},
     {"do": "reload"},
-    {"do": "visible", "target": {"css": ".jini-office-pdfs-open-head h1:has-text('Creator agreement.pdf')"}}
+    {"do": "visible", "target": {"css": ".om-office__tabs [role=tab][aria-selected=true]:has-text('Creator agreement.pdf')"}}
   ],
   "modelTurns": [
     {"calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_pdf_list", "input": {}}}]},
@@ -42,7 +42,7 @@
       "resultIncludes": ["advertiser"],
       "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_pdf_extract", "input": {"id": "{{agreement.path}}", "page": 2}}}]
     },
-    {"after": "om_pdf_extract", "resultIncludes": ["Payment terms"], "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_pdf_find_text", "input": {"id": "{{agreement.path}}", "text": "payment TERMS"}}}]},
+    {"after": "om_pdf_extract", "resultIncludes": ["Payment terms"], "calls": [{"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_pdf_find_text", "input": {"id": "{{agreement.path}}", "query": "payment TERMS"}}}]},
     {
       "after": "om_pdf_find_text",
       "calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_pdf_split", "input": {"id": "{{agreement.path}}", "ranges": [{"start": 1, "end": 1}, {"start": 2, "end": 3}]}}}]
@@ -81,7 +81,7 @@
       {"name": "om_pdf_list", "result": {"status": "completed", "output": {"items": [{"id": "{{agreement.path}}", "name": "Creator agreement.pdf"}], "cursor": null}}},
       {"name": "om_pdf_inspect", "result": {"status": "completed", "output": {"pageCount": 3, "encrypted": false, "signed": false, "hasTextLayer": true, "fields": [{"name": "advertiser", "type": "text"}]}}},
       {"name": "om_pdf_extract", "result": {"status": "completed", "output": {"page": 2, "text": "Payment terms", "nextPage": 3}}},
-      {"name": "om_pdf_find_text", "result": {"status": "completed", "output": {"count": 1, "pages": [2], "matches": [{"page": 2, "context": "Payment terms"}]}}},
+      {"name": "om_pdf_find_text", "result": {"status": "completed", "output": {"count": 1, "pages": [2], "matches": [{"page": 2, "text": "Payment terms"}]}}},
       {"name": "om_pdf_split", "result": {"status": "completed", "output": {"files": [{"name": "Creator agreement page 1.pdf"}, {"name": "Creator agreement pages 2-3.pdf"}]}}, "receipt": {"status": "completed"}},
       {"name": "om_pdf_merge", "result": {"status": "completed", "output": {"name": "Agreement pack.pdf"}}, "receipt": {"status": "completed"}},
       {

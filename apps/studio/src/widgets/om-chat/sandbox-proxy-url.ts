@@ -1,4 +1,4 @@
-import { buildSandboxProxyDataUrl } from '@jini-ai/ui/mcp-ui';
+import { buildSandboxProxyDataUrl } from '@jini-ai/ui/mcp-ui/surfaces';
 
 /** The local server serves chat cards with an opaque CSP sandbox under the desktop window's strict
  * policy. Other hosts keep Jini's data: page.

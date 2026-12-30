@@ -1,5 +1,6 @@
 import { useT } from '@jini-ai/ui';
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { z } from 'zod';
 import { campaignActivationName, postGuardName, postGuardSchema, type ApprovalResponse, type ConfirmationCard } from "@open-marketing/contracts";
 import type { StudioApiPort } from "../../../shared/api/index.js";
 import type { StudioRuntime } from "../../../shared/api/index.js";
@@ -9,7 +10,7 @@ import { useBudgetCapEdit } from "./BudgetCap.hooks.js";
 import { reconcileApproval, type CardStatus } from "../model/reconcile.js";
 
 export interface ApprovalCardProps { readonly card: ConfirmationCard; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly humanOnly?: boolean; readonly allowLabel?: string; onDecision?(required: { recorded: boolean }): void }
-export interface ApprovalButton { readonly choice: ApprovalResponse["choice"]; readonly label: string; readonly onClick: (event?: MouseEvent<HTMLButtonElement>) => Promise<void> }
+export interface ApprovalButton { readonly choice: ApprovalResponse["choice"]; readonly label: string; readonly irreversible: boolean; readonly onClick: (event?: MouseEvent<HTMLButtonElement>) => Promise<void> }
 /** Keep deadline/submission effects out of markup; a synchronous ref prevents double-click writes. */
 export function useApprovalCard(required: ApprovalCardProps) {
   const t = useApprovalText();
@@ -54,7 +55,7 @@ export function useApprovalCard(required: ApprovalCardProps) {
     const deadline = Promise.withResolvers<"timeout">();
     const handle = required.runtime.timers.schedule({ delayMs: 15000, callback: () => { controller.abort("timeout"); deadline.resolve("timeout"); } });
     submission.current = { controller, handle };
-    const request = required.api.approve({ response: response.value, signal: controller.signal }).catch(() => undefined);
+    const request = required.api.approve({ response: response.value, signal: controller.signal }).catch(() => { /* An interrupted submission is reconciled through the operation receipt. */ return undefined; });
     const result = await Promise.race([request, deadline.promise]);
     required.runtime.timers.cancel({ handle });
     if (result === "timeout") {
@@ -68,12 +69,13 @@ export function useApprovalCard(required: ApprovalCardProps) {
     required.onDecision?.({ recorded: result?.ok === true });
     // An unknown write outcome is read back from the server, never blindly retried.
   };
-  const buttons: readonly ApprovalButton[] = parsed.ok ? [...new Set(parsed.value.allowedChoices)].map(choice => ({ choice, label: labels[choice], onClick: async event => { if (!humanOnly || event?.nativeEvent.isTrusted) await submit({ choice }); } })) : [];
+  const buttons: readonly ApprovalButton[] = parsed.ok ? [...new Set(parsed.value.allowedChoices)].map(choice => ({ choice, label: labels[choice], irreversible: isIrreversible({ choice, card: parsed.value }), onClick: async event => { if (!humanOnly || event?.nativeEvent.isTrusted) await submit({ choice }); } })) : [];
   const reviewed = parsed.ok ? parsed.value : undefined;
   const draft = reviewed?.arguments.tool === postGuardName ? postGuardSchema.safeParse(reviewed.arguments.input).data : undefined;
   const expired = parsed.ok && now >= parsed.value.expiresAt;
   return {
-    valid: parsed.ok, buttons, capEdit, draft, reviewTitle: reviewed?.reviewTitle, reviewFacts: reviewed?.reviewFacts, plain: Boolean(shareReview),
+    valid: parsed.ok, buttons, capEdit, draft, readableArguments: readableArguments({ card: reviewed }), reviewTitle: reviewed?.reviewTitle, plain: Boolean(shareReview),
+    ...pictureReview({ card: reviewed, api: required.api }),
     title: resolvedTitle({ parsed, shareReview, t }),
     classification: t(parsed.ok ? parsed.value.classification : "unavailable"), argumentsText: approvalArgumentsText({ card: parsed.ok ? parsed.value : undefined, t }),
     operationId: parsed.ok ? parsed.value.operationId : "", digest: parsed.ok ? parsed.value.argumentsDigest : "",
@@ -82,6 +84,24 @@ export function useApprovalCard(required: ApprovalCardProps) {
     statusText: statusText({ status, expired, sample: required.sample, t }),
   };
 }
+/** What cannot be taken back: deleting, spending, and what the server marks (posting, sending). */
+function isIrreversible({ choice, card }: { choice: ApprovalResponse['choice']; card: ConfirmationCard }) {
+  return choice !== 'cancel' && (card.irreversible === true || card.classification === 'destructive' || card.classification === 'spend');
+}
+
+const picturePost = z.object({ assetId: z.string().min(1), caption: z.string() });
+/** A picture post's card shows the saved image and the whole caption, so the shortened text line is dropped. */
+function pictureReview({ card, api }: { card?: ConfirmationCard; api: StudioApiPort }) {
+  const parsed = picturePost.safeParse(card?.arguments.picture);
+  if (!parsed.success) return { reviewFacts: card?.reviewFacts, picture: undefined };
+  return { reviewFacts: card?.reviewFacts?.filter(fact => fact.label !== 'Post text'),
+    picture: { url: api.media?.contentUrl({ id: parsed.data.assetId }), caption: parsed.data.caption } };
+}
+/** Chat settings are already summarized in plain words by approvalArgumentsText. */
+function readableArguments({ card }: { card?: ConfirmationCard }) {
+  return card && card.arguments.tool !== 'om_assistant_settings_set' ? card.arguments : undefined;
+}
+
 function decisionStatus({ result }: { result: Awaited<ReturnType<StudioApiPort['approve']>> | undefined }) {
   if (result?.ok) return 'recorded';
   return result?.error.code === 'unauthenticated' ? 'signed_out' : 'failed';
@@ -102,7 +122,7 @@ function useApprovalSession({ api, runtime, sample }: ApprovalCardProps): boolea
 
 function statusText(required: { status: CardStatus | 'signed_out'; expired: boolean; sample: boolean; t: ReturnType<typeof useApprovalText> }): string {
   const { t } = required;
-  if (required.expired && required.status === "pending") return t('Expired · request a fresh server card');
+  if (required.expired && required.status === "pending") return t('This request expired before anyone answered. You can ask the assistant again.');
   switch (required.status) {
     case "recorded": return required.sample ? t('Choice recorded in preview · no external call ran') : t('Choice recorded · awaiting the server action result');
     case "done": return t('Choice recorded · the server action finished');

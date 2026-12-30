@@ -14,14 +14,15 @@ import { ChatCleanupPanel, ChatCleanupSelectionActions } from '@jini-ai/chat/rea
 import type { WiredChatCleanup } from '@jini-ai/chat/react/chat-cleanup/chat-cleanup.hooks';
 import { dockSettingsMenuSections } from '@jini-ai/admin/shell/components/AssistantDock/dock-header-rules';
 import { CHAT_TOOL_CALL_OPTIONS } from '@jini-ai/admin/shell/components/AssistantDock/chat-display-preferences';
-import { RemixIcon, Toast, useT } from '@jini-ai/ui';
+import { Toast, useT } from '@jini-ai/ui';
 import { InfoTip } from '@jini-ai/ui/admin-widgets';
 import { Button, Switch } from '@jini-ai/ui-kit/react';
 import { redactChatText } from '../../features/chat-run/index.js';
-import { translateAssistantLabel } from './dock-chrome.hooks.js';
+import { translateAssistantLabel, useAssistantLabels } from './dock-chrome.hooks.js';
 import { ApiKeysDialog } from './ApiKeysDialog.js';
 import { assistantTitleKey, dockStateDeps, dockStateHooks, dockStateOverrides } from './assistant-dock-state.hooks.js';
-import { DockHost, useDockHost } from './dock-host.hooks.js';
+import { DockHost, useDockHost, useDockHostProps } from './dock-host.hooks.js';
+import { DockHeaderActions } from './DockHeaderActions.js';
 import { DockArchiveSelected, DockDispositionHistory } from './DockDisposition.js';
 import { StudioMicButton } from './DockMicButton.js';
 import { useDockChatCleanup } from './dock-cleanup.hooks.js';
@@ -30,6 +31,8 @@ import { skillInstallConfirmationHost } from './dock-skills.hooks.js';
 import { useStudioRunContext } from './dock-reply.hooks.js';
 import { useDockTitle } from './dock-title.hooks.js';
 import { StudioChatContext, useStudioChatPane } from './dock-transcript.hooks.js';
+import { renderSaveReply } from './SaveReply.js';
+import { forkHandler } from './dock-fork.js';
 
 type PaneBinding = AssistantDockBinding['pane'];
 const noDockFetch: typeof fetch = async () => { throw new Error('This dock uses the Studio API.'); };
@@ -73,20 +76,28 @@ export function StudioChatSurface({ props, chat }: NonNullable<ContextType<typeo
 function StudioPane(bound: KitChatPaneProps) {
   const chat = useDockHost();
   const { pane } = chat;
+  const { api, runtime } = useDockHostProps();
   const runContext = useStudioRunContext({ runContext: bound.runContext, replyLength: chat.reply.preferences.replyLength });
-  return <ChatPane {...bound} {...pane} conversationId={null} agentControl={undefined} transport={bound.transport} runContext={runContext}
+  return <ChatPane {...bound} {...pane} onForkFromMessage={chat.busy ? undefined : forkHandler(chat.binding)} conversationId={null} agentControl={undefined} transport={bound.transport} runContext={runContext}
     deliverTypedAnswer={undefined} deliverMidRunMessage={undefined} subscribeToSurfaces={undefined}
+    renderMessageActions={renderSaveReply({ api, runtime })}
     runtimeAccess={undefined} uploadAttachments={pane.uploadAttachments ? bound.uploadAttachments : undefined}
-    redactUserText={redactChatText} useChatPaneHook={useStudioChatPane} agentHandle="chat" footer={<StudioStatus />} />;
+    redactUserText={redactChatText} useChatPaneHook={useStudioChatPane} agentHandle="chat" footer={<StudioStatus />}
+    runtimeModelMenuFooter={chat.runtime.providerKeys?.map(providerKeySwitch)} />;
+}
+
+function providerKeySwitch(props: ComponentProps<typeof Switch>) {
+  return <Switch key={props.label} {...props} />;
 }
 
 /** Jini owns the header and its menus. The history slot supplies server-side search and busy state. */
 function StudioHeader(props: ComponentProps<NonNullable<PaneBinding['kit']['DockCleanupHeader']>>) {
   const kit = useAdminKit();
   const { section } = useDockHost().watch;
+  const translateAiAssistant = useAssistantLabels();
   return <AdminKitProvider kit={{ ...kit, chat: { ...kit.chat, ConversationList: StudioConversationList },
     components: { ...kit.components, InfoTip: StudioHeaderTip } }}>
-    <DockCleanupHeader {...props} DockHeader={DockHeader}
+    <DockCleanupHeader {...props} translateAiAssistant={translateAiAssistant} DockHeader={DockHeader} headerActions={<DockHeaderActions />}
       additionalSettingsMenuSections={section ? [...(props.additionalSettingsMenuSections ?? []), section] : props.additionalSettingsMenuSections}
       runtime={props.runtime && { ...props.runtime, visible: { useClaudeInChrome: false, preferSubagents: false } }} />
   </AdminKitProvider>;
@@ -148,16 +159,12 @@ function pluginHandle({ pluginRefId }: { pluginRefId: string }) {
   return agentHandleSegment({ value: pluginRefId });
 }
 
-/** Studio's advanced settings add work mode, the runtime browser preference, and API keys. */
+/** Studio's advanced settings add work mode and the runtime browser preference. Also hosts the API keys dialog. */
 function StudioSettings(bound: KitChatSettingsDialogProps) {
   const { props, chat } = useContext(DockHost)!;
-  const t = useT();
   return <>
-    {props.open && bound.open && <ChatSettingsDialog {...bound} open displaySections={chat.watch.section ? [...bound.displaySections, chat.watch.section] : bound.displaySections} displayExtra={<>{bound.displayExtra}<div className="jini-chat-cleanup">
+    {props.open && bound.open && <ChatSettingsDialog {...bound} {...chat.behavior} open displaySections={chat.watch.section ? [...bound.displaySections, chat.watch.section] : bound.displaySections} displayExtra={<>{bound.displayExtra}<div className="jini-chat-cleanup">
       {chat.runtime.nativeBrowser && <Switch {...chat.runtime.nativeBrowser} />}
-      <Button ref={chat.keys.ref} className="jini-chat-cleanup-toggle" onPress={chat.keys.show} agentHandle="chat-api-keys" attrs={{ 'aria-haspopup': 'dialog' }}>
-        <RemixIcon name="key-2-line" size={18} />{t('API keys')}
-      </Button>
     </div></>} />}
     {props.open && chat.keys.open && <ApiKeysDialog api={props.api} runtime={props.runtime} close={chat.keys.close} leave={chat.keys.leave} />}
   </>;
@@ -168,16 +175,18 @@ function StudioStatus() {
   const { watch, attachmentNotice, state, secureText, modeText, navigationText, statusNotice, runtime, chooseAnother } = useDockHost();
   const { recovery } = runtime;
   const blocked = !runtime.ready && !runtime.checking;
+  const setupStatus = (!runtime.scanNotice && modeText) || t('No AI connected.');
   return <>
     <div className="om-chat-status" role="status">
-      {watch.status && <p>{t(watch.status)}{watch.destination && <> · {t(watch.destination)}</>}</p>}
-      {watch.status === 'This action is available in background.' && <Button onPress={watch.background} agentHandle="chat-watch-background">{t('Run in background')}</Button>}
-      {watch.status === 'Watch paused' && <Button onPress={watch.resume} agentHandle="chat-watch-resume" attrs={{ 'data-watch-resume': '' }}>{t('Resume watch')}</Button>}
+      {/* The owner sees the work happen; watching needs no caption under the composer. */}
+      {watch.status && watch.status !== 'Working on screen' && <p>{t(watch.status)}{watch.destination && <> · {t(watch.destination)}</>}</p>}
+      {watch.status === 'This action is available in background.' && <Button variant="secondary" onPress={watch.background} agentHandle="chat-watch-background">{t('Run in background')}</Button>}
+      {watch.status === 'Watch paused' && <Button variant="secondary" onPress={watch.resume} agentHandle="chat-watch-resume" attrs={{ 'data-watch-resume': '' }}>{t('Resume watch')}</Button>}
       {attachmentNotice && <div className="jini-chat-pane__error" role="alert">{attachmentNotice}</div>}
       {recovery && <Toast className="om-chat-recovery" role="alert" tone="error" ttlMs={0} message={recovery.message}
         onDismiss={runtime.dismissRecovery} onAction={recovery.retry} actionLabel={t('Try again with another AI')} />}
       {state.secureNotice && <p role={state.secureRefused ? 'alert' : undefined} className={state.secureRefused ? 'om-chat-refusal' : undefined}>{secureText}</p>}
-      {blocked && <p className="om-chat-setup">{t('No AI connected.')} <button type="button" className="om-chat-setup-link" onClick={chooseAnother} data-agent-element="chat-choose-another-ai" data-agent-label={t('Set up AI')} data-agent-role="button">{t('Set up AI')}</button></p>}
+      {blocked && <p className="om-chat-setup"><span>{setupStatus}</span> <button type="button" className="om-chat-setup-link" onClick={chooseAnother} data-agent-element="chat-choose-another-ai" data-agent-label={t('Set up AI')} data-agent-role="button">{t('Set up AI')}</button></p>}
       {runtime.scanNotice && <p role="alert">{runtime.scanNotice}</p>}
       {modeText && !blocked && !runtime.checking && !runtime.scanNotice && <span>{modeText}</span>}{navigationText && <p>{navigationText}</p>}{statusNotice && <p className="om-chat-run-notice">{statusNotice}</p>}
     </div>

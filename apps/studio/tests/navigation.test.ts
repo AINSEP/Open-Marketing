@@ -7,9 +7,9 @@ import { createNavigationController } from "../src/features/navigate/index.js";
 import type { BrowserRoutePort } from "../src/features/navigate/index.js";
 import { parseStudioSnapshot } from "../src/shared/api/index.js";
 import { sampleSnapshot } from "../src/shared/api/sample-data.js";
-import { navigationGroups } from "../src/shared/navigation/index.js";
+import { navigationGroups, ROUTES } from "../src/shared/navigation/index.js";
 import { testRuntime } from "./support/runtime.js";
-import { currentRoute } from '../src/shared/ui/route-location.js';
+import { currentRoute, installCleanRoutes, routeUrl } from '../src/shared/ui/route-location.js';
 
 it("structured navigation completes after render and replay does not write twice", async () => {
   const timer = testRuntime(); const paths: string[] = [];
@@ -61,7 +61,7 @@ it("lists only the contributed admin links and keeps host navigation intact", ()
   if (!parsed.ok) return;
   const groups = navigationGroups({ contributions: parsed.value.contributions ?? [] });
   expect(groups.find(group => group.label === 'ADD-ONS')?.targets).toEqual(['/addons/plugins', '/addons/skills', '/connect']);
-  expect(groups.find(group => group.label === 'SYSTEM')?.targets).toEqual(['settings', 'appearance', '/settings/forms', '/settings/brand', '/settings/messaging']);
+  expect(groups.find(group => group.label === 'SYSTEM')?.targets).toEqual(['settings', 'appearance', 'observability']);
   const legacy = { ...snapshot, contributions: undefined };
   expect(parseStudioSnapshot({ input: legacy })).toMatchObject({ ok: true, value: { contributions: [] } });
   const explicitEmpty = parseStudioSnapshot({ input: { ...snapshot, contributions: [] } });
@@ -74,10 +74,10 @@ it("keeps Dashboard, Chat and AI Agents above grouped destinations with distinct
   const { NAV_TOP, NAV_GROUPS, ROUTES, NAV_ICONS } = await import("../src/shared/navigation/index.js");
   expect(NAV_GROUPS.map(group => group.label)).toEqual(["CREATE", "AUDIENCE", "OFFICE", "INSIGHTS", "AUTOMATE", "MARKETPLACE", "ADD-ONS", "SYSTEM"]);
   const targets = [...NAV_TOP, ...navigationGroups({ contributions: addonEntries }).flatMap(group => group.targets)];
-  expect(targets).toEqual(["workspaces", "/ai-agents", "/chat", "playground", "creative", "media-library", "campaigns", "/calendar",
-    "/audience", "/inbox", "/docs", "/slides", "/spreadsheets", "/pdf", "measure", "/reports", "activity", "/automations", "browser",
+  expect(targets).toEqual(["workspaces", "/ai-agents", "/chat", "playground", "creative", "media-library", "/vidcut", "campaigns", "/calendar", "/settings/brand",
+    "/audience", "/inbox", "/settings/forms", "/settings/messaging", "/docs", "/slides", "/spreadsheets", "/pdf", "/notes", "measure", "/reports", "activity", "/automations", "browser",
     "/marketplace/creators", "/marketplace/sponsorships", "/marketplace/freelancers", "/marketplace/plugins",
-    "/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/connect", "settings", "appearance", "/settings/forms", "/settings/brand", "/settings/messaging"]);
+    "/addons/plugins", "/addons/agent-plugins", "/addons/skills", "/connect", "settings", "appearance", "observability"]);
   expect(new Set(targets).size).toBe(targets.length);
   expect(new Set(targets.map(target => ROUTES[target].icon)).size).toBe(targets.length);
   expect(NAV_ICONS.assistant).toContain('<path d="M12 8V4H8" />');
@@ -132,4 +132,30 @@ it('writes the browser pathname so an assistant navigation survives reload', asy
     expect(host.location.pathname).toBe('/browser');
     expect(route.getSnapshot()).toBe('browser');
   } finally { route.dispose(); host.history.replaceState(null, '', '/'); }
+});
+
+it('shows Observability at its address and forwards the former Diagnostics one', () => {
+  const read = ({ pathname, search = '' }: { pathname: string; search?: string }) => currentRoute({ host: { location: { hash: '', pathname, search } as Location } });
+  expect(read({ pathname: '/observability' })).toBe('#observability');
+  expect(read({ pathname: '/diagnostics' })).toBe('#observability');
+  expect(routeUrl({ route: '#observability' })).toBe('/observability');
+  window.history.replaceState(null, '', '/diagnostics?view=jobs');
+  const stop = installCleanRoutes();
+  expect(window.location.pathname + window.location.search).toBe('/observability?view=jobs');
+  expect(currentRoute()).toBe('#observability?view=jobs');
+  stop();
+  window.history.replaceState(null, '', '/');
+  const shell = navigationGroups({ contributions: [] }).find(group => group.label === 'SYSTEM');
+  expect(shell?.targets).toContain('observability');
+  expect(ROUTES.observability.label).toBe('Observability');
+});
+
+it('opens Forms from the short /forms address', () => {
+  const location = { hash: '', pathname: '/forms', search: '' } as Location;
+  expect(currentRoute({ host: { location } })).toBe('#/settings/forms');
+  window.history.replaceState(null, '', '/forms');
+  const stop = installCleanRoutes();
+  expect(window.location.pathname).toBe('/settings/forms');
+  stop();
+  window.history.replaceState(null, '', '/');
 });

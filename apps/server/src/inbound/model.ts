@@ -2,7 +2,7 @@
 // JINI gap: createModelBroker has no upstream credential-rejection hook to mark the selected integration for reconnection.
 import { z } from 'zod';
 import { parseBoundary } from '@open-marketing/contracts';
-import type { AppError, ClockPort, ObserverPort, Outcome, RunGrantMetadata } from '@open-marketing/contracts';
+import type { AppError, ClockPort, ObserverPort, Outcome, ReportedUsage, RunGrantMetadata } from '@open-marketing/contracts';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import type { RunGrantVerifierPort } from './om.js';
 
@@ -35,7 +35,7 @@ export interface ModelUpstream {
 /** Local trace callbacks receive only the admitted selection, usage and the actual broker failure. */
 export interface ModelTrace {
     requesting(required: { model: string; provider: string; apiKey: string }): void;
-    usage(required: { usage: { inputTokens?: number; outputTokens?: number } }): void;
+    usage(required: { usage: ReportedUsage }): void;
     failed(required: { error: ModelFailure }): void;
 }
 
@@ -52,6 +52,9 @@ function traceIdentifiers(required: { input: BrokerInput; grant: RunGrantMetadat
     return { correlationId: correlation.success ? correlation.data : required.grant.grantId,
         traceId: trace.success ? trace.data : required.grant.grantId };
 }
+
+/** The caller dropped the request, so nothing failed here: a 5xx would be recorded as a server failure. */
+const calledOffStatus = 499;
 
 function rejected(required: { status: number; failure?: ModelFailure; code: 'invalid_input' | 'forbidden' | 'unavailable' | 'limit_exceeded' | 'unauthenticated' }): HttpResponse {
     const message = required.code === 'unauthenticated' ? 'Reconnect the selected model provider in Integrations.' : 'Model broker request unavailable';
@@ -73,7 +76,7 @@ async function verifyModelGrant(required: { input: BrokerInput; authorization: s
 }
 
 /** Parse the provider wire envelope, with a second byte bound for in-memory callers.
- * Tool-result messages may extend the 40-message initial context across 24 tool turns.
+ * Tool-result messages may extend the 40-message initial context across Jini's default 100 tool turns.
  * @complexity O(b) time/space, b <=8 MiB; malformed/cyclic inputs return typed failures.
  */
 async function modelBody(required: { request: HttpRequest; protocol: keyof typeof modelProtocols }): Promise<Outcome<Record<string, unknown>>> {
@@ -180,9 +183,9 @@ async function openModelStream(required: { input: BrokerInput; grant: RunGrantMe
         if (!selection.ok) { await cancel(); return selectionFailure(selection); }
         return await dispatchModel({ ...required, selection: selection.value, modelTrace, lifetime });
     } catch (error) {
-        reportStreamInterruption({ input, grant, modelTrace, deadline: deadline.signal, signal, error, secrets: [required.token, ...(input.exactSecrets ?? [])] });
+        const diagnostic = reportStreamInterruption({ input, grant, modelTrace, deadline: deadline.signal, signal, error, secrets: [required.token, ...(input.exactSecrets ?? [])] });
         await cancel();
-        return rejected({ status: 503, code: 'unavailable' });
+        return rejected({ status: diagnostic ? 503 : calledOffStatus, code: 'unavailable' });
     }
 }
 
@@ -194,10 +197,9 @@ async function dispatchModel({ input, grant, modelTrace, lifetime, selection, ro
     const { signal, cancel } = lifetime;
     const { settings, apiKey, declaration, wire } = selection;
     const provider = route.providerId;
-    const pricing = declaration.models.find(model => model.id === settings.model)?.pricing;
     const trace = traceIdentifiers({ input, grant });
     const requestId = input.usage?.ids.next({});
-    if (input.usage) await appendUsage({ db: input.usage.db, grant, requestId: requestId!, kind: 'intent', provider, model: settings.model, pricing, now: input.clock.now({}) });
+    if (input.usage) await appendUsage({ db: input.usage.db, grant, requestId: requestId!, kind: 'intent', provider, model: settings.model, now: input.clock.now({}) });
     const current = await verifyModelGrant({ input, authorization });
     if (!current.ok || current.value.grantId !== grant.grantId || signal.aborted) {
         await cancel(); return rejected({ status: 403, code: 'forbidden' });
@@ -216,11 +218,11 @@ async function dispatchModel({ input, grant, modelTrace, lifetime, selection, ro
         observe({ input, grant, outcome: 'streaming' });
         return { status: 200, body: null, contentType: 'text/event-stream; charset=utf-8',
             stream: { chunks: cleanStream({ reader, signal, deadline: lifetime.deadline, status: response.status, input, grant, authorization, provider,
-                protocol: declaration.protocol, pricing, model: settings.model, requestId, secrets, modelTrace }), cancel } };
+                protocol: declaration.protocol, model: settings.model, requestId, secrets, modelTrace }), cancel } };
     } catch (error) {
         const diagnostic = reportStreamInterruption({ input, grant, modelTrace, deadline: lifetime.deadline, signal, error, secrets });
         await cancel();
-        return rejected({ status: diagnostic ? 502 : 503, code: 'unavailable', failure: diagnostic });
+        return rejected({ status: diagnostic ? 502 : calledOffStatus, code: 'unavailable', failure: diagnostic });
     }
 }
 
@@ -253,7 +255,7 @@ function reportStreamInterruption({ error, signal, deadline, secrets, ...evidenc
  * Invalid UTF-8, an oversized line/stream, interruption or revoked authority aborts the socket.
  * @complexity O(s) time, <=64 KiB pending line and <=2 MiB total incoming data. No replay.
  */
-async function* cleanStream(required: { reader: ReadableStreamDefaultReader<Uint8Array>; signal: AbortSignal; deadline: AbortSignal; status: number; input: BrokerInput; grant: RunGrantMetadata; authorization: string; provider: string; protocol: ModelProtocol; pricing?: ModelProvider['models'][number]['pricing']; model: string; requestId?: string; secrets: readonly string[]; modelTrace?: ModelTrace }): AsyncIterable<Uint8Array> {
+async function* cleanStream(required: { reader: ReadableStreamDefaultReader<Uint8Array>; signal: AbortSignal; deadline: AbortSignal; status: number; input: BrokerInput; grant: RunGrantMetadata; authorization: string; provider: string; protocol: ModelProtocol; model: string; requestId?: string; secrets: readonly string[]; modelTrace?: ModelTrace }): AsyncIterable<Uint8Array> {
     const usage = emptyUsage();
     const encoder = new TextEncoder();
     const pending: Uint8Array[] = [];
@@ -286,12 +288,19 @@ function checkVendorFrame({ event, data, status, secrets, ...evidence }: Pick<Pa
     throw new UpstreamStreamError();
 }
 
-async function completeStream({ input, grant, requestId, provider, model, pricing, modelTrace, usage }: Pick<Parameters<typeof cleanStream>[0],
-    'input' | 'grant' | 'requestId' | 'provider' | 'model' | 'pricing' | 'modelTrace'> & { usage: RequestUsage }): Promise<void> {
+async function completeStream({ input, grant, requestId, provider, model, modelTrace, usage }: Pick<Parameters<typeof cleanStream>[0],
+    'input' | 'grant' | 'requestId' | 'provider' | 'model' | 'modelTrace'> & { usage: RequestUsage }): Promise<void> {
     if (!usage.stopped) throw new Error('Model stream ended before completion');
     if (input.usage) await appendUsage({ db: input.usage.db, grant, requestId: requestId!, kind: 'completion', provider,
-        model, pricing, usage, now: input.clock.now({}) });
-    modelTrace?.usage({ usage: { inputTokens: usage.input, outputTokens: usage.output } });
+        model, usage, now: input.clock.now({}) });
+    modelTrace?.usage({ usage: tokenCounts({ usage }) });
+}
+
+/** A count the service never reported stays undefined, so the trace leaves it out. */
+function tokenCounts({ usage }: { usage: RequestUsage }): ReportedUsage {
+    const { cacheWrite } = usage;
+    return { inputTokens: usage.input, outputTokens: usage.output, cacheReadTokens: usage.cachedRead,
+        cacheWriteTokens: cacheWrite && cacheWrite['5m'] + cacheWrite['1h'], reasoningTokens: usage.reasoning };
 }
 
 /** Validate UTF-8 and current authority before each bounded source chunk. O(s), <=2 MiB. */

@@ -1,26 +1,38 @@
-import { conversationCursorSchema, conversationMoveSchema, conversationDispositionSchema, assistantSettingsSchema, conversationNavigationSchema, idSchema, pageQuerySchema, parseBoundary, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { conversationCursorSchema, conversationMoveSchema, conversationDispositionSchema, assistantSettingsSchema, conversationNavigationSchema, conversationSeedSchema, idSchema, pageQuerySchema, parseBoundary, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { fitsToolOutput, resourceId, toolOutputMaxBytes } from '../om-tool-schema.js';
 import { z } from 'zod';
 import type { OwnerServices } from '../inbound/owner.js';
 import { routes } from '../cli/http.js';
 import { localFailure } from '../composition/local-auth.js';
-import type { OmToolDefinition } from '../om-tool-types.js';
+import { changesCliPermissions } from '../conversations.js';
+import { isOwnerClick, type OmToolDefinition } from '../om-tool-types.js';
+import { checkedDigest } from './dispatch-operation.js';
 import { serviceDefinition, workspaceItemReview } from './service-definition.js';
 
+const helperRestartTool = 'om_assistant_helper_restart';
 const conversationCursor = conversationCursorSchema.optional().describe('Continuation cursor returned by the previous page. Omit for the first page.');
 
 export function assistantReadDefinitions({ services }: { services: OwnerServices }) {
     return [
-        { ...serviceDefinition({ name: 'om_assistant_settings_get', capability: `Show the selected assistant model and available runtimes.
-Use when: You need to check which assistant is configured or see which runtimes are installed.
+        serviceDefinition({ name: 'om_assistant_helper_status', capability: `Read the local assistant helper process state.
+Use when: You need to check whether the assistant helper is ready or recovering.
+Arguments: None.
+Returns: State is running, restarting, or stopped.
+Side effects: None.
+Fails when: Helper status cannot be read (unavailable)`, schema: z.strictObject({}), policy: 'read', ownerRoute: 'assistantHelper',
+            outputSchema: routes.assistantHelper.schema, invoke: async () => services.assistantHelper
+                ? { ok: true, value: { state: services.assistantHelper.state({}) } }
+                : localFailure({ message: 'Assistant helper status unavailable.' }) }),
+        { ...serviceDefinition({ name: 'om_assistant_settings_get', capability: `Show the selected assistant model, runtimes and saved chat behavior.
+Use when: You need to check the configured assistant, installed runtimes, or saved behavior preferences such as audience email visibility.
 Don't use when: You want to change the saved model — use om_assistant_settings_set instead.
 Arguments: Pass refresh: true to detect installed runtimes again.
-Returns: An object with settings, ready and status, and available choices when present.
+Returns: Saved settings and runtime choices. If omitted, stop-on-close and audience email visibility default off. Always on, history compaction and multiple agents default on. Owner CLI permissions still apply.
 Side effects: None; read-only.
 Fails when: The assistant settings store or settings service cannot be read (unavailable)`, schema: z.strictObject({ refresh: z.boolean().optional().describe('Rediscover installed runtimes before returning settings.') }), policy: 'read', ownerRoute: 'assistantSettings', outputSchema: routes.assistantSettings.schema,
             invoke: async ({ context, value }) => services.conversations?.settings({ context, ...value }) ?? localFailure({ message: 'Assistant settings unavailable' }) }),
             search: { keywords: ['assistant model', 'available runtimes', 'which assistant'],
-                queries: ['What assistant am I using?', 'Can you check which runtimes are installed now?'] } },
+                queries: ['What assistant am I using?', 'Can you check which runtimes are installed now?', 'Are email addresses shown in the audience table?'] } },
         { ...serviceDefinition({ name: 'om_assistant_cli_launches', capability: `Read recent redacted command-line launches by the assistant.
 Use when: You want to identify the last CLI process started or inspect recent launch diagnostics.
 Don't use when: You only need the current model selection — use om_assistant_settings_get instead.
@@ -75,25 +87,53 @@ function launchEvidence({ outcome, runId, owner }: { outcome: Outcome<z.infer<ty
 }
 
 export function ownerSettingsDefinition(required: { services: OwnerServices }): OmToolDefinition {
-    return { ...serviceDefinition({ name: 'om_assistant_settings_set', capability: `Save the assistant model or runtime for the workspace.
-Use when: You have chosen a specific model or CLI runtime for later chats.
+    const name = 'om_assistant_settings_set';
+    const schema = assistantSettingsSchema.safeExtend({
+        behaviorOnly: z.boolean().optional().describe('Apply only chatBehavior and preserve the latest saved selection.'),
+        ifUnset: z.boolean().optional().describe('Save only if the workspace has no previous selection.'),
+    });
+    const ownerAssistantWrite = ({ context, input }: { context: CallContext; input: unknown }) => {
+        const parsed = schema.safeParse(input);
+        return parsed.success && changesCliPermissions(parsed.data) && required.services.isAuthenticatedOwnerRun?.({ context }) === true;
+    };
+    return { ...serviceDefinition({ name, capability: `Save assistant selection and chat behavior for the workspace.
+Use when: The owner asks to change the assistant selection or a chat behavior preference.
 Don't use when: You are still checking which options exist — use om_assistant_settings_get instead.
-Arguments: Choose supported identifiers from om_assistant_settings_get. Pass ifUnset for first-time setup only.
+Arguments: Read om_assistant_settings_get first. Supply the selection and only the preferences to change. Use declared provider identifiers for provider-key selection. CLI permissions can be changed by the signed-in owner or their assistant in chat. Pass ifUnset for first-time setup only.
 Returns: Saved settings, ready and status. Reload settings if the runtime or model inventory was omitted.
-Side effects: Updates the workspace selection and applicable CLI preferences. Existing chat history is retained.
+Side effects: Updates saved preferences. History compaction runs at the next server start. Subagent preferences are subject to the existing owner CLI permissions.
 Fails when: The selection is invalid (invalid_input) or a non-owner attempts to change restricted CLI permissions (forbidden)`,
-        schema: assistantSettingsSchema.safeExtend({ ifUnset: z.boolean().optional().describe('Save only if the workspace has no previous selection.') }),
-        policy: 'write', sideEffects: 'local-preference', ownerRoute: 'setAssistantSettings',
+        schema,
+        policy: 'write', sideEffects: 'local-preference', ownerRoute: 'setAssistantSettings', ownerOnly: true,
         // Keep the saved selection in the receipt even when the inventory needs a separate read.
         outputSchema: routes.setAssistantSettings.schema.transform(value => fitsToolOutput({ value }) ? value
             : { settings: value.settings, ready: value.ready, status: value.status }),
-        invoke: async ({ context, value: { ifUnset, ...settings } }) => required.services.conversations?.setSettings({ context, settings, ifUnset }) ?? localFailure({ message: 'Assistant settings unavailable' }) }),
+        invoke: async ({ context, value: { ifUnset, behaviorOnly, ...settings } }) => required.services.conversations?.setSettings({ context, settings, ifUnset, behaviorOnly }) ?? localFailure({ message: 'Assistant settings unavailable' }) }),
+        ownerAssistantWrite,
         search: { keywords: ['switch assistant', 'choose model', 'assistant preferences', 'model selection'],
-            queries: ['Can you change my assistant selection?', 'Use this assistant for my next chat.'] } };
+            queries: ['Can you change my assistant selection?', 'Use this assistant for my next chat.', 'Show contact email addresses in the audience table.'] } };
 }
 
-export function assistantDefinitions({ services }: { services: OwnerServices }) {
+async function restartHelper({ context, operationId, services }: { context: CallContext; operationId?: string; services: OwnerServices }) {
+    if (!isOwnerClick({ context })) return localFailure({ code: 'forbidden', message: 'Only the owner can restart the assistant helper.' });
+    const { assistantHelper, audit } = services;
+    if (!assistantHelper || !audit || !operationId) return localFailure({ message: 'Assistant helper restart unavailable.' });
+    const argumentsDigest = checkedDigest({ value: { tool: helperRestartTool, input: {} } });
+    const recorded = await audit.record({ context, entry: { operationId, kind: 'dispatch', argumentsDigest, references: [] } });
+    return recorded.ok ? assistantHelper.restart({ context }) : recorded;
+}
+
+export function assistantDefinitions({ services }: { services: OwnerServices }): OmToolDefinition[] {
     return [
+        { ...serviceDefinition({ name: helperRestartTool, capability: `Restart the local assistant helper after automatic retries end.
+Use when: The signed-in owner wants to recover a stopped helper.
+Arguments: None.
+Returns: The assistant helper state after startup.
+Side effects: Starts a new helper process and resets the retry budget.
+Fails when: The helper is running or recovering (conflict), could not start (unavailable), or the caller is outside the signed-in owner session (forbidden)`,
+            schema: z.strictObject({}), policy: 'write', sideEffects: 'local', ownerOnly: true, preservePrincipal: true, bindOperationId: true,
+            outputSchema: routes.assistantHelper.schema, invoke: input => restartHelper({ ...input, services }) }),
+            authenticatedOwnerOnly: true },
         { ...serviceDefinition({ name: 'om_conversation_rename', capability: `Rename a saved assistant conversation.
 Use when: You want a new title that makes this chat easier to identify.
 Don't use when: You want to switch to an existing chat — use om_conversations_open instead.
@@ -107,12 +147,12 @@ Fails when: The title is invalid (invalid_input) or the chat cannot be renamed i
         { ...serviceDefinition({ name: 'om_conversations_create', capability: `Start a new assistant conversation in Studio.
 Use when: You want a separate chat for a new topic.
 Don't use when: You want to resume a saved chat — use om_conversations_open instead.
-Arguments: The authenticated session determines the workspace.
+Arguments: Omit seed for a blank chat. To split a chat, pass seed with a title and the earlier excerpts. The authenticated session determines the workspace.
 Returns: The new chat summary and conversationId. A run-bound call also returns a navigation request.
-Side effects: Creates a blank chat and requests navigation if called from a run. Older chats are retained.
-Fails when: The conversation service cannot create a new chat (unavailable)`, policy: 'write', schema: z.strictObject({}), ownerRoute: 'createConversation',
-            invoke: async ({ context }) => {
-                const created = await services.conversations?.create({ context }) ?? localFailure({ message: 'Conversation storage unavailable' });
+Side effects: Creates a chat, blank or starting with the excerpts, and requests navigation if called from a run. Older chats are retained.
+Fails when: The conversation service cannot create a new chat (unavailable)`, policy: 'write', schema: z.strictObject({ seed: conversationSeedSchema.optional().describe('Title and earlier excerpts for the new chat, when splitting a long one.') }), ownerRoute: 'createConversation',
+            invoke: async ({ context, value }) => {
+                const created = await services.conversations?.create({ context, seed: value.seed }) ?? localFailure({ message: 'Conversation storage unavailable' });
                 if (!created.ok || !context.runId) return created;
                 return { ok: true, value: { ...created.value, ...conversationNavigation({ conversationId: created.value.conversationId }) } };
             } }),
@@ -169,10 +209,10 @@ function conversationNavigation({ conversationId }: { conversationId: string }) 
 const run = z.strictObject({ runId: idSchema.describe('Assistant run ID, distinct from the conversation ID.') });
 export const runCancelToolName = 'om_runs_cancel';
 
-/** A standalone owner may stop a scoped run immediately. Run-bound callers use write approval. */
+/** Stopping a run is not spend, post, send or delete, so no caller needs an approval card. */
 export function runCancelDefinition({ services, context }: { services: OwnerServices; context: CallContext }): OmToolDefinition {
     const directOwner = context.principal.kind === 'owner' && context.runId === undefined;
-    const definition = { ...serviceDefinition({ name: runCancelToolName, sideEffects: 'local', capability: `Stop one assistant run.
+    return { ...serviceDefinition({ name: runCancelToolName, sideEffects: 'local', capability: `Stop one assistant run.
 Use when: An assistant response is still in progress and you want to end that turn.
 Don't use when: You want to remove work from the background job queue — use om_jobs_cancel instead.
 Arguments: Use the live run ID. Cancelling the current run may interrupt delivery of its receipt.
@@ -186,7 +226,6 @@ Fails when: The run is outside the caller's scope (forbidden) or the cancellatio
         } }),
         search: { keywords: ['stop working', 'cancel reply', 'end turn'],
             queries: ['Can you stop the assistant\'s current run?', 'Cancel the response that\'s still running.'] } };
-    return directOwner ? definition : { ...definition, exactApproval: true };
 }
 
 export function runDefinitions(required: { services: OwnerServices; context: CallContext }) {

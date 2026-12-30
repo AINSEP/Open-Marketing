@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { META_TOOLS, scriptedCall } from '@jini-ai/mcp';
 import { expect, it } from 'vitest';
 import { witnessedGateways } from '../e2e/tool-coverage/execute-evidence.mjs';
-import { toolCoverage } from '../e2e/tool-coverage/gate.mjs';
+import { newestAttempts, toolCoverage } from '../e2e/tool-coverage/gate.mjs';
 
 const snapshot = {
   catalog: [{ name: 'covered', available: true }, { name: 'old', available: true },
@@ -44,4 +44,9 @@ it('credits each gateway only when a captured call has exact target and completi
     await writeFile(files.capture, '{"turn":1}\n{"turn":2}\n');
     expect(await witnessedGateways({ ctx: { scenario, files } })).toEqual([META_TOOLS.executeReadonly, META_TOOLS.execute]);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+it('reads only the newest attempt of a slice that was run again', () => {
+  expect(newestAttempts({ names: ['e2e-web-1-attempt-1', 'e2e-web-2-attempt-9', 'e2e-web-2-attempt-10', 'e2e-web-2-attempt-1'] }))
+    .toEqual(['e2e-web-1-attempt-1', 'e2e-web-2-attempt-10']);
 });

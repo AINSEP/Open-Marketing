@@ -59,8 +59,33 @@ it("keeps a sent campaign unchanged but lets it be copied under a new operation"
     .toMatchObject({ ok: true, value: { campaign: { name: "Spring (copy)", operationId: "edit-copy" } } });
 });
 
+it("keeps the derived copy name well-formed when its length limit falls inside an emoji", async () => {
+  const { service, campaignId } = await savedCampaign({ localState: "paused" });
+  const prefix = "a".repeat(192);
+  value({ outcome: await service.updateLocal({ context, campaignId, expectedRevision: 0, patch: { name: prefix + "🌱 sale" } }) });
+  const copy = value({ outcome: await service.duplicateLocal({ context, campaignId, operationId: "emoji-copy" }) });
+  expect(await service.getLocal({ context, campaignId: copy.campaignId }))
+    .toMatchObject({ ok: true, value: { campaign: { name: prefix + " (copy)" } } });
+});
+
 it("deletes an unsent campaign", async () => {
   const { service, campaignId, read } = await savedCampaign({});
   expect(await service.deleteLocal({ context, campaignId, expectedRevision: 0 })).toMatchObject({ ok: true, value: { campaignId } });
   expect(await read()).toBeNull();
+});
+
+const targetCostPerLead = { currency: "USD", minorUnits: 1500 };
+
+it("keeps the offer and cost target until they are cleared with null", async () => {
+  const { service, campaignId, read } = await savedCampaign({ localState: "paused" });
+  const edit = { context, campaignId };
+  expect((await read())?.offer).toBeUndefined();
+  expect(await service.updateLocal({ ...edit, expectedRevision: 0, patch: { offer: "Starter kit", targetCostPerLead } })).toMatchObject({ ok: true });
+  expect(await service.updateLocal({ ...edit, expectedRevision: 1, patch: { name: "Summer" } })).toMatchObject({ ok: true });
+  expect(await read()).toMatchObject({ offer: "Starter kit", targetCostPerLead });
+  const copy = value({ outcome: await service.duplicateLocal({ context, campaignId, operationId: "goal-copy" }) });
+  expect(await service.getLocal({ context, campaignId: copy.campaignId })).toMatchObject({ ok: true, value: { offer: "Starter kit", targetCostPerLead } });
+  expect(await service.updateLocal({ ...edit, expectedRevision: 2, patch: { offer: null, targetCostPerLead: null } })).toMatchObject({ ok: true });
+  expect((await read())?.offer).toBeUndefined();
+  expect((await read())?.targetCostPerLead).toBeUndefined();
 });

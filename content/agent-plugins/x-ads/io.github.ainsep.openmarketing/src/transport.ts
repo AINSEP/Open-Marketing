@@ -1,6 +1,7 @@
 /** Server-loaded OAuth edge. Imports are inert; dependencies own all credentials and effects. */
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import OAuth from "oauth-1.0a";
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { z } from "zod";
 import { pluginConfigurationSchema, callContextSchema, serviceContextSchema, parseExactIntegerJson, campaignStatusInputSchema, campaignStatusOutputSchema, reportMetricsInputSchema, metricBatchSchema, digestSchema, epochSchema, idSchema, scopeSchema } from "@open-marketing/contracts";
 import type { AppError, CallContext, CallOptions, ClockPort, EffectEnvelope, IdPort, ObserverPort, Outcome, PluginCapability, PluginCapabilitiesFactory, MetricBatch, CampaignStatusOutput, MetricValues } from "@open-marketing/contracts";
@@ -185,15 +186,14 @@ export async function requestXAds(required: { dependencies: Omit<XDependencies, 
 async function readResponse(required: { response: Response; request: WireRequest; signal: AbortSignal }): ReturnType<typeof requestXAds> {
   const { response, request, signal } = required;
   if (response.status !== 200 && !(request.method === "POST" && response.status === 201)) { await response.body?.cancel(); return httpFailure({ status: response.status }); }
-  const bytes = await readBody({ response, signal });
+  const read = await readText({ response, signal });
   signal.throwIfAborted();
-  if (!bytes.ok) return bytes;
+  if (!read.ok) return read;
   try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes.value);
     // Metric arrays need source text even when a fractional token rounds to a safe integer.
     const granularity = new URL(request.url).searchParams.get("granularity");
     const numericTextKeys = granularity === "DAY" ? ["0", "1", "2", "3", "4", "5", "6"] : granularity === "TOTAL" ? ["0"] : undefined;
-    const body = parseExactIntegerJson({ text }, { numericTextKeys });
+    const body = parseExactIntegerJson({ text: read.value }, { numericTextKeys });
     return body.ok ? { ok: true, value: { status: response.status, body: body.value, rateLimit: rateLimit({ response }) } } : body;
   } catch { return failure({ code: "protocol_mismatch" }); }
 }
@@ -214,30 +214,24 @@ function decodeData(required: { prepared: Prepared; input: unknown; retrievedAt:
 }
 
 /** Byte bound precedes parsing; abort cancels even a pending read and forbids partial success.
- * Stream errors/aborts propagate to sendRequest's redacted boundary; listener and lock are released.
+ * Stream errors/aborts propagate to sendRequest's redacted boundary.
  * @complexity O(b) time/space, b<=1MiB.
  */
-async function readBody(required: { response: Response; signal: AbortSignal }): Promise<Outcome<Buffer>> {
-  if (!required.response.body) return failure({ code: "protocol_mismatch" });
-  const reader = required.response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  // Cancellation closes pending reads even when an injected fetch does not wire its body to the signal.
-  const abort = () => { void reader.cancel().catch(() => undefined); };
-  required.signal.addEventListener("abort", abort, { once: true });
+async function readText(required: { response: Response; signal: AbortSignal }): Promise<Outcome<string>> {
+  const { response, signal } = required;
+  if (!response.body) return failure({ code: "protocol_mismatch" });
+  // The reader helper does not cancel a body whose signal already fired.
+  if (signal.aborted) void response.body.cancel().catch(() => undefined);
   try {
-    if (required.signal.aborted) abort();
-    required.signal.throwIfAborted();
-    let chunk = await reader.read();
-    while (!chunk.done) {
-      bytes += chunk.value.byteLength;
-      if (bytes > 1048576) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      chunks.push(chunk.value);
-      chunk = await reader.read();
-    }
-    required.signal.throwIfAborted();
-    return { ok: true, value: Buffer.concat(chunks) };
-  } finally { required.signal.removeEventListener("abort", abort); reader.releaseLock(); }
+    const { text } = await readFetchResponseText({ response, maxResponseBytes: 1048576, strictUtf8: true, result: "details", signal });
+    signal.throwIfAborted();
+    return { ok: true, value: text };
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded" });
+    // Only the decoder's rejection is a protocol fault; stream and abort errors stay with the caller.
+    if (error instanceof TypeError && "code" in error && error.code === "ERR_ENCODING_INVALID_ENCODED_DATA") return failure({ code: "protocol_mismatch" });
+    throw error;
+  }
 }
 
 /** JSON adapter edge catches cycles and parse errors without exposing content. @complexity O(b), <=configured fixed call bound. */

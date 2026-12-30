@@ -1,9 +1,10 @@
+import { observeFailureCause } from '../failure-detail.js';
 /** Recurrence uses the single durable jobs outbox; factories/imports never start workers. */
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { appErrorSchema, callContextSchema, epochSchema, parseBoundary } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, ObserverPort, Outcome, UnitOfWork } from '@open-marketing/contracts';
-import { createSqlJobRepo, type JobRequest } from '@open-marketing/jobs';
+import { createSqlJobRepo, jobTenant, type JobRequest } from '@open-marketing/jobs';
 import { campaignResultsSchema, type CampaignResults, type CampaignResultsQuery } from '@open-marketing/measure';
 import { alertFailure, alertCandidates, alertEvidenceSchema, weeklyReportCandidate, weeklyReportSchema, type AlertEvidence, type WeeklyReport } from './rules.js';
 import { appendAlerts } from './store.js';
@@ -86,7 +87,10 @@ export async function generateWeeklyReport(required: {
         observe({ ...required, operation: 'weekly_report', outcome: 'stored' });
         if (loaded.value.value.observations.length > 0) return enqueueWeeklyReport({ ...required, slot: currentSlot + 1 });
         return { ok: true, value: undefined };
-    } catch { return alertFailure({ code: 'unavailable', message: 'Weekly report evidence unavailable' }); }
+    } catch (error) {
+        observeFailureCause({ ...required, operation: 'server.alerts.weekly_report', error }, { classOnly: true });
+        return alertFailure({ code: 'unavailable', message: 'Weekly report evidence unavailable' });
+    }
 }
 
 /** Build identity from validated scope/slot inputs for enqueue and worker admission; no effects.
@@ -102,7 +106,7 @@ export function alertEvaluationJob(required: { context: CallContext; slot: numbe
  * Returns a typed enqueue/validation failure; first enqueue retains its due time.
  * intervalMs lets a harness keep a whole run inside one slot; the product cadence stays the default.
  * @example enqueueAlertEvaluation({ context, slot: Math.floor(now / 900000), unit, clock, ids })
- * @complexity One indexed outbox enqueue/transaction with bounded payload.
+ * @complexity At most two indexed enqueues and one read, with bounded payloads.
  */
 export async function enqueueAlertEvaluation(required: { context: CallContext; slot: number; unit: UnitOfWork; clock: ClockPort; ids: IdPort; intervalMs?: number }): Promise<Outcome<void>> {
     const interval = alertIntervalSchema.safeParse(required.intervalMs);
@@ -115,7 +119,17 @@ export async function enqueueAlertEvaluation(required: { context: CallContext; s
     try {
         const repo = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
         const result = await repo.enqueue({ context, job: alertEvaluationJob({ context, slot }), availableAt });
-        return result.ok ? { ok: true, value: undefined } : result;
+        if (!result.ok) return result;
+        if (result.value.status === 'enqueued') return { ok: true, value: undefined };
+        const existing = await repo.outbox.get({ tenantId: jobTenant({ context }), id: result.value.jobId });
+        if (existing?.state !== 'leased' && existing?.state !== 'dispatching' && existing?.state !== 'reconcile') return { ok: true, value: undefined };
+        // An abandoned lease is never replayed and may have expired before it could queue a successor.
+        const nextSlot = slot + 1;
+        const nextAt = availableAt + interval.data;
+        if (!alertEvaluationPayloadSchema.shape.slot.safeParse(nextSlot).success || !Number.isSafeInteger(nextAt))
+            return alertFailure({ code: 'invalid_input', message: 'Alert interval and slot exceed the safe due time' });
+        const successor = await repo.enqueue({ context, job: alertEvaluationJob({ context, slot: nextSlot }), availableAt: nextAt });
+        return successor.ok ? { ok: true, value: undefined } : successor;
     } catch { return alertFailure({ code: 'unavailable', message: 'Alert scheduling unavailable' }); }
 }
 /** Payload-free diagnostics reuse the existing observer; they cannot alter persisted outcomes. O(1). */
@@ -128,7 +142,7 @@ function observe(required: { context: CallContext; observer: ObserverPort; opera
  * Sources return one complete bounded page or a typed gap; production paging/bindings are integrator work.
  * Email intent is added atomically only when the worker supplied a resolved sender connection.
  * @example evaluateAlerts({ context, slot, sources, unit, clock, ids, observer })
- * @complexity One successor enqueue, one bounded source callback, <=300 notice inserts.
+ * @complexity One successor enqueue, one bounded source callback, <=301 notice inserts.
  */
 export async function evaluateAlerts(required: {
     context: CallContext; slot: number; unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; intervalMs?: number;
@@ -150,7 +164,10 @@ export async function evaluateAlerts(required: {
         if (!loaded.ok) { observe({ ...required, operation: 'evaluate', outcome: 'invalid_input' }); return loaded; }
         const evidence = loaded.value;
         result = evidence.ok ? await recordEvidence({ ...required, evidence: evidence.value, now: required.clock.now({}) }) : evidence;
-    } catch { result = alertFailure({ code: 'unavailable', message: 'Alert evidence unavailable' }); }
+    } catch (error) {
+        observeFailureCause({ ...required, operation: 'server.alerts.evaluate', error }, { classOnly: true });
+        return alertFailure({ code: 'unavailable', message: 'Alert evidence unavailable' });
+    }
     observe({ ...required, operation: 'evaluate', outcome: result.ok ? 'evaluated' : result.error.code });
     return result;
 }

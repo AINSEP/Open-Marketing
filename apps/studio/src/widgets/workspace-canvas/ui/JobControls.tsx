@@ -11,9 +11,9 @@ type Row = ReturnType<typeof useJobControls>['jobs'][number];
 export function JobControls(props: JobControlsProps): ReactElement {
   const t = useT();
   const view = useJobControls(props);
-  return <section className="settings-card job-controls" aria-label={t('Background jobs')} data-agent-element="activity-jobs">
+  return <section className="settings-card job-controls" data-shell-surface="card" aria-label={t('Background jobs')} data-agent-element="activity-jobs">
     <div className="section-heading"><h2>{t('Background jobs')}</h2>
-      <Button variant="ghost" onPress={view.refresh} disabled={view.busy}>{t('Refresh')}</Button></div>
+      <Button variant="secondary" onPress={view.refresh} disabled={view.busy}>{t('Refresh')}</Button></div>
     {view.loaded && view.jobs.length === 0 && <p>{t('No background jobs right now.')}</p>}
     {view.jobs.length > 0 && <ul className="job-list">{view.jobs.map(renderJob)}</ul>}
     {view.message && <p role="status">{t(view.message)}</p>}

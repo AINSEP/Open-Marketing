@@ -1,13 +1,16 @@
+import { organicReviewOperationPrefix } from '../composition/organic-schedule-types.js';
 import type { ApproverRef, ApprovalResponse, CallContext, ClockPort, Outcome, ToolOperation } from '@open-marketing/contracts';
 import { mayAnswer, type ConfirmationExchangePort } from '@open-marketing/safety';
 import { localFailure } from '../composition/local-auth.js';
-import type { StoredToolOperation as Operation, OmToolDefinition } from '../om-tool-types.js';
+import { toolNeedsExactApproval, type StoredToolOperation as Operation, type OmToolDefinition } from '../om-tool-types.js';
 import type { WorkTrace } from '../composition/work-trace.js';
+import { runDeadlineMs } from '../run-limits.js';
 import { fingerprint, unknownState } from './dispatch-operation.js';
 
 export function createToolApproval(required: {
     clock: ClockPort;
     testSelfApproval?: boolean;
+    isScheduledRun?(input: { runId?: string }): boolean;
     trace?: WorkTrace;
     confirmations: ConfirmationExchangePort;
     operations: Pick<ReadonlyMap<string, Operation>, 'values'>;
@@ -46,7 +49,11 @@ export function createToolApproval(required: {
         const financial = operation.policy === 'generation' || operation.policy === 'spend';
         const card = financial && input.definition.safety && input.definition.prepareEffect
             ? await input.definition.safety.prepareApproval({ context: operation.context, request: operation.request })
-            : await required.confirmations.present({ context: operation.context, request: operation.request, policyRevision: 0, classification: operation.classification });
+            : await required.confirmations.present({ context: operation.context, request: operation.request, policyRevision: 0, classification: operation.classification,
+                irreversible: operation.policy === 'destructive' || toolNeedsExactApproval(input.definition),
+                // Nobody is watching a scheduled run or a due post, so its card stays open as long as the operation can.
+                ...(required.isScheduledRun?.({ runId: operation.context.runId }) || operation.call.operationId.startsWith(organicReviewOperationPrefix)
+                    ? { ttlMs: runDeadlineMs } : {}) });
         if (!card.ok) { await presentationFailed({ ...input, error: card.error }); return; }
         if (operation.state.status !== 'pending') { await required.confirmations.revoke({ context: operation.context, cardId: card.value.cardId }); return; }
         operation.classification = card.value.classification;

@@ -92,6 +92,7 @@ export function webEventSnippetSource(required: { collectionPath: string; tags?:
   if (await consent !== true) return;
   if (signal && signal.aborted) return;
   const collection = fetch(${JSON.stringify(required.collectionPath)}, { method: "POST", mode: "same-origin", credentials: "same-origin", referrerPolicy: "no-referrer", headers: { "Content-Type": "application/json" }, body });
+  // Optional tag loading must not change the collector result.
   void activateTags().catch(() => {});
   return collection;
 })` };
@@ -125,6 +126,7 @@ export function webEventInstallSource(required: { collectionPath: string; tags?:
       if (grant) { grant(true); grant = undefined; }
       return { revoke() {
         stop.abort();
+        // Local collection is already stopped. Clearing the visit cookie is best effort.
         window.fetch(${path}, { method: "DELETE", mode: "same-origin", credentials: "same-origin" }).catch(() => {});
         return !tagRan;
       } };
@@ -141,6 +143,8 @@ export function webEventInstallSource(required: { collectionPath: string; tags?:
     return undefined;
   };
   return ${source.value}({ now: () => Date.now(), nextId: () => crypto.randomUUID(), location: window.location,
-    fetch: window.fetch.bind(window), document: window.document, consent, signal: stop.signal, activated: () => { tagRan = true; } }).catch(() => {});
+    fetch: window.fetch.bind(window), document: window.document, consent, signal: stop.signal, activated: () => { tagRan = true; } }).catch(() => {
+      // Analytics transport failure must leave the consent adapter and the page usable.
+    });
 })();` };
 }

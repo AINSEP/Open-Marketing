@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import { z } from "zod";
 import { epochSchema, idSchema, parseBoundary } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome } from "@open-marketing/contracts";
@@ -86,7 +87,7 @@ async function bindAuthenticated(required: { repo: WorkspaceRepoPort; identity: 
 /** Reject invalid/throwing injected clocks instead of silently disabling expiration. @complexity O(1). */
 function readClock(required: { clock: ClockPort }): Outcome<number> {
   try { return parseBoundary({ schema: epochSchema, input: required.clock.now({}) }); }
-  catch { return failure({ code: "unavailable", message: "Workspace clock unavailable" }); }
+  catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Workspace clock unavailable" }), error }); }
 }
 
 /** Trace IDs are generated once at entry and preserved on typed identity failures. @complexity O(1). */
@@ -95,5 +96,5 @@ function readTrace(required: { ids: IdPort }): Outcome<Pick<CallContext, "correl
     const context = z.strictObject({ correlationId: idSchema, traceId: idSchema }).safeParse({ correlationId: required.ids.next({}), traceId: required.ids.next({}) });
     if (!context.success) return failure({ code: "unavailable", message: "Workspace trace IDs invalid" });
     return { ok: true, value: { correlationId: context.data.correlationId, traceId: context.data.traceId } };
-  } catch { return failure({ code: "unavailable", message: "Workspace trace IDs unavailable" }); }
+  } catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Workspace trace IDs unavailable" }), error }); }
 }

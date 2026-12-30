@@ -1,6 +1,6 @@
 import { pluginConfigurationSchema } from "@open-marketing/contracts";
-import type { CallContext, EffectEnvelope, ObserverEvent, Outcome } from "@open-marketing/contracts";
-import { createCapabilities, createPinterestAdsAdapter, createPinterestCapiBackend, deployCampaignPaused } from "../src/index.js";
+import type { CallContext, CampaignDeploymentRequired, EffectEnvelope, ObserverEvent, Outcome } from "@open-marketing/contracts";
+import { createCapabilities, createPinterestAdsAdapter, createPinterestCapiBackend } from "../src/index.js";
 import type { CampaignTranslationInput, PinterestCapiConfiguration, PinterestCapiRequest, PinterestConversionAuthorityPort, PinterestConfiguration, PinterestDependencies, PinterestGatewayPort, PinterestInvocation, PinterestPausedPlan } from "../src/index.js";
 
 export const now = Date.parse("2026-10-24T00:00:00Z");
@@ -63,7 +63,7 @@ export function deploymentFixture(required: { response?: (input: { call: WireCal
     },
     deadline: input => AbortSignal.timeout(input.timeoutMs), clock: { now: () => now }, observer: { observe: event => { observations.push(event); } },
   };
-  const checkpoint: Parameters<typeof deployCampaignPaused>[0]["checkpoint"] = async input => {
+  const checkpoint: CampaignDeploymentRequired["checkpoint"] = async input => {
     journal.push(structuredClone(input)); required.checkpointHook?.(input);
     if (input.phase === "dispatch" && dispatched.has(input.step)) return deny();
     if (input.phase === "dispatch") dispatched.add(input.step);

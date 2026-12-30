@@ -4,8 +4,13 @@ import { localFailure } from '../composition/local-auth.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { mediaShareReviewSchema, type createMediaSharing } from '@open-marketing/media-library';
 import { serviceDefinition } from './service-definition.js';
+import type { MediaShareHistory } from '../composition/media-share-jobs.js';
+import { refusedBeforeJob } from './unsent-refusal.js';
 
-export function mediaShareDefinitions({ sharing }: { sharing?: ReturnType<typeof createMediaSharing> }): OmToolDefinition[] {
+/** Media sharing plus the job lookup that tells a refused link from one that may exist. */
+export type MediaShareService = ReturnType<typeof createMediaSharing> & { history?: MediaShareHistory };
+
+export function mediaShareDefinitions({ sharing }: { sharing?: MediaShareService }): OmToolDefinition[] {
     if (!sharing) return [];
     const create = serviceDefinition({ name: 'media_share', schema: mediaShareInputSchema, policy: 'write',
         capability: `Create a public viewing link for one saved media item.
@@ -28,12 +33,15 @@ Fails when: The provider or expiry is unsupported (invalid_input), sharing alrea
             return { ok: true, value: { share: share.value,
                 review: 'Anyone with this link can watch ' + filename + '. Share via ' + label + '?' + expiry } };
         },
-        invoke({ context, input, signal, reviewed }) {
+        async invoke({ context, input, signal, reviewed }) {
             const parsed = mediaShareInputSchema.safeParse(input);
             const share = mediaShareReviewSchema.safeParse(reviewed?.arguments.share);
-            if (!parsed.success || !share.success || !reviewed) return Promise.resolve(localFailure({ code: 'forbidden', message: 'Exact share approval required' }));
-            return sharing.create({ context, mediaId: parsed.data.mediaId, review: share.data, operationId: reviewed.envelope.operationId,
-                reviewedDigest: reviewed.envelope.argumentsDigest, signal });
+            if (!parsed.success || !share.success || !reviewed) return localFailure({ code: 'forbidden', message: 'Exact share approval required' });
+            const { operationId, argumentsDigest } = reviewed.envelope;
+            const result = await sharing.create({ context, mediaId: parsed.data.mediaId, review: share.data, operationId,
+                reviewedDigest: argumentsDigest, signal });
+            if (result.ok || !sharing.history) return result;
+            return refusedBeforeJob({ result, history: sharing.history }, { context, operationId });
         },
     }, serviceDefinition({ name: 'media_share_status', schema: mediaShareInputSchema.pick({ mediaId: true }), policy: 'read',
         capability: `List public links and available sharing providers for a saved file.
@@ -44,7 +52,7 @@ Returns: providers and shares lists. Use a share's provider for revocation or ur
 Side effects: None; read-only.
 Fails when: The media identifier fails validation (invalid_input) or sharing status cannot be read (unavailable)`, outputSchema: mediaShareStatusSchema,
         invoke: ({ context, value, signal }) => sharing.status({ context, ...value, signal }) }),
-    serviceDefinition({ name: 'media_share_revoke', schema: mediaShareRevokeSchema, policy: 'destructive', sideEffects: 'external-stop',
+    { ...serviceDefinition({ name: 'media_share_revoke', schema: mediaShareRevokeSchema, policy: 'write', sideEffects: 'external-stop', ownerOnly: true,
         capability: `Revoke a saved file's public link for one sharing provider.
 Use when: You are the owner and want anyone with the public URL to lose access.
 Don't use when: You still need to identify its provider — use media_share_status instead.
@@ -54,5 +62,5 @@ Side effects: Removes the public access and its recorded link. It does not delet
 Fails when: A scoped owner or catalog operation is required (forbidden), or the provider is unavailable (unavailable)`,
         outputSchema: z.strictObject({ revoked: z.literal(true) }), invoke: ({ context, value, operationId, signal }) => operationId
             ? sharing.revoke({ context, ...value, operationId, signal })
-            : Promise.resolve(localFailure({ code: 'forbidden', message: 'Stop sharing requires a catalog operation' })) })];
+            : Promise.resolve(localFailure({ code: 'forbidden', message: 'Stop sharing requires a catalog operation' })) }), exactApproval: true, ownerAssistantWrite: true }];
 }

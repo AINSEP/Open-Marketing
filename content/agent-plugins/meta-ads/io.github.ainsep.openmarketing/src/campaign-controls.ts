@@ -186,7 +186,7 @@ async function raiseBudget(required: { call: Control<"campaign.activate-exact.v1
     evidence: CapabilityOutput<"campaign.activation-evidence.v1"> }, optional?: CallOptions): Promise<Outcome<CapabilityOutput<"campaign.activate-exact.v1">>> {
   const { call, budget: { entityId, dailyBudgetMinor }, evidence } = required;
   const sets = evidence.entities.filter(entity => entity.kind === "adset");
-  if (sets.length !== 1 || sets[0].entityId !== entityId || evidence.configuredBudget.currency !== "USD"
+  if (evidence.budgetKind || sets.length !== 1 || sets[0].entityId !== entityId || evidence.configuredBudget.currency !== "USD"
       || dailyBudgetMinor <= evidence.configuredBudget.minorUnits || dailyBudgetMinor > evidence.dailyCeiling.minorUnits)
     return failure({ code: "conflict", message: "Meta budget increase differs from verified spending evidence" });
   const ack = await updateEntity({ call, command: { kind: "set-daily-budget", entityId, entityType: "adset", amountMinor: dailyBudgetMinor }, effect: "ad_spend" }, optional);

@@ -16,6 +16,8 @@ import { adResults, readAdPlan } from './ad-results.js';
 import { bindReportingAccount } from './reporting-account.js';
 import { enqueueWeeklyReport, weeklyReportSlot } from '../alerts/jobs.js';
 import { reportingDayStart as localDayStart } from './local-calendar.js';
+import type { CredentialSqlPort } from '@open-marketing/credentials';
+import { readSyncProblems } from './sync-health.js';
 
 export { reportingDayStart as localDayStart } from './local-calendar.js';
 
@@ -70,6 +72,10 @@ export async function withDeadline<T>(required: {
     finally { cancel(); }
 }
 
+function syncProblemReader(required: Omit<Parameters<typeof readSyncProblems>[0], 'context'>) {
+    return (input: { context: CallContext }, options?: CallOptions) => readSyncProblems({ ...required, ...input }, options);
+}
+
 /** Inert composition: enqueue explicit refreshes, then sync through current host admission.
  * Dependencies own SQL, time, observation and scheduling; no capability or credential is cached.
  * Missing hosts and capability refusals remain typed failures, never empty/zero observations.
@@ -80,11 +86,14 @@ export async function withDeadline<T>(required: {
 export function bindReporting(required: {
     database: SqlSession; unit: UnitOfWork; host: Pick<ReturnType<typeof bindAgentPluginBackends>, 'invokeCapability' | 'preflightCapability'> | undefined;
     clock: ClockPort; ids: IdPort; observer: ObserverPort; schedule: HttpEffects['schedule'];
-}, optional?: { leads?: Pick<LeadsService, 'readCohort'>; accounts?: Omit<Parameters<typeof bindReportingAccount>[0], 'ids'> }) {
+}, optional?: { leads?: Pick<LeadsService, 'readCohort'>; accounts?: Omit<Parameters<typeof bindReportingAccount>[0], 'ids'>; connections?: CredentialSqlPort }) {
     const repo = createSqlMetricsRepo({ database: required.database }, { observer: required.observer });
     const jobs = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
     return {
         repo,
+        /** Accounts whose results cannot be fetched; absent without account bindings and saved connections. */
+        syncProblems: optional?.accounts && optional.connections && syncProblemReader({ unit: required.unit,
+            db: optional.connections, bindings: optional.accounts.bindings }),
         defaultAccount: optional?.accounts && bindReportingAccount({ ...optional.accounts, ids: required.ids }),
         /** Interactive callers check the worker's eligibility before a card or outbox enqueue. */
         preflight(input: { context: CallContext; query: CampaignResultsQuery; grain?: 'campaign' | 'ad' }, options?: CallOptions): Promise<Outcome<void>> {

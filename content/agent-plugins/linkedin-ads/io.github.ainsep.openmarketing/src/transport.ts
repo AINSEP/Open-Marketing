@@ -1,7 +1,8 @@
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { z } from "zod";
-import { callContextSchema, digestSchema, effectEnvelopeSchema, epochSchema, idSchema, parseBoundary, parseExactIntegerJson, pluginConfigurationSchema, scopeSchema } from "@open-marketing/contracts";
-import type { AppError, CallOptions, EffectEnvelope, Outcome, PluginCapabilityDependencies, PluginToolsFactory } from "@open-marketing/contracts";
-import { encodeLinkedInCommand, invocationSchema, linkedInDigest, parseTool, vendorIdSchema } from "./commands.js";
+import { digestSchema, effectEnvelopeSchema, epochSchema, idSchema, parseBoundary, parseExactIntegerJson, scopeSchema } from "@open-marketing/contracts";
+import type { AppError, CallOptions, EffectEnvelope, Outcome } from "@open-marketing/contracts";
+import { encodeLinkedInCommand, invocationSchema, linkedInDigest, vendorIdSchema } from "./commands.js";
 import type { LinkedInCommand } from "./commands.js";
 import type { LinkedInAdsAdapter, LinkedInConfiguration, LinkedInDependencies, LinkedInInvocation, LinkedInResult, LinkedInWireRequest } from "./ports.js";
 import { decodeLinkedInReport } from "./reporting.js";
@@ -106,7 +107,7 @@ function checkSpendMetadata(required: { effect: EffectEnvelope; currency: string
   return { ok: true, value: undefined };
 }
 
-function sameScope(required: { first: LinkedInConfiguration["scope"]; second: LinkedInConfiguration["scope"] }): boolean { return required.first.ownerId === required.second.ownerId && required.first.workspaceId === required.second.workspaceId; }
+export function sameScope(required: { first: LinkedInConfiguration["scope"]; second: LinkedInConfiguration["scope"] }): boolean { return required.first.ownerId === required.second.ownerId && required.first.workspaceId === required.second.workspaceId; }
 
 
 /** Catch tainted JSON at the boundary, including cycles, before reaching schemas. @complexity O(b), <=64KiB. */
@@ -231,21 +232,14 @@ function vendorRejection(required: { status: number }): Outcome<never> {
 /** Consume bytes before parsing; never trust Content-Length or provider links. @complexity O(b), b<=1MiB. */
 async function readBody(required: { response: Response; numericText?: true }): Promise<Outcome<unknown>> {
   if (!required.response.body) return { ok: true, value: null };
-  const reader = required.response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > 1048576) { await reader.cancel(); return failure({ code: "limit_exceeded" }); }
-      chunks.push(chunk.value);
-    }
-    if (bytes === 0) return { ok: true, value: null };
-    const text = Buffer.concat(chunks).toString("utf8");
+    const { text, byteLength } = await readFetchResponseText({ response: required.response, maxResponseBytes: 1048576, result: "details" });
+    if (byteLength === 0) return { ok: true, value: null };
     return required.numericText ? parseExactIntegerJson({ text }, { numericTextKeys: ["id", "costInLocalCurrency", "conversionValueInLocalCurrency", "externalWebsiteConversions", "impressions", "clicks"] }) : { ok: true, value: JSON.parse(text) as unknown };
-  } finally { reader.releaseLock(); }
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded" });
+    throw error;
+  }
 }
 
 /** Documented create ACKs and 204 patches are acknowledged; group IDs stay candidates.
@@ -307,15 +301,21 @@ function listSchema(required: { kind: LinkedInCommand["kind"] }): z.ZodType<{ el
 /** Return metadata only and a bounded explicit offset hint, never lead responses or provider URLs.
  * @complexity O(n) time/space, n<=100. Partial invalid/foreign/duplicate pages reject atomically.
  */
-function decodeLeadForms(required: { prepared: Prepared; body: unknown; command: Extract<LinkedInCommand, { kind: "list_lead_forms" }> }): Outcome<LinkedInResult> {
-  const parsed = z.object({ elements: z.array(leadItem).max(required.command.count ?? 100), paging: offsetPaging }).safeParse(required.body);
+export function decodeLeadFormPage({ body, accountId, start, count }: { body: unknown; accountId: string; start: number; count: number }):
+    Outcome<{ items: z.infer<typeof leadItem>[]; nextStart: number | null }> {
+  const parsed = z.object({ elements: z.array(leadItem).max(count), paging: offsetPaging }).safeParse(body);
   if (!parsed.success) return failure({ code: "protocol_mismatch" });
-  if (parsed.data.paging.start !== (required.command.start ?? 0) || parsed.data.paging.count !== (required.command.count ?? 100)) return failure({ code: "protocol_mismatch" });
-  if (parsed.data.elements.some(item => item.owner.sponsoredAccount !== "urn:li:sponsoredAccount:" + required.prepared.configuration.accountId)) return failure({ code: "forbidden" });
-  const keys = parsed.data.elements.map(item => item.id);
-  if (new Set(keys).size !== keys.length) return failure({ code: "protocol_mismatch" });
-  const next = parsed.data.paging.start + parsed.data.paging.count;
-  return result({ prepared: required.prepared, status: "succeeded", data: { items: parsed.data.elements, nextStart: keys.length === parsed.data.paging.count && next <= 1000000 ? next : null } });
+  const { elements: items, paging } = parsed.data;
+  if (paging.start !== start || paging.count !== count) return failure({ code: "protocol_mismatch" });
+  if (items.some(item => item.owner.sponsoredAccount !== "urn:li:sponsoredAccount:" + accountId)) return failure({ code: "forbidden" });
+  if (new Set(items.map(item => item.id)).size !== items.length) return failure({ code: "protocol_mismatch" });
+  const next = start + count;
+  return { ok: true, value: { items, nextStart: items.length === count && next <= 1000000 ? next : null } };
+}
+
+function decodeLeadForms({ prepared, body, command }: { prepared: Prepared; body: unknown; command: Extract<LinkedInCommand, { kind: "list_lead_forms" }> }): Outcome<LinkedInResult> {
+  const page = decodeLeadFormPage({ body, accountId: prepared.configuration.accountId, start: command.start ?? 0, count: command.count ?? 100 });
+  return page.ok ? result({ prepared, status: "succeeded", data: page.value }) : page;
 }
 
 /** Reject inconsistent pages without partially exposing another account's records. @complexity O(n*m), n,m<=100. */
@@ -362,24 +362,4 @@ export async function readAccountCurrency(required: Pick<LinkedInDependencies, "
   if (!metadata.success) return failure({ code: "protocol_mismatch" });
   if (metadata.data.id !== required.accountId) return failure({ code: "forbidden" });
   return { ok: true, value: metadata.data.currency };
-}
-
-/** Inert fixed tool ABI; the host owns approval and guarded fetch. Each call resolves currency
- * and credentials afresh. O(b<=1MiB), one metadata GET plus one bounded vendor call, no retries.
- * @example createTools({ configuration, credentials, fetch, clock, observer, wait }).invoke(call) */
-export function createTools(required: PluginCapabilityDependencies): ReturnType<PluginToolsFactory> {
-  return { async invoke(call, optional) {
-    try {
-      const command = parseTool({ name: call.name, input: call.input });
-      if (!command.ok) return command;
-      const configuration = pluginConfigurationSchema.extend({ accountId: vendorIdSchema }).safeParse(required.configuration);
-      const context = callContextSchema.safeParse(call.context);
-      if (!configuration.success || !context.success) return failure({ code: "invalid_input" });
-      const binding = configuration.data;
-      if (call.connection.accountId !== binding.accountId || call.connection.connectionId !== binding.connectionId || !sameScope({ first: context.data.scope, second: binding.scope })) return failure({ code: "forbidden" });
-      const currency = await readAccountCurrency({ ...required, connectionId: binding.connectionId, accountId: binding.accountId }, optional);
-      if (!currency.ok) return currency;
-      return createLinkedInAdsAdapter({ ...required, configuration: { scope: binding.scope, connectionId: binding.connectionId, accountId: binding.accountId, pluginDigest: binding.pluginDigest, currency: currency.value, apiVersion: linkedInApiVersion, bindingId: "linkedin-ads.stop.v1" }, gateway: { dispatch: call => call.execute() } }).invoke({ context: context.data, operationId: call.operationId, command: command.value as LinkedInCommand, moneyExposure: call.moneyExposure, requiredLimit: call.requiredLimit }, optional);
-    } catch { return failure({ code: optional?.signal?.aborted ? "cancelled" : "unavailable" }); }
-  } };
 }

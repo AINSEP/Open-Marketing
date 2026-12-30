@@ -5,8 +5,10 @@ import { useId } from 'react';
 import { FetchQueryProvider } from '@jini-ai/ui/fetch-query';
 import { browserCompanion, type BrowserCompanion } from '../../../shared/ui/browser-onboarding.rules.js';
 import { selectChange } from '../../../shared/ui/select-change.js';
+import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { useBrowserPage } from '../model/browser.hooks.js';
 import type { BrowserFieldRow, BrowserPageModel, BrowserPageProps, BrowserPostingAccountRow, BrowserSiteRow, BrowserTabRow } from '../model/browser.hooks.js';
+import { BrowserStopButton } from './BrowserStopButton.js';
 import './browser.css';
 
 /** Owner controls for the assistant's browser: Stop all, take over, site rules and the backend choice. */
@@ -15,11 +17,12 @@ export function BrowserPage(props: BrowserPageProps) {
 }
 
 function BrowserContent(props: BrowserPageProps) {
+  const t = useT();
   const page = useBrowserPage(props);
   const companion = browserCompanion({ inventory: page.backends });
   return <div className="om-browser">
-    <StatusCard page={page} />
-    {page.error && <p role="alert" className="error-notice">{page.error}</p>}
+    {page.retry ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={page.error} onRetry={page.retry} /> : page.error && <p role="alert" className="error-notice">{page.error}</p>}
+    {(page.ready || !page.retry) && <StatusCard page={page} />}
     {companion && <CompanionCard {...companion} />}
     {page.ready && <TabsCard page={page} />}
     {page.postingAccounts.length > 0 && <PostingAccountsCard rows={page.postingAccounts} />}
@@ -31,21 +34,21 @@ function BrowserContent(props: BrowserPageProps) {
 function CompanionCard({ label, installation, installUrl, companionName }: BrowserCompanion) {
   const t = useT();
   const name = companionName ?? label;
-  return <section className="settings-card" aria-labelledby="browser-companion">
+  return <section className="settings-card" data-shell-surface="card" aria-labelledby="browser-companion">
     <h2 id="browser-companion">{label}</h2>
     <p>{t('Let the assistant use sites you’re already signed in to in your browser.')}</p>
     {installation === 'installed' && <p>{t('{name} is installed.', { name })}</p>}
     {installation === 'unavailable' && <p>{t('Could not check whether {name} is installed.', { name })}</p>}
-    {installUrl && installation !== 'installed' && <a href={installUrl} target="_blank" rel="noreferrer">{t('Install {name}', { name })}</a>}
+    {installUrl && installation !== 'installed' && <a className="om-browser-install" href={installUrl} target="_blank" rel="noreferrer">{t('Install {name}', { name })}</a>}
   </section>;
 }
 
 function StatusCard(props: { page: BrowserPageModel }) {
   const t = useT();
   const { page } = props;
-  return <section className="settings-card om-browser-status" aria-label={t("Browser status")} data-stopped={page.stopped}>
+  return <section className="settings-card om-browser-status" data-shell-surface="card" aria-label={t("Browser status")} data-stopped={page.stopped}>
     {page.ready ? <div>
-      <h2>{page.stopped ? t("Stopped") : t("Running")}</h2>
+      <h2>{page.stopped ? t("Stopped") : t("Ready to use")}</h2>
       <p>{page.backend ? t("Browser: {name}", { name: page.backend }) : t("No browser chosen. Pick one below.")}</p>
       {page.stopped && <p>{t("The assistant can't use the browser until you resume.")}</p>}
     </div> : page.busy ? <p role="status">{t("Loading browser…")}</p> : null}
@@ -55,14 +58,9 @@ function StatusCard(props: { page: BrowserPageModel }) {
   </section>;
 }
 
-export function BrowserStopButton({ stop, disabled }: { stop: () => void; disabled?: boolean }) {
-  const t = useT();
-  return <button type="button" className="om-browser-big om-browser-stop" data-agent-element="browser-stop-all" onClick={stop} disabled={disabled}>{t('Stop all browser actions')}</button>;
-}
-
 function TabsCard(props: { page: BrowserPageModel }) {
   const t = useT();
-  return <section className="settings-card" aria-label={t("Open tabs")}>
+  return <section className="settings-card" data-shell-surface="card" aria-label={t("Open tabs")}>
     <h2>{t("Open tabs")}</h2>
     {props.page.tabs.length === 0 ? <p>{t("No tabs open.")}</p> : <ul className="om-browser-list">{props.page.tabs.map(renderTab)}</ul>}
   </section>;
@@ -85,7 +83,7 @@ function TabRow(props: BrowserTabRow) {
 
 function PostingAccountsCard({ rows }: { rows: BrowserPostingAccountRow[] }) {
   const t = useT();
-  return <section className="settings-card" aria-labelledby="browser-posting-accounts">
+  return <section className="settings-card" data-shell-surface="card" aria-labelledby="browser-posting-accounts">
     <h2 id="browser-posting-accounts">{t('Saved posting accounts')}</h2>
     <ul className="om-browser-list">{rows.map(renderPostingAccount)}</ul>
   </section>;
@@ -107,7 +105,7 @@ function PostingAccountRow({ origin, account, busy, onRemove }: BrowserPostingAc
 function SitesCard(props: { page: BrowserPageModel }) {
   const t = useT();
   const { siteForm, sites, busy } = props.page;
-  return <section className="settings-card" aria-label={t("Site rules")}>
+  return <section className="settings-card" data-shell-surface="card" aria-label={t("Site rules")}>
     <h2>{t("Site rules")}</h2>
     <p>{t("Sites not listed here are allowed.")}</p>
     <form className="om-browser-row" onSubmit={siteForm.onSubmit}>
@@ -132,10 +130,10 @@ function SiteRow(props: BrowserSiteRow) {
 function BackendCard(props: { page: BrowserPageModel }) {
   const t = useT();
   const { backendForm, busy } = props.page;
-  return <section className="settings-card" aria-label={t("Browser backend")}>
-    <h2>{t("Browser backend")}</h2>
+  return <section className="settings-card" data-shell-surface="card" aria-label={t("Which browser the assistant uses")}>
+    <h2>{t("Which browser the assistant uses")}</h2>
     <form className="om-browser-form" onSubmit={backendForm.onSubmit}>
-      <label>{t("Backend")}<Select aria-label={t("Backend")} agentHandle="browser-backend" value={backendForm.picked} onChange={selectChange({ change: backendForm.onPick })} options={backendForm.options} disabled={busy} translate={t} /></label>
+      <label>{t("Browser")}<Select aria-label={t("Browser")} agentHandle="browser-backend" value={backendForm.picked} onChange={selectChange({ change: backendForm.onPick })} options={backendForm.options} disabled={busy} translate={t} /></label>
       {backendForm.fields.map(renderField)}
       <button type="submit" className="primary-button" data-agent-element="browser-backend-save" disabled={busy || backendForm.formLoading}>{t("Save browser settings")}</button>
     </form>

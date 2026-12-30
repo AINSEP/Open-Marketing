@@ -1,5 +1,5 @@
 import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
-import type { ObservabilityPort, RequestTrackingOutcome } from '@jini-ai/core/contracts/observability';
+import type { ObservabilityPort, OperationTrackingOutcome } from '@jini-ai/core/contracts/observability';
 import type { ApprovalResponse, CaptureEvent, Outcome } from '@open-marketing/contracts';
 import { expect, it } from 'vitest';
 import { createSampleStudioApi, instrumentStudioApi } from '../src/shared/api/index.js';
@@ -18,11 +18,11 @@ function fixture(required: { decorate?: (api: StudioApiPort) => StudioApiPort } 
   const raw = createSampleStudioApi({ runtime });
   const response: ApprovalResponse = { cardId: 'sample-spend', operationId: 'sample-launch-01', argumentsDigest: sampleCards({ clock: runtime.clock })[1].argumentsDigest,
     choice: 'allow' };
-  const completed: (RequestTrackingOutcome & { requestId?: string })[] = [];
+  const completed: (OperationTrackingOutcome & { name: string; requestId?: string | number })[] = [];
   const observability: ObservabilityPort = { ...createNoopObservabilityPort({}),
-    trackRequest({ method, path }, options) {
-      if (method !== 'API' || !path.startsWith('api.')) throw new Error('Unexpected request tracking scope');
-      return { end(result) { completed.push({ ...result, requestId: options?.requestId }); } };
+    trackOperation({ name, attributes }) {
+      if (!name.startsWith('api.')) throw new Error('Unexpected operation tracking scope');
+      return { run: fn => fn(), end(result) { completed.push({ ...result, name, requestId: attributes?.requestId }); } };
     },
   };
   const observed = instrumentStudioApi({ api: required.decorate?.(raw) ?? raw, runtime, observability });
@@ -32,8 +32,8 @@ function fixture(required: { decorate?: (api: StudioApiPort) => StudioApiPort } 
   return { ...observed, raw, response, click, completed };
 }
 
-function end(required: { route: string; status: number; id: string }) {
-  return { routePattern: 'api.' + required.route, statusCode: required.status, requestId: required.id };
+function end(required: { route: string; outcome: string; id: string }) {
+  return { name: 'api.' + required.route, outcome: required.outcome, failed: required.outcome !== 'recorded', requestId: required.id };
 }
 
 it('T01 applies the matching click trace exactly once across repeated approvals', async () => {
@@ -47,7 +47,7 @@ it('T01 applies the matching click trace exactly once across repeated approvals'
   expect(await f.api.approve({ response: f.response })).toEqual(recorded);
   expect(await f.api.approve({ response: f.response })).toEqual(recorded);
   expect(traces).toEqual([{ correlationId: 'test-1', traceId: 'test-2' }, { correlationId: 'test-3', traceId: 'test-4' }]);
-  expect(f.completed).toEqual([end({ route: 'approve', status: 200, id: 'test-1' }), end({ route: 'approve', status: 200, id: 'test-3' })]);
+  expect(f.completed).toEqual([end({ route: 'approve', outcome: 'recorded', id: 'test-1' }), end({ route: 'approve', outcome: 'recorded', id: 'test-3' })]);
 });
 
 it('T02 gives an approval with a mismatched choice a fresh trace and consumes the stale click', async () => {
@@ -56,7 +56,7 @@ it('T02 gives an approval with a mismatched choice a fresh trace and consumes th
   expect(await f.api.approve({ response: { ...f.response, choice: 'cancel' } })).toEqual(recorded);
   const conflict = await f.api.approve({ response: f.response });
   expect(conflict).toEqual({ ok: false, error: { code: 'conflict', message: 'Sample card already has a different choice', retryable: false } });
-  expect(f.completed).toEqual([end({ route: 'approve', status: 200, id: 'test-3' }), end({ route: 'approve', status: 500, id: 'test-5' })]);
+  expect(f.completed).toEqual([end({ route: 'approve', outcome: 'recorded', id: 'test-3' }), end({ route: 'approve', outcome: 'conflict', id: 'test-5' })]);
 });
 
 it('T03 keeps the timeout as the sole terminal telemetry outcome when approval resolves late', async () => {
@@ -68,10 +68,10 @@ it('T03 keeps the timeout as the sole terminal telemetry outcome when approval r
   const controller = new AbortController();
   const pending = f.api.approve({ response: f.response, signal: controller.signal });
   controller.abort('timeout');
-  expect(f.completed).toEqual([end({ route: 'approve', status: 500, id: 'test-1' })]);
+  expect(f.completed).toEqual([end({ route: 'approve', outcome: 'timeout', id: 'test-1' })]);
   gate.resolve();
   expect(await pending).toEqual(recorded);
-  expect(f.completed).toEqual([end({ route: 'approve', status: 500, id: 'test-1' })]);
+  expect(f.completed).toEqual([end({ route: 'approve', outcome: 'timeout', id: 'test-1' })]);
   expect(await f.raw.recentEvents!({})).toEqual({ ok: true, value: { items: [{
     kind: 'error', name: 'approval.submit_failed', at: 1000, cardId: f.response.cardId, operationId: f.response.operationId,
     correlationId: 'test-1', traceId: 'test-2', errorCode: 'timeout',
@@ -112,7 +112,7 @@ it('T05 preserves frames after a refused frame while recording a failed stream r
     yield frame;
   } }) });
   expect(await readFrames({ api: f.api })).toEqual([refusal, frame]);
-  expect(f.completed).toEqual([end({ route: 'events', status: 500, id: 'test-1' })]);
+  expect(f.completed).toEqual([end({ route: 'events', outcome: 'forbidden', id: 'test-1' })]);
 });
 
 it('T06 propagates the original stream exception and finishes a successful retry', async () => {
@@ -126,7 +126,7 @@ it('T06 propagates the original stream exception and finishes a successful retry
   await expect(readFrames({ api: f.api })).rejects.toBe(exception);
   disconnected = false;
   expect(await readFrames({ api: f.api })).toEqual([frame]);
-  expect(f.completed).toEqual([end({ route: 'events', status: 500, id: 'test-1' }), end({ route: 'events', status: 200, id: 'test-3' })]);
+  expect(f.completed).toEqual([end({ route: 'events', outcome: 'unavailable', id: 'test-1' }), end({ route: 'events', outcome: 'recorded', id: 'test-3' })]);
 });
 
 it('T07 drops excess capture work and admits the next event when a slot is released by rejection', async () => {
@@ -170,7 +170,7 @@ it('T09 preserves the add-on port receiver, return value and scoped operation id
   } });
   const args = { query: { kind: 'agent-plugin', limit: 1 } } as const;
   await expect(f.api.addons!.list(args)).resolves.toEqual(await f.raw.addons!.list(args));
-  expect(f.completed).toEqual([end({ route: 'addons.list', status: 200, id: 'test-1' })]);
+  expect(f.completed).toEqual([end({ route: 'addons.list', outcome: 'recorded', id: 'test-1' })]);
 });
 
 it('T10 records owner cancellation without converting its reason to a timeout', async () => {
@@ -192,7 +192,7 @@ it('T11 keeps diagnostic reads and writes on the uninstrumented port', async () 
   expect(await f.api.recentEvents!({})).toEqual({ ok: true, value: { items: [event] } });
   const snapshot = await f.api.snapshot({});
   expect(snapshot.ok && snapshot.value.workspace).toBe('Ritual Studio');
-  expect(f.completed).toEqual([end({ route: 'snapshot', status: 200, id: 'test-1' })]);
+  expect(f.completed).toEqual([end({ route: 'snapshot', outcome: 'recorded', id: 'test-1' })]);
 });
 
 it('T12 preserves an absent add-on capability on a working API', async () => {

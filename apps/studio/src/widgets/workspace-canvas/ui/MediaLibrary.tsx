@@ -10,6 +10,7 @@ import { attachVideoPoster, useMediaLibrary, type MediaLibraryProps } from './Me
 import { MediaProvider, MediaQueryContext, MediaTab, mediaAdminKit, trashPermissions } from './media-admin.hooks.js';
 import { mediaFileAccept, type MediaUploadModel } from './media-upload.hooks.js';
 import './media-library.css';
+import { matchingChoices } from './media-batch.hooks.js';
 import { useMediaSelection } from './canvas-selection.hooks.js';
 
 export function MediaLibrary(props: MediaLibraryProps) {
@@ -24,16 +25,19 @@ function MediaLibraryContent(props: MediaLibraryProps) {
   const [sortTarget, setSortTarget] = useState<HTMLDivElement | null>(null);
   const refresh = t('Refresh');
   const refreshAttrs = { title: refresh, 'data-agent-element': 'media-refresh' };
-  return <section ref={review.root} className="media-library" aria-label={t('Media library')} onLoadStartCapture={attachVideoPoster}>
+  const toolbar = <>
     <div className="media-toolbar">
       <div className="media-search" data-has-query={Boolean(search)}>
         <span className="media-search-icon" aria-hidden="true"><RemixIcon name="search-line" size={16} /></span>
         <FindBar {...findBar} />
       </div>
-      <div className="media-sort" ref={setSortTarget} />
+      <div className="media-sort" ref={setSortTarget}>
+        <span className="media-sort-icon" aria-hidden="true"><RemixIcon name="sort-desc" size={16} /></span>
+      </div>
       <IconButton variant="secondary" label={refresh} attrs={refreshAttrs} onPress={review.refresh}>
         <RemixIcon name="refresh-line" size={16} />
       </IconButton>
+      <MediaBatchButtons batch={batch} />
       {upload.available && <div className="media-upload-control">
         <input ref={upload.inputRef} type="file" hidden multiple accept={mediaFileAccept} aria-label={t('Upload media')}
           data-jini-part="media.upload.file" data-agent-element="media-upload-file" onClick={upload.onInputClick} onChange={upload.onInputChange} />
@@ -43,9 +47,11 @@ function MediaLibraryContent(props: MediaLibraryProps) {
       </div>}
     </div>
     {upload.available && <UploadFeedback upload={upload} />}
+  </>;
+  return <section ref={review.root} className="media-library" aria-label={t('Media library')} onLoadStartCapture={attachVideoPoster}>
     {review.error && <p role="alert">{t(review.error)}</p>}
     {batch.notice && <p role="alert">{batch.notice}</p>}
-    {review.card && <section className="canvas-card">
+    {review.card && <section className="canvas-card" data-shell-surface="card">
       {review.item && <p>{review.item.title}</p>}
       <p>{t('You can restore this item from Trash.')}</p>
       <ApprovalCard key={review.card.cardId} card={review.card} api={props.api} runtime={props.runtime} sample={false}
@@ -53,11 +59,11 @@ function MediaLibraryContent(props: MediaLibraryProps) {
     </section>}
     <AdminKitProvider kit={mediaAdminKit}>
       <MediaProvider admin={admin}>
-        <PageTabs page="media-library" tabs={[
+        <PageTabs page="media-library" toolbar={toolbar} tabs={[
           { id: 'library', label: t('Library'), icon: <RemixIcon name="image-line" />, content:
-            <><MediaBatchSelection batch={batch} /><MediaPanel status="active" rows={rows} search={search} permissions={libraryPermissions} sortTarget={sortTarget} upload={upload} /></> },
+            <><MediaBatchSelection batch={batch} search={search} /><MediaPanel status="active" rows={rows} search={search} permissions={libraryPermissions} sortTarget={sortTarget} upload={upload} /></> },
           { id: 'trash', label: t('Trash'), icon: <RemixIcon name="delete-bin-line" />, content:
-            <>{batch.available && <div className="media-batch-toolbar"><Button variant="secondary" disabled={batch.busy} onPress={batch.empty}>{t('Empty Trash')}</Button></div>}
+            <><p className="media-trash-hint">{t('Restore brings an item back. Empty Trash deletes for good.')}</p>
               <MediaPanel status="trashed" rows={rows} search={search} permissions={trashPermissions} sortTarget={sortTarget} /></> },
         ]} />
       </MediaProvider>
@@ -65,22 +71,49 @@ function MediaLibraryContent(props: MediaLibraryProps) {
   </section>;
 }
 
-function MediaBatchSelection({ batch }: { batch: ReturnType<typeof useMediaLibrary>['batch'] }) {
+/** Both sit in the shared toolbar; media-library.css shows the one that belongs to the open tab. */
+function MediaBatchButtons({ batch }: { batch: ReturnType<typeof useMediaLibrary>['batch'] }) {
   const t = useT();
   if (!batch.available) return null;
-  if (!batch.selecting) return <div className="media-batch-toolbar"><Button variant="secondary" onPress={batch.toggle}>{t('Select items')}</Button></div>;
+  const select = t('Select items');
+  return <>
+    {!batch.selecting && <div className="media-select-control">
+      <Button variant="secondary" onPress={batch.toggle}>
+        <RemixIcon name="checkbox-multiple-line" size={16} /> <span className="media-select-label">{select}</span>
+      </Button>
+    </div>}
+    <div className="media-empty-control">
+      <Button variant="danger" disabled={batch.busy} onPress={batch.empty}>
+        <RemixIcon name="delete-bin-line" size={16} /> {t('Empty Trash')}
+      </Button>
+    </div>
+  </>;
+}
+
+function MediaBatchSelection({ batch, search }: { batch: ReturnType<typeof useMediaLibrary>['batch']; search: string }) {
+  const t = useT();
+  if (!batch.available || !batch.selecting) return null;
   return <fieldset className="media-batch-selection">
     <legend>{t('Select items')}</legend>
     {batch.loading && <p role="status">{t('Loading media…')}</p>}
     {batch.error && <p role="alert">{batch.error}</p>}
-    <div className="media-batch-choices">{batch.choices.map(renderBatchChoice)}</div>
-    <Button variant="primary" disabled={!batch.valid || batch.busy} onPress={batch.move}>{t('Move to trash')}</Button>
-    <Button variant="secondary" disabled={batch.busy} onPress={batch.toggle}>{t('Cancel')}</Button>
+    <div className="media-batch-actions">
+      <Button variant="danger" disabled={!batch.valid || batch.busy} onPress={batch.move}>{t('Move to trash')}</Button>
+      <Button variant="secondary" disabled={batch.busy} onPress={batch.toggle}>{t('Cancel')}</Button>
+    </div>
+    <div className="media-batch-choices">{matchingChoices({ choices: batch.choices, search }).map(renderBatchChoice)}</div>
   </fieldset>;
 }
 
-function renderBatchChoice({ id, ...choice }: ReturnType<typeof useMediaLibrary>['batch']['choices'][number]) {
-  return <Checkbox key={id} {...choice} />;
+function renderBatchChoice({ id, image, video, ...choice }: ReturnType<typeof useMediaLibrary>['batch']['choices'][number]) {
+  return <div key={id} className="media-batch-choice" data-checked={choice.checked} data-disabled={choice.disabled}>
+    <span className="media-batch-preview" aria-hidden="true">
+      {image && <img src={image} alt="" loading="lazy" />}
+      {video && <video src={video} preload="metadata" muted />}
+      {!image && !video && <RemixIcon name="file-line" size={32} />}
+    </span>
+    <Checkbox {...choice} />
+  </div>;
 }
 
 function UploadFeedback({ upload }: { upload: MediaUploadModel }) {

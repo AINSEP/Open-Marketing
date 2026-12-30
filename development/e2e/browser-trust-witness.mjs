@@ -68,7 +68,7 @@ export async function backendFallback({ ctx }) {
   await page.route(inventory, async route => { await list.promise; await route.continue(); });
   try {
     await page.getByRole('link', { name: 'Browser', exact: true }).click();
-    const choice = page.getByRole('combobox', { name: 'Backend', exact: true });
+    const choice = page.getByRole('combobox', { name: 'Browser', exact: true });
     await choice.getByText(/Chrome/i).waitFor();
     list.resolve();
     const link = page.getByRole('link', { name: 'Install AINSEP', exact: true });

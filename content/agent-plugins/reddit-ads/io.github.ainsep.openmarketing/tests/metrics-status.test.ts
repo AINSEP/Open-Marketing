@@ -63,7 +63,7 @@ it.each(["not json", "x".repeat(1048577)])("rejects malformed/oversized response
   expect((await f.capabilities["campaign.status.v1"]!(statusInput)).ok).toBe(false); expect(f.calls).toHaveLength(1);
 });
 it("exports catalog handler keys and denies cancellation/scope before credentials", async () => {
-  const f = fixture(); expect(Object.keys(f.capabilities)).toEqual(["report.metrics.v1", "campaign.status.v1"]);
+  const f = fixture(); expect(Object.keys(f.capabilities)).toEqual(["ad.choices.list.v1", "report.metrics.v1", "campaign.status.v1"]);
   const controller = new AbortController(); controller.abort();
   expect(await f.capabilities["report.metrics.v1"]!(metricsInput, { signal: controller.signal })).toMatchObject({ ok: false, error: { code: "cancelled" } });
   expect(await f.capabilities["campaign.status.v1"]!({ ...statusInput, connection: { ...connection, accountId: "a2_other" } })).toMatchObject({ ok: false, error: { code: "forbidden" } });

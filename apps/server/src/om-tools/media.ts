@@ -1,44 +1,71 @@
-import { idSchema, pageQuerySchema, digestSchema, mediaDetailsSchema, mediaItemSchema, mediaStatusSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { chatDocumentMaxBytes, idSchema, localImportFailureText, pageQuerySchema, digestSchema, mediaDetailsSchema, mediaItemSchema, mediaStatusSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
-import { sniffContentType } from '@jini-ai/cms/media';
+import { DOCUMENT_CONTENT_TYPES, sniffContentType } from '@jini-ai/cms/media';
+import type { ChatMedia } from '../composition/catalog.js';
 import { localImportPath, type ReadLocalImport } from '../composition/local-import.js';
 import { mediaItem } from '../inbound/media.js';
+import type { createJiniLibraryFiles } from '@open-marketing/media-library';
 import { assetImportRequestSchema, mediaFolderNameSchema, placementCropRequestSchema, provenanceLinkSchema, type Asset, type AssetPage, type MediaLibrary } from '@open-marketing/media-library';
 import type { OmToolDefinition } from '../om-tool-types.js';
+import { recheckMediaRemoval } from './media-removal-review.js';
 import { serviceDefinition, workspaceItemReview } from './service-definition.js';
 
 /** Thin wrappers over the injected public MediaLibrary; absent composition advertises no
  * callable media stubs. Provenance success is a JSON receipt instead of Outcome<void>.
  * @complexity O(1) calls; inputs and dispatcher outputs are bounded to 64 KiB.
  */
-function localMediaDefinitions({ media, read }: { media: MediaLibrary; read?: ReadLocalImport }): OmToolDefinition[] {
+export type LocalMediaLibrary = MediaLibrary & Partial<Pick<ChatMedia, 'uploadAttachment'>
+    & Pick<ReturnType<typeof createJiniLibraryFiles>, 'uploadLibraryFile'>>;
+
+type LoadedLocalFile = { bytes: Uint8Array; name: string };
+const documentExtensions = new Set([...Object.keys(DOCUMENT_CONTENT_TYPES), 'markdown', 'tsv']);
+
+function localFileTypes(media: LocalMediaLibrary): string {
+    if (media.uploadLibraryFile) return media.uploadAttachment ? 'image, video or document' : 'image or video';
+    return media.uploadAttachment ? 'image or document' : 'image';
+}
+
+function storeLocalFile({ media, context, file }: { media: LocalMediaLibrary; context: CallContext; file: LoadedLocalFile }, options?: { signal?: AbortSignal }): Promise<Outcome<Asset>> {
+    const contentType = sniffContentType({ bytes: file.bytes });
+    const input = { context, bytes: file.bytes, filename: file.name, contentTypes: [contentType] };
+    if (contentType.startsWith('image/')) return media.uploadImage(input, options);
+    if (contentType.startsWith('video/')) {
+        if (!media.uploadLibraryFile) return Promise.resolve({ ok: false, error: {
+            code: 'invalid_input', message: localImportFailureText.videoUnavailable, retryable: false } });
+        return media.uploadLibraryFile({ context, bytes: file.bytes, filename: file.name }, options);
+    }
+    const extension = file.name.toLowerCase().split('.').pop();
+    if (media.uploadAttachment && extension && documentExtensions.has(extension)) {
+        return media.uploadAttachment({ ...input, kind: 'document' }, options);
+    }
+    return Promise.resolve({ ok: false, error: { code: 'invalid_input', message: media.uploadLibraryFile ? localImportFailureText.video : localImportFailureText.document, retryable: false } });
+}
+
+function localMediaDefinitions({ media, read, maxBytes = chatDocumentMaxBytes }: { media: LocalMediaLibrary; read?: ReadLocalImport; maxBytes?: number }): OmToolDefinition[] {
     if (!read) return [];
-    return [serviceDefinition({ name: 'media_import_file', capability: `Import a local image into the workspace Media library.
-Use when: The user named a file or the runtime generated an image in this conversation’s workspace.
+    return [serviceDefinition({ name: 'media_import_file', capability: `Save a local ${localFileTypes(media)} to Media for use in chat.
+Use when: You generated a file in this conversation’s working directory or the person named a local file to save. Save it to Media before making a link or preview.
 Don't use when: The source is a web URL — use media_import_from_url.
-Arguments: Provide a local filesystem path.
-Returns: The saved asset ID and display URL.
-Side effects: Saves an image locally without publishing it.
-Fails when: The file is unreadable, outside your authority, too large, or an unsupported image.`,
+Arguments: Give the file path in this conversation’s working directory, or the exact path the person gave you. Export pages as PDF or Markdown before importing.
+Returns: The saved assetId and displayUrl. Use displayUrl for the chat link or image preview.
+Side effects: Saves a private copy to Media.
+Fails when: The file exceeds ${maxBytes} bytes (images also stop at 25 MiB), cannot be read, is outside your authority, or has an unsupported type.`,
         policy: 'write', schema: z.strictObject({ path: localImportPath }), async invoke({ context, value, signal }) {
-            const loaded = await read({ context, ...value, maxBytes: 10_000_000 }, { signal });
+            const loaded = await read({ context, ...value, maxBytes }, { signal });
             if (!loaded.ok) return loaded;
-            const contentType = sniffContentType({ bytes: loaded.value.bytes });
-            if (!contentType) return { ok: false, error: { code: 'invalid_input', message: 'path: has an invalid format', retryable: false } };
-            const stored = await media.uploadImage({ context, bytes: loaded.value.bytes, filename: loaded.value.name,
-                contentTypes: [contentType] }, { signal });
+            const stored = await storeLocalFile({ media, context, file: loaded.value }, { signal });
             if (!stored.ok) return stored;
             const assetId = stored.value.record.id;
             return { ok: true, value: { assetId, displayUrl: '/api/media/' + encodeURIComponent(assetId) + '/content' } };
         } })];
 }
 
-export function mediaDefinitions(required: { media?: MediaLibrary; readLocalImport?: ReadLocalImport }) {
+export function mediaDefinitions(required: { media?: LocalMediaLibrary; readLocalImport?: ReadLocalImport; localImportMaxBytes?: number }) {
     const media = required.media;
     if (!media) return [];
     return [
         ...mediaCatalogDefinitions({ media }),
-        ...localMediaDefinitions({ media, read: required.readLocalImport }),
+        ...localMediaDefinitions({ media, read: required.readLocalImport, maxBytes: required.localImportMaxBytes }),
         serviceDefinition({ name: 'media_import_from_url', bindOperationId: true, capability: `Save an image from a direct URL to the workspace Media library.
 Use when: You have a direct image URL and documented rights and want to save a library copy with optional title and credit.
 Don't use when: You already imported the file and just need to change its metadata — use om_media_update_details instead.
@@ -94,17 +121,21 @@ Fails when: Evidence is invalid (invalid_input) or attempts to overwrite an exis
     ];
 }
 
+/** The Library keeps a field that is left out, so a rename needs the title alone. */
+const detailsChange = mediaDetailsSchema.partial()
+    .refine(details => Object.values(details).some(value => value !== undefined), 'Change at least one field.')
+    .describe('Editorial details to change on the asset.');
 const mediaPreview = z.string().max(64);
 const mediaCatalogItemSchema = z.strictObject({
     record: z.strictObject({ id: idSchema, workspaceId: idSchema, status: mediaStatusSchema, title: mediaPreview,
         originalFilename: mediaPreview.nullable(), folderId: mediaFolderNameSchema.nullable().optional(), createdAt: z.string().max(64), alt: mediaPreview, caption: mediaPreview, kind: z.enum(['image', 'video', 'audio', 'document', 'other']) }),
     blob: z.strictObject({ sha256: digestSchema }),
 });
-const mediaCatalogPageSchema = z.strictObject({ items: mediaCatalogItemSchema.array().max(25), cursor: idSchema.nullable() });
+const mediaCatalogPageSchema = z.strictObject({ items: mediaCatalogItemSchema.array().max(100), cursor: idSchema.nullable() });
 
 function mediaCatalogDefinitions({ media }: { media: MediaLibrary }): OmToolDefinition[] {
     const assetId = z.strictObject({ assetId: idSchema.describe('Media asset ID from the workspace library or Trash.') });
-    const page = pageQuerySchema.extend({ limit: z.number().int().min(1).max(25).optional().describe('Maximum items per page. Defaults to 25.'),
+    const page = pageQuerySchema.extend({ limit: z.number().int().min(1).max(100).optional().describe('Maximum items per page. Defaults to 100.'),
         status: z.enum(['active', 'trash']).optional().describe('Which library view to search. Defaults to active.'), folder: mediaFolderNameSchema.optional().describe('Filter results by folder name.'), query: z.string().trim().max(200).optional().describe('Text to match against saved media names.') });
     return [
         { ...serviceDefinition({ name: 'om_media_list', capability: `Find images, videos and filed documents in Media or Trash.
@@ -114,18 +145,18 @@ Arguments: Active library is the default. Use status trash for deleted items. Co
 Returns: An items page with record and blob for every result. Use record.id for operations on the asset.
 Side effects: None; read-only.
 Fails when: The library page filters are invalid (invalid_input) or the read is cancelled (cancelled)`, policy: 'read',
-            schema: page, outputSchema: mediaCatalogPageSchema, invoke: async ({ context, value: { limit = 25, status, ...query }, signal }) =>
+            schema: page, outputSchema: mediaCatalogPageSchema, invoke: async ({ context, value: { limit = 100, status, ...query }, signal }) =>
                 compactMediaPage({ result: await media.list({ context, query: { ...query, limit, status: status === 'trash' ? 'trashed' : 'active' } }, { signal }) }) }),
             search: { keywords: ['find PDF', 'filed library', 'photos', 'videos', 'media search'],
                 queries: ['Find the PDF I filed in the library.', 'Where\'s the photo I uploaded to the Library?'] } },
         { ...serviceDefinition({ name: 'om_media_update_details', capability: `Change the saved title, alt text, caption and credit of one media item.
 Use when: You want to rename an image or revise its descriptive text and attribution credit.
 Don't use when: You need to change framing for an ad placement — use om_media_crop instead.
-Arguments: Use assetId from om_media_list and provide the full set of editorial fields.
+Arguments: Use assetId from om_media_list. Send only the fields to change; fields left out keep their saved values.
 Returns: The updated media item with its ID and new details.
 Side effects: Updates editorial metadata. Original file bytes stay intact.
 Fails when: The item ID or editorial text fails validation (invalid_input), or the caller is out of scope (forbidden)`, policy: 'write',
-            schema: assetId.extend({ details: mediaDetailsSchema.describe('New editorial details for the asset.') }), outputSchema: mediaItemSchema,
+            schema: assetId.extend({ details: detailsChange }), outputSchema: mediaItemSchema,
             invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.updateDetails({ context, ...value }, { signal }) }) }),
             search: { keywords: ['change caption', 'photo credit', 'alt text', 'rename image'],
                 queries: ['Change the caption and credit on my photo.', 'Can you add alt text to this image?'] } },
@@ -137,7 +168,10 @@ Returns: The updated media item. Check status to confirm the move.
 Side effects: Moves the asset to Trash. It does not permanently erase its bytes.
 Fails when: The asset ID is malformed (invalid_input) or the reviewed item cannot be found in the library (forbidden)`, policy: 'destructive', schema: assetId, outputSchema: mediaItemSchema,
             prepareReview: input => mediaRemovalReview({ ...input, media, title: 'Move this media to Trash?' }),
-            invoke: async ({ context, value, signal }) => mediaReceipt({ result: await media.trash({ context, ...value }, { signal }) }) }),
+            invoke: async ({ context, value, signal, reviewedArguments }) => {
+                const current = await recheckMediaRemoval({ media, context, ...value, signal, version: reviewedArguments?.fileVersion });
+                return current.ok ? mediaReceipt({ result: await media.trash({ context, ...value }, { signal }) }) : current;
+            } }),
             search: { keywords: ['remove library file', 'move to trash', 'delete photo'],
                 queries: ['Can you move this photo to Trash?', 'Take this file out of my Library.'] } },
         { ...serviceDefinition({ name: 'om_media_restore', capability: `Restore a trashed media item to the active library.
@@ -159,7 +193,9 @@ Side effects: Permanently removes the reviewed item. Other Library and Trash rec
 Fails when: The item has an active share or cannot be deleted in its current state (conflict), or the ID is invalid (invalid_input)`, policy: 'destructive', schema: assetId,
             outputSchema: z.strictObject({ purged: z.literal(true) }),
             prepareReview: input => mediaRemovalReview({ ...input, media, title: 'Delete this media permanently?' }),
-            invoke: async ({ context, value, signal }) => {
+            invoke: async ({ context, value, signal, reviewedArguments }) => {
+                const current = await recheckMediaRemoval({ media, context, ...value, signal, version: reviewedArguments?.fileVersion });
+                if (!current.ok) return current;
                 const result = await media.purge({ context, ...value }, { signal });
                 return result.ok ? { ok: true, value: { purged: true } } : result;
             } }),
@@ -175,7 +211,8 @@ async function mediaRemovalReview({ media, context, value, signal, title }: {
     if (!result.ok) return result;
     const { record } = result.value;
     const names = { image: 'Image', video: 'Video', audio: 'Audio', document: 'Document', other: 'Media' };
-    return workspaceItemReview({ title, name: record.title || record.originalFilename || 'Untitled media', kind: names[mediaKind({ record })] });
+    const review = workspaceItemReview({ title, name: record.title || record.originalFilename || 'Untitled media', kind: names[mediaKind({ record })] });
+    return { ok: true as const, value: { ...review.value, fileVersion: record.version } };
 }
 
 function mediaReceipt({ result }: { result: Outcome<Asset> }): Outcome<unknown> {

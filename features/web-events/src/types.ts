@@ -1,5 +1,5 @@
 import type { CallContext, CallOptions, Outcome, Scope, TimeWindow } from "@open-marketing/contracts";
-import { epochSchema, trackingDestinationUrlSchema } from "@open-marketing/contracts";
+import { epochSchema, timeWindowSchema, trackingDestinationUrlSchema } from "@open-marketing/contracts";
 import { z } from "zod";
 const clickIdentifierSchema = z.string().min(1).max(2048).regex(/^[A-Za-z0-9._-]+$/).refine(value => value.trim() === value);
 
@@ -50,8 +50,16 @@ export interface AttributionTouch {
   readonly campaignId: string | null;
   readonly clickIdentifiers: Readonly<Record<string, string>>;
 }
+export const visitSummaryWindowSchema = timeWindowSchema.refine(window => window.end - window.start <= 366 * 86_400_000);
+export const visitChannelSchema = z.enum(["Not tagged", "Other tagged", "Paid", "Paid search", "Organic search", "Social", "Paid social", "Email", "Referral", "Display", "Affiliate"]);
+export type VisitChannel = z.infer<typeof visitChannelSchema>;
+export interface VisitSummary {
+  readonly partial: boolean;
+  readonly rows: readonly { channel: VisitChannel; detail?: string; visitors: number }[];
+}
 /** Frozen collection API; adapters validate authority, scope, bounds and visit tokens at ingress. */
 export interface WebEventService {
+  visitSummary(required: { context: CallContext; window: TimeWindow }, optional?: CallOptions): Promise<Outcome<VisitSummary>>;
   recordTouch(required: { context: CallContext; event: WebEvent }, optional?: CallOptions): Promise<Outcome<AttributionTouch>>;
   bindVisitor(required: { context: CallContext; visitToken: string; subjectId: string }, optional?: CallOptions): Promise<Outcome<Visit>>;
   touchesFor(required: { context: CallContext; subjectId: string; window: TimeWindow; limit: number }, optional?: CallOptions): Promise<Outcome<readonly AttributionTouch[]>>;

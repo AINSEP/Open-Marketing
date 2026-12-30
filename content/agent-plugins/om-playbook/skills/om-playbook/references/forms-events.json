@@ -2,7 +2,7 @@
   "id": "forms-events",
   "title": "Forms and web events",
   "summary": "Publish validated forms, preview them, read submissions and connect verified attribution events.",
-  "explanation": "Use om_forms_list and om_forms_get to read live forms and om_forms_edit to update their labels and required fields. Tracking setup for an external destination starts with om_tracking_readiness. Use the hosted-form fallback if the destination cannot capture leads. Use om_forms_publish with the exact form definition and consent wording, om_forms_preview to read the published form back, and om_forms_submissions to read submissions. The server owns public submission ingress. om_web_events_snippet returns the fixed collector snippet. om_web_events_touches reads attribution for a specific subject and bounded window. Visitor binding requires a scoped, unexpired verified visit token. Confirm actual events before reporting that tracking worked.",
+  "explanation": "Use om_forms_list and om_forms_get to read live forms and om_forms_edit to update their labels and required fields. Tracking setup for an external destination starts with om_tracking_readiness. Use the hosted-form fallback if the destination cannot capture leads. Use om_forms_publish with the exact form definition and consent wording, om_forms_preview to read the published form back, and om_forms_submissions to read submissions. The server owns public submission ingress. om_web_events_snippet returns the fixed collector snippet. om_web_events_touches reads attribution for a specific subject and bounded window. Visitor binding requires a scoped, unexpired verified visit token. Confirm actual events before reporting that tracking worked. List forms on the bound account before importing a page of submissions.",
   "tools": [
     "om_forms_list",
     "om_forms_get",
@@ -13,7 +13,9 @@
     "om_web_events_snippet",
     "om_web_events_touches",
     "om_web_events_bind_visitor",
-    "om_tracking_readiness"
+    "om_tracking_readiness",
+    "om_lead_forms_import",
+    "om_lead_forms_list"
   ],
   "approval": "Publishing uses the server’s exact approval. A read or preview is not publication."
 }

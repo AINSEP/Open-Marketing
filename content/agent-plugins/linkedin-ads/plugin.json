@@ -6,7 +6,9 @@
   "license": "Apache-2.0",
   "extensions": {
     "io.github.ainsep.openmarketing": {
+      "toolKeywords": {"accounts_discover": "which linkedin ad accounts, link linkedin ad account"},
       "toolInputSchemas": {
+        "accounts_discover": {"examples": [{}]},
         "activate": {"examples": [{"kind": "activate", "entityType": "campaign", "entityId": "123"}]},
         "associate_conversion_rule": {"examples": [{"kind": "associate_conversion_rule", "campaignId": "123", "conversionId": "456"}]},
         "campaign.status.v1": {"examples": [{"vendorCampaignIds": ["321"]}]},
@@ -16,10 +18,17 @@
         "pause": {"examples": [{"kind": "pause", "campaignId": "123"}]},
         "set_budget": {"examples": [{"kind": "set_budget", "campaignId": "123", "dailyBudget": {"amount": "50", "currencyCode": "USD"}}]}
       },
+      "conversionSettings": {
+        "fields": [
+          {"name": "accountId", "label": "Ad account ID", "kind": "string", "format": "decimal-id"},
+          {"name": "conversionRuleIds", "label": "Conversion rule IDs", "hint": "Enter qualified or won = existing Conversions API rule ID.", "kind": "string-map", "format": "decimal-id"}
+        ]
+      },
       "credentialSetupUrl": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow",
       "displayName": "LinkedIn Ads",
       "credentialCards": [
         {"target": "linkedin-ads", "title": "LinkedIn Ads", "label": "Connect LinkedIn Ads", "category": "Advertising", "intro": "Authorize a LinkedIn member with advertising access. Your LinkedIn application must have native PKCE enabled before this host sign-in can work.", "usedFor": ["Read ad accounts, campaigns and performance", "Create draft or paused campaigns and manage approved campaigns", "Read lead forms and configured conversion rules"], "helpUrl": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/authentication", "helpLabel": "Authentication and setup", "baseUrl": "https://api.linkedin.com", "saveKind": "oauth", "saveTarget": "linkedin-ads", "icon": "io.github.ainsep.openmarketing/assets/icon.svg", "permissions": ["Manage advertising (rw_ads)", "Read advertising reports (r_ads_reporting)"], "keyHint": "The configured grants do not promise additional conversion permissions."},
+        {"target": "linkedin-ads-conversion-access", "title": "LinkedIn conversion access", "label": "Save conversion access token", "category": "Advertising", "intro": "Use a member access token authorized for advertising and the Conversions API.", "usedFor": ["Send consented lead conversions"], "helpUrl": "https://learn.microsoft.com/en-us/linkedin/marketing/integrations/ads-reporting/conversions-api", "helpLabel": "Conversions API access", "baseUrl": "https://api.linkedin.com", "saveKind": "api-key", "saveTarget": "linkedin-ads", "permissions": ["Manage advertising (rw_ads)", "Send conversions (rw_conversions)"], "secretFields": [{"name": "token", "label": "Access token", "required": true}]},
         {"target": "linkedin-ads-client", "title": "LinkedIn OAuth app", "label": "Save app configuration", "category": "Advertising", "intro": "Configure the advertising app with native PKCE enabled. Consumer OpenID sign-in grants do not authorize Marketing APIs.", "usedFor": ["Configure the server-owned LinkedIn member authorization flow"], "helpUrl": "https://learn.microsoft.com/en-us/linkedin/shared/authentication/authentication", "helpLabel": "Authentication and setup", "baseUrl": "https://api.linkedin.com", "saveKind": "oauth-client", "saveTarget": "linkedin-ads", "icon": "io.github.ainsep.openmarketing/assets/icon.svg", "fields": [{"name": "clientId", "label": "Client ID", "required": true}], "secretFields": [{"name": "clientSecret", "label": "Client secret", "required": false, "hint": "Supply when required by your LinkedIn application."}]}
       ],
       "credentialAssets": {
@@ -31,11 +40,13 @@
       "enabled": true,
       "admitted": true,
       "capabilities": [
+        {"capabilityId": "accounts.discover.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "24afdc32e9d9574dd3b5bb0e7625f8529de587ba37390d72c16698d366e22596", "admitted": true, "effects": ["read"]},
+        {"capabilityId": "ad.choices.list.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "6dc28b381088fca69bb090be30750728838bb6ec07dd4f3d2c8c2947541c8a4a", "admitted": true, "effects": ["read"]},
         {
           "capabilityId": "campaign.read.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
+          "schemaFingerprint": "3bab6a91aa078a4d432b5e04d59ef5bc65453579ca8e43ce16182c3487bbd1fb",
           "admitted": true,
           "effects": [
             "read"
@@ -55,7 +66,7 @@
           "capabilityId": "campaign.create-paused.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
+          "schemaFingerprint": "3bab6a91aa078a4d432b5e04d59ef5bc65453579ca8e43ce16182c3487bbd1fb",
           "admitted": true,
           "effects": [
             "write"
@@ -65,7 +76,7 @@
           "capabilityId": "campaign.activate-exact.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
+          "schemaFingerprint": "3bab6a91aa078a4d432b5e04d59ef5bc65453579ca8e43ce16182c3487bbd1fb",
           "admitted": true,
           "effects": [
             "ad_spend"
@@ -75,7 +86,7 @@
           "capabilityId": "campaign.pause.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
+          "schemaFingerprint": "3bab6a91aa078a4d432b5e04d59ef5bc65453579ca8e43ce16182c3487bbd1fb",
           "admitted": true,
           "effects": [
             "write"
@@ -85,7 +96,7 @@
           "capabilityId": "campaign.stop-only.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "f283b80326d7b9b06cadd95fe85317e3897452b0b42df572f69bf3987c64b013",
+          "schemaFingerprint": "ff2df8b98e1bbb8c515d0db508eff2f48919a6d220c4a3c6d2ce12e9256b5724",
           "admitted": true,
           "effects": [
             "halt_stop"
@@ -105,7 +116,7 @@
           "capabilityId": "conversion.rules-read.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
+          "schemaFingerprint": "3bab6a91aa078a4d432b5e04d59ef5bc65453579ca8e43ce16182c3487bbd1fb",
           "admitted": true,
           "effects": [
             "read"
@@ -115,7 +126,7 @@
           "capabilityId": "conversion.setup.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
+          "schemaFingerprint": "3bab6a91aa078a4d432b5e04d59ef5bc65453579ca8e43ce16182c3487bbd1fb",
           "admitted": true,
           "effects": [
             "write"
@@ -125,7 +136,7 @@
           "capabilityId": "conversion.deliver.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "0153b8631c5beb43635f70ec3a6158349618d9cf81fee3b3ee2256ae44dc9dbe",
+          "schemaFingerprint": "85b1013401209fc260ba105286daf21f15d3d18322ac885acaf50d0a17a79302",
           "admitted": true,
           "effects": [
             "conversion"
@@ -135,14 +146,15 @@
           "capabilityId": "lead.forms-read.v1",
           "version": 1,
           "pluginId": "linkedin-ads",
-          "schemaFingerprint": "358e2bd67507ed1269dffdc99f5b8e13ab35ecd4705fdfd96b04a35020b60b41",
+          "schemaFingerprint": "3bab6a91aa078a4d432b5e04d59ef5bc65453579ca8e43ce16182c3487bbd1fb",
           "admitted": true,
           "effects": [
             "read"
           ]
         },
-    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "53b2d6e5f5298c23cee93324e1512277629dd4ad9cd8f284fe096390d9576116", "admitted": true, "effects": ["read"]},
-    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "53b2d6e5f5298c23cee93324e1512277629dd4ad9cd8f284fe096390d9576116", "admitted": true, "effects": ["read"]}
+    {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "390e5a4e5d2855bd1f07f3acf5bc9dbb7383da52b5760ac86c922e5ac4edd81b", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "campaign.status.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "390e5a4e5d2855bd1f07f3acf5bc9dbb7383da52b5760ac86c922e5ac4edd81b", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "lead.forms-list.v1", "version": 1, "pluginId": "linkedin-ads", "schemaFingerprint": "390e5a4e5d2855bd1f07f3acf5bc9dbb7383da52b5760ac86c922e5ac4edd81b", "admitted": true, "effects": ["read"]}
   ]
     }
   }

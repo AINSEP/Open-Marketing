@@ -7,16 +7,21 @@ function failure(required: { message: string }): Outcome<never> {
     return { ok: false, error: { code: 'invalid_input', message: required.message, retryable: false } };
 }
 
+// JSON can use six bytes per UTF-16 code unit. Leave room for the grant, screen,
+// credentials and plugin identifiers as well as the maximum-length run prompt.
+const runBodyMaxBytes = 1024 * 1024;
+const controlBodyMaxBytes = 128 * 1024;
+
 /** Read only after credential/Host checks; JSON bytes are capped before accumulation. */
-async function readBody(required: { incoming: IncomingMessage }): Promise<Outcome<unknown>> {
+async function readBody(required: { incoming: IncomingMessage; maxBytes: number }): Promise<Outcome<unknown>> {
     if (required.incoming.headers['content-type']?.split(';')[0] !== 'application/json') return failure({ message: 'Expected JSON' });
     const chunks: Buffer[] = [];
     let bytes = 0;
     try {
-        for await (const chunk of required.incoming) {
+        for await (const chunk of required.incoming.iterator({ destroyOnReturn: false })) {
             const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
             bytes += buffer.byteLength;
-            if (bytes > 131072) return failure({ message: 'Agent body exceeds 128 KiB' });
+            if (bytes > required.maxBytes) return failure({ message: 'Agent request is too large' });
             chunks.push(buffer);
         }
         return { ok: true, value: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks))) as unknown };
@@ -41,7 +46,7 @@ async function dispatch(required: { incoming: IncomingMessage; outgoing: ServerR
     try {
         const request = metadata({ incoming });
         if (!request.ok) { send({ ...required, response: { status: 400, body: request } }); return; }
-        const body = incoming.method === 'POST' ? await readBody({ incoming }) : { ok: true as const, value: undefined };
+        const body = incoming.method === 'POST' ? await readBody({ incoming, maxBytes: request.value.path === '/internal/v1/runs' ? runBodyMaxBytes : controlBodyMaxBytes }) : { ok: true as const, value: undefined };
         if (!body.ok) { send({ ...required, response: { status: 400, body } }); return; }
         send({ ...required, response: await required.handle({ ...request.value, body: body.value }) });
     } catch { send({ ...required, response: { status: 503, body: { ok: false, error: { code: 'unavailable', message: 'Agent control unavailable', retryable: false } } } }); }
@@ -62,6 +67,7 @@ function metadata(required: { incoming: IncomingMessage }): Outcome<HttpRequest>
  */
 export function createAgentHttpListener(required: { createServer: typeof createServer; token: string }): HttpListenerPort & { origin(required: Record<string, never>): string | null } {
     let server: Server | undefined;
+    let starting: Promise<Outcome<void>> | undefined;
     let origin: string | null = null;
     return {
         origin: () => origin,
@@ -72,7 +78,7 @@ export function createAgentHttpListener(required: { createServer: typeof createS
             server.maxConnections = 16;
             server.maxHeadersCount = 32;
             const owned = server;
-            return new Promise<Outcome<void>>(resolve => {
+            starting = new Promise<Outcome<void>>(resolve => {
                 function failed() { owned.off('listening', ready); owned.close(); server = undefined; resolve(failure({ message: 'Agent listener bind failed' })); }
                 function ready() {
                     owned.off('error', failed);
@@ -83,8 +89,11 @@ export function createAgentHttpListener(required: { createServer: typeof createS
                 }
                 owned.once('error', failed); owned.once('listening', ready); owned.listen(0, '127.0.0.1');
             });
+            try { return await starting; }
+            finally { starting = undefined; }
         },
         async stop() {
+            if (starting) await starting;
             const owned = server;
             server = undefined; origin = null;
             if (!owned) return { ok: true, value: undefined };

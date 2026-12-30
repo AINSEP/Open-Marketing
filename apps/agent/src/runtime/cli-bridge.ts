@@ -64,7 +64,7 @@ function preflightDetail({ error, token }: { error: unknown; token: string }): s
 function inputSchema(required: { tool: ToolDescriptor }): { type: 'object'; [key: string]: unknown } {
  return z.object({ type: z.literal('object') }).passthrough().parse(required.tool.inputSchema);
 }
-/** Authenticated listener preflight leaves the single retained SDK session uninitialized for the CLI.
+/** Authenticated listener preflight opens no MCP session; the CLI and its helper agents each start their own.
  * A HEAD request must reach Jini's authenticated method gate; no inference or tool is invoked.
  */
 async function verifyListener(required: { endpoint: CliBridge; signal: AbortSignal; fetch: typeof fetch }): Promise<void> {

@@ -1,4 +1,5 @@
 /** Fixed-origin GET transport. Credentials, fetch and deadline creation belong to the host. */
+import { readFetchResponseText, ResponseLimitExceededError } from "@jini-ai/platform/fetch-with-timeout";
 import { parseBoundary } from "@open-marketing/contracts";
 import type { AppError, CallOptions, ObserverPort, Outcome } from "@open-marketing/contracts";
 import { bindingSchema, contextSchema, credentialSchema, dailyMetrics, requestSchema } from "./schemas.ts";
@@ -69,7 +70,7 @@ async function performGet(required: TransportDependencies & { binding: Binding; 
     const url = requestUrl(required);
     const response = await required.fetch(url, { method: "GET", redirect: "error", signal: required.signal, headers: { Authorization: `Bearer ${token.value.accessToken}`, Accept: "application/json" } });
     const rejected = responseFailure({ response, url });
-    if (rejected) { void response.body?.cancel().catch(() => {}); return rejected; }
+    if (rejected) { void response.body?.cancel().catch(() => { /* Preserve the HTTP refusal even if body release fails. */ }); return rejected; }
     return await readBody({ response, signal: required.signal });
   } catch {
     if (optional.signal?.aborted) return failure({ code: "cancelled", message: "GBP read cancelled" });
@@ -80,23 +81,16 @@ async function performGet(required: TransportDependencies & { binding: Binding; 
 /** Stream cap applies to decoded bytes even without Content-Length; abort cancels stalled bodies. */
 export async function readBody({ response, signal }: { response: Response; signal: AbortSignal }): Promise<Outcome<unknown>> {
   if (!response.body) return failure({ code: "unavailable", message: "Empty GBP response" });
-  const reader = response.body.getReader();
-  const cancel = (): void => { void reader.cancel().catch(() => {}); };
-  signal.addEventListener("abort", cancel, { once: true });
-  let size = 0;
-  const chunks: Uint8Array[] = [];
+  // The reader checks the deadline before it takes the body, so an expired call releases it here.
+  if (signal.aborted) void response.body.cancel().catch(() => { /* The abort reason is the outcome. Body release is best effort. */ return undefined; });
   try {
+    const { text } = await readFetchResponseText({ response, maxResponseBytes: 1048576, signal, result: "details" });
     signal.throwIfAborted();
-    let part = await reader.read();
-    while (!part.done) {
-      size += part.value.byteLength;
-      if (size > 1048576) { cancel(); return failure({ code: "limit_exceeded", message: "GBP response exceeds 1 MiB" }); }
-      chunks.push(part.value);
-      part = await reader.read();
-    }
-    signal.throwIfAborted();
-    return { ok: true, value: JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown };
-  } finally { signal.removeEventListener("abort", cancel); cancel(); reader.releaseLock(); }
+    return { ok: true, value: JSON.parse(text) as unknown };
+  } catch (error) {
+    if (error instanceof ResponseLimitExceededError) return failure({ code: "limit_exceeded", message: "GBP response exceeds 1 MiB" });
+    throw error;
+  }
 }
 /** Reject redirects before parsing; caller cancels rejected bodies without reading vendor errors. */
 export function responseFailure({ response, url }: { response: Response; url: URL }): Outcome<never> | undefined {

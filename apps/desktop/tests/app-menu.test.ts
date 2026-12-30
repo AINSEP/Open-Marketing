@@ -60,3 +60,11 @@ it("omits Check for Updates when no checker is supplied", () => {
  const app = submenu({ template: build({ platform: "darwin", actions: rest }), match: byLabel({ label: "Open Marketing" }) });
  expect(app.some(byLabel({ label: checkForUpdatesLabel }))).toBe(false);
 });
+
+it("offers a browser sign-in under Help only when the app owns a local server", () => {
+ const openInBrowser = vi.fn();
+ const help = (given: MenuActions) => submenu({ template: build({ platform: "darwin", actions: given }), match: item => item.role === "help" });
+ help({ ...actions(), openInBrowser }).find(byLabel({ label: "Open in Your Browser" }))?.click?.({} as never, undefined, {} as never);
+ expect(openInBrowser).toHaveBeenCalledOnce();
+ expect(help(actions()).some(byLabel({ label: "Open in Your Browser" }))).toBe(false);
+});

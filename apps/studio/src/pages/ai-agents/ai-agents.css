@@ -1,11 +1,16 @@
 .ai-agents { display: grid; gap: 1rem; min-width: 0; }
 .ai-agents .jini-local-cli { min-width: 0; }
+/* At most two cards a row: a third column left the fourth CLI alone under a tall selected card. */
+.ai-agents .jini-local-cli .jini-agent-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(18rem, 50% - 5px)), 1fr)); }
+/* JINI gap: AgentIcon draws one-colour marks as a mask but ships no style to paint it. */
+.ai-agents .agent-icon-mono { display: block; background-color: currentColor; mask-position: center; mask-repeat: no-repeat; mask-size: contain; }
 .ai-agents-panel { display: grid; gap: 1rem; padding-block-start: 1rem; }
 .ai-agents-panel > .muted { margin: 0; }
-.ai-runtime-list { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.ai-runtime-list { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin: 0; padding: 0; list-style: none; }
 .ai-runtime-row {
   display: grid;
-  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(8rem, 12rem) minmax(0, 1fr) fit-content(50%);
+  overflow-wrap: anywhere;
   align-items: center;
   gap: .75rem 1rem;
   padding: .75rem 1rem;
@@ -22,7 +27,26 @@
 }
 .ai-runtime-row > button[aria-pressed]:disabled { color: var(--jini-muted); }
 .ai-runtime-row > button[aria-pressed="true"] { border-color: var(--jini-accent-strong); }
-.ai-runtime-status { color: var(--jini-muted); font-size: .925em; }
+/* The API tab is one short column: chips, the key card, then the model. */
+.ai-api { display: grid; gap: var(--jini-space-4); max-inline-size: 40rem; }
+.ai-api .jini-provider-chip-row { margin: 0; }
+.ai-api .jini-provider-chip-row-label { font-size: var(--jini-font-size-xs); }
+/* A plugin names its provider, so a very long name wraps instead of running off the page. */
+.ai-api > * { min-inline-size: 0; }
+.ai-api .jini-provider-chip { min-inline-size: 0; max-inline-size: 100%; white-space: normal; text-align: start; }
+.ai-api .jini-provider-chip > span:last-child, .ai-api .jini-byok-card h4 { min-inline-size: 0; overflow-wrap: anywhere; }
+/* Jini greys the key card; OM cards sit on the page background. */
+.ai-api .jini-byok-card { background: var(--jini-panel-bg); margin: 0; }
+.ai-api .jini-input { max-inline-size: 26rem; }
+/* JINI gap: ByokProviderForm cannot leave out its model row. OM's models come from the plugin (no
+   free text) and there is no connection probe, so the picker below the card replaces the row. */
+.ai-api-key .jini-byok-model-row { display: none; }
+.ai-api-save { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jini-space-3); margin-block-start: var(--jini-space-2); }
+.ai-api > .jini-field { justify-items: start; }
+.ai-api > .ai-agents-actions { justify-content: flex-start; flex-wrap: wrap; }
+/* The model and Start chat sit under the key card, so they share its inner left edge (padding plus border). */
+.ai-api:has(> .ai-api-key) > :is(.jini-field, .ai-agents-actions) { padding-inline-start: calc(var(--jini-space-4) + 1px); }
+.ai-runtime-status { color: var(--jini-muted); font-size: var(--jini-font-size-sm); }
 .ai-runtime-status[data-ready="true"] { color: var(--jini-text); }
 .ai-runtime-action {
   justify-self: end;
@@ -38,9 +62,15 @@
 .ai-runtime-row > .jini-field > .jini-field-label { font: inherit; color: inherit; }
 .ai-runtime-row > .jini-field > select { width: auto; }
 .ai-agents-actions { display: flex; align-items: center; justify-content: flex-end; gap: .75rem; }
-.settings-card .ai-runtime-list > .ai-model-row { gap:var(--jini-space-3); padding:var(--jini-space-3) var(--jini-space-4) }
-.settings-card .ai-model-row .ai-model-name { background:none; border:0; color:var(--jini-text); padding:0; margin:0; font:inherit; font-weight:var(--jini-font-weight-semibold); min-height:var(--jini-space-8) }
+.ai-runtime-list > .ai-model-row { gap:var(--jini-space-3); padding:var(--jini-space-3) var(--jini-space-4) }
+.ai-model-row > .ai-model-name { background:none; border:0; color:var(--jini-text); padding:0; margin:0; font:inherit; font-weight:var(--jini-font-weight-semibold); min-height:var(--jini-space-8) }
 .ai-model-row .ai-model-name:hover, .ai-model-row .ai-model-name[aria-pressed=true] { color:var(--jini-accent-strong); text-decoration:underline; text-underline-offset:var(--jini-space-1) }
 .ai-model-row .ai-model-action { display:inline-flex; align-items:center; gap:var(--jini-space-2); min-height:var(--jini-space-8); padding-inline:var(--jini-space-2); color:var(--jini-accent-strong) }
-.ai-model-row .ai-model-status { margin:0; border-color:var(--jini-panel-border); background:var(--jini-surface); color:var(--jini-text) }
+.ai-model-row .ai-model-status { justify-self:start; white-space:nowrap; margin:0; border-color:var(--jini-panel-border); background:var(--jini-surface); color:var(--jini-text) }
+.ai-model-row > :is(strong,.ai-model-name,.ai-model-action) { min-inline-size:0; max-inline-size:100% }
+.ai-model-action > :first-child { flex-shrink:0 }
 .ai-model-row > .jini-field { flex-basis:100% }
+/* A narrow list stacks name, state and action so none of them is squeezed. */
+@container (max-width: 32rem) {
+  .ai-runtime-list > .ai-model-row { display: flex; flex-direction: column; align-items: flex-start; }
+}

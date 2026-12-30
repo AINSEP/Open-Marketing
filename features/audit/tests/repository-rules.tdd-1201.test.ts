@@ -121,7 +121,7 @@ describe("audit repository rules", () => {
       return 1234;
     } } });
     expect(await repo.append({ context: context(), entry: entry() }))
-      .toStrictEqual({ ok: false, error: { code: "unavailable", message: "Audit unavailable", retryable: false } });
+      .toStrictEqual({ ok: false, error: { code: "unavailable", message: "Audit unavailable", retryable: false, cause: "Error" } });
     available = true;
     expect(await repo.append({ context: context(), entry: entry() }))
       .toStrictEqual({ ok: true, value: { entryId: "audit-2", recordedAt: 1234 } });

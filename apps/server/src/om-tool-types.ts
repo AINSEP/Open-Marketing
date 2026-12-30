@@ -7,13 +7,21 @@ import type { CreativeService } from '@open-marketing/creative';
 import type { DispatchPermit, EffectRequest, FrozenDispatchRequest, SafetyService } from '@open-marketing/safety';
 import { effectRequestSchema } from '@open-marketing/safety';
 import type { routes } from './cli/http.js';
-import type { ApproverRef, ApprovalResponse, CallContext, CallOptions, ConfirmationCard, Outcome, ToolCall, ToolDescriptor, ToolOperation, ToolPage, ToolResult } from '@open-marketing/contracts';
+import type { ApproverRef, ApprovalResponse, CallContext, CallOptions, ConfirmationCard, ConnectorGrant, Outcome, ToolCall, ToolDescriptor, ToolOperation, ToolPage, ToolResult } from '@open-marketing/contracts';
+
+export type ConnectorGrantTarget = { id: string; title: string };
+export type ConnectorGrantInput = { context: CallContext; connectors: readonly ConnectorGrantTarget[] };
+export interface ConnectorGrants {
+    list(input: ConnectorGrantInput): Promise<Outcome<ConnectorGrant[]>>;
+    revoke(input: ConnectorGrantInput & { operationId: string }): Promise<Outcome<{ revoked: true }>>;
+}
 
 /** Leaf dispatcher contract shared by owner ingress and the catalog implementation.
  * Unknown outcomes remain queryable for reconciliation and never authorize a retry.
  * @example const operation = await tools.operation({ context, operationId });
  */
 export interface OmTools {
+    connectorGrants?: ConnectorGrants;
     list(required: { context: CallContext; query?: string; limit: number; cursor?: string; names?: readonly string[] }): Promise<Outcome<ToolPage>>;
     model: {
         readonly tools: CommandSurface['tools'];
@@ -21,7 +29,11 @@ export interface OmTools {
     };
     describe(required: { context: CallContext; name: string }): Promise<Outcome<ToolDescriptor>>;
     dispatch(required: { context: CallContext; call: ToolCall; signal?: AbortSignal; requireReadOnly?: true;
-        onReceipt?(receipt: DelegatedOperationReceipt): void }): Promise<Outcome<ToolResult>>;
+        /** Verified Studio session. Open local mode can admit ordinary calls without a credential. */
+        authenticatedOwner?: boolean;
+        onReceipt?(receipt: DelegatedOperationReceipt): void;
+        /** Server-only, never parsed from a request: the owner already approved this exact write. */
+        ownerApprovedRevision?: string }): Promise<Outcome<ToolResult>>;
     resumeWatch?(required: { context: CallContext; call: ToolCall; signal?: AbortSignal }): Promise<Outcome<ToolResult>>;
     operation(required: { context: CallContext; operationId: string }): Promise<Outcome<ToolOperation>>;
     card(required: { context: CallContext; operationId: string }): Promise<Outcome<ConfirmationCard | null>>;
@@ -29,7 +41,7 @@ export interface OmTools {
     /** Boot-only owner recovery; no callbacks run and old agent authority is discarded. */
     restore(required: { context: CallContext }): Promise<Outcome<void>>;
     /** Rejects with a non-retryable boundary error if cancellation cannot be persisted/revoked. */
-    cancel(required: { context: CallContext; runId: string }): Promise<void>;
+    cancel(required: { context: CallContext; runId: string }, optional?: { keepWaitingCards?: boolean }): Promise<void>;
     dispose(required: Record<string, never>): Promise<void>;
 }
 
@@ -86,7 +98,11 @@ export interface OmToolDefinition extends ToolDescriptor {
     readonly exactApproval?: true;
     /** Server-owned policy for a definition with both immediate and reviewed mutations. */
     requiresExactApproval?(required: { input: unknown }): boolean;
-    prepareReview?(input: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<EffectRequest['arguments']>>;
+    /** True when this one call needs its own card: allow once or cancel, never a reused grant. */
+    requiresOwnerCard?(required: { context: CallContext; input: unknown }): boolean | Promise<boolean>;
+    /** For one tool that is a delete with some arguments and a plain write with others. */
+    argumentPolicy?(required: { input: unknown }): OmToolPolicy;
+    prepareReview?(input: { context: CallContext; input: unknown; signal?: AbortSignal; ownerAssistant?: boolean }): Promise<Outcome<EffectRequest['arguments']>>;
     readonly revision: string;
     readonly policy: OmToolPolicy;
     readonly sideEffects?: 'none' | 'local' | 'local-preference' | 'local-record' | 'external-stop' | 'external';
@@ -102,15 +118,25 @@ export interface OmToolDefinition extends ToolDescriptor {
     readonly connectionOnly?: true;
     readonly typedCapability?: string;
     readonly ownerOnly?: true;
+    /** New capabilities reserved for the signed-in owner or their attended assistant run. */
+    readonly authenticatedOwnerOnly?: true;
     /** A non-owner must obtain an exact owner continuation before invoking this write. */
     readonly delegatedOwnerApproval?: true;
+    /** An attended, authenticated owner-assistant run can make this ordinary write without a card. */
+    ownerAssistantWrite?: true | ((input: { context: CallContext; input: unknown }) => boolean | Promise<boolean>);
     /** Server-owned human form performs its own exact submission; never plugin metadata. */
     readonly humanInteraction?: true;
     parse(required: { input: unknown }): Outcome<unknown>;
     /** Read current metadata without calling credentials, vendor endpoints or the outbox. */
     preflight?(required: { context: CallContext; input: unknown; signal?: AbortSignal }): Promise<Outcome<void>>;
-    invoke(required: { context: CallContext; input: unknown; operationId?: string; signal?: AbortSignal; authorization?: FrozenDispatchRequest; permit?: DispatchPermit; reviewed?: EffectRequest;
+    invoke(required: { context: CallContext; input: unknown; operationId?: string; signal?: AbortSignal; authorization?: FrozenDispatchRequest; permit?: DispatchPermit; reviewed?: EffectRequest; prepared?: EffectRequest; ownerAssistantWrite?: boolean;
         activationGuard?<T>(input: ActivationMutation<T>): Promise<Outcome<T>> }): Promise<Outcome<unknown>>;
+}
+
+/** The signed-in owner's own direct action. A call carrying a run came from a chat or a
+ * model-drawn surface button, whose content the owner may not have seen. */
+export function isOwnerClick({ context }: { context: CallContext }): boolean {
+    return context.principal.kind === 'owner' && !context.runId;
 }
 
 /** Catalog effects that always require an exact owner review. Other mutations use caller authority. */

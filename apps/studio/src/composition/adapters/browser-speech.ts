@@ -30,8 +30,8 @@ function recognitionCapture({ recognition, clock, timers, language }: CaptureEff
   const ready = Promise.withResolvers<void>();
   const finished = Promise.withResolvers<TranscriptionResult>();
   // Recognition can fail before release, when Jini has yet to await the transcript.
-  void finished.promise.catch(() => {});
-  void ready.promise.catch(() => {});
+  void finished.promise.catch(() => { /* The capture still returns the original rejection to Jini when it awaits the transcript. */ });
+  void ready.promise.catch(() => { /* The start caller still receives the original rejection through ready. */ });
   let startedAt = 0;
   let transcript = '';
   let deadline: unknown;

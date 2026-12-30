@@ -1,10 +1,11 @@
+import type { ConfirmationExchangePort } from '@open-marketing/safety';
 import { boundedJsonSchema, toolResultOutputSchema, toolFailureReasons, parseBoundary, type AppError, type CallContext, type ObserverPort, type Outcome } from '@open-marketing/contracts';
 import { localFailure } from '../composition/local-auth.js';
 import { activationOutcomeUnknown } from '../composition/campaign-activation-jobs.js';
 import { zeroHandoffCampaignHalt } from '../composition/agent-plugin-backends.js';
 import { toolPolicy, type ActivationGuard, type StoredToolOperation as Operation, type OmToolDefinition } from '../om-tool-types.js';
 import { checkedDigest, financialToolInput, unknownState } from './dispatch-operation.js';
-import type { WorkTrace } from '../composition/work-trace.js';
+import { traceStep, type WorkTrace } from '../composition/work-trace.js';
 import { observeOperationFailure } from './operation-observation.js';
 import { isUnsentRefusal } from './unsent-refusal.js';
 import { readRunAttachmentToolName } from './run-attachments.js';
@@ -23,6 +24,7 @@ const mediaIngressRefusals = new Set([
 ]);
 
 export function createToolInvocation(required: {
+    confirmations: ConfirmationExchangePort;
     trace?: WorkTrace;
     toolFaults?: ReadonlyMap<string, AppError['code']>;
     observer: ObserverPort;
@@ -33,24 +35,35 @@ export function createToolInvocation(required: {
     persist(input: { operation: Operation }, optional?: { retryTerminal?: boolean }): Promise<boolean>;
 }) {
     const { admitted, beginDispatch, interrupt, operationSignal, persist } = required;
+    const started = new WeakSet<Operation>();
+    /** Whether this operation's tool was started, which records its own row. */
+    const invoked = ({ operation }: { operation: Operation }) => started.has(operation);
     /** Check metadata during initial dispatch and again immediately before invocation. */
     async function checkPreflight(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal }): Promise<boolean> {
         const { operation, definition } = input;
         if (!definition.preflight) return true;
         const args = { context: input.context, input: structuredClone(operation.call.input), signal: operationSignal(input) };
-        const checked = await definition.preflight(args).catch(() => localFailure<void>({ message: 'Tool preflight unavailable' }));
+        let rejection: { thrown: unknown } | undefined;
+        const checked = await traceStep({ trace: required.trace, context: input.context, label: 'tool.run.preflight',
+            async run() {
+                try { return await definition.preflight!(args); }
+                catch (thrown) {
+                    rejection = { thrown };
+                    return localFailure<void>({ message: 'Tool preflight unavailable' });
+                }
+            } });
         if (operation.state.status !== 'pending') return false;
         if (!admitted({ context: operation.context, signal: args.signal }).ok) {
             await interrupt({ operation, status: 'interrupted' });
             return false;
         }
         if (checked.ok) return true;
-        observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: checked.error });
+        observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: rejection ?? checked.error });
         operation.state = { status: 'failed', operationId: operation.call.operationId, error: checked.error };
         return false;
     }
     /** Uncertain dispatch results cannot advertise automatic retry. */
-    async function invoke(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal }): Promise<void> {
+    async function invoke(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerAssistantWrite?: boolean }): Promise<void> {
         const { operation } = input;
         if (!await beginDispatch(input)) return;
         try {
@@ -64,8 +77,8 @@ export function createToolInvocation(required: {
                 observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: operation.state.error });
                 return;
             }
-            const run = () => invokeDefinition({ ...input, context });
-            const result = await (required.trace ? required.trace({ context, name: 'server.tool.call', run }) : run());
+            const run = () => invokeWithCurrentGrant({ ...input, context });
+            const result = await (required.trace ? required.trace({ context, name: 'server.tool.call', run }, { label: operation.call.name }) : run());
             settleInvocation({ ...input, result, activationRefusal: !!input.definition.activationDispatch && result !== activationOutcomeUnknown });
         } catch (thrown) {
             settleInvocation({ ...input, threw: true, result: localFailure({ code: 'unavailable', message: 'Tool outcome unknown; reconcile before another attempt' }) });
@@ -97,7 +110,7 @@ export function createToolInvocation(required: {
             operation.classification = 'spend';
             return { ok: true, value: undefined };
         }
-        try { return await verifiedFinancialRequest(input); }
+        try { return await traceStep({ trace: required.trace, context: operation.context, label: 'tool.run.quote', run: () => verifiedFinancialRequest(input) }); }
         catch { return localFailure({ code: 'protocol_mismatch', message: 'Financial binding failed before dispatch; request fresh verified authority' }); }
     }
     /** Validate the binding against frozen tool arguments, then ask the owning quote verifier. */
@@ -122,10 +135,26 @@ export function createToolInvocation(required: {
         operation.classification = assessment.value.kind === 'normal_write' ? 'generation' : 'spend';
         return { ok: true, value: undefined };
     }
+    /** Recheck a reused approval after pending writes and preflight have yielded. */
+    async function invokeWithCurrentGrant(input: Parameters<typeof invokeDefinition>[0]): Promise<Outcome<unknown>> {
+        const { operation } = input;
+        if (operation.approvalId && !operation.card) {
+            const authority = await required.confirmations.verify({ context: operation.context, classification: operation.classification,
+                request: { ...operation.request, approvalId: operation.approvalId, policyRevision: 0 } });
+            if (!authority.ok) {
+                observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: { code: authority.error.code } });
+                operation.state = { status: 'failed', operationId: operation.call.operationId, error: authority.error };
+                return authority;
+            }
+        }
+        started.add(operation);
+        return invokeDefinition(input);
+    }
+
     /** All financial egress uses the owning safety barrier, including its fresh authority recheck.
      * Generic reads/writes invoke the existing service after the dispatcher grants authority.
      */
-    async function invokeDefinition(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal }): Promise<Outcome<unknown>> {
+    async function invokeDefinition(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerAssistantWrite?: boolean }): Promise<Outcome<unknown>> {
         const { operation, definition } = input;
         const signal = operationSignal({ operation, signal: input.signal });
         if (operation.policy !== 'spend' && operation.policy !== 'generation') return invokeOrdinary({ ...input, signal });
@@ -144,13 +173,18 @@ export function createToolInvocation(required: {
             } }, { signal });
         return definition.activationDispatch?.({ context: input.context, request, signal, dispatch }) ?? dispatch({});
     }
-    return { checkPreflight, invoke, prepareFinancial };
+    return { checkPreflight, invoke, prepareFinancial, invoked };
 }
 
-function invokeOrdinary(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal: AbortSignal }) {
+function invokeOrdinary(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal: AbortSignal; ownerAssistantWrite?: boolean }) {
     const { definition, operation, signal } = input;
+    const { context: caller } = input;
+    const context: CallContext = input.ownerAssistantWrite && definition.ownerOnly
+        ? { ...caller, principal: { kind: 'owner', ownerId: caller.scope.ownerId } } : caller;
     return definition.invoke({
-        context: input.context, input: structuredClone(operation.call.input), operationId: operation.call.operationId, signal,
+        context, input: structuredClone(operation.call.input), operationId: operation.call.operationId, signal,
+        ownerAssistantWrite: input.ownerAssistantWrite,
         ...(operation.approvalId ? { reviewed: structuredClone(operation.request) } : {}),
+        ...(input.ownerAssistantWrite && definition.prepareReview ? { prepared: structuredClone(operation.request) } : {}),
     });
 }

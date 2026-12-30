@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { toolOperationSchema, watchMessageSchema, type ConfirmationCard, type ToolCall, type ToolOperation } from '@open-marketing/contracts';
-import { workspaceCanvasI18n } from '../src/widgets/workspace-canvas/index.js';
+import { studioDictionaries } from './support/words.js';
 import { BrandProfile } from '../src/widgets/workspace-canvas/ui/BrandProfile.js';
 import { readBrandRevision, useBrandProfile, type BrandProfileProps } from '../src/widgets/workspace-canvas/ui/BrandProfile.hooks.js';
 import { createProjectionRevisions } from '../src/shared/api/projections.js';
@@ -62,8 +62,8 @@ it('saves the loaded expectedRevision and preserves colours, fonts and asset ref
   expect(await page.driver.findElements({})).toEqual(expect.arrayContaining([expect.objectContaining({ handle: 'brand-business-name', label: 'Business name' }), expect.objectContaining({ handle: 'brand-offers' })]));
   await page.driver.highlight({ handle: 'brand-business-name', durationMs: 50 }); await page.driver.scrollTo({ handle: 'brand-offers' });
   expect(page.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: screen.getByRole('group', { name: 'Offers / products and services' }) }));
-  await expect(page.driver.fill({ handle: 'brand-business-name', text: 'Denied' })).rejects.toThrow('OM catalog');
-  for (const handle of ['brand-add-offer', 'brand-offer-0-remove']) await expect(page.driver.click({ handle })).rejects.toThrow('OM catalog');
+  await expect(page.driver.fill({ handle: 'brand-business-name', text: 'Denied' })).rejects.toThrow('Use the tool catalog for this business action');
+  for (const handle of ['brand-add-offer', 'brand-offer-0-remove']) await expect(page.driver.click({ handle })).rejects.toThrow('This control cannot be clicked by the assistant. Use the tool catalog for business actions.');
   await user.click(screen.getByRole('button', { name: 'Add offer' }));
   const second = screen.getAllByRole('textbox', { name: 'Offer name' })[1]; const handle = second.getAttribute('data-agent-element');
   fireEvent.change(second, { target: { value: 'Workshop' } });
@@ -119,7 +119,7 @@ it('adds and removes translated offers without changing the editor hook order', 
   const errors = vi.spyOn(console, 'error');
   try {
     const page = createElement(BrandProfile, f.props);
-    render(createElement(I18nProvider, { initialLocale: 'es', dictionaries: workspaceCanvasI18n, children: page }));
+    render(createElement(I18nProvider, { initialLocale: 'es', dictionaries: studioDictionaries, children: page }));
     await screen.findByRole('group', { name: 'Oferta 1' });
     fireEvent.click(screen.getByRole('button', { name: 'Añadir oferta' }));
     expect(screen.getByRole('group', { name: 'Oferta 2' })).toBeDefined();
@@ -418,7 +418,7 @@ it('blocks draft confirmation during watch and reconciles only a recorded watche
 it('edits logo, colours and fonts on the default Brand route and previews colour swatches', async () => {
   const f = fixture();
   render(createElement(BrandProfile, f.props));
-  const logo = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Logo asset IDs' });
+  const logo = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Logo IDs from Media' });
   await waitFor(() => expect(logo.value).toBe('logo-one'));
   expect(screen.getByRole('img', { name: 'accent #00C896' })).toBeTruthy();
   fireEvent.change(screen.getByRole('textbox', { name: 'Brand fonts' }), { target: { value: 'Inter | heading' } });

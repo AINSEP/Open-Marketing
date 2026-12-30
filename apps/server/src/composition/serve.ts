@@ -1,6 +1,10 @@
 #!/usr/bin/env node
+import { newerDatabaseExitCode, newerDatabaseMessage } from './database-startup.js';
+import { createDiagnosticRetention } from './diagnostic-retention.js';
+import { createDatabaseBackup } from './database-backup.js';
 import { createTimeoutScheduler } from '@jini-ai/daemon/scheduler';
 import { parseDocument } from 'yaml';
+import { createLogObserver } from './log-observer.js';
 import { loadMediaSharePlugins } from './media-sharing.js';
 import { createNodeAddonEffects } from './addons.js';
 import { createNodeFederationEffects } from './addon-federation-node.js';
@@ -14,24 +18,37 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createNodeGuardedReaderFilesystem } from '@jini-ai/platform/fs/guarded-reader';
 import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { homedir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { isAbsolute, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { setTimeout as waitFor } from 'node:timers/promises';
-import type { ClockPort, ObserverPort, Outcome } from '@open-marketing/contracts';
+import { failureCause, type ClockPort, type Outcome } from '@open-marketing/contracts';
 import type { KeyringConfiguration } from '@open-marketing/credentials';
 import { z } from 'zod';
 import { createOAuthUrlGuard, type OAuthHttpPorts } from '@jini-ai/oauth';
 import { createHttpClient, createNodeGuardedHttpPorts, guardedFetch } from '@jini-ai/platform/http/guarded';
 import { oauthCallbackPath } from '../integration-oauth-contracts.js';
 import { bootServer, type BootedServer, type ServerBootIo } from './index.js';
+import { loadBundledScheduler } from './scheduler-package.js';
 import { loadBundledCalendar } from './calendar-package.js';
 import { loadBundledOffice } from './office-package.js';
+import { createWebReader } from './web-reader.js';
+import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
+import { installServerCrashRecorder, keepDesktopCrashes, nodeCrashMonitor, recordStartupWindow } from './crash-channel.js';
 import { processChannel } from './desktop-bridge.js';
-import { localFailure, localStateRoot, readLocalFile, type LocalFilesystem } from './local-auth.js';
+import { serveSignInLinks, stopOnDesktopRequest, stopWithLauncher } from './sign-in-channel.js';
+import { localFailure, localStateRoot, parseLocalEnvironment, readLocalFile, type LocalFilesystem } from './local-auth.js';
 import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
 /** The bundled Jini Calendar, loaded through this file's URL import; absent unless OM declares it. */
 export function bundledCalendar(required: { projectRoot: string }) {
     const require = createRequire(import.meta.url);
     return loadBundledCalendar({ ...required, resolve: ({ specifier }) => require.resolve(specifier), load: loadPluginModule,
+        exists: declarationExists,
+        readJson: async ({ path }) => JSON.parse(Buffer.from(await readLocalFile({ fs, path, maxBytes: 65536 })).toString('utf8')) as unknown });
+}
+/** The bundled Jini Scheduler, loaded like the Calendar; absent unless OM declares it. */
+export function bundledScheduler(required: { projectRoot: string }) {
+    const require = createRequire(import.meta.url);
+    return loadBundledScheduler({ ...required, resolve: ({ specifier }) => require.resolve(specifier), load: loadPluginModule,
         exists: declarationExists,
         readJson: async ({ path }) => JSON.parse(Buffer.from(await readLocalFile({ fs, path, maxBytes: 65536 })).toString('utf8')) as unknown });
 }
@@ -53,27 +70,36 @@ const connectorHttpMethod = z.enum(['GET', 'POST', 'DELETE']).optional();
  * Paths are supplied by composition, independent of cwd; no resource is opened by this factory.
  * @example const io = createNodeBootIo({ projectRoot, studioRoot, ready });
  */
-export function createNodeBootIo(required: { projectRoot: string; studioRoot: string; ready: ServerBootIo['ready'] }, optional: { studioDevUrl?: string; mediaShareFetch?: typeof fetch } = {}): ServerBootIo {
+export function createNodeBootIo(required: { projectRoot: string; studioRoot: string; ready: ServerBootIo['ready'] }, optional: { studioDevUrl?: string; mediaShareFetch?: typeof fetch; outbound?: OutboundTiming } = {}): ServerBootIo {
     const require = createRequire(import.meta.url);
-    const connectorClient = createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Open-Marketing', policy: {
+    const outbound = optional.outbound ?? createOutboundTiming();
+    const timedFetch = outbound.wrap({ fetch });
+    const guardedPublicClient = createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Open-Marketing', policy: {
         allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 0,
         connectTimeoutMs: 15000, maxResponseBytes: 4 * 1024 * 1024, maxDecompressedBytes: 4 * 1024 * 1024,
     } });
-    const connectorExchange = createNodeFederationEffects({ stdio: input => new StdioClientTransport(input), fetch: (input, init) =>
-        guardedFetch({ client: connectorClient, url: String(input), timeoutMs: 15000 }, {
+    const connectorExchange = createNodeFederationEffects({ stdio: input => new StdioClientTransport(input), fetch: outbound.wrap({ fetch: (input, init) =>
+        guardedFetch({ client: guardedPublicClient, url: String(input), timeoutMs: 15000 }, {
             method: connectorHttpMethod.parse(init?.method), headers: init?.headers,
             body: typeof init?.body === 'string' ? init.body : undefined, signal: init?.signal ?? undefined, redirect: 'error',
-        }) }).exchange;
-    return { ...required, connectorFederationExchange: connectorExchange, fs, memoryFiles: fs, importFiles: createNodeGuardedReaderFilesystem({}), ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
+        }) }) }).exchange;
+    // Keep the credential-bearing destination out of the general fetch tracer.
+    const budgetNotificationFetch: typeof fetch = (input, init) =>
+        guardedFetch({ client: guardedPublicClient, url: String(input), timeoutMs: 10000 }, {
+            method: 'POST', headers: init?.headers, body: typeof init?.body === 'string' ? init.body : undefined,
+            signal: init?.signal ?? undefined, redirect: 'error',
+        });
+    return { ...required, outbound, budgetNotificationFetch, connectorFederationExchange: connectorExchange, fs, memoryFiles: fs, importFiles: createNodeGuardedReaderFilesystem({}), ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
-        addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}),
-        connectorRegistryFetch: ({ url, signal }) => fetch(url, { signal, redirect: 'error' }),
-        mediaSharePlugins: ({ env }) => loadMediaSharePlugins({ ...required, env, fetch: optional.mediaShareFetch ?? fetch,
+        addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}, { timed: outbound.wrapClient }),
+        web: createWebReader({ loadSearch: () => loadPluginModule({ moduleUrl: pathToFileURL(require.resolve('@jini-ai/agent-plugins/web-search/search.mjs')).href }) }, { timed: outbound.wrapClient }),
+        connectorRegistryFetch: ({ url, signal }) => timedFetch(url, { signal, redirect: 'error' }),
+        mediaSharePlugins: ({ env }) => loadMediaSharePlugins({ ...required, env, fetch: optional.mediaShareFetch ?? timedFetch,
             entries: ({ path }) => fs.readdir(path), read: async ({ path }) => Buffer.from(await readLocalFile({ fs, path, maxBytes: 4096 })).toString('utf8'),
             registryJson: ({ path }) => require(path) as unknown, load: loadPluginModule }),
-        addonFederation: createNodeFederationEffects({ fetch, stdio: input => new StdioClientTransport(input) }),
-        agentPlugins: { fetch, loadModule: loadPluginModule,
+        addonFederation: createNodeFederationEffects({ fetch: timedFetch, stdio: input => new StdioClientTransport(input) }),
+        agentPlugins: { fetch: timedFetch, loadModule: loadPluginModule,
             async moduleDigest({ moduleUrl }) { return createHash('sha256').update(await readLocalFile({ fs, path: fileURLToPath(moduleUrl), maxBytes: 8388608 })).digest('hex'); },
             async wait(input, options) {
             if (!Number.isInteger(input.milliseconds) || input.milliseconds < 0 || input.milliseconds > 60000)
@@ -89,10 +115,11 @@ export function createNodeBootIo(required: { projectRoot: string; studioRoot: st
  * Standard OAuth accepts POST forms/discovery; plugin exchanges use a separate guarded GET.
  * @complexity One bounded HTTP request; construction opens no socket and retains no credentials.
  */
-export function createOAuthHttp(_required: Record<string, never>): OAuthHttpPorts & { pluginExchangeGet: OAuthHttpPorts['fetchFn'] } {
-    const client = createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Open-Marketing', policy: {
+export function createOAuthHttp(_required: Record<string, never>, optional: { timed?: OutboundTiming['wrapClient'] } = {}): OAuthHttpPorts & { pluginExchangeGet: OAuthHttpPorts['fetchFn'] } {
+    const guarded = createHttpClient({ ...createNodeGuardedHttpPorts({}), userAgent: 'Open-Marketing', policy: {
         allowedSchemes: ['https'], denyPrivateAddresses: true, devHostAllowlist: [], maxRedirects: 0,
         connectTimeoutMs: 15000, maxResponseBytes: 65536, maxDecompressedBytes: 65536 } });
+    const client = optional.timed?.({ client: guarded }) ?? guarded;
     const guard = createOAuthUrlGuard({ assertAllowed({ url, label }) {
         if (url.username || url.password || url.hash) throw new Error('Invalid OAuth endpoint');
         if (label === 'redirect URI') {
@@ -169,51 +196,111 @@ async function createMaster(required: { fs: LocalFilesystem; configuration: Keyr
     }
 }
 
+function absoluteDesktopPath({ path }: { path?: string }): string | undefined {
+    return path && isAbsolute(path) ? path : undefined;
+}
+
+function desktopDiagnosticPaths({ env }: { env: NodeJS.ProcessEnv }) {
+    if (!env.OM_DESKTOP_PID) return undefined;
+    const sessionData = absoluteDesktopPath({ path: env.OM_DESKTOP_SESSION_DATA });
+    const partitions = z.array(z.string().regex(/^[a-z0-9-]{1,64}$/)).max(2)
+        .safeParse(env.OM_DESKTOP_CACHE_PARTITIONS?.split(','));
+    const cacheRoots = sessionData && partitions.success ? partitions.data.flatMap(partition =>
+        ['Cache', 'Code Cache', 'GPUCache'].map(cache => join(sessionData, 'Partitions', partition, cache))) : [];
+    return { logs: absoluteDesktopPath({ path: env.OM_DESKTOP_LOGS }), crashDumps: absoluteDesktopPath({ path: env.OM_DESKTOP_CRASH_DUMPS }), cacheRoots };
+}
+
+/** SIGHUP arrives when a terminal closes. Unhandled, it ends the process with no clean stop. */
+function listenForStopSignals({ process, stop }: { process: NodeJS.Process; stop: () => void }): () => void {
+    const signals = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const;
+    for (const signal of signals) process.on(signal, stop);
+    return () => { for (const signal of signals) process.off(signal, stop); };
+}
+
 /** Own process lifetime, installing signals before boot so shutdown during startup still cleans up.
  * Time/randomness/stdout/process access is limited to this executable composition boundary.
  */
-async function main(): Promise<void> {
-    const clock: ClockPort = { now: () => Date.now() };
+async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.ProcessEnv; startedAt: number }): Promise<void> {
     const ids = { next: () => randomUUID() };
-    const observer: ObserverPort = { observe(event) { process.stderr.write(JSON.stringify({ timestamp: clock.now({}), service: 'om-server', ...event }) + '\n'); } };
+    const outbound = createOutboundTiming();
+    // The desktop app keeps stderr as its server log; everywhere else log services read stdout.
+    const logs = process.env.OM_DESKTOP_PID ? process.stderr : process.stdout;
+    const observer = createLogObserver({ clock, write: ({ text }) => { logs.write(text); } }, { activeIds: outbound.activeIds });
     let stopping = false;
     let owned: BootedServer | undefined;
+    let stopSignInLinks = () => {};
+    let stopStartupWindow = () => {};
     /** Node signal ABI; duplicate signals share the idempotent resource stop. */
     async function stop(): Promise<void> {
         stopping = true;
         if (!owned) return;
+        stopSignInLinks();
+        stopStartupWindow();
         const result = await owned.stop({});
         if (!result.ok) { process.stderr.write(result.error.message + '\n'); process.exitCode = 1; }
-        process.off('SIGTERM', onSignal);
-        process.off('SIGINT', onSignal);
+        stopListening();
     }
     function onSignal() { void stop(); }
-    process.on('SIGTERM', onSignal);
-    process.on('SIGINT', onSignal);
+    const stopSignals = listenForStopSignals({ process, stop: onSignal });
+    let stopDesktopRequests: (() => void) | undefined;
+    function stopListening() {
+        stopSignals();
+        stopDesktopRequests?.();
+    }
+    const launcher = process.env.OM_SIGNIN_CHANNEL === 'launcher';
     const devUrl = studioDevUrl({ env: process.env });
     if (!devUrl.ok) { process.stderr.write(devUrl.error.message + '\n'); process.exitCode = 1; return; }
     const io = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../../', import.meta.url)),
         studioRoot: fileURLToPath(new URL('../../../studio/dist/', import.meta.url)), ready(value) {
             if (stopping) throw new Error('Startup cancelled');
             process.stdout.write('OM_READY ' + JSON.stringify(value) + '\n');
-        } }, { studioDevUrl: devUrl.value });
-    const result = await bootServer({ env: { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
-        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone }, io: { ...io, calendar: await bundledCalendar({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
-        { desktop: processChannel({ process }) });
+        } }, { studioDevUrl: devUrl.value, outbound });
+    const channel = processChannel({ process });
+    // The browser launcher uses the channel for sign-in links only; it has no in-app browser to drive.
+    const desktop = launcher ? undefined : channel;
+    stopDesktopRequests = stopOnDesktopRequest({ channel: desktop, stop: onSignal });
+    const result = await bootServer({ env, io: { ...io, databaseBackup: createDatabaseBackup,
+        diagnosticRetention: input => createDiagnosticRetention({ ...input, desktop: desktopDiagnosticPaths({ env }),
+            reportError: ({ policyId }) => { logs.write('Local storage cleanup could not complete (' + (policyId ?? 'pass') + ')\n'); } }),
+        calendar: await bundledCalendar({ projectRoot: io.projectRoot }), routines: await bundledScheduler({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
+        { desktop });
     if (!result.ok) {
-        process.off('SIGTERM', onSignal);
-        process.off('SIGINT', onSignal);
+        stopListening();
         process.stderr.write(result.error.message + '\n');
-        process.exitCode = 1;
+        process.exitCode = result.error.message === newerDatabaseMessage ? newerDatabaseExitCode : 1;
         return;
     }
     owned = result.value;
-    if (stopping) await stop();
+    stopStartupWindow = recordStartupWindow({ clock, port: owned.observability, startedAt,
+        schedule: ({ afterMs, run }) => {
+            const timer = setTimeout(run, afterMs);
+            timer.unref();
+            return () => clearTimeout(timer);
+        } });
+    if (channel) {
+        const stopLinks = serveSignInLinks({ channel, renew: () => result.value.renewSignInLink({}) });
+        const stopWatching = stopWithLauncher({ events: process, launcher, stop: onSignal });
+        const stopCrashes = result.value.localCrashPort && keepDesktopCrashes({ channel, port: result.value.localCrashPort, crashes: result.value.crashes });
+        stopSignInLinks = () => { stopLinks(); stopWatching(); stopCrashes?.(); };
+    }
+    // A launcher that died during startup closed the channel before anything was listening.
+    if (stopping || (launcher && !process.connected)) await stop();
 }
 
 // Node 24.2's entry-point flag also works through the package's symlinked om bin.
 if (import.meta.main) {
-    void main().catch(() => { process.stderr.write('Local server executable failed\n'); process.exitCode = 1; });
+    const clock: ClockPort = { now: () => Date.now() };
+    const uptimeMs = () => Math.floor(process.uptime() * 1000);
+    const startedAt = clock.now({}) - uptimeMs();
+    const env = { ...process.env, OM_STATE_ROOT: localStateRoot({ env: process.env, home: homedir() }),
+        OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone };
+    const local = parseLocalEnvironment({ env });
+    const crash = local.ok ? installServerCrashRecorder({ clock, monitor: nodeCrashMonitor({ process }), stateRoot: local.value.stateRoot, uptimeMs }) : undefined;
+    void main({ clock, env, startedAt }).catch((error: unknown) => {
+        crash?.record({ origin: 'startup_exception' });
+        process.stderr.write('Local server executable failed (' + failureCause({ error }) + ')\n');
+        process.exitCode = 1;
+    });
 }
 
 /** Safe bounded skill frontmatter parser. No custom tags, duplicate keys, or alias expansion.

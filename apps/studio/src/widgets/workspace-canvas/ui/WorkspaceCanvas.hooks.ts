@@ -52,12 +52,12 @@ export interface WorkspaceCanvasModel {
 }
 const emptyStates = {
   creative: { message: "Your creative generation requests will appear here.", linkLabel: "Connect an account in Connectors", href: "#/addons/integrations", assistantLabel: "Ask the assistant to create an image" },
-  measure: { message: "Your reports and conversion results will appear here. Connect an account to start measurement.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about measurement setup" },
-  connections: { message: "Your connected accounts will appear here. Open Integrations or ask the assistant to connect one.", linkLabel: "Manage connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to connect an account" },
-  plugins: { message: "Your available tools will appear here. Ask the assistant which plugins you need.", linkLabel: "Review connections in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant about available plugins" },
-  campaigns: { message: "No campaigns yet", linkLabel: "Connect an ad account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to draft one" },
-  "media-library": { message: "Your images, videos, and creative assets will appear here.", linkLabel: "Connect an account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to create an image" },
-  activity: { message: "Your jobs, approvals, and outcomes will appear here.", linkLabel: "Connect an account in Integrations", href: "#/addons/integrations", assistantLabel: "Ask the assistant to help you get started" },
+  measure: { message: "Your reports and conversion results will appear here. Connect an account to start measurement.", linkLabel: "Review connections in Agent Plugins", href: "#/addons/integrations", assistantLabel: "Ask the assistant about measurement setup" },
+  connections: { message: "Your connected accounts will appear here. Open Agent Plugins or ask the assistant to connect one.", linkLabel: "Manage connections in Agent Plugins", href: "#/addons/integrations", assistantLabel: "Ask the assistant to connect an account" },
+  plugins: { message: "Your available tools will appear here. Ask the assistant which plugins you need.", linkLabel: "Review connections in Agent Plugins", href: "#/addons/integrations", assistantLabel: "Ask the assistant about available plugins" },
+  campaigns: { message: "No campaigns yet", linkLabel: "Connect an ad account in Agent Plugins", href: "#/addons/integrations", assistantLabel: "Ask the assistant to draft one" },
+  "media-library": { message: "Your images, videos, and creative assets will appear here.", linkLabel: "Connect an account in Agent Plugins", href: "#/addons/integrations", assistantLabel: "Ask the assistant to create an image" },
+  activity: { message: "Your jobs, approvals, and outcomes will appear here.", linkLabel: "Connect an account in Agent Plugins", href: "#/addons/integrations", assistantLabel: "Ask the assistant to help you get started" },
 } satisfies Record<string, CanvasEmptyStateModel>;
 const allowanceLabels: Record<Generation["allowanceClassification"], string> = {
   within_allowance: "Within daily allowance · server assessment",
@@ -82,7 +82,7 @@ export function useWorkspaceCanvas(required: WorkspaceCanvasProps): WorkspaceCan
   const draftCards = new Set(pages?.campaigns.drafts.map(draft => draft.approvalCardId));
   const emptyState = required.target === "settings" && !pages ? {
     message: t("Your daily allowances and usage will appear here. Ask the assistant to help review your settings."),
-    linkLabel: t("Review connections in Integrations"), href: "#/addons/integrations",
+    linkLabel: t("Review connections in Agent Plugins"), href: "#/addons/integrations",
     assistantLabel: t("Ask the assistant about allowance settings"),
   } : canvasEmptyState({ target: required.target, pages });
   return {

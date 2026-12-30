@@ -36,5 +36,5 @@ export async function probeCompanionInstallation(required: { readDiscovery?: Rea
 /** Prefer the owner's saved entry, otherwise read the installed companion's registration on demand. */
 export async function findCompanion(required: { override?: string; readDiscovery?: ReadCompanionDiscovery }): Promise<{ entry: string; node?: string } | undefined> {
   if (required.override) return { entry: required.override };
-  return readCompanionRecord(required).catch(() => undefined);
+  return readCompanionRecord(required).catch(() => { /* A missing or unreadable record means discovery has no connection to offer. */ return undefined; });
 }

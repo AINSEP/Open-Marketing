@@ -1,7 +1,7 @@
 import type { CallContext, Outcome } from "@open-marketing/contracts";
 import type { CreativeRepoPort } from "./ports.js";
 import type { GenerationStatus, GenerationCostObservation } from "./types.js";
-import { failure, scopedKey, success, validContext } from "./rules.js";
+import { generationNotFound, failure, scopedKey, success, validContext } from "./rules.js";
 import { validateCostLink, validateReplacement, validateStatus } from "./repository-rules.js";
 
 /** Test-only shared state permits restarting a service without losing the reference records. */
@@ -22,7 +22,7 @@ export function createMemoryCreativeRepo(required: { state?: MemoryCreativeRepoS
     async get(input) {
       if (!validContext(input)) return failure({ code: "forbidden", message: "Invalid creative scope" });
       const status = state.statuses.get(scopedKey({ context: input.context, id: input.generationId }));
-      if (status === undefined) return failure({ code: "unavailable", message: "Generation not found" });
+      if (status === undefined) return generationNotFound();
       return success({ value: structuredClone(status) });
     },
     async claimDispatch(input) { return claimMemory({ state, ...input }); },
@@ -72,7 +72,7 @@ function claimMemory(required: { state: MemoryCreativeRepoState; context: CallCo
   if (!validContext(required)) return failure({ code: "forbidden", message: "Invalid creative scope" });
   const key = scopedKey({ context: required.context, id: required.generationId });
   const current = required.state.statuses.get(key);
-  if (current === undefined) return failure({ code: "unavailable", message: "Generation not found" });
+  if (current === undefined) return generationNotFound();
   if (current.dispatchState !== "queued" || current.state === "cancelled") return success({ value: { claimed: false, status: structuredClone(current) } });
   const status: GenerationStatus = { ...current, dispatchState: "dispatching", revision: current.revision + 1 };
   required.state.statuses.set(key, status);
@@ -81,7 +81,7 @@ function claimMemory(required: { state: MemoryCreativeRepoState; context: CallCo
 function appendMemoryCost(required: { state: MemoryCreativeRepoState; context: CallContext; cost: GenerationCostObservation }): Outcome<void> {
   if (!validContext(required)) return failure({ code: "forbidden", message: "Invalid creative scope" });
   const status = required.state.statuses.get(scopedKey({ context: required.context, id: required.cost.generationId }));
-  if (status === undefined) return failure({ code: "unavailable", message: "Generation not found" });
+  if (status === undefined) return generationNotFound();
   const key = scopedKey({ context: required.context, id: required.cost.observationId });
   const correction = required.state.costs.get(scopedKey({ context: required.context, id: required.cost.correctionOf ?? "" }));
   const linked = validateCostLink({ cost: required.cost, status, previous: required.state.costs.get(key), correction });

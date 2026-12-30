@@ -1,9 +1,9 @@
-import { localAccessGetTool, localAccessPath } from '@open-marketing/contracts';
+import { connectorGrantsPath, diagnosticExportRoutes, localAccessGetTool, localAccessPath } from '@open-marketing/contracts';
 import { browserHandoffBodySchema, browserHandoffInput } from '../browser-handoff.js';
 import { modelProtocols } from '../model-protocols.js';
 
 /** Exact mounted route and input dispositions for the catalog parity gate. */
-type Reason = 'auth-session' | 'streaming-transport' | 'binary-ingress' | 'bytes-download' | 'inbound-callback' | 'secret-once' | 'human-act' | 'public-page' | 'health';
+type Reason = 'auth-session' | 'streaming-transport' | 'binary-ingress' | 'bytes-download' | 'inbound-callback' | 'secret-once' | 'owner-private-read' | 'human-act' | 'public-page' | 'health';
 type Disposition = { kind: 'tool'; name: string; input: unknown } | { kind: 'catalog-transport' } | { kind: 'exempt'; reason: Reason; detail: string };
 
 // Representative tool arguments after translating path params, query and payload.
@@ -30,6 +30,7 @@ const tools = {
     'POST /api/conversations/:id/rename': ['om_conversation_rename', { conversationId: 'fixture', title: 'Renamed' }],
     'GET /api/runs/:id/events': ['om_runs_events', { runId: 'fixture', after: 0 }],
     'POST /api/runs/:id/cancel': ['om_runs_cancel', { runId: 'fixture' }],
+    'GET /api/assistant/helper': ['om_assistant_helper_status', {}],
     'GET /api/assistant/settings [saved]': ['om_assistant_settings_get', { refresh: false }],
     'GET /api/assistant/settings [refresh=true]': ['om_assistant_settings_get', { refresh: true }],
     'POST /api/assistant/settings': ['om_assistant_settings_set', { mode: 'sandbox', model: 'sandbox', connectionId: null }],
@@ -37,8 +38,15 @@ const tools = {
     ['GET ' + localAccessPath]: [localAccessGetTool, {}],
     'GET /api/workspace/language': ['om_workspace_language_get', {}],
     'POST /api/workspace/language': ['om_workspace_language_set', { locale: 'en' }],
+    'GET /api/workspace/usage-sharing': ['om_usage_sharing_get', {}],
+    'POST /api/workspace/usage-sharing': ['om_usage_sharing_set', { enabled: true }],
     'GET /api/dev/events': ['om_dev_events_list', {}],
     'GET /api/diagnostics/memory': ['om_diagnostics_memory_get', {}],
+    [diagnosticExportRoutes.read]: ['om_diagnostic_export_get', {}],
+    [diagnosticExportRoutes.write]: ['om_diagnostic_export_set', { enabled: false }],
+    'GET /api/observability/summary': ['om_observability_summary', {}],
+    'POST /api/observability/data/clear': ['om_observability_clear_trace', {}],
+    'GET /api/observability/traces/:traceId': ['om_observability_summary', { traceId: '4bf92f3577b34da6a3ce929d0e0e4736' }],
     'GET /api/media': ['om_media_list', {}],
     'POST /api/media/:id/details': ['om_media_update_details', { assetId: 'fixture', details: { title: 'Fixture', alt: '', caption: '', credit: '' } }],
     'POST /api/media/:id/trash': ['om_media_trash', { assetId: 'fixture' }],
@@ -53,6 +61,8 @@ const tools = {
     'POST /api/addons/v1/uninstall': ['addons_uninstall', { kind: 'agent-plugin', id: 'fixture' }],
     'GET /api/addons/v1/chart-providers': ['om_chart_providers_list', {}],
     'GET /api/addons/v1/provider-settings/mail': ['om_mail_provider_get', {}],
+    'GET /api/addons/v1/budget-alerts': ['om_budget_alerts_get', {}],
+    'POST /api/addons/v1/budget-alerts': ['om_budget_alerts_set', { pauseOnAlert: false }],
     'POST /api/addons/v1/provider-settings/mail': ['om_mail_provider_set', { selected: null }],
     'GET /api/addons/v1/integrations': ['integrations_list', { limit: 25 }],
     'POST /api/addons/v1/integrations/disconnect': ['integrations_disconnect', { connectionId: 'fixture' }],
@@ -84,21 +94,27 @@ const exempt = [
         ...Object.values(modelProtocols).map(protocol => 'POST /api/agent/v1/model/:providerId' + protocol.inboundSuffix.replace('{model}', ':model'))]],
     ['binary-ingress', 'Owner media bytes through the same canonical library', ['POST /api/media/upload']],
     ['binary-ingress', 'Scoped staging reference or cleanup of an uncommitted attachment batch', ['POST /api/attachments', 'DELETE /api/attachments']],
-    ['bytes-download', 'Byte response scoped to media, chart, Calendar or Office page fragment, credential-card asset or run document', [
+    ['bytes-download', 'Byte response scoped to media, chart, Calendar, Scheduler or Office page fragment, credential-card asset or run document', [
         'GET /api/media/:id/content', 'GET /api/media/:id/poster', 'GET /api/addons/v1/chart-assets/:digest/:file', 'GET /api/addons/v1/integrations/credential-asset',
         'GET /api/addons/v1/calendar-page', 'GET /api/addons/v1/calendar-assets/:path',
+        'GET /api/addons/v1/scheduler-page', 'GET /api/addons/v1/scheduler-assets/:path',
         'GET /api/addons/v1/office-page', 'GET /api/addons/v1/office-assets/:path',
         'GET /api/agent/v1/runs/:id/context/documents/:assetId', 'GET /:studioAsset']],
     ['bytes-download', 'Slides page reads that return whole decks, drawn slides or file bytes; every edit goes through an om_deck_* tool', ['POST /api/addons/v1/office-command']],
     ['secret-once', 'Owner enters sealed credentials or receives launch credentials', [
         'POST ' + localAccessPath, 'POST /api/addons/v1/integrations/token', 'POST /api/addons/v1/integrations/token-paste',
-        'POST /api/addons/v1/integrations/plugin-secret [values=object]', 'POST /api/addons/v1/integrations/oauth/client [client=object]']],
+        'POST /api/addons/v1/integrations/plugin-secret [values=object]', 'POST /api/addons/v1/integrations/oauth/client [client=object]',
+        'POST /api/addons/v1/budget-alerts/link', diagnosticExportRoutes.credential]],
+    ['human-act', 'Authenticated owner reads or withdraws a retained connector approval', ['GET ' + connectorGrantsPath, 'POST ' + connectorGrantsPath]],
+    ['owner-private-read', 'Contact email addresses are an opt-in owner display without tool receipts', ['POST /api/audience/emails']],
     ['human-act', 'Authenticated owner answers an exact approval card', ['POST /api/safety/approvals/:id/answer']],
     ['inbound-callback', 'Plugin verifies the signed messaging callback', ['POST /hooks/agent-plugins/:pluginId/:connectionId/:accountId']],
     ['inbound-callback', 'Authenticated Studio diagnostics enter the bounded boot-local Developer buffer', ['POST /api/dev/events']],
+    ['inbound-callback', 'Studio reports how long its own pages and requests took', ['POST /api/observability/browser-spans']],
     ['public-page', 'Public form, cookie/consent collection, or sandbox frame asset', ['GET /f/:slug', 'POST /f/:slug', 'GET /web-events.js',
         'POST /c', 'DELETE /c', 'POST /consent', 'GET /consent/client.min.js', 'GET /sandbox-proxy']],
     ['health', 'Loopback readiness probe', ['GET /health']],
+    ['health', 'Open tabs learn that the server now runs a newer build', ['GET /build-identity']],
 ] as const satisfies readonly (readonly [Reason, string, readonly string[]])[];
 
 export const routeDispositions: ReadonlyMap<string, Disposition> = new Map<string, Disposition>([

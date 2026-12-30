@@ -1,9 +1,10 @@
-import { idSchema, pageQuerySchema } from '@open-marketing/contracts';
+import { budgetAlertSettingsSchema, budgetAlertSwitchSchema, idSchema, pageQuerySchema } from '@open-marketing/contracts';
 import type { OmFeatureServices } from './feature-services.js';
 import { serviceDefinition } from './service-definition.js';
 import { z } from 'zod';
 import { alertQuerySchema } from '../alerts/index.js';
 import { routes } from '../cli/http.js';
+import { auditTitle } from '../audit-title.js';
 
 export function auditDefinitions({ services }: { services: Pick<OmFeatureServices, 'audit'> }) {
     if (!services.audit) return [];
@@ -12,10 +13,15 @@ export function auditDefinitions({ services }: { services: Pick<OmFeatureService
 Use when: You need to inspect recorded changes or trace events from a particular operation.
 Don't use when: You need the current state of a background job — use om_jobs_get instead.
 Arguments: Omit operationId to browse all audit entries. Reuse the returned cursor for the next page.
-Returns: A page of redacted entries in items. Use cursor to continue the audit lookup.
+Returns: A page of redacted entries with plain titles in items. Use cursor to continue the audit lookup.
 Side effects: None; read-only.
 Fails when: The page or cursor is invalid (invalid_input) or the audit store cannot return the page (unavailable)`, policy: 'read', schema: pageQuerySchema.extend({ operationId: idSchema.optional().describe('Filter audit entries to this operation ID.') }),
-            invoke: ({ context, value: query, signal }) => services.audit!.list({ context, query }, { signal }) }),
+            invoke: async ({ context, value: query, signal }) => {
+                const result = await services.audit!.list({ context, query }, { signal });
+                if (!result.ok) return result;
+                const items = result.value.items.map(entry => ({ ...entry, title: auditTitle({ entry }) }));
+                return { ok: true, value: { ...result.value, items } };
+            } }),
             search: { keywords: ['audit trail', 'change log', 'who changed'],
                 queries: ['Who changed this campaign?', 'Show what happened during that operation.'] } },
     ];
@@ -48,6 +54,32 @@ Fails when: The alert is absent from the workspace or the caller is ineligible (
             } }),
             search: { keywords: ['dismiss', 'mark read', 'acknowledge notification'],
                 queries: ['Can you mark this warning as read?', 'Clear this alert from my unread list.'] } },
+    ];
+}
+
+export function budgetAlertDefinitions({ services }: { services: Pick<OmFeatureServices, 'budgetAlerts'> }) {
+    if (!services.budgetAlerts) return [];
+    return [
+        { ...serviceDefinition({ name: 'om_budget_alerts_get', capability: `Show whether campaigns pause on overspend and whether a notification link is saved.
+Use when: You need to know what happens when a campaign spends past its budget.
+Don't use when: You want to know why a campaign was paused — use om_alerts_list instead.
+Arguments: None.
+Returns: pauseOnAlert, and linkConfigured. The saved link itself is never returned.
+Side effects: None; read-only.
+Fails when: The settings cannot be read (unavailable) or the caller is ineligible (forbidden)`, policy: 'read', schema: z.strictObject({}),
+            invoke: ({ context }) => services.budgetAlerts!.get({ context }) }),
+            search: { keywords: ['auto pause', 'overspend', 'budget alert settings'],
+                queries: ['Will my campaigns pause if they overspend?', 'Is a webhook link saved for budget alerts?'] } },
+        { ...serviceDefinition({ name: 'om_budget_alerts_set', capability: `Turn automatic pausing of overspending campaigns on or off.
+Use when: The user asks to stop or restart automatic pausing when a campaign spends past its budget.
+Don't use when: You want to add the webhook link — the user enters it in Settings.
+Arguments: pauseOnAlert true pauses, false only records an alert.
+Returns: pauseOnAlert, and linkConfigured.
+Side effects: Saves the switch. It does not pause or resume any campaign now.
+Fails when: The settings cannot be saved (unavailable) or the caller is ineligible (forbidden)`, policy: 'write', schema: budgetAlertSwitchSchema,
+            outputSchema: budgetAlertSettingsSchema, invoke: ({ context, value }) => services.budgetAlerts!.setSwitch({ context, ...value }) }),
+            search: { keywords: ['auto pause', 'overspend', 'stop pausing campaigns'],
+                queries: ['Stop pausing my campaigns automatically.', 'Pause campaigns when they go over budget.'] } },
     ];
 }
 

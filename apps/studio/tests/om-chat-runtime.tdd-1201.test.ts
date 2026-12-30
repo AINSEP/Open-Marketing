@@ -85,6 +85,21 @@ it('resolves a settled CLI discovery before saving its placeholder choice', asyn
   expect(host.session.getSnapshot().notice).toBe('Assistant selection saved.');
 });
 
+it('tells the server which still-scanning CLI was picked, so it is probed next', async () => {
+  const claude: Runtime = { ...codex, id: 'cli:claude', runtimeId: 'claude', provider: 'anthropic', available: false, discoveryPending: true, models: [] };
+  const host = await fixture({ settings: local, runtimes: [codex, claude] });
+  const asked: (string | undefined)[] = [];
+  const read = host.api.settings!;
+  host.api.settings = async input => {
+    asked.push(input.prefer);
+    host.catalogue().runtimes = [{ ...claude, available: true, discoveryPending: false,
+      models: [{ id: 'claude-model', label: 'Claude model', reasoning: effort }] }];
+    return read(input);
+  };
+  await act(async () => { await host.session.selectRuntime({ provider: 'cli:claude', model: 'unavailable', effort: 'low' }); });
+  expect(asked).toEqual(['claude']);
+});
+
 it.each([false, true])('loads the finished scan and saves the default through the settings tool (compact receipt: %s)', async compact => {
   const host = await fixture({ settings: sandbox, runtimes: [{ ...codex, available: false, discoveryPending: true }] });
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
@@ -230,7 +245,7 @@ it('R14 exposes local agents and subagent capability in local mode', async () =>
   const { result } = host.renderRuntime();
   expect(result.current.agents.map(agent => agent.name)).toEqual(['Codex CLI']);
   expect(result.current.subagents).toBe(true);
-  expect(result.current.byokRuntime.providerLabel).toBe('Server models');
+  expect(result.current.byokRuntime.providerLabel).toBe('API');
 });
 
 it('R15 keeps discovery visible after daemon availability changes', async () => {
@@ -325,6 +340,15 @@ it('starts a rescan during a settings write and ignores its stale selection', as
   }
 });
 
+it('shows the reason sending is blocked when settings include an unavailable local runtime', async () => {
+  const detected = { ...codex, available: false, installed: undefined, authStatus: 'unknown' as const, models: [],
+    diagnostic: 'Local CLI discovery is unavailable. Rescan to check installation and sign-in.' };
+  const host = await fixture({ settings: sandbox, runtimes: [detected] });
+  render(createElement(OMChatPane, { ...host, sample: false, available: true, open: true, toggle() {} }));
+  expect(await screen.findByText('Could not check local AI tools. Rescan to try again.')).toBeDefined();
+  expect(screen.getByRole('button', { name: 'Set up AI' })).toBeDefined();
+});
+
 it('shows the scan error in the chat dock and clears it after retrying in the picker', async () => {
   const host = await fixture({ settings: local });
   let fail = true;
@@ -401,4 +425,37 @@ it('does not save a picker echo of the choice that is already saved', async () =
   await act(async () => { result.current.change({ agentId: 'om-runtime:sample-provider-a', model: 'sample-large', reasoning: 'low' }); });
   expect(save).not.toHaveBeenCalled();
   expect(host.saved()).toEqual(connected);
+});
+
+it('offers a rescan when settings load but the first local inventory check fails', async () => {
+  const failed = { ...offline, installed: false, models: [], diagnostic: 'Local CLI discovery is unavailable. Rescan to check installation and sign-in.' };
+  const host = await fixture({ settings: sandbox, runtimes: [failed] });
+  render(createElement(OMChatPane, { ...host, sample: false, available: true, open: true, toggle() {} }));
+  const notice = 'Could not check local AI tools. Rescan to try again.';
+  expect(await screen.findByText(notice)).toBeDefined();
+  host.catalogue().runtimes = [codex];
+  fireEvent.click(await screen.findByRole('button', { name: 'Choose agent' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Rescan PATH' }));
+  await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+  await waitFor(() => expect(host.saved()).toEqual(local));
+});
+
+// The OpenCode CLI only gets a provider key the owner shared, and no control could share one.
+it('shares a declared provider key with the CLI from the model menu, off by default', async () => {
+  const keyed: Runtime = { ...codex, id: 'cli:opencode', name: 'OpenCode', runtimeId: 'opencode',
+    providerKeys: [{ provider: 'fixture', env: 'FIXTURE_API_KEY', shared: false }] };
+  const host = await fixture({ settings: { ...local, runtimeId: 'opencode' }, runtimes: [keyed] });
+  const write = vi.fn<NonNullable<typeof host.api.setSettings>>(async ({ settings }) => host.commit(settings));
+  host.api.setSettings = write;
+  render(createElement(OMChatPane, { ...host, sample: false, available: true, open: true, toggle() {} }));
+  fireEvent.click(await screen.findByRole('button', { name: /^Model/ }));
+  const toggle = () => screen.getByRole<HTMLInputElement>('switch', { name: 'Share FIXTURE_API_KEY with this CLI', hidden: true });
+  expect(toggle().checked).toBe(false);
+  fireEvent.click(toggle());
+  await waitFor(() => expect(host.saved().cliProviderKeys).toEqual({ opencode: ['fixture'] }));
+  await waitFor(() => expect(toggle().checked).toBe(true));
+  fireEvent.click(toggle());
+  await waitFor(() => expect(host.saved().cliProviderKeys).toEqual({ opencode: [] }));
+  await waitFor(() => expect(toggle().checked).toBe(false));
+  expect(write).toHaveBeenCalledTimes(2);
 });

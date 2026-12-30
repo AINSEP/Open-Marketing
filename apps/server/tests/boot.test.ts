@@ -8,7 +8,7 @@ import { chromium } from 'playwright-core';
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createSqlCampaignRepo } from '@open-marketing/campaigns';
-import { createNoopTracker } from '@jini-ai/diagnostics/observability';
+import { createNoopTracker } from '@jini-ai/observability';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import Database from 'better-sqlite3';
 import * as fs from 'node:fs/promises';
@@ -16,16 +16,18 @@ import { randomUUID } from 'node:crypto';
 import { bundledFixtureAddons } from './addon-roster.js';
 import { createFixture } from './boot-fixture.js';
 import { join } from 'node:path';
-import { confirmationCardSchema, localAccessGetTool, localAccessSetTool } from '@open-marketing/contracts';
+import { confirmationCardSchema, localAccessGetTool, localAccessSetTool, toolPageSchema } from '@open-marketing/contracts';
 import type { CallContext, CampaignDeploymentRequired } from '@open-marketing/contracts';
 import { createSqlConfirmationExchange, digestArguments } from '@open-marketing/safety';
 import type { ServerBootIo } from '../src/composition/index.js';
 import { createNodeAgentEffects } from '../src/composition/agent.js';
 import { loadCliEnvironment } from '../src/composition/cli.js';
 import { bindServerDatabase } from '../src/composition/database.js';
+import { calendarPluginId } from '../src/composition/calendar.js';
+import { bundledCalendar } from '../src/composition/serve.js';
 import { localApprover, readLocalOwner, writeLocalEndpoint } from '../src/composition/local-auth.js';
 import { runOmCli } from '../src/cli/index.js';
-import { createNodeHttpListener, serveStudioAsset } from '../src/inbound/http.js';
+import { createNodeHttpListener, serveBuildIdentity, serveStudioAsset } from '../src/inbound/http.js';
 import { migrationManifest } from '../src/composition/migrations.js';
 import { createOAuthUrlGuard, type OAuthHttpPorts } from '@jini-ai/oauth';
 import { oauthCallbackPath, oauthMetadataSchema } from '../src/integration-oauth-contracts.js';
@@ -120,6 +122,34 @@ it('keeps other tools available and reports a failed calendar manifest in the pl
     } finally { await fixture.close(); }
 }, 60000);
 
+it('discovers the bundled event tools and reports a healthy catalog on startup and restart', async () => {
+    const fixture = await createFixture({});
+    try {
+        const calendar = await bundledCalendar({ projectRoot: fixture.io.projectRoot });
+        expect(calendar).toBeDefined();
+        const addonEffects = bundledFixtureAddons({ io: fixture.io, pluginIds: [calendarPluginId] });
+        for (const launch of ['first start', 'restart']) {
+            const result = await fixture.start({ io: { calendar, addonEffects } });
+            if (!result.ok) throw new Error(result.error.message);
+            const { origin } = new URL(result.value.studioUrl);
+            const bootstrap = await fetch(result.value.studioUrl, { redirect: 'manual' });
+            const cookie = bootstrap.headers.get('set-cookie')?.split(';')[0] ?? '';
+            const profile = await fetch(origin + '/api/tools?query=calendar&limit=100', { headers: { cookie } });
+            const catalog = z.object({ ok: z.literal(true), value: toolPageSchema }).parse(await profile.json());
+            const names = catalog.value.items.map(item => item.name);
+            expect(names, launch).toContain('om_calendar_list_events');
+            // No calendar account can be connected yet, so the online calendar tools must not be offered.
+            expect(names.filter(name => name.includes('remote')), launch).toEqual([]);
+            const inventory = await fetch(origin + '/api/addons/v1/packages?kind=agent-plugin&limit=100', { headers: { cookie } });
+            const body = await inventory.json();
+            expect(body, launch).toMatchObject({ ok: true, value: { items: [{ id: calendarPluginId, enabled: true, builtIn: true }] } });
+            expect(body.value.items[0].catalogFailed, launch).toBeUndefined();
+            expect((await fetch(origin + '/api/addons/v1/calendar-page', { headers: { cookie } })).status, launch).toBe(200);
+            await result.value.stop({});
+        }
+    } finally { await fixture.close(); }
+}, 60000);
+
 it('boots on SQLite, serves built studio, publishes desktop readiness and shares CLI discovery', async () => {
     const fixture = await createFixture({});
     const records: { name: string; options: unknown; outcome?: unknown }[] = [];
@@ -141,7 +171,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(native.pragma('journal_mode', { simple: true })).toBe('wal');
         expect(native.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(native.pragma('busy_timeout', { simple: true })).toBe(5000);
-        expect(migrationManifest.slice(-14)).toEqual([
+        expect(migrationManifest.slice(-25)).toEqual([
             { version: 28, feature: 'measure', local: 5, path: 'features/measure/migrations/0005_measurement_grants.sql' },
             { version: 29, feature: 'measure', local: 6, path: 'features/measure/migrations/0006_metrics_partition.sql' },
             { version: 30, feature: 'server', local: 7, path: 'apps/server/migrations/0007_workspace_account_identity.sql' },
@@ -156,10 +186,21 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
             { version: 39, feature: 'server', local: 13, path: 'apps/server/migrations/0013_reports_audience.sql' },
             { version: 40, feature: 'server', local: 14, path: 'apps/server/migrations/0014_assistant_event_log.sql' },
             { version: 41, feature: 'server', local: 15, path: 'apps/server/migrations/0015_hosted_connectors.sql' },
+            { version: 42, feature: 'server', local: 16, path: 'apps/server/migrations/0016_post_drafts.sql' },
+            { version: 43, feature: 'leads', local: 4, path: 'features/leads/migrations/0004_enquiry_profile.sql' },
+            { version: 44, feature: 'workspaces', local: 2, path: 'features/workspaces/migrations/0002_binding_login_account.sql' },
+            { version: 45, feature: 'server', local: 17, path: 'apps/server/migrations/0017_alert_redaction.sql' },
+            { version: 46, feature: 'server', local: 18, path: 'apps/server/migrations/0018_text_erasure.sql' },
+            { version: 47, feature: 'server', local: 19, path: 'apps/server/migrations/0019_saved_copy.sql' },
+            { version: 48, feature: 'server', local: 20, path: 'apps/server/migrations/0020_chat_history.sql' },
+            { version: 49, feature: 'server', local: 21, path: 'apps/server/migrations/0021_tool_operation_receipts.sql' },
+            { version: 50, feature: 'server', local: 22, path: 'apps/server/migrations/0022_run_receipts.sql' },
+            { version: 51, feature: 'server', local: 23, path: 'apps/server/migrations/0023_record_retention.sql' },
+            { version: 52, feature: 'server', local: 24, path: 'apps/server/migrations/0024_office_notes.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
         expect(native.prepare('SELECT id FROM om_connector_vault_migrations').all()).toEqual([{ id: '0000_secrets_vault_schema' }]);
-        for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current', 'server_media_share', 'server_organic_schedule', 'lead_tag_event', 'server_email_draft', 'server_saved_report', 'server_audience_segment']) {
+        for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current', 'server_media_share', 'server_organic_schedule', 'lead_tag_event', 'server_email_draft', 'server_saved_report', 'server_audience_segment', 'server_alert_redaction', 'server_text_erasure']) {
             expect(native.prepare('SELECT name FROM sqlite_master WHERE name=?').get(table)).toEqual({ name: table });
         }
         expect((await fetch(origin + '/health')).status).toBe(200);
@@ -181,12 +222,13 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         const owner = await readLocalOwner({ fs, stateRoot: fixture.stateRoot });
         if (!owner.ok) throw new Error(owner.error.message);
         expect((await fetch(origin + '/api/status', { headers: { cookie } })).status).toBe(200);
-        expect(records).toEqual([{ name: 'server.http.owner',
-            options: { attributes: { 'user.id': owner.value.ownerId, 'http.method': 'GET' } },
-            outcome: { outcome: 'responded', failed: false, attributes: { 'http.status_code': 200 } } }]);
+        // Every request is timed under its route template, the sign-in page and assets included.
+        expect(records).toContainEqual({ name: 'http GET /api/status',
+            options: { attributes: { 'om.label': 'GET /api/status', 'http.route': 'GET /api/status', 'http.method': 'GET' } },
+            outcome: { outcome: 'responded', failed: false, attributes: { 'http.status_code': 200, 'om.db.count': expect.any(Number), 'om.db.ms': expect.any(Number) } } });
+        expect(records.map(record => record.name)).toEqual(expect.arrayContaining(['http GET /health', 'http GET /bootstrap', 'http GET /:studioAsset']));
         const recorded = JSON.stringify(records);
         expect(recorded).not.toContain(owner.value.token);
-        expect(recorded).not.toContain('/api/status');
         expect(recorded).not.toContain(cookie);
         const catalog = await fetch(origin + '/api/addons/v1/packages?kind=agent-plugin&limit=100', { headers: { cookie } });
         expect(catalog.status).toBe(200);
@@ -324,7 +366,9 @@ it('shows sign-in recovery in a second browser without issuing an owner cookie',
             expect(recovery.headers.get('set-cookie')).toBeNull();
             const body = await recovery.text();
             expect(body).toContain('Get a new sign-in link');
-            expect(body).toContain('npm run desktop:dev -- --browser --no-open');
+            expect(body).toContain('press <kbd>Enter</kbd>');
+            expect(body).toContain('run the same start command again.');
+            expect(body).not.toContain('desktop:dev');
             expect(body).toContain('var(--jini-text)');
             expect(body).not.toContain(new URL(studioUrl).searchParams.get('token'));
         }
@@ -374,6 +418,62 @@ it('does not read static traversal, sensitive files or symlinks outside built st
     } finally { await fixture.close(); }
 });
 
+// Root: OM never set a cache header, so the transport's no-store default applied to every built file.
+it('lets the browser keep content-hashed files and nothing else', async () => {
+    const fixture = await createFixture({});
+    try {
+        for (const name of ['index-BLUvuZdU.js', 'Allura-Regular-DYozU5_8.ttf']) await fs.writeFile(join(fixture.studioRoot, 'assets', name), 'fixture');
+        const started = await fixture.start({});
+        if (!started.ok) throw new Error(started.error.message);
+        const { origin } = new URL(started.value.studioUrl);
+        const bootstrap = await fetch(started.value.studioUrl, { redirect: 'manual' });
+        const cookie = bootstrap.headers.get('set-cookie')?.split(';')[0] ?? '';
+        const caching = async ({ path }: { path: string }) => {
+            const response = await fetch(origin + path, { headers: { cookie } });
+            return { status: response.status, cache: response.headers.get('cache-control') };
+        };
+        const kept = { status: 200, cache: 'private, max-age=31536000, immutable' };
+        expect(await caching({ path: '/assets/index-BLUvuZdU.js' })).toEqual(kept);
+        expect(await caching({ path: '/assets/Allura-Regular-DYozU5_8.ttf' })).toEqual(kept);
+        expect(await caching({ path: '/assets/app.js' })).toEqual({ status: 200, cache: 'no-store' });
+        expect(await caching({ path: '/' })).toEqual({ status: 200, cache: 'no-store' });
+        expect(await caching({ path: '/assets/index-MissingX.js' })).toEqual({ status: 404, cache: 'no-store' });
+    } finally { await fixture.close(); }
+});
+
+// Root: nothing in OM or the transport compressed a reply, so every first opening moved the whole app at full size (bug 8485).
+it('sends the compressed copy of a hashed file only to a browser that takes it', async () => {
+    const fixture = await createFixture({});
+    try {
+        const studioRoot = await fs.realpath(fixture.studioRoot);
+        const assets = join(studioRoot, 'assets');
+        for (const name of ['index-BLUvuZdU.js', 'alone-BLUvuZdU.js', 'app.js']) await fs.writeFile(join(assets, name), 'full');
+        for (const name of ['index-BLUvuZdU.js.br', 'app.js.br']) await fs.writeFile(join(assets, name), 'packed');
+        const get = async ({ name, accept }: { name: string; accept?: string }) => {
+            const response = await serveStudioAsset({ request: { method: 'GET', path: '/assets/' + name, headers: { 'accept-encoding': accept } }, fs, studioRoot });
+            return [response.status, String(response.body), response.contentType, response.headers?.['content-encoding']];
+        };
+        const script = 'text/javascript; charset=utf-8';
+        expect(await get({ name: 'index-BLUvuZdU.js', accept: 'gzip, deflate, br, zstd' })).toEqual([200, 'packed', script, 'br']);
+        for (const accept of [undefined, 'gzip', 'gzip, br;q=0']) expect(await get({ name: 'index-BLUvuZdU.js', accept })).toEqual([200, 'full', script, undefined]);
+        expect(await get({ name: 'alone-BLUvuZdU.js', accept: 'br' })).toEqual([200, 'full', script, undefined]);
+        expect(await get({ name: 'app.js', accept: 'br' })).toEqual([200, 'full', script, undefined]);
+        expect((await get({ name: 'index-BLUvuZdU.js.br', accept: 'br' }))[0]).toBe(404);
+    } finally { await fixture.close(); }
+});
+
+// Root: the single-page fallback decided by file extension only (bug 8036).
+it('opens a page address containing a dot and never serves the page for bare /api', async () => {
+    const fixture = await createFixture({});
+    try {
+        const studioRoot = await fs.realpath(fixture.studioRoot);
+        const get = ({ path }: { path: string }) => serveStudioAsset({ request: { method: 'GET', path, headers: { accept: 'text/html,*/*' } }, fs, studioRoot });
+        expect((await get({ path: '/campaigns/spring.sale' })).status).toBe(200);
+        expect((await get({ path: '/api' })).status).toBe(404);
+        expect((await get({ path: '/assets/missing.js' })).status).toBe(404);
+    } finally { await fixture.close(); }
+});
+
 it('workspace transaction adapter joins supplied sessions, rolls back denials and reports overlapping work as busy', async () => {
     const fixture = await createFixture({});
     const native = new Database(':memory:');
@@ -393,7 +493,7 @@ it('workspace transaction adapter joins supplied sessions, rolls back denials an
                 expect(joined).toBe(session);
                 await joined.query({ text: 'INSERT INTO probe VALUES ($1)', values: [2] });
             } });
-            await expect(database.workspace.query({ text: 'SELECT * FROM probe' })).rejects.toMatchObject({ code: 'connect_failed' });
+            await expect(database.workspace.query({ text: 'SELECT * FROM probe' })).rejects.toMatchObject({ code: 'connection_busy' });
         } });
         expect(native.prepare('SELECT * FROM probe').all()).toEqual([{ value: 2 }]);
     } finally { native.close(); await fixture.close(); }
@@ -427,6 +527,9 @@ it('bind/readiness failures close SQLite and never publish another readiness lin
         const failedReady = await fixture.start({ env: { OM_STATE_ROOT: join(fixture.directory, 'failed-ready') }, io: { ready() { throw new Error('Injected stdout failure'); } } });
         expect(failedReady.ok).toBe(false);
         expect(fixture.handles[2].open).toBe(false);
+        // Only the running server's timing database stays open: one connection for each of its two trace providers,
+        // which both open at start to record the launch.
+        expect(fixture.sidecars.filter(handle => handle.open)).toHaveLength(2);
         expect(fixture.ready).toHaveLength(1);
         expect((await fetch(new URL('/health', first.value.studioUrl))).status).toBe(200);
     } finally { await fixture.close(); }
@@ -519,7 +622,7 @@ function statusWithHost(required: { url: string; host: string }): Promise<number
     });
 }
 
-it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card before vendor writes (owner chooses %s)', async choice => {
+it.each(['allow', 'cancel'] as const)('requires one exact owner HTTP paused deployment card before vendor writes (owner chooses %s)', async choice => {
     const f = await createFixture({});
     const vendor = vi.fn<typeof fetch>(async () => Response.json({ id: 'fixture-campaign' }));
     const plan = { label: 'fixture-plan', mediaId: 'fixture-creative' };
@@ -552,7 +655,7 @@ it.each(['allow', 'cancel'] as const)('requires one exact paused deployment card
         const native = f.handles[0];
         const descriptor = await (await fetch(origin + '/api/tools/describe/om_campaign_deploy_paused', { headers })).json();
         expect(descriptor).toMatchObject({ ok: true, value: { name: 'om_campaign_deploy_paused', effects: ['write'],
-            description: expect.stringMatching(/explicitly asks.*“Save it paused” means save locally, not send.*cannot start ads or spend.*separate exact approval/) } });
+            description: expect.stringMatching(/explicitly asks.*“Save it paused” means save locally, not send.*leaves ads off and incurs no ad spend.*separate exact approval/) } });
         expect((await fetch(origin + '/api/addons/v1/set-enabled', { method: 'POST', headers,
             body: JSON.stringify({ kind: 'agent-plugin', id: 'meta-ads', enabled: true }) })).status).toBe(200);
         native.prepare('INSERT INTO workspace_connection_scope (owner_id,workspace_id,connection_id) VALUES (?,?,?)').run(ownerId, workspaceId, 'fixture-connection');
@@ -798,6 +901,15 @@ it('local access defaults to open and accepts a same-origin JSON mutation withou
         const rpc = await localAccessRequest({ origin, path: '/api/mcp', headers: { 'content-type': 'application/json' },
             body: '{"jsonrpc":"2.0","id":"external-catalog","method":"tools/list"}' });
         expect(JSON.parse(rpc.body)).toMatchObject({ result: { tools: expect.any(Array) } });
+    } finally { await fixture.close(); }
+});
+
+it('requires sign-in for connector grant revocation even in open mode', async () => {
+    const { fixture, origin } = await startLocalAccessFixture();
+    try {
+        const response = await localAccessRequest({ origin, path: '/api/connectors/grants',
+            headers: { origin, 'content-type': 'application/json' }, body: '{"operationId":"fixture"}' });
+        expect(response.status).toBe(401);
     } finally { await fixture.close(); }
 });
 
@@ -1085,6 +1197,19 @@ it('publishes lead-form edits as a new version and refuses edits to a stale publ
         expect(edited.value.output.publicationId).not.toBe(prior.publicationId);
         const stale = await call({ name: 'om_forms_edit', input });
         expect(stale).toMatchObject({ ok: false, error: { code: 'conflict' } });
-        expect(await call({ name: 'om_forms_list', input: {} })).toEqual({ ok: true, value: { status: 'completed', output: [{ slug: 'lead', publicationId: edited.value.output.publicationId }] } });
+        expect(await call({ name: 'om_forms_list', input: {} })).toEqual({ ok: true, value: { status: 'completed', output: [{ slug: 'lead', publicationId: edited.value.output.publicationId, fieldCount: fields.length, responseCount: expect.any(Number) }] } });
     } finally { await f.close(); }
+});
+
+it('reports a build identity that changes only when Studio is rebuilt', async () => {
+    const fixture = await createFixture({});
+    try {
+        const studioRoot = await fs.realpath(fixture.studioRoot);
+        const read = async () => (await serveBuildIdentity({ fs, studioRoot })).body;
+        const first = await read();
+        expect(first).toEqual({ buildIdentity: expect.stringMatching(/^[0-9a-f]{64}$/) });
+        expect(await read()).toEqual(first);
+        await fs.appendFile(join(studioRoot, 'index.html'), '<!-- newer build -->');
+        expect(await read()).not.toEqual(first);
+    } finally { await fixture.close(); }
 });

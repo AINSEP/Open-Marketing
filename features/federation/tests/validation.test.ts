@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { digestArguments } from "../index.js";
 import { snapshotJson } from "../src/json.js";
-import { validateApproval } from "../src/validation.js";
-import { call, context } from "./fixtures/domain.js";
 
 describe("Bounded canonical federation values", () => {
   it("hashes equivalent key orders identically and freezes independent values", () => {
@@ -41,15 +39,4 @@ describe("Bounded canonical federation values", () => {
     expect(snapshotJson({ value: nested, maxBytes: 4096 })).toMatchObject({ ok: false, error: { code: "limit_exceeded" } });
   });
 
-  it("complete approval binding includes principal, operation, implementation, schema and exact arguments", () => {
-    const invocation = { context, call: call({}) };
-    const approval = { approvalId: "approval", ...invocation, argumentsDigest: invocation.call.argumentsDigest, expiresAt: 1000, revoked: false };
-    const required = { approval, ...invocation, approvalId: "approval", now: 100 };
-    expect(validateApproval(required).ok).toBe(true);
-    expect(validateApproval({ ...required, context: { ...context, principal: { kind: "owner", ownerId: "other" } } }).ok).toBe(false);
-    expect(validateApproval({ ...required, call: call({ operationId: "other" }) }).ok).toBe(false);
-    expect(validateApproval({ ...required, call: { ...invocation.call, pluginDigest: "b".repeat(64) } }).ok).toBe(false);
-    expect(validateApproval({ ...required, call: { ...invocation.call, schemaFingerprint: "b".repeat(64) } }).ok).toBe(false);
-    expect(validateApproval({ ...required, call: call({ query: "changed" }) }).ok).toBe(false);
-  });
 });

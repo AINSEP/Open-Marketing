@@ -1,9 +1,10 @@
-/** Durable server-local notices and acknowledgements; all SQL is scoped and append-only. */
+/** Durable server-local notices and acknowledgements; all SQL is scoped and append-only, except erasure redaction. */
 import { z } from 'zod';
 import { approverRefSchema, callContextSchema, epochSchema, idSchema, pageQuerySchema, parseBoundary, principalSchema } from '@open-marketing/contracts';
-import type { ApproverRef, CallContext, ClockPort, IdPort, Outcome, Page, PageQuery, UnitOfWork } from '@open-marketing/contracts';
+import type { ApproverRef, CallContext, ClockPort, IdPort, Outcome, Page, PageQuery, SqlSession, UnitOfWork } from '@open-marketing/contracts';
 import { alertFailure, alertCandidateSchema, type AlertCandidate } from './rules.js';
 import { ALERT_EMAIL_DEFINITION_DIGEST, enqueueAlertEmail } from './email.js';
+import { enqueueBudgetPause } from './budget-pause-job.js';
 
 const acknowledgementActor = z.union([approverRefSchema, principalSchema.options[1]]);
 export const alertNoticeSchema = z.strictObject({ noticeId: idSchema, createdAt: epochSchema, candidate: alertCandidateSchema,
@@ -15,7 +16,7 @@ const listInput = z.strictObject({ context: callContextSchema,
 /** Feed tools share the store's bounded query/cursor validation. */
 export const alertQuerySchema = listInput.shape.query;
 const ackInput = z.strictObject({ context: callContextSchema, noticeId: idSchema, approver: approverRefSchema, now: epochSchema });
-const appendInput = z.strictObject({ context: callContextSchema, candidates: z.array(alertCandidateSchema).max(300), now: epochSchema,
+const appendInput = z.strictObject({ context: callContextSchema, candidates: z.array(alertCandidateSchema).max(301), now: epochSchema,
     email: z.strictObject({ senderConnectionId: idSchema }).optional() });
 const rowSchema = z.object({ notice_id: idSchema, created_at: epochSchema, candidate: z.string().max(32768),
     acknowledged_at: epochSchema.nullable(), approver: z.string().max(2048).nullable() });
@@ -78,11 +79,33 @@ export async function listAlerts(required: { context: CallContext; query: PageQu
         } });
     } catch { return alertFailure({ code: 'unavailable', message: 'Alert listing unavailable' }); }
 }
+/** One candidate inside the caller's transaction: 1 when its notice is new, 0 when the key is already held. */
+async function appendOne(required: { clock: ClockPort; ids: IdPort; context: CallContext; candidate: AlertCandidate; now: number; session: SqlSession },
+    { email }: { email?: { senderConnectionId: string } }): Promise<Outcome<0 | 1>> {
+    const { context, candidate, now, session } = required;
+    // Queued before the dedup check: an earlier projection notice may already hold today's key.
+    if (candidate.kind === 'pacing' && candidate.overspent) {
+        const pause = await enqueueBudgetPause({ ...required, unit: session,
+            payload: { campaign: candidate.campaign, localDay: candidate.localDay } });
+        if (!pause.ok) return pause;
+    }
+    const noticeId = idSchema.parse(required.ids.next({}));
+    const row = await session.query({ text: `INSERT INTO server_alert_notice
+        (owner_id,workspace_id,notice_id,dedup_key,created_at,candidate) VALUES ($1,$2,$3,$4,$5,$6)
+        ON CONFLICT (owner_id,workspace_id,dedup_key) DO NOTHING RETURNING notice_id`,
+        values: [context.scope.ownerId, context.scope.workspaceId, noticeId, candidate.dedupKey, now, JSON.stringify(candidate)] });
+    if (!row.rows.length) return { ok: true, value: 0 };
+    if (!email) return { ok: true, value: 1 };
+    const queued = await enqueueAlertEmail({ ...required, noticeId, unit: session,
+        definitionDigest: ALERT_EMAIL_DEFINITION_DIGEST, senderConnectionId: email.senderConnectionId });
+    return queued.ok ? { ok: true, value: 1 } : queued;
+}
 /** Append once, retaining dedup identity after acknowledgement. A supplied session joins its root.
+ * A real overspend also queues that campaign's pause job here, in the same transaction.
  * Returns inserted count, invalid_input or unavailable; any failed batch rolls back.
  * Bound emails enqueue in the SAME transaction; any failed enqueue rolls the entire batch back.
  * @example appendAlerts({ context, candidates, unit, clock, ids }, { email: { senderConnectionId } })
- * @complexity <=300 inserts plus one notice read/outbox enqueue per new bound notice, in one transaction.
+ * @complexity <=301 inserts plus one notice read/outbox enqueue per new bound notice, in one transaction.
  */
 export async function appendAlerts(required: { context: CallContext; candidates: readonly AlertCandidate[]; unit: UnitOfWork; clock: ClockPort; ids: IdPort },
     optional?: { email?: { senderConnectionId: string } }): Promise<Outcome<number>> {
@@ -93,17 +116,9 @@ export async function appendAlerts(required: { context: CallContext; candidates:
         return await required.unit.transaction({ work: async ({ session }): Promise<Outcome<number>> => {
             let inserted = 0;
             for (const candidate of candidates) {
-                const noticeId = idSchema.parse(required.ids.next({}));
-                const row = await session.query({ text: `INSERT INTO server_alert_notice
-                    (owner_id,workspace_id,notice_id,dedup_key,created_at,candidate) VALUES ($1,$2,$3,$4,$5,$6)
-                    ON CONFLICT (owner_id,workspace_id,dedup_key) DO NOTHING RETURNING notice_id`,
-                    values: [context.scope.ownerId, context.scope.workspaceId, noticeId, candidate.dedupKey, now, JSON.stringify(candidate)] });
-                if (!row.rows.length) continue;
-                inserted++;
-                if (!email) continue;
-                const queued = await enqueueAlertEmail({ ...required, context, noticeId, unit: session,
-                    definitionDigest: ALERT_EMAIL_DEFINITION_DIGEST, senderConnectionId: email.senderConnectionId });
-                if (!queued.ok) return queued;
+                const added = await appendOne({ clock: required.clock, ids: required.ids, context, candidate, now, session }, { email });
+                if (!added.ok) return added;
+                inserted += added.value;
             }
             return { ok: true, value: inserted };
         } });
@@ -131,6 +146,27 @@ export async function acknowledgeAlert(required: { context: CallContext; noticeI
             return { ok: true, value: undefined };
         } });
     } catch { return alertFailure({ code: 'unavailable', message: 'Alert acknowledgement unavailable' }); }
+}
+
+const redactInput = z.strictObject({ context: callContextSchema, noticeId: idSchema, candidate: alertCandidateSchema });
+/** The one edit a notice allows: erasure taking a person's details out of its words. The permit row is used up
+ * by the update; the database refuses any update without it, and any change of kind or dedup key.
+ * @example redactAlert({ context, noticeId, candidate, unit })
+ * @complexity Two indexed writes in one transaction. */
+export async function redactAlert(required: { context: CallContext; noticeId: string; candidate: AlertCandidate; unit: UnitOfWork }): Promise<Outcome<void>> {
+    const parsed = parseBoundary({ schema: redactInput, input: { context: required.context, noticeId: required.noticeId, candidate: required.candidate } });
+    if (!parsed.ok) return parsed;
+    const { context, noticeId, candidate } = parsed.value;
+    try {
+        return await required.unit.transaction({ work: async ({ session }) => {
+            const values = [context.scope.ownerId, context.scope.workspaceId, noticeId];
+            await session.query({ text: `INSERT INTO server_alert_redaction (owner_id,workspace_id,notice_id)
+                VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, values });
+            await session.query({ text: 'UPDATE server_alert_notice SET candidate=$4 WHERE owner_id=$1 AND workspace_id=$2 AND notice_id=$3',
+                values: [...values, JSON.stringify(candidate)] });
+            return { ok: true, value: undefined };
+        } });
+    } catch { return alertFailure({ code: 'unavailable', message: 'Alert redaction unavailable' }); }
 }
 
 function canAcknowledgeAlert({ context, approver }: { context: CallContext; approver: ApproverRef }): boolean {

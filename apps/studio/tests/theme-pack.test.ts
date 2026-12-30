@@ -17,10 +17,10 @@ function palette({ tokens, scheme }: { tokens: Tokens; scheme: string }): Tokens
   const aliases = ["bg", "surface", "text", "muted", "border", "primary", "primary-ink"];
   return { ...Object.fromEntries(aliases.map(role => [role, tokens[`theme-${scheme}-${role}`]!])), ...tokens };
 }
-/** Resolve a direct alias; missing inputs remain assertion failures, never contrast exemptions. */
+/** Resolve an alias chain; missing inputs remain assertion failures, never contrast exemptions. */
 function value({ tokens, role }: { tokens: Tokens; role: string }): string {
   const raw = tokens[role]; expect(raw, `missing ${role}`).toBeDefined();
-  return raw!.replace(/^var\(--jini-([\w-]+)\)$/, (_match, alias: string) => tokens[alias]!);
+  return raw!.replace(/^var\(--jini-([\w-]+)\)$/, (match, alias: string) => tokens[alias] === undefined ? match : value({ tokens, role: alias }));
 }
 /** Only authored hex and rgb syntax is admitted; unsupported formats fail instead of skipping pairs. */
 function rgba({ css }: { css: string }): number[] {
@@ -42,8 +42,10 @@ function contrast({ foreground, background, label, minimum = 4.5 }: { foreground
   const a = luminance({ color: over({ css: foreground, backdrop: background }) }); const b = luminance({ color: background });
   expect((Math.max(a, b) + .05) / (Math.min(a, b) + .05), label).toBeGreaterThanOrEqual(minimum);
 }
+// A theme lists only what it draws differently, so its resolved values start from the base sheet.
+const shared = blocks({ css: readCss({ name: "base" }) })[0]!.tokens;
 const states = themeIds.flatMap(id => blocks({ css: readCss({ name: id }) }).slice(0, 2).map((block, index) => ({
-  id, scheme: index === 0 ? "light" : "dark", ...block,
+  id, scheme: index === 0 ? "light" : "dark", ...block, tokens: { ...shared, ...block.tokens },
 })));
 const accents = blocks({ css: readCss({ name: "accents" }) });
 
@@ -91,7 +93,7 @@ it.each([...themeIds, "accents"])("keeps %s scoped, token-only and within the CS
   }
 });
 it("imports every built-in theme and its shared tokens once, with accents last", () => {
-  expect(readCss({ name: "index" }).trim().split("\n")).toEqual(["modernist", ...themeIds, "palette-defaults", "graphite", "daybreak", "accents"].map(id => `@import "./${id}.css";`));
+  expect(readCss({ name: "index" }).trim().split("\n")).toEqual(["jini-tokens", "base", "modernist", ...themeIds, "palette-defaults", "graphite", "daybreak", "accents", "green-fill", "accent-text"].map(id => `@import "./${id}.css";`));
 });
 it.each(states)("ships material roles and AA pairs for $id/$scheme", state => {
   const authored = palette(state);
@@ -109,6 +111,11 @@ it.each(states)("ships material roles and AA pairs for $id/$scheme", state => {
 it.each(accents)("keeps four accent values and readable button ink in $selector", accent => {
   expect(Object.keys(accent.tokens).sort()).toEqual(["accent-soft", "accent-strong", "primary", "primary-ink"]);
   contrast({ foreground: accent.tokens["primary-ink"]!, background: rgba({ css: accent.tokens.primary! }).slice(0, 3), label: accent.selector });
+});
+it("puts readable white text on the green fill and its hover", () => {
+  const [fill] = blocks({ css: readCss({ name: "green-fill" }) });
+  expect(fill!.tokens["accent-ink"]).toBe("#ffffff");
+  for (const role of ["accent", "accent-hover"]) contrast({ foreground: fill!.tokens["accent-ink"]!, background: rgba({ css: fill!.tokens[role]! }).slice(0, 3), label: role });
 });
 it("provides each accent in both schemes without duplicate selectors", () => {
   expect(accents.map(block => block.selector).sort()).toEqual(["green", "blue", "violet"].flatMap(id => ["light", "dark"].map(scheme => `:root[data-accent="${id}"][data-color-scheme="${scheme}"]`)).sort());

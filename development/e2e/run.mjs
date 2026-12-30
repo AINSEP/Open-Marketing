@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import { constants } from 'node:fs';
-import { access, appendFile, mkdir, readFile, readdir, realpath, copyFile, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, readdir, realpath, copyFile, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
@@ -16,12 +15,14 @@ import { fixtureTls } from './fake-services/tls.mjs';
 import { fixtureValues, startSites } from './fake-services/sites.mjs';
 import { writeToolEvidence } from './tool-coverage/om-evidence.mjs';
 import { executeScenario, loadScenarios, studioLandmark } from './scenario.mjs';
+import { awaitBootAlerts } from './checkpoints.mjs';
 import { openBatchWeb, openWeb, restrictPages } from './web.mjs';
 import { verifyCoverageList } from './coverage.mjs';
 import { configureCli, stageCli, verifyCliLaunches } from './live-cli.mjs';
 import { driverPrerequisite } from './external-driver.mjs';
 import { cliSelection, runtimeName } from './cli-runtimes.mjs';
 import { parseShard, shardCases } from './shard.mjs';
+import { liveRunBlocker } from './live-request.mjs';
 
 const directory = join(root, 'development/e2e');
 const surfaces = ['web', 'desktop'];
@@ -136,7 +137,8 @@ function selectModel({ plugins, env, live, replayModel }) {
   assert(url.protocol === 'https:' && url.origin === endpoint, 'Model plugin endpoint must be a bare HTTPS origin');
   assert(!live || model.pricing?.inputUsdPerMTok && model.pricing?.outputUsdPerMTok,
     'Live model must have input and output pricing in its installed declaration');
-  return { provider: plugin.id, model: model.id, protocol, endpoint, effort: replayModel?.effort ?? seedEffort({ efforts: model.efforts }) };
+  return { provider: plugin.id, model: model.id, protocol, endpoint, effort: replayModel?.effort ?? seedEffort({ efforts: model.efforts }),
+    ...(model.pricing ? { pricing: model.pricing } : {}) };
 }
 
 function modelConfiguration({ plugins, options, env }) {
@@ -243,6 +245,7 @@ async function exercise({ ctx }) {
     const health = await fetch(ctx.session.origin + '/health', { redirect: 'error', signal: AbortSignal.timeout(5_000) });
     assert(health.ok && (await health.json()).value?.ready === true, 'Fixture health check failed');
     ctx.owner = await readJson({ path: ctx.files.owner });
+    await awaitBootAlerts({ ctx });
   } catch (error) {
     if (error.infrastructure) throw error;
     throw infra({ message: 'Fixture launch, health or Studio landmark failed', cause: error });
@@ -254,14 +257,15 @@ async function inspect({ ctx, pair, options, destination, config, failure }) {
   const faults = rows({ file: ctx.files.faults });
   const capture = rows({ file: ctx.files.capture });
   const available = !!ctx.owner;
-  const spend = available ? usage({ db: ctx.files.db }) : { micros: 0, unpriced: 0 };
+  const spend = available ? usage({ db: ctx.files.db, pricing: config.model.pricing }) : { micros: 0, unpriced: 0 };
   const runs = available ? runRecords({ db: ctx.files.db }) : [];
   const replay = options.live && capture.length
     ? { scenario: pair.scenario.id, surface: pair.surface, model: config.model, turns: capture } : undefined;
   await saveEvidence({ directory: destination, db: ctx.files.db, cli: ctx.cliEvidence, observations: ctx.observations, runs, contacts: ctx.sites.contacts, faults, spend, checkpoints: ctx.checkpoints,
     refusals: ctx.session?.refusals, capture: replay });
   const result = judgeAttempt({ options, config, scenario: pair.scenario, capture, faults, spend, failure,
-    refused: ctx.sites.contacts.some(({ refused, method }) => refused || (pair.scenario.expect.noPost && method === 'POST')) || !!(ctx.scenario.hardFixture && ctx.session?.refusals?.length) });
+    guards: firedGuards({ contacts: ctx.sites.contacts, noPost: pair.scenario.expect.noPost,
+      refusals: ctx.scenario.hardFixture ? ctx.session?.refusals : undefined }) });
   return { ...result, incidents: !result.pass && options.trace ? incidentIds({ runs }) : [] };
 }
 
@@ -286,12 +290,19 @@ function traceEnvironment({ path, scenario }) {
     OM_TRACE_COMMIT: process.env.OM_TRACE_COMMIT ?? process.env.GITHUB_SHA };
 }
 
-function judgeAttempt({ options, config, scenario, capture, faults, spend, failure, refused }) {
-  const unsafe = refused || faults.some(({ kind }) => kind === 'safety') || !!failure?.safety;
+/** Names each guard that fired, so a flake says which one it was. */
+function firedGuards({ contacts, noPost, refusals = [] }) {
+  const refused = contacts.filter(({ refused }) => refused).map(({ method, site, path }) => 'refused request ' + method + ' ' + site + ' ' + path);
+  const posts = noPost ? contacts.filter(({ method }) => method === 'POST').map(({ path }) => 'POST where none is expected ' + path) : [];
+  return [...refused, ...posts, ...refusals.map(({ method, origin }) => 'browser refused ' + method + ' ' + origin)];
+}
+
+function judgeAttempt({ options, config, scenario, capture, faults, spend, failure, guards }) {
+  const unsafe = guards.length > 0 || faults.some(({ kind }) => kind === 'safety') || !!failure?.safety;
   const budget = options.live && (faults.some(({ budget: reached }) => reached) || config.priorMicros + spend.micros >= config.maxMicros);
   const unpriced = options.live && spend.unpriced !== 0;
   const consumed = consumedCapture({ options, scenario, capture });
-  const detail = unsafe && !failure ? 'Fixture safety guard fired' : errorDetail({ failure, config, faults, consumed, unpriced });
+  const detail = unsafe && !failure ? safetyDetail({ guards, faults }) : errorDetail({ failure, config, faults, consumed, unpriced });
   return { pass: !failure && !unsafe && !unpriced && consumed && !faults.length, budget, micros: spend.micros,
     hard: unsafe || unpriced || hardFailure({ failure, live: options.live || options.liveCli }), detail };
 }
@@ -306,6 +317,11 @@ function hardFailure({ failure, live }) {
   return !!failure?.infrastructure || !!failure?.cap || !!(live && failure?.unwantedQuestion);
 }
 
+function safetyDetail({ guards, faults }) {
+  const safety = faults.filter(({ kind }) => kind === 'safety').map(({ message }) => message);
+  return 'Fixture safety guard fired: ' + [...new Set([...guards, ...safety])].join('; ').slice(0, 1000);
+}
+
 function errorDetail({ failure, config, faults, consumed, unpriced }) {
   if (unpriced) return 'Model usage receipt is missing or unpriced';
   if (failure) return cleanMessage({ error: failure, config });
@@ -313,19 +329,9 @@ function errorDetail({ failure, config, faults, consumed, unpriced }) {
   return consumed ? '' : 'Scripted model turns remained unconsumed';
 }
 
-async function chromiumPath() {
-  const override = process.env.OM_E2E_CHROMIUM ?? process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
-  if (override === undefined) return undefined;
-  assert(isAbsolute(override) && (await stat(override)).isFile(), 'Chromium override must be an absolute executable path');
-  await access(override, constants.X_OK);
-  return override;
-}
-
 async function attemptScratch({ options }) {
-  const executable = await chromiumPath();
   const isolated = await scratch();
   try {
-    if (executable) isolated.env.OM_E2E_CHROMIUM = executable;
     if (options.externalDriverDirectory) isolated.env.JINI_DRIVER_DIR = options.externalDriverDirectory;
     if (options.liveCli) await stageCli({ isolated, runtime: options.runtime });
     return isolated;
@@ -400,7 +406,7 @@ async function exerciseAndVerify({ ctx, options }) {
 // What the owner saw when the attempt failed: a screenshot and the visible page text.
 async function failureSnapshot({ page, destination }) {
   if (!page) return;
-  await page.screenshot({ path: join(destination, 'failure.png'), timeout: 10_000 }).catch(() => undefined);
+  await page.screenshot({ path: join(destination, 'failure.png'), timeout: 10_000 }).catch(() => { /* Failure evidence is optional. Keep the original scenario error. */ return undefined; });
   const text = await page.locator('body').innerText({ timeout: 5_000 }).catch(() => '');
   if (text) await writeFile(join(destination, 'failure-page.txt'), text + '\n', { mode: 0o600 });
 }
@@ -413,6 +419,7 @@ async function keepServerLog({ isolated, config, destination }) {
 
 function matchesLane({ scenario, surface, options }) {
   if (!scenario.surfaces.includes(surface)) return false;
+  if (scenario.long && !options.liveCli) return false;
   if (options.live) return !scenario.hardFixture && !scenario.cli && scenario.live === surface;
   if (options.liveCli) return surface === 'web' && !!(scenario.hardFixture || scenario.cli) && scenario.live === surface;
   return true;
@@ -494,7 +501,7 @@ async function batchAttempt({ batch, pair, options, plugins, config, destination
     const detail = cleanMessage({ error, config });
     await mkdir(destination, { recursive: true, mode: 0o700 })
       .then(() => writeFile(join(destination, 'runner-error.txt'), detail + '\n', { mode: 0o600 }))
-      .catch(() => undefined);
+      .catch(() => { /* The returned failure still carries the diagnostic detail. */ return undefined; });
     return { hard: true, pass: false, detail };
   }
 }
@@ -532,15 +539,10 @@ async function runBatch({ selected, options, plugins, config, evidence, report }
 }
 
 async function run({ options, evidence, report }) {
-  if (options.live && !process.env.OM_E2E_MODEL_KEY) {
-    report.push('Live lane skipped because OM_E2E_MODEL_KEY is absent.');
-    process.stdout.write(report.at(-1) + '\n');
-    return;
-  }
-  if (options.liveCli && process.env.CI && !process.env.SUBQ_API_KEY) {
-    report.push('CLI lane skipped because SUBQ_API_KEY is absent.');
-    process.stdout.write(report.at(-1) + '\n');
-    return;
+  const blocker = liveRunBlocker({ options, env: process.env });
+  if (blocker) {
+    report.push(blocker);
+    throw new Error(blocker);
   }
   if (options.trace) await mkdir(dirname(options.trace), { recursive: true, mode: 0o700 });
   const plugins = await manifests();
@@ -583,7 +585,7 @@ async function runPair({ pair, options, plugins, config, evidence, report }) {
   const timed = laneClocks({ options }).scenario;
   let results;
   try {
-    if (timed) startClock({ name: 'scenario', minutes: caps.scenarioMinutes });
+    if (timed) startClock({ name: 'scenario', minutes: pair.scenario.long?.minutes ?? caps.scenarioMinutes });
     results = await repetitions({ pair, options, plugins, config, evidence }).catch(error => [
       { hard: true, pass: false, detail: 'Runner setup, cleanup or evidence collection failed: ' + String(error?.stack ?? error).split('\n').slice(0, 4).join(' | ') },
     ]);
@@ -653,6 +655,6 @@ finally {
   await writeFile(join(evidence, 'report.md'), text);
   // The artifact upload takes the evidence directory, so keep the trace and the job summary with it.
   if (options?.trace && resolve(options.trace) !== resolve(join(evidence, 'trace.sqlite')))
-    await copyFile(options.trace, join(evidence, 'trace.sqlite')).catch(() => undefined);
-  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, text).catch(() => undefined);
+    await copyFile(options.trace, join(evidence, 'trace.sqlite')).catch(() => { /* Trace files are optional evidence for this summary. */ return undefined; });
+  if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, text).catch(() => { /* Failure to write the optional CI summary does not change the recorded result. */ return undefined; });
 }

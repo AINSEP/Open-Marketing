@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createStudioApp } from '../src/composition/index.js';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
+import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { captureEventSchema } from '@open-marketing/contracts';
 import type { CaptureEvent, Outcome } from '@open-marketing/contracts';
 import { createHttpStudioApi, createSampleStudioApi, instrumentStudioApi } from '../src/shared/api/index.js';
@@ -60,7 +60,7 @@ it('one click/request/failure pair uses existing headers and preserves the respo
     headers = new Headers(init?.headers); writes++;
     return new Response(JSON.stringify(failed), { status: 503, headers: { 'x-incident-id': headers.get('x-trace-id')! } });
   } });
-  const observability = { ...createNoopObservabilityPort({}), trackRequest() { return { end() { throw new Error('tracker'); } }; } };
+  const observability: ObservabilityPort = { ...createNoopObservabilityPort({}), trackOperation() { return { run: fn => fn(), end() { throw new Error('tracker'); } }; } };
   const { api, runtime: observed } = instrumentStudioApi({ api: raw, runtime, observability });
   observed.track({ name: 'approval.clicked' }, { properties: { cardId: card.cardId, operationId: card.operationId, choice: 'allow', durationMs: 12 } });
   expect(await api.approve({ response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toEqual({
@@ -79,32 +79,32 @@ it('each throwing diagnostic destination preserves approval results and invocati
     const approve = vi.fn(async () => recorded); const throwing = () => { throw new Error('diagnostic'); };
     const observed = instrumentStudioApi({ api: { ...raw, approve, captureEvent: fault === 'capture' ? throwing : raw.captureEvent },
       runtime: { ...runtime, ids: fault === 'ids' ? { next: throwing } : runtime.ids, clock: fault === 'clock' ? { now: throwing } : runtime.clock },
-      observability: { ...createNoopObservabilityPort({}), ...(fault === 'tracker' ? { trackRequest: throwing } : {}) } });
+      observability: { ...createNoopObservabilityPort({}), ...(fault === 'tracker' ? { trackOperation: throwing } : {}) } });
     expect(() => observed.runtime.track({ name: 'approval.clicked' }, { properties: { cardId: 'c', operationId: 'o', choice: 'cancel', durationMs: 0 } })).not.toThrow();
     expect(await observed.api.approve({ response })).toEqual(recorded); expect(approve).toHaveBeenCalledTimes(1);
   }
 });
 it('Events displays capture on manual Refresh and reports absent capability', async () => {
-  expect(eventTime({ event: { ...viewed, at: 9e15 } })).toEqual({ text: '9000000000000000' });
+  expect(eventTime({ event: { ...viewed, at: 9e15 }, locale: 'en' })).toEqual({ text: '9000000000000000' });
   const { runtime } = testRuntime(); const api = createSampleStudioApi({ runtime });
   render(createElement(Events, { api, runtime })); await act(async () => {}); expect(screen.getByText('No local events yet')).toBeDefined();
-  await api.captureEvent!({ event: viewed }); expect(screen.queryByText('screen.viewed')).toBeNull();
+  await api.captureEvent!({ event: viewed }); expect(screen.queryByText('Screen opened')).toBeNull();
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
-  expect(screen.getByText('screen.viewed')).toBeDefined(); expect(screen.getByText('product')).toBeDefined(); expect(screen.getByText('screen: settings')).toBeDefined();
+  expect(screen.getByText('Screen opened')).toBeDefined(); expect(screen.queryByText('screen.viewed')).toBeNull(); expect(screen.getByText('Settings')).toBeDefined();
   const time = screen.getByRole('list', { name: 'Recent events' }).querySelector('time');
   expect(time?.getAttribute('datetime')).toBe('1970-01-01T00:00:01.000Z');
-  expect(time?.textContent).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+  expect(time?.textContent).toContain('1970');
   expect(time?.textContent).not.toBe('1000');
   cleanup(); render(createElement(Events, { api: { ...api, recentEvents: undefined }, runtime })); await act(async () => {});
   expect(screen.getByText('Local events unavailable')).toBeDefined();
 });
 function Crashes(): never { throw new Error('secret-render-message'); }
-it('the shell boundary renders a fallback and captures only screen and a fixed crash code', async () => {
+it('the shell boundary renders a fallback and captures the screen, error name and code position, never the message', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {}); const { runtime } = testRuntime(); const raw = createSampleStudioApi({ runtime });
   const observed = instrumentStudioApi({ api: raw, runtime, observability: createNoopObservabilityPort({}) });
   render(createElement(StudioErrorBoundary, { track: observed.runtime.track, screen: () => 'campaigns' as const }, createElement(Crashes)));
   expect(screen.getByRole('alert').textContent).toContain('Reload');
-  expect(await raw.recentEvents!({})).toEqual({ ok: true, value: { items: [{ kind: 'error', name: 'studio.render_crash', at: 1000, screen: 'campaigns', errorCode: 'render_crash' }] } });
+  expect(await raw.recentEvents!({})).toEqual({ ok: true, value: { items: [{ kind: 'error', name: 'studio.render_crash', at: 1000, screen: 'campaigns', errorCode: 'render_crash', errorName: 'Error', location: expect.stringMatching(/^observability\.test\.ts:\d+:\d+$/) }] } });
 });
 
 it('production composition injects navigation capture into the sample Settings demo', async () => {
@@ -115,7 +115,6 @@ it('production composition injects navigation capture into the sample Settings d
     await act(async () => { app.start(); });
     await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Developer' })); });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Refresh' })); });
-    expect(screen.getByText('Local events').closest('section')!.textContent).toMatch(/screen\.viewed.*product/);
-    expect(screen.getByText('screen: settings')).toBeDefined();
+    expect(screen.getByText('Local events').closest('section')!.textContent).toMatch(/Screen opened.*Settings$/);
   } finally { await act(async () => { app.stop(); }); host.remove(); }
 });

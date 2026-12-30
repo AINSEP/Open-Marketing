@@ -1,7 +1,9 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import { z } from "zod";
 import { callContextSchema, digestSchema, epochSchema, idSchema, parseBoundary, scopeSchema, validTimezone } from "@open-marketing/contracts";
 import type { AppError, CallContext, CallOptions, Outcome, Scope, ServiceContext } from "@open-marketing/contracts";
 import type { DestinationIdentifiers, Identifier, IdentifierInput, IdentifierKind, Subject } from "./types.js";
+import type { ContactRepoPort } from "./ports.js";
 import { destinationIdentifierHash, normalizeEmail, normalizePhoneE164 } from "./normalize.js";
 
 /** Fixed boundary bounds; all schemas are pure and strip no authority fields. */
@@ -12,9 +14,15 @@ export const inputSchema = z.strictObject({ kind: kindSchema, raw: z.string().mi
 export const subjectSchema = z.strictObject({ scope: scopeSchema, subjectId: idSchema, createdAt: epochSchema, creationOrder: epochSchema, mergedInto: idSchema.nullable(), timezone: timezoneSchema.optional(), lineage: z.array(z.strictObject({ sourceSubjectId: idSchema, targetSubjectId: idSchema, mergedAt: epochSchema })).max(1000) });
 export const identifierSchema = z.strictObject({ identifierId: idSchema, subjectId: idSchema, kind: kindSchema, normalizedValue: z.string().min(1).max(2048), normalizationVersion: z.literal("v1"), identifierDigest: digestSchema, keyVersion: idSchema });
 export const storedIdentifiersSchema = z.array(identifierSchema).max(1000);
+export const retainedDigestsSchema = z.array(identifierSchema.pick({ kind: true, identifierDigest: true, keyVersion: true })).max(1000);
 export const upsertSchema = z.strictObject({ context: callContextSchema, identifiers: z.array(inputSchema).min(1).max(20), timezone: timezoneSchema.optional() });
-export const repoUpsertSchema = z.strictObject({ context: callContextSchema, subject: subjectSchema, identifiers: z.array(identifierSchema).min(1).max(20) });
+export const repoUpsertSchema = z.strictObject({ context: callContextSchema, subject: subjectSchema, identifiers: z.array(identifierSchema).max(20), retire: z.strictObject({ kind: z.enum(["email", "phone"]), digests: z.array(digestSchema).min(1).max(20) }).optional() }).refine(input => input.retire ? distinctReplacement(input) : input.identifiers.length > 0);
+
+function distinctReplacement({ retire, identifiers }: { retire?: { kind: string; digests: readonly string[] }; identifiers: readonly Identifier[] }): boolean {
+  return identifiers.every(identifier => identifier.kind !== retire?.kind || !retire.digests.includes(identifier.identifierDigest));
+}
 export const getSchema = z.strictObject({ context: contextSchema, subjectId: idSchema });
+export const canonicalIdsSchema = z.strictObject({ context: contextSchema, subjectIds: z.array(idSchema).max(500) });
 export const purgeSchema = getSchema.extend({ context: callContextSchema });
 /** Owner browsing: live canonical roots only, paged by immutable creation order. */
 export const listSchema = z.strictObject({ context: callContextSchema, page: z.strictObject({ limit: z.number().int().min(1).max(100), cursor: z.string().max(16).regex(/^(0|[1-9][0-9]*)$/).optional() }) });
@@ -66,12 +74,12 @@ export function canonicalPair(required: { source: Subject; target: Subject }): {
 
 /** Validate atomic writes before effects, including scope and immutable merge metadata.
  * @complexity O(n), n <= 20. No effects. */
-export function validateWrite(required: { context: CallContext; subject: Subject; identifiers: readonly Identifier[] }): Outcome<{ context: CallContext; subject: Subject; identifiers: readonly Identifier[] }> {
+export function validateWrite(required: Parameters<ContactRepoPort["upsert"]>[0]): Outcome<z.infer<typeof repoUpsertSchema>> {
   const parsed = parseBoundary({ schema: repoUpsertSchema, input: required });
   if (!parsed.ok) return parsed;
-  if (scopeKey({ scope: required.context.scope }) !== scopeKey({ scope: required.subject.scope })) return failure({ code: "forbidden", message: "Subject scope mismatch" });
-  if (required.subject.mergedInto) return failure({ code: "conflict", message: "Merge metadata is repository-owned" });
-  if (required.identifiers.some(item => item.subjectId !== required.subject.subjectId)) return failure({ code: "invalid_input", message: "Identifier subject mismatch" });
+  if (scopeKey({ scope: parsed.value.context.scope }) !== scopeKey({ scope: parsed.value.subject.scope })) return failure({ code: "forbidden", message: "Subject scope mismatch" });
+  if (parsed.value.subject.mergedInto) return failure({ code: "conflict", message: "Merge metadata is repository-owned" });
+  if (parsed.value.identifiers.some(item => item.subjectId !== parsed.value.subject.subjectId)) return failure({ code: "invalid_input", message: "Identifier subject mismatch" });
   return { ok: true, value: parsed.value };
 }
 
@@ -80,7 +88,7 @@ export function validateWrite(required: { context: CallContext; subject: Subject
 export async function boundary<T>(required: { work: () => Promise<Outcome<T>> }, optional?: CallOptions): Promise<Outcome<T>> {
   if (optional?.signal?.aborted) return failure({ code: "cancelled", message: "Contacts call cancelled" });
   try { return await required.work(); }
-  catch { return failure({ code: "unavailable", message: "Contacts dependency unavailable" }); }
+  catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Contacts dependency unavailable" }), error }); }
 }
 
 /** Validate untrusted repository subjects, including their caller scope and canonical shape. */

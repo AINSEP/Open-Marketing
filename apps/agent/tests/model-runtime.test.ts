@@ -7,6 +7,7 @@ import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool
 import type { Locale, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import { modelBrokerMaxBytes, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
 import { createModelRuntime, type ModelClient } from '../src/runtime/model.js';
+import type { ModelToolReply } from '../src/ports.js';
 import { createOmModelClient } from '../src/om-client/index.js';
 import { pluginToolCall, pluginToolClient, pluginToolDescriptor, toolPlugin } from './support/plugin-tool.js';
 
@@ -31,11 +32,11 @@ function frame(required: { data: Record<string, unknown> }): string {
 }
 
 /** Real Anthropic wire frames parsed by the published Jini adapter, never a mocked model loop. */
-function responseText(required: { tool: boolean; call?: { name: string; input: Record<string, unknown> } }): string {
+function responseText(required: { tool: boolean; reply?: string; call?: { name: string; input: Record<string, unknown> } }): string {
     const frames: Record<string, unknown>[] = [
         { type: 'message_start', message: { id: 'message', role: 'assistant', content: [], usage: { input_tokens: 1 } } },
         { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: required.tool ? 'Checking. ' : 'Campaign is paused.' } },
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: required.tool ? 'Checking. ' : required.reply ?? 'Campaign is paused.' } },
         { type: 'content_block_stop', index: 0 },
     ];
     if (required.tool) frames.push(
@@ -77,7 +78,7 @@ async function gatewayRequest(required: { incoming: IncomingMessage; outgoing: S
 }
 
 /** Jini -> OM-shaped gateway fixture, with actual tool-result feedback and abort propagation. */
-async function fixture(required: { transport: 'memory' | 'http'; blocked?: boolean; pending?: boolean; locale?: Locale; calls?: { name: string; input: Record<string, unknown> }[] }) {
+async function fixture(required: { transport: 'memory' | 'http'; blocked?: boolean; pending?: boolean; locale?: Locale; reply?: string; calls?: { name: string; input: Record<string, unknown> }[] }) {
     const controller = new AbortController();
     const upstreamRequests: { url: string; headers: Readonly<Record<string, string>>; body: string; signal: AbortSignal }[] = [];
     const agentRequests: { url: string; apiKey: string; body: string }[] = [];
@@ -92,7 +93,7 @@ async function fixture(required: { transport: 'memory' | 'http'; blocked?: boole
         upstreamRequests.push(input);
         if (required.blocked) return new Promise<Response>((_resolve, reject) => input.signal.addEventListener('abort', () => reject(new Error('fixture interrupted')), { once: true }));
         const call = required.calls?.[upstreamRequests.length - 1];
-        return new Response(responseText({ tool: required.calls ? Boolean(call) : upstreamRequests.length === 1, call }), { headers: { 'content-type': 'text/event-stream' } });
+        return new Response(responseText({ tool: required.calls ? Boolean(call) : upstreamRequests.length === 1, call, reply: required.reply }), { headers: { 'content-type': 'text/event-stream' } });
     }
     const server = createServer((incoming, outgoing) => { void gatewayRequest({ incoming, outgoing, respond }); });
     if (required.transport === 'http') await new Promise<void>(resolveListening => server.listen(0, '127.0.0.1', resolveListening));
@@ -124,6 +125,22 @@ async function fixture(required: { transport: 'memory' | 'http'; blocked?: boole
         } };
 }
 
+it('masks credentials in published and retained tool inputs without changing the execution input', async () => {
+    const key = 'sk-proj-' + 'a1B2c3D4'.repeat(10);
+    const input = { campaignId: 'campaign', settings: { password: 'fixture phrase', notes: [key, bearer, 'ordinary text'] } };
+    const f = await fixture({ transport: 'memory', calls: [{ name: 'om_campaigns_get', input }] });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        expect(f.executions).toEqual([expect.objectContaining({ input })]);
+        for (const events of [f.published, await f.events()]) {
+            const request = toolRequestedPayloadSchema.parse(events.find(event => event.kind === 'tool_requested')?.payload);
+            expect(request.call.input).toEqual({ campaignId: 'campaign', settings: { password: expect.stringMatching(/REDACTED/),
+                notes: [expect.stringMatching(/REDACTED/), expect.stringMatching(/REDACTED/), 'ordinary text'] } });
+        }
+    } finally { await f.dispose(); }
+});
+
 for (const transport of ['memory', 'http'] as const) describe('model runtime / ' + transport, () => {
     it('streams a real Jini turn and feeds the actual tool result into request two', async () => {
         const f = await fixture({ transport });
@@ -135,7 +152,7 @@ for (const transport of ['memory', 'http'] as const) describe('model runtime / '
             expect(f.agentRequests.every(request => request.apiKey === bearer && request.url.endsWith('/api/agent/v1/model/acme-models/v1/messages'))).toBe(true);
             const second = JSON.parse(f.upstreamRequests[1].body);
             expect(second.messages.at(-1)).toEqual({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'provider-call', content: '{"campaignId":"campaign","state":"paused"}' }] });
-            expect(second.model).toBe('claude-sonnet-5-5'); expect(second.max_tokens).toBe(4096);
+            expect(second.model).toBe('claude-sonnet-5-5'); expect(second.max_tokens).toBe(16384);
             expect(f.executions).toHaveLength(1);
             expect(f.published.map(event => event.kind)).toEqual(['started', 'agent_plugins', 'delta', 'tool_requested', 'tool_result', 'delta', 'ended']);
             expect(f.published.map(event => event.sequence)).toEqual([1, 2, 3, 4, 5, 6, 7]);
@@ -258,6 +275,32 @@ it('rejects expired, revoked, misbound, missing-token and sandbox-only grants wi
     } finally { await f.dispose(); }
 });
 
+it('names a provider usage limit on the failed run', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const limited = () => Response.json({ type: 'error', error: { type: 'rate_limit_error', message: 'Number of requests has exceeded your rate limit' } }, { status: 429 });
+    const adapters: ProviderTurnAdapters = { ...f.adapters,
+        anthropic: (input, options) => providerTurnAdapters.anthropic(input, { ...options, fetchImpl: async () => pinned({ response: limited() }) }) };
+    const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'limit-id' }, adapters, client: f.client });
+    try {
+        value({ result: await runtime.startRun(run({})) });
+        await vi.waitFor(async () => expect(value({ result: await runtime.events({ runId: 'run', after: 0, limit: 100 }) }).at(-1))
+            .toMatchObject({ kind: 'error', payload: { code: 'unavailable', category: 'RATE_LIMITED' } }), { timeout: 10_000 });
+    } finally { await runtime.dispose({}); await f.dispose(); }
+});
+
+it('says what the service answered when it refuses a request for a reason with no category', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const rejected = () => Response.json({ type: 'error', error: { type: 'invalid_request_error', message: 'max_tokens is not supported with this model' } }, { status: 400 });
+    const adapters: ProviderTurnAdapters = { ...f.adapters,
+        anthropic: (input, options) => providerTurnAdapters.anthropic(input, { ...options, fetchImpl: async () => pinned({ response: rejected() }) }) };
+    const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'rejected-id' }, adapters, client: f.client });
+    try {
+        value({ result: await runtime.startRun(run({})) });
+        await vi.waitFor(async () => expect(value({ result: await runtime.events({ runId: 'run', after: 0, limit: 100 }) }).at(-1))
+            .toMatchObject({ kind: 'error', payload: { code: 'unavailable', detail: expect.stringContaining('max_tokens is not supported') } }), { timeout: 10_000 });
+    } finally { await runtime.dispose({}); await f.dispose(); }
+});
+
 it('refuses model context without a protocol before any model egress', async () => {
     const f = await fixture({ transport: 'memory' });
     f.client.load = async () => ({ ok: true, value: { settings: { mode: 'model', provider: 'anthropic', model: 'claude-sonnet-5-5', connectionId: 'connection' }, messages: [] } });
@@ -291,6 +334,7 @@ it('a refused OM tool retains one terminal result and the model turn continues',
 });
 
 it.each([
+    { code: 'invalid_input' as const, message: 'This control cannot be clicked by the assistant. Use the tool catalog for business actions.' },
     { code: 'invalid_input' as const, message: 'Invalid query.tab. Use navigation.open with a tab.' },
     { code: 'invalid_input' as const, message: 'Invalid components[0].props. Put fields directly beside id and component.' },
     { code: 'unavailable' as const, message: 'The chart could not be rendered. Studio displays its data as a table fallback.' },
@@ -301,6 +345,8 @@ it.each([
     { code: 'forbidden' as const, message: 'The ad account is halted.' },
     { code: 'unavailable' as const, message: 'The requested record was not found.' },
     { code: 'unavailable' as const, message: 'This tool needs a connected account.' },
+    { code: 'unavailable' as const, message: 'This tool is not available in this chat. Use search_tools to find available tools.' },
+    { code: 'unavailable' as const, message: 'The file was not found among the documents available to this chat.' },
     { code: 'conflict' as const, message: 'browser.stale_ref' },
     { code: 'conflict' as const, message: 'browser.stale_ref: the tab moved to another site; take a new snapshot' },
     { code: 'forbidden' as const, message: 'browser.needs_user: payments are completed by the user' },
@@ -319,6 +365,28 @@ it.each([
         expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
             { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code, message }), is_error: true },
         ]);
+    } finally { await f.dispose(); }
+});
+
+it('gives the model and transcript the reason a visible control cannot be clicked', async () => {
+    const tool = { name: 'page.click', input: { handle: 'start-sign-in' } };
+    const message = 'This control cannot be clicked by the assistant. Use the tool catalog for business actions.';
+    const name = 'execute_delegated_tool';
+    const f = await fixture({ transport: 'memory', calls: [{ name, input: { toolId: tool.name, input: tool.input } }] });
+    f.client.loadTools = async () => ({ ok: true, value: [{ name, description: 'Execute an OM tool',
+        effects: ['write'], inputSchema: { type: 'object' } }] });
+    f.client.executeTool = async () => ({ ok: false, error: { code: 'invalid_input', message, retryable: false } });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        const events = await f.events();
+        expect(events.find(event => event.kind === 'tool_requested')?.payload).toMatchObject({ call: tool });
+        expect(events.find(event => event.kind === 'tool_result')?.payload).toMatchObject({
+            result: { status: 'failed', error: { code: 'invalid_input', message } },
+        });
+        const next = JSON.parse(f.upstreamRequests[1].body).messages.at(-1);
+        expect(next.content).toEqual([{ type: 'tool_result', tool_use_id: 'provider-call',
+            content: JSON.stringify({ code: 'invalid_input', message }), is_error: true }]);
     } finally { await f.dispose(); }
 });
 
@@ -418,6 +486,22 @@ it.each(['failed', 'unknown'] as const)('approval polling keeps %s distinct in r
     } finally { await f.dispose(); }
 });
 
+it('keeps an unconfirmed direct tool outcome unknown and ends the turn without another model call', async () => {
+    const f = await fixture({ transport: 'memory' });
+    f.client.executeTool = async () => ({ ok: false, unknownOutcome: true,
+        error: { code: 'unavailable', message: 'The provider reply was lost', retryable: false } });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('error'));
+        const events = await f.events();
+        const request = toolRequestedPayloadSchema.parse(events.find(event => event.kind === 'tool_requested')?.payload);
+        const results = events.filter(event => event.kind === 'tool_result').map(event => toolResultPayloadSchema.parse(event.payload));
+        expect(results).toEqual([{ type: 'tool_result', operationId: request.call.operationId,
+            result: { status: 'unknown', error: { code: 'unavailable', message: 'OM could not verify the outcome. Reconcile before retrying.' } } }]);
+        expect(f.upstreamRequests).toHaveLength(1);
+    } finally { await f.dispose(); }
+});
+
 it('run cancellation interrupts an approval wait and refuses a late completed result', async () => {
     const f = await fixture({ transport: 'memory', pending: true });
     const waiting = Promise.withResolvers<void>();
@@ -502,7 +586,7 @@ it('reserves a terminal error at the event cap and rejects duplicate run IDs', a
     } finally { await runtime.dispose({}); await f.dispose(); }
 });
 
-it('bounds retained bytes and keeps a terminal error when a provider floods large deltas', async () => {
+it('cuts a flood of large deltas at the reply limit and ends the answer', async () => {
     const f = await fixture({ transport: 'memory' });
     const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id' }, client: f.client,
         adapters: { ...f.adapters, async anthropic(input) {
@@ -513,9 +597,10 @@ it('bounds retained bytes and keeps a terminal error when a provider floods larg
         value({ result: await runtime.startRun(run({})) });
         await vi.waitFor(async () => {
             const events = value({ result: await runtime.events({ runId: 'run', after: 0, limit: 1000 }) });
-            expect(events.at(-1)).toMatchObject({ kind: 'error',
-                payload: { code: 'unavailable', detail: 'This answer reached the limit of 2,097,152 bytes of saved history for one answer.' } });
-            expect(events.reduce((total, event) => total + new TextEncoder().encode(JSON.stringify(event)).length, 0)).toBeLessThanOrEqual(2097152);
+            expect(events.at(-1)).toMatchObject({ kind: 'ended' });
+            const reply = events.filter(event => event.kind === 'delta').map(event => (event.payload as { text: string }).text).join('');
+            expect(reply.length).toBeLessThanOrEqual(65536);
+            expect(reply).toContain('reached the 65,536-character limit');
         });
     } finally { await runtime.dispose({}); await f.dispose(); }
 });
@@ -643,12 +728,12 @@ it.each(['openai', 'google'] as const)('runs the real Jini %s adapter with inlin
         expect(seen.map(request => request.headers.get(authentication))).toEqual(Array(2).fill(provider === 'openai' ? 'Bearer ' + bearer : bearer));
         const first = JSON.parse(seen[0].body); const second = JSON.parse(seen[1].body);
         if (provider === 'openai') {
-            expect(first).toMatchObject({ model: 'gpt-5.2', max_completion_tokens: 4096, stream: true, stream_options: { include_usage: true } });
+            expect(first).toMatchObject({ model: 'gpt-5.2', max_completion_tokens: 16384, stream: true, stream_options: { include_usage: true } });
             expect(first.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining(marker) });
             expect(second.messages.at(-1)).toEqual({ role: 'tool', tool_call_id: 'provider-call', content: '{"campaignId":"campaign","state":"paused"}' });
         }
         if (provider === 'google') {
-            expect(first.generationConfig).toEqual({ maxOutputTokens: 4096 });
+            expect(first.generationConfig).toEqual({ maxOutputTokens: 16384 });
             expect(first.contents.at(-1)).toMatchObject({ role: 'user', parts: [{ text: expect.stringContaining(marker) }] });
             expect(second.contents.at(-1)).toEqual({ role: 'user', parts: [{ functionResponse: { id: 'provider-call', name: 'om_campaigns_get', response: { content: '{"campaignId":"campaign","state":"paused"}', isError: false } } }] });
         }
@@ -751,4 +836,127 @@ it('does not attribute an instruction result that arrives after cancellation', a
         ]);
         expect(f.upstreamRequests).toHaveLength(1);
     } finally { release.resolve(); await f.dispose(); }
+});
+
+/** The server saves the text of these delta events, so they are both the live and the saved reply. */
+function savedReply(required: { events: readonly RunEvent[] }): string {
+    return required.events.flatMap(event => event.kind === 'delta' ? [(event.payload as { text: string }).text] : []).join('');
+}
+
+async function replyFrom(required: { pieces: string[] }, { stopReason = 'stop' }: { stopReason?: string } = {}): Promise<{ saved: string; events: RunEvent[] }> {
+    const f = await fixture({ transport: 'memory' });
+    const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id' }, client: f.client,
+        adapters: { ...f.adapters, async anthropic(input) {
+            for (const delta of required.pieces) input.onEvent({ type: 'text_delta', delta });
+            return { stopReason, toolTurns: 0 };
+        } } });
+    try {
+        value({ result: await runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        return { saved: savedReply({ events: f.published }), events: f.published };
+    } finally { await runtime.dispose({}); await f.dispose(); }
+}
+
+it.each([
+    ['two', ['Key: ' + bearer.slice(0, 7), bearer.slice(7) + ' done.']],
+    ['three', ['Key: ' + bearer.slice(0, 3), bearer.slice(3, 20), bearer.slice(20) + ' done.']],
+])('redacts a run token split across %s streamed pieces', async (_count, pieces) => {
+    const reply = await replyFrom({ pieces });
+    expect(reply.saved).toBe('Key: [redacted] done.');
+    expect(JSON.stringify(reply.events)).not.toContain(bearer.slice(0, 7));
+});
+
+it('releases text that only began like the run token before the reply ends', async () => {
+    const reply = await replyFrom({ pieces: ['Press ', bearer.slice(0, 3)] });
+    expect(reply.saved).toBe('Press ' + bearer.slice(0, 3));
+    expect(reply.events.at(-1)?.kind).toBe('ended');
+});
+
+it('saves ordinary streamed text unchanged', async () => {
+    const reply = await replyFrom({ pieces: ['Your run ', 'is ready ', 'for review.'] });
+    expect(reply.saved).toBe('Your run is ready for review.');
+});
+
+it('masks a vendor key split across streamed reply pieces before publishing them', async () => {
+    const key = 'sk-proj-' + 'a1B2c3D4'.repeat(10);
+    const reply = await replyFrom({ pieces: ['Key: ' + key.slice(0, 11), key.slice(11) + ' is invalid.'] });
+    expect(reply.saved).toMatch(/^Key: \[REDACTED:[a-z_]+\] is invalid\.$/);
+    expect(JSON.stringify(reply.events)).not.toContain(key.slice(0, 11));
+});
+
+it("keeps a reply that stopped at the model's output limit and says it is incomplete", async () => {
+    const reply = await replyFrom({ pieces: ['First half ', bearer.slice(0, 3)] }, { stopReason: 'output_limit' });
+    expect(reply.saved).toMatch(new RegExp('^First half ' + bearer.slice(0, 3) + '\\n\\nThis reply was cut off'));
+    expect(reply.events.at(-1)?.kind).toBe('ended');
+});
+
+it('explains why the model stopped at the tool-step limit before writing an answer', async () => {
+    const reply = await replyFrom({ pieces: [] }, { stopReason: 'max_tool_turns' });
+    expect(reply.saved.trim()).toBe('The assistant reached its tool-step limit. Ask it to continue.');
+    expect(reply.events.at(-1)?.kind).toBe('ended');
+});
+
+it('keeps the held text of a cancelled run ahead of its cancelled event', async () => {
+    const f = await fixture({ transport: 'memory' });
+    const streamed = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const runtime = createModelRuntime({ clock: { now: () => 1000 }, ids: { next: () => 'id' }, client: f.client,
+        adapters: { ...f.adapters, async anthropic(input) {
+            input.onEvent({ type: 'text_delta', delta: 'Press ' + bearer.slice(0, 3) });
+            streamed.resolve();
+            await release.promise;
+            return { stopReason: 'stop', toolTurns: 0 };
+        } } });
+    try {
+        value({ result: await runtime.startRun(run({})) });
+        await streamed.promise;
+        value({ result: await runtime.cancelRun({ protocolVersion: 1, runId: 'run', reason: 'owner' }) });
+        const events = value({ result: await runtime.events({ runId: 'run', after: 0, limit: 100 }) });
+        expect(savedReply({ events })).toBe('Press ' + bearer.slice(0, 3));
+        expect(events.at(-1)?.kind).toBe('cancelled');
+    } finally { release.resolve(); await runtime.dispose({}); await f.dispose(); }
+});
+
+const chartNotice = 'No chart was drawn in this reply.';
+async function chartTurn(required: { reply: string; renderer?: string; fails?: boolean; locale?: Locale }) {
+    const rendering = required.renderer !== undefined || required.fails;
+    const f = await fixture({ transport: 'memory', reply: required.reply, locale: required.locale,
+        calls: rendering ? [{ name: 'assistant_render_ui', input: { components: [] } }] : [] });
+    const execute = async (): Promise<ModelToolReply> => required.fails
+        ? { ok: false, error: { code: 'unavailable', message: 'The chart could not be rendered.', retryable: false } }
+        : { ok: true, value: { status: 'completed', output: { status: 'rendered', charts: [{ renderer: required.renderer ?? '' }] } } };
+    Object.assign(f.client, { executeTool: execute,
+        tools: [...f.client.tools, { name: 'assistant_render_ui', description: 'Draw', effects: ['write'], inputSchema: { type: 'object' } }] });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        return f.published.flatMap(event => event.kind === 'delta' ? [(event.payload as { text: string }).text] : []).join('');
+    } finally { await f.dispose(); }
+}
+
+it.each([
+    { label: 'no chart tool call', reply: 'Here is the chart of your spend.' },
+    { label: 'a failed render', reply: "I've drawn a bar chart.", fails: true },
+    { label: 'a table fallback', reply: 'The chart below shows spend.', renderer: 'table fallback' },
+])('tells the person when a reply claims a chart after $label', async scenario => {
+    const text = await chartTurn(scenario);
+    expect(text).toContain(scenario.reply);
+    expect(text.endsWith(chartNotice + ' Ask me to draw it again.')).toBe(true);
+});
+
+it.each([
+    { label: 'the chart was rendered', reply: "I've drawn a bar chart.", renderer: 'plugin.echarts' },
+    { label: 'charts are only mentioned', reply: 'I can draw a chart if you like.' },
+    { label: 'the reply says no chart was drawn', reply: 'I could not draw the chart.' },
+])('adds no chart warning when $label', async scenario => {
+    expect(await chartTurn(scenario)).not.toContain(chartNotice);
+});
+
+it('words the chart warning in the chosen language', async () => {
+    expect(await chartTurn({ reply: 'Here is the chart.', locale: 'es' })).toContain('En esta respuesta no se dibujó ningún gráfico.');
+});
+
+it('leaves a claim about a nonexistent table unchanged', async () => {
+    const reply = 'Here is the table of your spend.';
+    expect(await chartTurn({ reply })).toBe(reply);
 });

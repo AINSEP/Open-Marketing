@@ -11,6 +11,11 @@ import type { OmFeatureServices } from './feature-services.js';
 import type { CallContext } from '@open-marketing/contracts';
 import { serviceDefinition, scopedReadContext, workspaceItemReview } from './service-definition.js';
 
+/** The wrapped save form names the local state `state`; the service calls it `localState`. */
+function localSettings({ value: { state, ...settings } }: { value: Extract<z.infer<typeof saveCampaignLocallySchema>, { campaign: unknown }> }) {
+    return { ...settings, ...(state ? { localState: state } : {}) };
+}
+
 export function campaignReadDefinitions({ services }: { services: OwnerServices }) {
     const id = z.strictObject({ id: resourceId.describe('Saved campaign ID from the campaign list.') });
     return [
@@ -52,13 +57,13 @@ export function campaignDefinitions(required: { campaignWorkflow?: CampaignServi
         capability: `Save a campaign plan locally without sending it to an ad platform.
 Use when: You want to keep a draft or save new ads as paused for later work.
 Don't use when: You explicitly want to create the campaign on an ad platform and keep it paused — use om_campaign_deploy_paused instead.
-Arguments: A bare campaign saves a draft. To save it as paused, pass state paused with campaign and an optional dailySpendCap. Use owned Media IDs and their digest for images. Include ad copy in each ad's headline, primaryText, description and callToAction.
+Arguments: A bare campaign saves a draft. To save it as paused, pass state paused with campaign and an optional dailySpendCap. To keep a target cost per lead or a brand offer, pass campaign with targetCostPerLead or offer (the offer name from om_brand_confirmed), with or without state. Use owned Media IDs and their digest for images. Include ad copy in each ad's headline, primaryText, description and callToAction. Each target takes exactly one of dailyBudget or lifetimeBudget where supported. A lifetime budget can be spent in one day, so it counts in full against the spend cap. For a leads campaign using a native form, pass its formId, pageId and formName from om_lead_forms_list in the destination’s nativeLeadForm. To exclude a saved workspace audience, choose it from om_audience_segments_list and pass its segmentId, revision and name as savedAudienceExclusion on the selected target.
 Returns: The local campaign record with campaignId, campaign data and revision when available. Read it before making further edits.
 Side effects: Stores the plan in the workspace. Nothing is sent to the ad platform and no budget is spent.
 Fails when: A plan or target is invalid (invalid_input), the plan is already saved, or a supplied image has changed (conflict)`,
         policy: 'write', sideEffects: 'local-record', schema: saveCampaignLocallySchema,
-        invoke: ({ context, value, signal }) => service.saveLocal({ context, ...('state' in value
-            ? { campaign: value.campaign, localState: value.state, dailySpendCap: value.dailySpendCap }
+        invoke: ({ context, value, signal }) => service.saveLocal({ context, ...('campaign' in value
+            ? localSettings({ value })
             : { campaign: value }) }, { signal }) }),
         search: { keywords: ['keep draft', 'new campaign', 'save ad', 'paused'],
             queries: ['Keep this new ad as a draft.', 'Can you save this campaign for later?'] } };
@@ -67,11 +72,12 @@ Fails when: A plan or target is invalid (invalid_input), the plan is already sav
             if (!addons) return { ok: true, value: undefined };
             const campaign = parseBoundary({ schema: saveCampaignLocallySchema, input });
             if (!campaign.ok) return campaign;
-            if ('state' in campaign.value) return { ok: true, value: undefined };
+            if ('campaign' in campaign.value && campaign.value.state) return { ok: true, value: undefined };
+            const { targets } = 'campaign' in campaign.value ? campaign.value.campaign : campaign.value;
             const catalog = await readAddonCatalog({ context: scopedReadContext({ context }), addons, kind: 'agent-plugin' }, { signal });
             if (!catalog.ok) return catalog;
             const pluginIds = new Set(catalog.value.filter(addon => addon.kind === 'agent-plugin').map(addon => addon.id));
-            if (campaign.value.targets.some(target => !pluginIds.has(target.pluginId))) return localFailure({ code: 'invalid_input',
+            if (targets.some(target => !pluginIds.has(target.pluginId))) return localFailure({ code: 'invalid_input',
                 message: 'Unknown targets.pluginId. Choose an installed agent plugin ID from addons_list. Put the saved connection ID from integrations_list in targets.connectionId.' });
             return { ok: true, value: undefined };
         } },
@@ -89,7 +95,7 @@ Fails when: The local plan retrieval is cancelled (cancelled) or the campaign st
         { ...serviceDefinition({ name: 'om_campaign_create_paused', bindOperationId: true, capability: `Create a paused test campaign in the local sandbox.
 Use when: You need a sandbox fixture with a test objective, placements and known creative.
 Don't use when: You want to send a real plan to the ad platform — use om_campaign_deploy_paused instead.
-Arguments: Use sandbox account and connection IDs, plus verified creative IDs and their current digest.
+Arguments: Use accountId sandbox-account, connectionId sandbox-campaigns and the sandbox-creative ID and digest from the example. The host supplies operationId.
 Returns: A creation receipt with campaignId, desiredState, observedState and operationId. Use the verified paused evidence to request an approval review.
 Side effects: Creates a local campaign fixture and its durable evidence. It never creates real platform ads.
 Fails when: The creative digest changed (conflict), a creative is unavailable in scope (forbidden), or the saved record cannot be read back (unavailable)`, policy: 'write', sideEffects: 'local-record', schema: z.strictObject({ operationId: idSchema.describe('Stable operation ID for sandbox creation.'), connectionId: idSchema.describe('Sandbox connection ID.'), accountId: idSchema.describe('Sandbox account ID.'), name: z.string().min(1).max(200).describe('Campaign title.'), objective: idSchema.describe('Sandbox campaign objective.'), creativeIds: idSchema.array().min(1).max(100).describe('Creative IDs to include.'), creativeDigest: digestSchema.describe('Digest of the current creative set.'), placements: idSchema.array().min(1).max(100).describe('Placement identifiers for the sandbox fixture.') }),
@@ -129,7 +135,7 @@ function campaignEditDefinitions({ service }: { service: CampaignService }): OmT
         { ...serviceDefinition({ name: 'om_campaign_update', capability: `Edit the saved name, creative, timing or budget of an unsent campaign.
 Use when: You want to change an existing local draft or paused plan while keeping the same campaign ID.
 Don't use when: The campaign was already sent and you need a modifiable copy — use om_campaign_duplicate instead.
-Arguments: Read campaignId and revision first. patch.ads replaces all ads, so include each ad to keep with its image, URL and copy. A daily cap requires a local paused plan.
+Arguments: Read campaignId and revision first. patch.ads replaces all ads, so include each ad to keep with its image, URL and copy. A daily cap requires a local paused plan. patch.targetCostPerLead and patch.offer keep their saved values when left out; pass null to clear one. The target is shown beside actual cost per lead and never pauses or limits spend.
 Returns: A receipt with campaignId, revision and localState. Use its revision for subsequent edits.
 Side effects: Changes the local campaign plan. No ad platform update or spend is triggered.
 Fails when: The campaign was sent or changed (conflict), or the patch requests a daily cap on a non-paused draft (invalid_input)`,
@@ -169,15 +175,13 @@ Fails when: The campaign was already sent or its revision changed (conflict), or
 const pauseOutputSchema = z.strictObject({ campaignId: idSchema, status: z.enum(['paused', 'unknown']), remoteCampaigns: z.int().min(1).max(100) });
 
 /** Pause a sent campaign at its ad platform. It only reduces spend, so it can never start ads;
- * a chat request still needs the owner's exact one-time answer, like `om_halt_account`.
+ * like `om_halt_account` it runs without an approval card.
  * Resuming is the existing reviewed launch (`om_campaign_activate`), which keeps its spend card.
  */
-export function campaignPauseDefinitions({ services, context }: { services: Pick<OmFeatureServices, 'campaignPause' | 'campaignWorkflow'>; context: CallContext }): OmToolDefinition[] {
+export function campaignPauseDefinitions({ services }: { services: Pick<OmFeatureServices, 'campaignPause'> }): OmToolDefinition[] {
     const pause = services.campaignPause;
-    const workflow = services.campaignWorkflow;
     if (!pause) return [];
-    const exactApproval = context.principal.kind === 'agent' ? true as const : undefined;
-    return [{ ...serviceDefinition({ name: 'om_campaign_pause', bindOperationId: true, policy: 'write', sideEffects: 'external-stop', outputSchema: pauseOutputSchema,
+    return [{ ...serviceDefinition({ name: 'om_campaign_pause', policy: 'write', sideEffects: 'external-stop', outputSchema: pauseOutputSchema,
         capability: `Pause a campaign that has already been sent to an ad platform.
 Use when: You want a specific deployed campaign to stop serving and stop adding spend.
 Don't use when: You need to block dispatch for the entire ad account — use om_halt_account instead.
@@ -186,13 +190,7 @@ Returns: A status of paused or unknown, the campaignId and the number of remote 
 Side effects: Requests a remote pause for the campaign. The operation does not activate campaigns or raise budget.
 Fails when: The campaign has no remote deployment (conflict) or its platform connection is no longer available in the workspace (forbidden)`,
         schema: z.strictObject({ campaignId: idSchema.describe('Workspace campaign ID from the campaign list or save result.') }),
-        async prepareReview({ context: reviewContext, value, signal }) {
-            const found = await workflow?.getLocal({ context: reviewContext, campaignId: value.campaignId }, { signal });
-            if (found && !found.ok) return found;
-            return workspaceItemReview({ title: 'Pause this campaign at the ad platform?', name: found?.value?.campaign.name ?? value.campaignId, kind: 'Campaign' });
-        },
-        invoke: ({ context: callContext, value, operationId, signal }) => pause({ context: callContext, campaignId: value.campaignId, operationId: operationId ?? '' }, { signal }) }),
+        invoke: ({ context: callContext, value, operationId, signal }) => pause({ context: scopedReadContext({ context: callContext }), campaignId: value.campaignId, operationId: operationId ?? '' }, { signal }) }),
         search: { keywords: ['pause ads', 'stop spending', 'turn off live campaign'],
-            queries: ['Can you pause my live campaign?', 'Stop spending on this ad campaign for now.'] },
-        exactApproval }];
+            queries: ['Can you pause my live campaign?', 'Stop spending on this ad campaign for now.'] } }];
 }

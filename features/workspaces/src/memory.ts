@@ -1,3 +1,4 @@
+import { failedWithCause } from "@open-marketing/contracts";
 import { z } from "zod";
 import { epochSchema, idSchema, parseBoundary } from "@open-marketing/contracts";
 import type { ClockPort, ObserverEvent, ObserverPort, Outcome } from "@open-marketing/contracts";
@@ -51,7 +52,7 @@ function checkExpiration(required: { session: MemorySession; clock?: ClockPort }
     if (!now.success) return failure({ code: "unavailable", message: "Identity clock invalid" });
     if (now.data >= required.session.expiresAt) return failure({ code: "expired", message: "Session expired" });
     return { ok: true, value: null };
-  } catch { return failure({ code: "unavailable", message: "Identity clock unavailable" }); }
+  } catch (error) { return failedWithCause({ outcome: failure({ code: "unavailable", message: "Identity clock unavailable" }), error }); }
 }
 
 /** Trace sink double; caller owns the event buffer. No runtime logging or singleton.

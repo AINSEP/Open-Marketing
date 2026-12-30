@@ -6,5 +6,6 @@ export { createLeadsService } from "./src/service.js";
 export { createMemoryLeadsRepo } from "./src/memory.js";
 export { createSqlLeadsRepo, hasLeadForSubjects } from "./src/sql.js";
 export { stageSchema, getSchema, listSchema, historySchema, cohortSchema, leadCohortCountsSchema } from "./src/schemas.js";
+export { renameSchema } from "./src/schemas.js";
 export { changeTagSchema, undoTagSchema, leadTagSchema, inboxPageSchema } from "./src/schemas.js";
 export { matchesCampaign } from "./src/lead-filters.js";
