@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react';
+import type { NotesUi } from '@jini-ai/office/notes/react';
 import type { NotesOperations } from '@jini-ai/office/notes/wire';
 import { announceDraft } from './notes-draft.js';
 
@@ -35,9 +36,9 @@ export function useConfirmOnce({ onConfirm }: { onConfirm(): Promise<void> }): v
 }
 
 /** Report each editor change from the editor's own element. */
-export function useDraftChange<T>({ onChange }: { onChange(change: T): void }) {
+export function useDraftChange({ onChange }: { onChange: NotesUi['RichTextEditor'] extends ComponentType<infer P> ? P extends { onChange: infer C } ? C : never : never }) {
     const ref = useRef<HTMLDivElement>(null);
-    const changed = useCallback((change: T) => {
+    const changed = useCallback((change: { markdown: string }) => {
         if (ref.current) announceDraft({ target: ref.current, event: 'edit' });
         onChange(change);
     }, [onChange]);

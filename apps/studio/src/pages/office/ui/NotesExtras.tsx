@@ -25,11 +25,22 @@ function NotesTrash(props: ExtrasProps) {
   const trash = useNotesTrash(props);
   return <section className="om-office__trash">
     <Button variant="secondary" onPress={trash.toggle}>{t('Trash')}</Button>
-    {trash.open && trash.notes?.length === 0 && <p>{t('Trash is empty.')}</p>}
-    {trash.open && <ul>{trash.notes?.map(note => <li key={note.id}>
-      <span>{note.title}</span>
-      <Button variant="secondary" onPress={trash.restore.bind(null, { id: note.id })}>{t('Restore')}</Button>
-    </li>)}</ul>}
+    {trash.open && trash.rows?.length === 0 && <p>{t('Trash is empty.')}</p>}
+    {trash.open && <ul>{trash.rows?.map(trashedRow)}</ul>}
     {trash.error && <p role="alert">{trash.error}</p>}
   </section>;
+}
+
+type TrashedRow = NonNullable<ReturnType<typeof useNotesTrash>['rows']>[number];
+
+function trashedRow(note: TrashedRow) {
+  return <TrashedNote key={note.id} {...note} />;
+}
+
+function TrashedNote({ id, title, restore }: TrashedRow) {
+  const t = useT();
+  return <li>
+    <span>{title}</span>
+    <Button variant="secondary" onPress={restore.bind(null, { id })}>{t('Restore')}</Button>
+  </li>;
 }

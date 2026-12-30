@@ -5,9 +5,8 @@ import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
 import { useDiscardGuard } from '../../../shared/ui/discard-guard.hooks.js';
 import { currentRoute, goToRoute } from '../../../shared/ui/route-location.js';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
-import { cleanDraft, draftEvents, isNoteEdit, nextDraft, unsavedDraft, type DraftEvent } from './notes-draft.js';
+import { cleanDraft, draftEvents, isNoteEdit, markDiscarded, nextDraft, noteWrites, takeDiscarded, unsavedDraft, type DraftEvent } from './notes-draft.js';
 import { noteErrorText } from './notes-ui.hooks.js';
-import { noteWrites } from './office-notes.js';
 import { readOfficePiece, runOfficeTool } from './office-piece.js';
 import type { OfficePageProps } from './office.hooks.js';
 
@@ -15,8 +14,16 @@ const edits = ['input', 'change', 'click'];
 
 /** Listen on the plugin's container, ahead of the page's own handlers, which may remove the target. */
 export function watchDraft({ element, apply }: { element: Element; apply(input: { event: DraftEvent }): void }): () => void {
-    const typed = (event: Event) => { if (isNoteEdit({ type: event.type, target: event.target })) apply({ event: 'edit' }); };
-    const told = (event: Event) => { apply({ event: event.type.slice('om-note-'.length) as DraftEvent }); };
+    const edited = ({ target }: { target: EventTarget | null }) => {
+        if (target instanceof Element) takeDiscarded({ target });
+        apply({ event: 'edit' });
+    };
+    const typed = (event: Event) => { if (isNoteEdit({ type: event.type, target: event.target })) edited(event); };
+    const told = (event: Event) => {
+        const name = event.type.slice('om-note-'.length) as DraftEvent;
+        if (name === 'edit') edited(event);
+        else apply({ event: name });
+    };
     for (const type of edits) element.addEventListener(type, typed, true);
     for (const event of draftEvents) element.addEventListener('om-note-' + event, told);
     return () => {
@@ -39,7 +46,10 @@ export function useNotesLeaveGuard({ container }: { container: RefObject<Element
         return element ? watchDraft({ element, apply }) : undefined;
     }, [container, apply]);
     studioAdminKit.hooks.useDirtyGuard({ current: { dirty }, original: { dirty: false } }, { translate: t });
-    const close = useCallback(() => apply({ event: 'discard' }), [apply]);
+    const close = useCallback(() => {
+        if (container.current) markDiscarded({ container: container.current });
+        apply({ event: 'discard' });
+    }, [apply, container]);
     const stillDirty = useCallback(() => unsavedDraft({ draft: draft.current }), []);
     return useDiscardGuard({ dirty, busy: false, here: currentRoute(), fallback: '#/notes', close, stillDirty, askSamePage: true });
 }
@@ -53,7 +63,7 @@ export function useNotesTrash({ api, runtime, session }: TrashInput) {
     const [notes, setNotes] = useState<z.infer<typeof trashed>['notes']>();
     const [error, setError] = useState<string>();
     const load = useCallback(() => {
-        readOfficePiece({ api, runtime, signal: runtime.abort().signal, name: 'note.list', input: { trash: true } })
+        readOfficePiece({ api, signal: runtime.abort().signal, name: 'note.list', input: { trash: true } })
             .then(value => { setNotes(trashed.parse(value).notes); setError(undefined); })
             .catch((failed: unknown) => setError(noteErrorText({ error: failed })));
     }, [api, runtime]);
@@ -71,5 +81,6 @@ export function useNotesTrash({ api, runtime, session }: TrashInput) {
             .then(() => { goToRoute({ route: '#/notes/' + encodeURIComponent(id) }); load(); })
             .catch((failed: unknown) => setError(noteErrorText({ error: failed })));
     }, [api, runtime, load]);
-    return { open, notes, error, toggle, restore };
+    const rows = notes?.map(note => ({ ...note, restore }));
+    return { open, rows, error, toggle };
 }

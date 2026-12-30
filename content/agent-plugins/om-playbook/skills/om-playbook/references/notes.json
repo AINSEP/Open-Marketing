@@ -1,0 +1,19 @@
+{
+  "id": "notes",
+  "title": "Notes",
+  "summary": "Write and keep notes stored in this workspace.",
+  "explanation": "Open Notes for short written notes. List or search them with om_note_list and read one with om_note_get before changing it. A long note comes in parts, so read every part before replacing its text. Create with om_note_create, change with om_note_update, add to the end with om_note_append and rename with om_note_rename. Notes link to other notes: see om_note_links and om_note_backlinks. To put a note on screen use navigation.open with page notes and item set to its ID. A trashed note can be restored with om_note_restore; there is no permanent delete.",
+  "tools": [
+    "om_note_list",
+    "om_note_get",
+    "om_note_links",
+    "om_note_backlinks",
+    "om_note_create",
+    "om_note_update",
+    "om_note_append",
+    "om_note_rename",
+    "om_note_restore",
+    "om_note_trash"
+  ],
+  "approval": "Writing and restoring need no approval. Moving a note to Trash shows a card."
+}

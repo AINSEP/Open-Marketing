@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { notesI18n } from '../src/pages/office/notes-i18n.js';
+import { notesI18n } from '@jini-ai/office/notes';
+import { supportedLocales } from '@open-marketing/contracts';
 import { officePieceRoute } from '../src/pages/office/model/office-piece.js';
 import { noteWrites, notesBridge } from '../src/pages/office/model/office-notes.js';
 
@@ -42,7 +43,8 @@ it('says the editor holds the whole text when it updates a note', async () => {
     expect(run.mock.calls.map(([call]) => call.input)).toEqual([expect.objectContaining({ replaceWholeText: true })]);
 });
 
-it('translates the same Notes text in every language', () => {
-    const [first, ...others] = Object.values(notesI18n).map(copy => Object.keys(copy!));
-    expect(others.filter(keys => keys.join('\n') !== first!.join('\n'))).toEqual([]);
+it('has the same Notes text from Jini for every language Studio offers', () => {
+    const copies = supportedLocales.filter(locale => locale !== 'en').map(locale => Object.keys(notesI18n[locale] ?? {}).join('\n'));
+    expect(copies[0]).toContain('New note');
+    expect(copies.filter(keys => keys !== copies[0])).toEqual([]);
 });

@@ -4,6 +4,7 @@ import { createSqliteNotesStorage } from '@jini-ai/office/notes/sqlite';
 import { OfficeError } from '@jini-ai/office/storage';
 import type { ClockPort, IdPort } from '@open-marketing/contracts';
 
+type NoteVisibility = NonNullable<Parameters<typeof createSqliteNotesStorage>[0]['live']>;
 type NotesDb = Pick<Database.Database, 'prepare' | 'transaction'>;
 type Ports = { db: NotesDb; workspaceKey: string; ids: IdPort; clock: ClockPort };
 type Target = { id: string };
@@ -15,7 +16,7 @@ export type WorkspaceNotes = ReturnType<typeof openWorkspaceNotes>;
  * SQL for "this note belongs to the workspace and is not in the trash". Jini's visibility hook takes SQL text with no
  * bound values, so the key is written into it, and anything but a 64-digit hex workspace key is refused.
  */
-export function noteVisibility({ workspaceKey }: { workspaceKey: string }): (column: string) => string {
+export function noteVisibility({ workspaceKey }: { workspaceKey: string }): NoteVisibility {
     if (!/^[0-9a-f]{64}$/.test(workspaceKey)) throw new OfficeError('invalid-data', 'Invalid workspace key.');
     return column => `EXISTS (SELECT 1 FROM om_note_scope scope WHERE scope.note_id = ${column}
         AND scope.workspace_id = '${workspaceKey}' AND scope.trashed_at IS NULL)`;

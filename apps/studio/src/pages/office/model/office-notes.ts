@@ -2,15 +2,15 @@ import { mountNotes, type NotesUi } from '@jini-ai/office/notes/react';
 import type { NotesOperations } from '@jini-ai/office/notes/wire';
 import { z } from 'zod';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
-import { notesUi } from '../ui/notes-ui.js';
+import { notesUi } from './notes-page-ui.js';
+import { noteWrites } from './notes-draft.js';
 import { failure, importOfficePage, lastingSignal, pieceInvoke, readOfficePiece, runOfficeTool } from './office-piece.js';
 import type { PieceAdapter, PieceConnection, PieceScope } from './office-piece.js';
 
 type CreateNotesPage = (hooks: { bridge: NotesOperations; ui: NotesUi; loadPage(): Promise<{ mountNotes: typeof mountNotes }> }) => PieceAdapter;
 type Mutation = Parameters<NotesOperations['mutate']>[0];
 
-/** Reads leave notes as they are; every other completed om_note_* call changes one. */
-export const noteWrites = /^(?:.*__)?om_note_(?!(?:list|get|links|backlinks)$)[a-z_]{1,40}$/;
+export { noteWrites };
 
 const noteLink = z.object({ kind: z.enum(['note', 'task', 'pdf', 'document']), id: z.string() });
 const summary = z.object({ id: z.string(), title: z.string(), tags: z.array(z.string()), updatedAt: z.number(), revision: z.number() });
