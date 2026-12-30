@@ -8,23 +8,23 @@ function composerPreview(textarea: HTMLTextAreaElement): VoicePreview {
   const base = textarea.value;
   let shown = base;
   let added = '';
-  const write = (value: string) => {
+  const write = ({ value }: { value: string }) => {
     if (value === textarea.value) return;
     textarea.setRangeText(value, 0, textarea.value.length, 'end');
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
   };
   return {
-    show(text) {
+    show({ text }) {
       // The person typed or sent during the hold, so the box is theirs again.
       if (textarea.value !== shown) return;
       added = text && base && !/\s$/.test(base) ? ` ${text}` : text;
       shown = base + added;
-      write(shown);
+      write({ value: shown });
     },
     clear() {
       const value = textarea.value;
       // Remove the preview only from where it was put: the same words may appear elsewhere.
-      if (added && value.slice(base.length, shown.length) === added) write(base + value.slice(shown.length));
+      if (added && value.slice(base.length, shown.length) === added) write({ value: base + value.slice(shown.length) });
       shown = textarea.value;
       added = '';
     },

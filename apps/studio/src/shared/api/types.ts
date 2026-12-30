@@ -208,6 +208,6 @@ export interface TimerPort {
 }
 /** Browser mounting injects these once; modules never read time or construct runtime dependencies. */
 /** Shows the words heard so far during a hold. `clear` removes them before the final transcript is inserted. */
-export interface VoicePreview { show(text: string): void; clear(): void }
+export interface VoicePreview { show(required: { text: string }): void; clear(): void }
 export type StudioVoiceInput = VoiceInputSource & { createCapture(preview?: VoicePreview): PushToTalkCapture };
 export interface StudioRuntime { readonly clock: ClockPort; readonly ids: IdPort; readonly timers: TimerPort; readonly abort: () => AbortController; readonly track?: StudioTrack; readonly voiceInput?: StudioVoiceInput; readonly draftStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> }

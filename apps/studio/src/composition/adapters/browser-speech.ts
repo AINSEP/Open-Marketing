@@ -59,7 +59,7 @@ function recognitionCapture({ recognition, clock, timers, language, preview }: C
   recognition.onresult = ({ results }) => {
     const bounded = Array.from({ length: Math.min(results.length, 64) }, (_, index) => results[index]?.[0]?.transcript.slice(0, 8192) ?? '');
     transcript = bounded.join(' ').replace(/\s+/g, ' ').trim().slice(0, 8192);
-    preview?.show(transcript);
+    preview?.show({ text: transcript });
   };
   recognition.onerror = ({ error }) => {
     if (error === 'no-speech') return;
