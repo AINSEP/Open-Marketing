@@ -5,7 +5,9 @@ import { dirname, isAbsolute, join, relative } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { releaseAssets } from '../../apps/desktop/electron-builder.config.mjs';
-import { desktopBuildOptions, nodeProvenance, stageStudio, stageTransitiveDependencies, stripShipped } from '../scripts/package-desktop.mjs';
+import { parse } from 'yaml';
+import { desktopBuildOptions, nodeProvenance, stageStudio, stageTransitiveDependencies, stampMacUpdateMinimum, stripShipped } from '../scripts/package-desktop.mjs';
+import { mergeLatestMac } from '../scripts/merge-latest-mac.mjs';
 
 it('disables builder dependency collection and explicitly includes staged shell dependencies', async () => {
  const { config, publish } = desktopBuildOptions({ desktop: '/fixture/apps/desktop' });
@@ -238,4 +240,32 @@ it('gives the hardened-runtime build entitlements for V8 and signs the DMG only 
 it('installs Windows shortcuts named Open Marketing and keeps user data on uninstall', () => {
  const { config } = desktopBuildOptions({ desktop: '/fixture/apps/desktop', platform: 'win32', arch: 'x64', sign: false });
  expect(config.nsis).toMatchObject({ createDesktopShortcut: true, createStartMenuShortcut: true, shortcutName: 'Open Marketing', deleteAppDataOnUninstall: false });
+});
+
+it('pins one Electron version for the app and the packager', () => {
+ const manifest = JSON.parse(readFileSync(new URL('../../apps/desktop/package.json', import.meta.url), 'utf8'));
+ expect(mac({ arch: 'arm64' }).config.electronVersion).toBe(manifest.dependencies.electron);
+});
+
+it('keeps a Mac older than macOS 13 from launching or being offered the update', () => {
+ for (const arch of ['arm64', 'x64']) {
+  const { config } = mac({ arch });
+  expect(config.mac.minimumSystemVersion).toBe('13.0');
+  expect(config.releaseInfo).toBeUndefined();
+ }
+});
+
+it('carries the Darwin minimum from each build\'s latest-mac.yml into the merged one', () => {
+ const dir = mkdtempSync(join(tmpdir(), 'om-stamp-'));
+ try {
+  const inputs = ['arm64', 'x64'].map(arch => {
+   const url = `Open-Marketing-mac-${arch}.zip`;
+   writeFileSync(join(dir, 'latest-mac.yml'), `version: 0.2.0\nfiles:\n  - url: ${url}\n    sha512: ${arch}\n    size: 10\npath: ${url}\nsha512: ${arch}\nreleaseDate: '2026-12-17T00:00:00.000Z'\n`);
+   stampMacUpdateMinimum({ releaseDir: dir });
+   return { label: arch, text: readFileSync(join(dir, 'latest-mac.yml'), 'utf8') };
+  });
+  // electron-updater compares this with os.release(), so it is the Darwin version: macOS 13 is Darwin 22.
+  for (const { text } of inputs) expect(parse(text).minimumSystemVersion).toBe('22.0.0');
+  expect(parse(mergeLatestMac({ inputs }).text)).toMatchObject({ minimumSystemVersion: '22.0.0', version: '0.2.0' });
+ } finally { rmSync(dir, { recursive: true, force: true }); }
 });

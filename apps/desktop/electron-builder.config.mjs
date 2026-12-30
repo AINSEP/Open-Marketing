@@ -18,6 +18,12 @@ export const releaseAssets = {
  'win32-x64': 'Open-Marketing-windows-x64.exe',
 };
 
+/** The oldest Mac offered an update. electron-updater compares latest-mac.yml's minimumSystemVersion with os.release(),
+ * so this is the Darwin version (22 = macOS 13). app-builder-lib 26.15.3 has no configuration key for it (releaseInfo
+ * refuses unknown keys), so package-desktop.mjs writes it into the manifest after the build.
+ */
+export const macUpdateMinimumSystemVersion = '22.0.0';
+
 /** The GitHub Releases feed the packaged app polls for updates. */
 export const updateFeed = { provider: 'github', owner: 'AINSEP', repo: 'Open-Marketing' };
 
@@ -34,7 +40,7 @@ export function desktopBuilderConfig({ electronDist, platform, arch, sign }) {
  return {
   appId: 'io.github.ainsep.openmarketing.desktop', productName: 'Open Marketing',
   directories: { app: 'staging/app', output: 'release' },
-  electronVersion: '43.8.13', electronDist,
+  electronVersion: '45.8.2', electronDist,
   npmRebuild: true,
   // Builder's context callback is intentionally ignored: staging owns every dependency.
   beforeBuild: () => false,
@@ -49,6 +55,8 @@ export function desktopBuilderConfig({ electronDist, platform, arch, sign }) {
    // One file for the app and its helpers: the renderer/GPU helpers run V8 and need allow-jit in their own right.
    entitlements: macEntitlements, entitlementsInherit: macEntitlements,
    ...(sign ? {} : { identity: arch === 'arm64' ? '-' : null }),
+   // Electron 45 needs macOS 13. LSMinimumSystemVersion stops an older Mac launching it (see also macUpdateMinimumSystemVersion).
+   minimumSystemVersion: '13.0',
    electronLanguages: ['en'], artifactName: 'Open-Marketing-mac-${arch}.${ext}', icon: 'build/icon.icns',
   },
   // dmg-builder signs the image only when this is literally true; a signed build ships a signed DMG.
