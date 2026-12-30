@@ -314,7 +314,7 @@ Fails when: The history request, lead identity or page cursor is invalid (invali
 Use when: You are updating sales progress, such as recording contact, a win or a loss.
 Don't use when: You want to qualify a lead using verified attribution — use om_leads_qualify_verified instead.
 Arguments: Read the lead's revision first. Manual qualification is available without verified attribution. Use a stable changeId for the event.
-Returns: The updated lead with stage and revision. Use the revision to make another change.
+Returns: The updated lead with stage and revision. For qualified or won outcomes, conversionSharing says queued or not_shared. Queued means recorded for delivery.
 Side effects: Records a stage event and updates the saved stage. It does not alter the lead's verified attribution.
 Fails when: The lead is missing (unavailable) or its revision changed (conflict)`, policy: 'write', sideEffects: 'local', ownerRoute: 'setLeadStage',
             schema: manualStage, invoke: ({ context, value, signal }) => leads.setStage({ context, ...value }, { signal }) }),

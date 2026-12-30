@@ -40,7 +40,14 @@ export async function connectPdf(connection: PieceConnection) {
                 : mirrorPageButtons({ root: scope.root, signal: scope.signal, publish: connection.onHeader, buttons: pdfButtons,
                     title: () => scope.root.querySelector('.jini-office-pdfs-open-head h1')?.textContent ?? '' });
             const unwatch = watchChatWrites({ session: connection.session, changes: pdfListWrites, refresh: changed.emit });
-            return () => { unmirror?.(); unwatch(); if (typeof release === 'function') release(); };
+            return async () => {
+                unmirror?.();
+                unwatch();
+                // Navigating out of the PDF can dispose this nested root during Studio's React commit.
+                // Let that commit finish before asking Jini to unmount its root.
+                await Promise.resolve();
+                if (typeof release === 'function') release();
+            };
         },
     };
 }

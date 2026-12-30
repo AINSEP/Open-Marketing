@@ -27,25 +27,28 @@ export async function settleAssistantSettings({ ctx }) {
   }
 }
 
-/** Due evaluations: the boot scan or a retry. The successor sits decades out on the harness interval. */
+// Covers the server's job retry backoff (1, 2, 4, then 8 s): a retry that soon is still the same boot evaluation.
+const retryHorizonMs = 10000;
+
+/** Due evaluations: the boot scan or its coming retry. The successor sits decades out on the harness interval. */
 function dueAlertCount({ ctx }) {
-  try {
-    const [row] = query({ db: ctx.files.db, sql: `SELECT COUNT(*) AS count FROM job WHERE operation='alerts.evaluate'
-      AND (state IN ('leased','dispatching','retry') OR (state='pending' AND available_at<=?))`, params: [Date.now()] });
-    return row?.count ?? 0;
-  } catch { return 1; /* A write lock is itself unsettled work; poll again. */ }
+  // The deadline belongs to the poller; a busy SQLite connection must not start its own wait.
+  const [row] = query({ db: ctx.files.db, busyTimeoutMs: 0, sql: `SELECT COUNT(*) AS count FROM job WHERE operation='alerts.evaluate'
+    AND (state IN ('leased','dispatching') OR (state='pending' AND available_at<=?) OR (state='retry' AND available_at<=?))`,
+    params: [Date.now(), Date.now() + retryHorizonMs] });
+  return row.count;
 }
 
 /** Boot's alert scan is background work, not a turn change; wait until none is due before hashing durable state.
  * Returns whether it ended in time. */
 async function settleDueAlerts({ ctx }, { timeoutMs = 25000 } = {}) {
-  const deadline = Date.now() + timeoutMs;
-  let due = dueAlertCount({ ctx });
-  while (due && Date.now() < deadline) {
-    await new Promise(done => setTimeout(done, 100));
-    due = dueAlertCount({ ctx });
+  const deadline = performance.now() + timeoutMs;
+  while (performance.now() < deadline) {
+    if (!dueAlertCount({ ctx })) return performance.now() < deadline;
+    const remaining = deadline - performance.now();
+    if (remaining > 0) await new Promise(done => setTimeout(done, Math.min(100, remaining)));
   }
-  return !due;
+  return false;
 }
 
 /** The boot evaluation must end before a scenario connects an account. One that runs later asks each
@@ -54,8 +57,8 @@ export async function awaitBootAlerts({ ctx }, { timeoutMs } = {}) {
   assert(await settleDueAlerts({ ctx }, { timeoutMs }), 'The boot alert evaluation did not end before the scenario started');
 }
 
-export async function checkpoint({ ctx }) {
-  await settleDueAlerts({ ctx });
+export async function checkpoint({ ctx }, { timeoutMs } = {}) {
+  assert(await settleDueAlerts({ ctx }, { timeoutMs }), 'The checkpoint alert evaluation did not end before the state read');
   const { page } = ctx.session;
   const device = await page.evaluate(({ keys }) => {
     const values = {};

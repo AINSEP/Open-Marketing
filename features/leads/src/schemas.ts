@@ -14,12 +14,15 @@ export const leadSchema = z.strictObject({ scope: scopeSchema, leadId: opaqueId,
   .refine(value => !value.tags || !value.erased)
   .refine(value => !value.manual || (!value.erased && value.source.kind !== "form"))
   .refine(value => validAttribution({ attribution: value.attribution, occurredAt: value.occurredAt }));
+/** Stage writes can report whether a conversion was recorded for delivery. */
+export const leadStageResultSchema = leadSchema.safeExtend({ conversionSharing: z.enum(["queued", "not_shared"]).optional() });
 /** ID-only append evidence; no addresses, notes, form answers or provider payloads. */
 export const leadStageEventSchema = z.strictObject({ scope: scopeSchema, eventId: opaqueId, leadId: opaqueId, revision: epochSchema.min(1), from: leadStageSchema.nullable(), to: leadStageSchema, retractsEventId: opaqueId.nullable(), at: epochSchema, actor: principalSchema, correlationId: idSchema, traceId: idSchema, runId: idSchema.optional() });
 export type LeadStage = z.infer<typeof leadStageSchema>;
 export type LeadSource = z.infer<typeof leadSourceSchema>;
 export type LeadAttribution = z.infer<typeof leadAttributionSchema>;
 export type Lead = z.infer<typeof leadSchema>;
+export type LeadStageResult = z.infer<typeof leadStageResultSchema>;
 export type LeadStageEvent = z.infer<typeof leadStageEventSchema>;
 export const captureSchema = z.strictObject({ context: callContextSchema, subjectId: opaqueId, source: leadSourceSchema, occurredAt: epochSchema, attribution: leadAttributionSchema, manual: manualLeadProfileSchema.optional() });
 export const stageSchema = z.strictObject({ context: callContextSchema, leadId: opaqueId.describe("Lead ID from the inbox."), to: leadStageSchema.describe("Stage to move the lead to."), expectedRevision: epochSchema.min(1).max(Number.MAX_SAFE_INTEGER - 1).describe("Current revision returned by the lead lookup."), changeId: opaqueId.describe("Stable ID for this stage change.") });

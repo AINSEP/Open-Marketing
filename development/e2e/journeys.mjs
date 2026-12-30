@@ -199,24 +199,26 @@ async function completeFixtureGate({ app, target }) {
 /** The installed-Chrome backend launches on first use and that launch is slow or briefly fails on CI desktops.
  * Wait (bounded) until a tabs list answers so the model turn reuses one live connection instead of racing the launch.
  * This asserts nothing about a turn: the scenario's own call receipts still decide the result. */
-export async function chromeReady({ ctx }) {
-  const deadline = Date.now() + 120_000;
+export async function chromeReady({ ctx }, { timeoutMs = 120_000 } = {}) {
+  const deadline = performance.now() + timeoutMs;
+  const signal = AbortSignal.timeout(timeoutMs);
   let last = 'no attempt';
-  while (Date.now() < deadline) {
-    const attempt = await chromeReadyAttempt({ ctx });
+  while (performance.now() < deadline) {
+    const attempt = await chromeReadyAttempt({ ctx, signal });
+    if (!attempt.ready) last = attempt.last;
+    if (performance.now() >= deadline || signal.aborted) break;
     if (attempt.ready) return;
-    last = attempt.last;
     // A non-retryable answer (no backend, forbidden) cannot improve by waiting.
     if (attempt.permanent) break;
-    await new Promise(done => setTimeout(done, 1000));
+    await new Promise(done => setTimeout(done, Math.min(1000, deadline - performance.now())));
   }
   assert.fail('Installed Chrome did not become ready: ' + last);
 }
 
 /** One tabs probe through the same owner tool route the model uses. */
-async function chromeReadyAttempt({ ctx }) {
+async function chromeReadyAttempt({ ctx, signal }) {
   try {
-    const receipt = await ctx.api({ path: '/api/tools/call',
+    const receipt = await ctx.api({ path: '/api/tools/call', signal,
       body: { name: 'om_browser_tabs', operationId: randomUUID(), input: { op: 'list' } } });
     if (receipt.status === 'completed') return { ready: true };
     return { ready: false, last: receipt.error?.message ?? receipt.status, permanent: receipt.error?.retryable === false };

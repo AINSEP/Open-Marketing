@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { CallContext, CallOptions, ClockPort, IdPort, MeasurementGrant, ObserverPort, Outcome, SqlSession, UnitOfWork } from '@open-marketing/contracts';
-import { createLeadsService, createSqlLeadsRepo, type Lead, type LeadsService } from '@open-marketing/leads';
+import { createLeadsService, createSqlLeadsRepo, type Lead, type LeadsService, type LeadStageResult } from '@open-marketing/leads';
 import { createMeasureService, createMeasurementShareabilityAdapter, createSqlConversionDeliveryState, createSqlConversionVerification,
     createSqlMeasureAudit, createSqlMeasurementGrant, createSqlMeasureRepo, type MeasureTransactionalJobPort, type PlatformReportingPort, type TrackedLinkPort } from '@open-marketing/measure';
 import { createSqlWorkspaceRepo } from '@open-marketing/workspaces';
@@ -89,24 +89,36 @@ function applies({ grant, stage, lead, clock }: { grant: MeasurementGrant; stage
         (!campaign || (campaign.pluginId === grant.destination && campaign.accountId === grant.accountId));
 }
 
-async function queueOutcome(required: Dependencies & { db: SqlSession; context: CallContext; lead: Lead; stage: Stage; occurredAt: number }, options?: CallOptions): Promise<Outcome<unknown>> {
+type Sharing = NonNullable<LeadStageResult['conversionSharing']>;
+type LeadOutcome = Dependencies & { db: SqlSession; context: CallContext; lead: Lead; stage: Stage; occurredAt: number };
+const notShared = { ok: true, value: 'not_shared' } as const;
+const queued = { ok: true, value: 'queued' } as const;
+
+async function outcomeSharing(required: LeadOutcome & { mayQueue: boolean }, options?: CallOptions): Promise<Outcome<Sharing>> {
     const { context, lead, stage, db } = required;
-    const skipped = { ok: true as const, value: undefined };
-    if (!await enabled({ db, scope: context.scope }) || !lead.subjectId) return skipped;
     const saved = await inbox(required).readConversion({ context, sourceId, eventId: lead.leadId + ':' + stage }, options);
     if (!saved.ok) return saved;
-    if (saved.value) return skipped;
+    // Replays report the durable intent without rechecking consent or enqueuing a second delivery.
+    // A new change never enqueues a second delivery either, so with sharing off it has nothing queued to report.
+    if (saved.value) return !required.mayQueue || await enabled({ db, scope: context.scope }) ? queued : notShared;
+    if (!required.mayQueue || !lead.subjectId || !await enabled({ db, scope: context.scope })) return notShared;
+    return queueOutcome({ ...required, subjectId: lead.subjectId }, options);
+}
+
+async function queueOutcome(required: LeadOutcome & { subjectId: string }, options?: CallOptions): Promise<Outcome<Sharing>> {
+    const { context, db } = required;
     const eligible = await eligibleGrants(required, options);
     if (!eligible.ok) return eligible;
     const [grant] = eligible.value;
-    if (!grant || !unambiguous({ grants: eligible.value, grant })) return skipped;
+    if (!grant || !unambiguous({ grants: eligible.value, grant })) return notShared;
     const projected = await required.identity.forTransaction({ unit: db }).identifiers.identifiersFor({
         context: { scope: context.scope, correlationId: context.correlationId, traceId: context.traceId, serviceId: sourceId },
-        subjectId: lead.subjectId, destination: grant.destination, purpose: grant.purpose,
+        subjectId: required.subjectId, destination: grant.destination, purpose: grant.purpose,
     }, options);
     // A lead with no usable or shareable contact still changes stage; only the sharing is skipped.
-    if (!projected.ok) return ['forbidden', 'unavailable', 'not_found'].includes(projected.error.code) ? skipped : projected;
-    return ingest({ ...required, grant, lead, subjectId: projected.value.subjectId, identifierDigests: projected.value.identifierDigests }, options);
+    if (!projected.ok) return ['forbidden', 'unavailable', 'not_found'].includes(projected.error.code) ? notShared : projected;
+    const result = await ingest({ ...required, grant, subjectId: projected.value.subjectId, identifierDigests: projected.value.identifierDigests }, options);
+    return result.ok ? queued : result;
 }
 
 function unambiguous({ grants, grant }: { grants: MeasurementGrant[]; grant: MeasurementGrant }) {
@@ -157,23 +169,31 @@ function sessionFor({ unit }: { unit: UnitOfWork }): SqlSession {
 function leadService(required: Dependencies): LeadsService {
     return { ...required.leads, async setStage(input, options) {
         const stage = stages.find(value => value === input.to);
-        if (!stage || !required.host) return required.leads.setStage(input, options);
+        if (!stage) return required.leads.setStage(input, options);
+        if (!required.host) {
+            const changed = await required.leads.setStage(input, options);
+            return changed.ok ? { ok: true, value: { ...changed.value, conversionSharing: 'not_shared' } } : changed;
+        }
         try {
-            return await required.database.transaction({ work: async ({ session: db }) => {
-                const repo = createSqlLeadsRepo({ unitOfWork: db });
-                const occurredAt = required.clock.now({});
-                const service = createLeadsService({ ...required, repo, clock: { now: () => occurredAt } });
-                const before = await service.get({ context: input.context, leadId: input.leadId }, options);
-                if (!before.ok) return before;
-                const changed = await service.setStage(input, options);
-                if (!changed.ok || before.value?.stage === stage || changed.value.revision === before.value?.revision) return changed;
-                const queued = await queueOutcome({ ...required, db, context: input.context, lead: changed.value,
-                    stage, occurredAt }, options);
-                if (!queued.ok && queued.error.code !== 'forbidden') throw new Error('Conversion intent could not be saved');
-                return changed;
-            } });
+            return await required.database.transaction({ work: ({ session: db }) => changeStage({ ...required, db, input, stage }, options) });
         } catch { return localFailure({ message: 'Lead stage change could not be saved' }); }
     } };
+}
+
+async function changeStage(required: Dependencies & { db: SqlSession; input: Parameters<LeadsService['setStage']>[0]; stage: Stage },
+    options?: CallOptions): Promise<Outcome<LeadStageResult>> {
+    const { db, input, stage } = required;
+    const repo = createSqlLeadsRepo({ unitOfWork: db });
+    const occurredAt = required.clock.now({});
+    const service = createLeadsService({ ...required, repo, clock: { now: () => occurredAt } });
+    const before = await service.get({ context: input.context, leadId: input.leadId }, options);
+    if (!before.ok) return before;
+    const changed = await service.setStage(input, options);
+    if (!changed.ok) return changed;
+    const mayQueue = before.value?.stage !== stage && changed.value.revision !== before.value?.revision;
+    const result = await outcomeSharing({ ...required, context: input.context, lead: changed.value, occurredAt, mayQueue }, options);
+    if (!result.ok && result.error.code !== 'forbidden') throw new Error('Conversion intent could not be saved');
+    return { ok: true, value: { ...changed.value, conversionSharing: result.ok ? result.value : notShared.value } };
 }
 
 /** Read credential status without opening secrets or using a network probe. */

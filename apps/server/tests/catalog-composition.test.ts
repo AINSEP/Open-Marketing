@@ -1277,7 +1277,7 @@ it('lead tools isolate scope and owner stage CAS appends history without an appr
         expect(await handleOwnerRequest({ context: f.owner, services: f.services, request: { method: 'POST', path: '/api/leads/stage', body: input } }))
             .toMatchObject({ status: 409, body: { ok: false, error: { code: 'conflict' } } });
         expect(await handleOwnerRequest({ context: f.owner, services: f.services, request: { method: 'POST', path: '/api/leads/stage', body: { ...input, expectedRevision: 1 } } }))
-            .toMatchObject({ status: 200, body: { ok: true, value: { stage: 'qualified', revision: 2 } } });
+            .toMatchObject({ status: 200, body: { ok: true, value: { stage: 'qualified', revision: 2, conversionSharing: 'not_shared' } } });
         expect(await f.call({ name: 'om_leads_history', input: { leadId: lead.leadId, page: { limit: 50 } } }))
             .toMatchObject({ status: 'completed', output: { items: [{ to: 'new', revision: 1 }, { to: 'qualified', revision: 2, eventId: 'owner-change' }] } });
         expect(await handleOwnerRequest({ context: f.owner, services: { ...f.services, leads: undefined }, request: { method: 'POST', path: '/api/leads/stage', body: input } }))
