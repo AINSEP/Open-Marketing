@@ -3,6 +3,7 @@ import { approvalResponseSchema, captureEventSchema } from '@open-marketing/cont
 import type { ApprovalResponse, Outcome } from '@open-marketing/contracts';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { StudioApiPort, StudioRuntime, StudioTrace, StudioTrack } from './types.js';
+import { observeVoiceInput } from './voice.js';
 
 /** Diagnostic dependencies may throw; they must never replace or repeat application work. */
 function attempt<T>(required: { run(): T }): T | undefined { try { return required.run(); } catch { return undefined; } }
@@ -30,7 +31,7 @@ export function instrumentStudioApi(required: { api: StudioApiPort; runtime: Stu
   const track: StudioTrack = ({ name }, { properties }) => {
     attempt({ run: () => {
       const trace = name === 'approval.clicked' ? nextTrace() : undefined;
-      const kind = ['approval.invalid_card', 'approval.submit_failed', 'studio.render_crash', 'studio.uncaught_error'].includes(name) ? 'error' : 'product';
+      const kind = ['approval.invalid_card', 'approval.submit_failed', 'studio.render_crash', 'studio.uncaught_error', 'studio.voice_failed'].includes(name) ? 'error' : 'product';
       const event = captureEventSchema.safeParse({ ...properties, ...trace, name, kind, at: required.runtime.clock.now({}) });
       if (!event.success) return;
       if (event.data.name === 'approval.clicked') click = { cardId: event.data.cardId, operationId: event.data.operationId, choice: event.data.choice,
@@ -81,7 +82,8 @@ export function instrumentStudioApi(required: { api: StudioApiPort; runtime: Stu
     [name, typeof method === 'function' && name !== 'captureEvent' && name !== 'recentEvents' ? wrapMethod({ name: input.prefix + name, owner: input.owner, method }) : method]));
   const api = wrap({ owner: required.api, prefix: '' }) as StudioApiPort;
   return { api: { ...api, addons: required.api.addons ? wrap({ owner: required.api.addons, prefix: 'addons.' }) as StudioApiPort['addons'] : undefined },
-    runtime: { ...required.runtime, track } };
+    runtime: { ...required.runtime, track, voiceInput: required.runtime.voiceInput && observeVoiceInput({ source: required.runtime.voiceInput,
+      report: ({ kind }) => track({ name: 'studio.voice_failed' }, { properties: { errorCode: kind } }) }) } };
 }
 
 type Completion = (required: { outcome: string; failed: boolean }) => void;

@@ -48,6 +48,7 @@ import { providerSources } from './connected-providers.js';
 import { bindDiagnosticServices, type DiagnosticServices } from './diagnostic-services.js';
 import { bindProductUsage, type ProductUsageHost } from './product-analytics.js';
 import { keepError, keepPageError } from '../observability/errors.js';
+import { createMacVoicePorts, createVoiceService, type TranscriptionPortFactory } from './voice.js';
 import { bindSandboxCampaigns, bindPausedCampaignDeployment, campaignEffectResolver, pausedCampaignPolicy, recordCampaignDeploymentCancel } from './campaigns.js';
 import { servingCampaignActivationHost } from './campaign-activation.js';
 import { bindMediaSharing, provisionMediaShareClients, type ShareRuntime } from './media-sharing.js';
@@ -187,6 +188,8 @@ export function createServerApp(required: { listener: HttpListenerPort; grants: 
  * ready is the only OM_READY sink and is called after migrations, assets and listener are ready.
  */
 export interface ServerBootIo extends HttpEffects {
+    /** Fixture-only: stands in for the macOS speech recognizer behind hold-to-talk. */
+    readonly voicePorts?: TranscriptionPortFactory;
     /** Times outbound requests once the trace store is open. */
     readonly outbound?: OutboundTiming;
     readonly fs: LocalFilesystem;
@@ -662,6 +665,7 @@ export async function bootServer(required: {
         services.localImportMaxBytes = readByteLimit({ value: required.env.OM_LOCAL_IMPORT_MAX_BYTES });
         services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });
         services.observability = resources.trace.service;
+        services.voice = createVoiceService({ ports: required.io.voicePorts ?? createMacVoicePorts({ stateRoot: config.value.stateRoot, platform: process.platform }) });
         const manualLeads = bindManualLeads({ ...required, language: services.ownerLanguage, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
         services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, readLocalImport: services.readLocalImport, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
         phase = phases.enter({ name: 'assistant recovery' });

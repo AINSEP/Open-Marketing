@@ -35,7 +35,7 @@ const eventNames: Readonly<Record<CaptureEvent['name'], string>> = {
   'screen.viewed': 'Screen opened', 'approval.shown': 'Approval shown', 'approval.clicked': 'Approval answered',
   'approval.expired': 'Approval expired', 'approval.invalid_card': 'Approval could not be shown',
   'approval.submit_failed': 'Approval answer not saved', 'studio.render_crash': 'Screen stopped working',
-  'studio.uncaught_error': 'Unexpected error', 'approval.submit': 'Approval answer sent',
+  'studio.uncaught_error': 'Unexpected error', 'studio.voice_failed': 'Voice input failed.', 'approval.submit': 'Approval answer sent',
 };
 type Copy = Pick<ReturnType<typeof useI18n>, 't' | 'locale'>;
 /** Plain words for one event. Stored codes and record ids stay off the page; only schema-validated fixed fields show. */

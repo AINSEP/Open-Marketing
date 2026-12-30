@@ -16,5 +16,8 @@
     <!-- Electron's V8 and WebAssembly also map executable memory that is not MAP_JIT. -->
     <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
     <true/>
+    <!-- Hold-to-talk: without this the hardened runtime denies the microphone with no prompt. -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
   </dict>
 </plist>

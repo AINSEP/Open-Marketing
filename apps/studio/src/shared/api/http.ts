@@ -8,6 +8,7 @@ import { observabilitySummaryPath, observabilitySummarySchema, observabilityTrac
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { localAccessLockSchema, localAccessPath, localAccessSetTool, localAccessStatusSchema, memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
 import { productUsageSettingsSchema, usageSharingPath } from '@open-marketing/contracts';
+import { voiceAvailabilityPath, voiceAvailabilitySchema, voiceTranscribePath, voiceTranscriptSchema } from '@open-marketing/contracts';
 import { budgetAlertSettingsSchema, budgetAlertLinkSchema, tokenPasteSchema, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSettingsSchema, oauthClientStatusSchema, pluginSecretQuerySchema, pluginSecretSaveSchema, pluginSecretStatusSchema, captureEventSchema, recentEventsSchema, assistantUsageSchema, confirmationCardSchema, toolOperationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolResultSchema, syncProblemListSchema } from '@open-marketing/contracts';
 /** Cookie-authenticated owner transport. Server state is validated before reaching presentation. */
 import { z } from 'zod';
@@ -67,6 +68,10 @@ function baseOrigin(required: { baseUrl: string }): Outcome<string> {
 /** `unansweredExpires` marks a read that got no answer as `expired`, apart from the server's `unavailable` refusal. */
 interface RequestLimits { readonly timeoutMs: number; readonly maxBytes: number; readonly unansweredExpires?: boolean }
 const defaultLimits: RequestLimits = { timeoutMs: 15000, maxBytes: 262144 };
+/** The first availability probe on a Mac compiles the speech helper. */
+const voiceProbeLimits: RequestLimits = { timeoutMs: 120_000, maxBytes: 4096 };
+/** Under Jini's 30 s wait, so a slow reply is recorded here before Jini gives up. */
+const voiceLimits: RequestLimits = { timeoutMs: 28_000, maxBytes: 65536 };
 // A full card can be 32 KiB. Seven fit in a 256 KiB owner response with the page envelope.
 const approvalQueuePageSize = 7;
 const approvalQueueSchema = z.object({ cursor: idSchema.nullable(), items: z.array(
@@ -336,6 +341,14 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
                 schema: leadDisplaySchema.refine(lead => lead.leadId === stage.leadId && lead.stage === stage.to && lead.revision === stage.expectedRevision + 1) }) : Promise.resolve(parsed);
         },
         tokenPaste: input => addonWrite({ dependencies: required, origin, ...input, path: '/api/addons/v1/integrations/token-paste', schema: tokenPasteSchema.response, inputSchema: tokenPasteSchema.request }),
+        voice: {
+            availability: ({ language }) => request({ dependencies: required, origin, method: 'GET', limits: voiceProbeLimits,
+                path: voiceAvailabilityPath + (language ? '?language=' + encodeURIComponent(language) : ''),
+                parse: value => parseBoundary({ schema: voiceAvailabilitySchema, input: value.input }) }),
+            // A read that is a POST only for its audio: no "outcome unknown" wording, and never retried.
+            transcribe: body => request({ dependencies: required, origin, path: voiceTranscribePath, method: 'READ_POST', body, limits: voiceLimits,
+                parse: value => parseBoundary({ schema: voiceTranscriptSchema, input: value.input }) }),
+        },
         async captureEvent(input) {
             const event = captureEventSchema.safeParse(input.event);
             if (!event.success || event.data.kind === 'trace') return failure({ code: 'invalid_input', message: 'Invalid browser event' });

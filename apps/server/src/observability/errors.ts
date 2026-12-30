@@ -57,8 +57,15 @@ export function raiseThrown<T>({ settled }: { settled: Settled<T> }): T {
     return settled.value;
 }
 
+/** A failed hold-to-talk: the fixed failure kind only, so no audio or transcript can reach a record. */
+function keepVoiceFailure({ port, event }: { port: ObservabilityPort; event: Extract<CaptureEvent, { name: 'studio.voice_failed' }> }): void {
+    const error = Object.assign(namedError({ name: 'VoiceInputError' }, { message: event.errorCode }), { code: event.errorCode });
+    keepError({ port, operation: event.name, error }, { origin: 'page', attributes: { 'om.code': event.errorCode } });
+}
+
 /** The two page errors the browser sends: a class name, one code position and, when sent, what the error said. */
 export function keepPageError({ port, event }: { port: ObservabilityPort; event: CaptureEvent }): void {
+    if (event.name === 'studio.voice_failed') return keepVoiceFailure({ port, event });
     if (event.name !== 'studio.render_crash' && event.name !== 'studio.uncaught_error') return;
     const name = event.errorName ?? 'Error';
     const detail = event.errorMessage ?? (event.location ? `${name} at ${event.location}` : name);

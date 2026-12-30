@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { diagnosticExportRoutes, localAccessPath, workspaceLanguagePath } from '@open-marketing/contracts';
+import { diagnosticExportRoutes, localAccessPath, voiceAvailabilityPath, voiceTranscribePath, workspaceLanguagePath } from '@open-marketing/contracts';
 import fg from 'fast-glob';
 import ts from 'typescript';
 import { sandboxProxyPath } from '../src/inbound/sandbox-proxy.js';
@@ -24,6 +24,7 @@ type RouteSource = { file: string; source?: string; constants?: Readonly<Record<
 const sourceFiles: RouteSource[] = [
     { file: 'composition/local-auth.ts' }, { file: 'inbound/chart-assets.ts' }, { file: 'inbound/calendar-page.ts' }, { file: 'inbound/office-page.ts' }, { file: 'inbound/scheduler-page.ts' },
     { file: 'inbound/public.ts' }, { file: 'inbound/observability.ts' },
+    { file: 'inbound/voice.ts', constants: { voiceAvailabilityPath, voiceTranscribePath } },
     { file: 'inbound/messaging-webhooks.ts' }, { file: 'inbound/om.ts' },
     { file: 'inbound/frontend.ts', constants: Object.fromEntries(frontendRouteKeys.map((route, index) => ['frontendRouteKeys[' + index + ']', route])) },
     { file: 'inbound/sandbox-proxy.ts', constants: { sandboxProxyPath } },

@@ -142,6 +142,52 @@ it("denies popup and permission requests including permission checks", async () 
  expect(adapter.session.setPermissionCheckHandler.mock.calls[0][0]!(null, "notifications", "", {} as Parameters<NonNullable<Parameters<Session["setPermissionCheckHandler"]>[0]>>[3])).toBe(false);
 });
 
+type CheckGuard = NonNullable<Parameters<Session["setPermissionCheckHandler"]>[0]>;
+const studio = "http://127.0.0.1:43210";
+
+/** Ask both guards the way Electron does for one permission use. */
+async function guards({ permission, media, url = studio + "/chat", isMainFrame = true }: { permission: string; media: ("audio" | "video" | "unknown")[]; url?: string; isMainFrame?: boolean }) {
+ const adapter = fixture();
+ await adapter.host.open(opening);
+ const callback = vi.fn();
+ adapter.session.setPermissionRequestHandler.mock.calls[0][0]!({} as Parameters<PermissionGuard>[0], permission as Parameters<PermissionGuard>[1], callback,
+  { mediaTypes: media, requestingUrl: url, isMainFrame } as Parameters<PermissionGuard>[3]);
+ const checked = media.map(mediaType => adapter.session.setPermissionCheckHandler.mock.calls[0][0]!(null, permission as Parameters<CheckGuard>[1], url,
+  { mediaType, isMainFrame } as Parameters<CheckGuard>[3]));
+ return { granted: callback.mock.calls[0][0] as boolean, checked };
+}
+
+it("allows audio-only microphone access for the Studio page", async () => {
+ expect(await guards({ permission: "media", media: ["audio"] })).toEqual({ granted: true, checked: [true] });
+});
+
+it.each([
+ { name: "video", media: ["video" as const], checked: [false] },
+ { name: "audio with video", media: ["audio" as const, "video" as const], checked: [true, false] },
+ { name: "an unnamed media type", media: ["unknown" as const], checked: [false] },
+ { name: "no media type", media: [], checked: [] },
+])("refuses $name", async ({ media, checked }) => {
+ expect(await guards({ permission: "media", media })).toEqual({ granted: false, checked });
+});
+
+it.each([
+ "http://127.0.0.1:43211/chat", "http://localhost:43210/chat", "http://127.0.0.1.evil.example:43210/", "https://127.0.0.1:43210/",
+ "http://owner:secret@127.0.0.1:43210/", "https://evil.example/", "file:///tmp/index.html", "null", "",
+])("refuses the microphone to %s", async url => {
+ expect(await guards({ permission: "media", media: ["audio"], url })).toEqual({ granted: false, checked: [false] });
+});
+
+it("refuses the microphone to a frame, even one on the Studio origin", async () => {
+ expect(await guards({ permission: "media", media: ["audio"], url: studio + "/sandbox-proxy", isMainFrame: false })).toEqual({ granted: false, checked: [false] });
+});
+
+it.each([
+ "geolocation", "notifications", "midi", "midiSysex", "pointerLock", "fullscreen", "openExternal", "clipboard-read",
+ "clipboard-sanitized-write", "display-capture", "mediaKeySystem", "speaker-selection", "serial", "hid", "usb", "fileSystem",
+])("still refuses %s on the Studio page", async permission => {
+ expect(await guards({ permission, media: ["audio"] })).toEqual({ granted: false, checked: [false] });
+});
+
 it.each([
  ["http://127.0.0.1:43210/studio/next", false],
  ["http://127.0.0.1:43211/studio", true],

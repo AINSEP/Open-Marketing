@@ -9,6 +9,8 @@ import { audienceEmailQuerySchema, audienceEmailsSchema } from '@open-marketing/
 import type { bindAudienceEmails } from '../composition/audience-emails.js';
 import { handleObservabilityRequest } from './observability.js';
 import { matchesRoute } from './route-match.js';
+import { handleVoiceRequest } from './voice.js';
+import type { VoiceService } from '../composition/voice.js';
 import { handleAddonRequest } from './addons.js';
 import { handleIntegrationRequest } from './integrations.js';
 import type { MediaLibrary } from '@open-marketing/media-library';
@@ -104,6 +106,8 @@ export interface OwnerServices {
     tools?: OmTools;
     alerts?: Pick<ReturnType<typeof bindAlerts>, 'list' | 'acknowledge'>;
     observability?: ObservabilityService;
+    /** Hold-to-talk recognition on this computer. */
+    voice?: VoiceService;
 }
 type OwnerInput = { request: HttpRequest; context: CallContext; services: OwnerServices; authenticatedOwner?: boolean };
 type CampaignRow = z.infer<typeof routes.campaigns.schema>["items"][number];
@@ -453,6 +457,7 @@ function prefixRoute(required: OwnerInput): Promise<HttpResponse> | HttpResponse
     const storage = storageRoute(required);
     if (storage) return storage;
     if (required.request.path.startsWith('/api/observability/')) return handleObservabilityRequest(required);
+    if (required.request.path.startsWith('/api/voice/')) return handleVoiceRequest({ request: required.request, voice: required.services.voice });
     return undefined;
 }
 

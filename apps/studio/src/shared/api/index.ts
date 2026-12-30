@@ -9,5 +9,6 @@ export { oauthClientSetSchema, oauthChallengeSchema } from "./validation.js";
 export type { OAuthClientRequest, OAuthClientStatus, OAuthStatus } from "./validation.js";
 
 export { timeoutReason } from './timeout.js';
+export { VoiceInputError } from './voice.js';
 export { instrumentStudioApi } from "./telemetry.js";
 export type { StudioTrack, StudioTrace } from "./types.js";

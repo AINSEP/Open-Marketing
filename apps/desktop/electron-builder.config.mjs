@@ -54,6 +54,11 @@ export function desktopBuilderConfig({ electronDist, platform, arch, sign }) {
    target: ['dmg', 'zip', 'dir'], hardenedRuntime: sign, notarize: sign,
    // One file for the app and its helpers: the renderer/GPU helpers run V8 and need allow-jit in their own right.
    entitlements: macEntitlements, entitlementsInherit: macEntitlements,
+   // Hold-to-talk. macOS refuses (or kills) an app that asks for either without its sentence.
+   extendInfo: {
+    NSMicrophoneUsageDescription: 'Open Marketing uses the microphone while you hold to talk.',
+    NSSpeechRecognitionUsageDescription: 'Open Marketing turns what you say into text on this Mac.',
+   },
    ...(sign ? {} : { identity: arch === 'arm64' ? '-' : null }),
    // Electron 45 needs macOS 13. LSMinimumSystemVersion stops an older Mac launching it (see also macUpdateMinimumSystemVersion).
    minimumSystemVersion: '13.0',
