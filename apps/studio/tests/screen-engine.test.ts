@@ -119,6 +119,7 @@ it('draws nothing and loads nothing outside the full page or when switched off',
 it('tells the model how to fence a screen, and nothing about removed components', () => {
   expect(openUiEngine.instructions).toContain(screenFence(openUiEngine));
   expect(openUiEngine.instructions).not.toMatch(/HtmlView|YouTube/);
+  expect(openUiEngine.instructions).toContain('takes the place of the card tools');
   expect(openUiEngine.instructions).not.toContain('Map(places');
   expect(new TextEncoder().encode(openUiEngine.instructions).length).toBeLessThan(65536);
 });
