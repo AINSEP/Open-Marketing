@@ -357,7 +357,7 @@ async function performModelTurn(required: Turn): Promise<void> {
     const current = { role: 'user' as const, content: run.prompt + workspaceTimePrompt(required.context) + studioScreenPrompt({ run }) + studioDrawingPrompt({ run }) + attachmentPrompt({ context: required.context }), ...(required.context.images?.length ? { images: required.context.images } : {}) };
     const messages = [...required.context.messages.map(message => ({ role: message.role, content: message.text })), current];
     const tools = state.tools.map(tool => ({ id: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
-    const system = [deps.client.system, ...replyGuidance({ locale: required.context.locale, replyLength: run.replyLength }), earlierHistoryNote({ context: required.context })].filter(Boolean).join('\n\n');
+    const system = [deps.client.system, ...replyGuidance({ locale: required.context.locale, replyLength: run.replyLength, screenEngine: run.screenEngine }), earlierHistoryNote({ context: required.context })].filter(Boolean).join('\n\n');
     if (required.documents?.length) {
         const budget = modelBrokerMaxBytes - 256 * 1024 - Buffer.byteLength(JSON.stringify({ messages, tools, system }));
         current.content += inlineDocuments({ documents: required.documents, budget });

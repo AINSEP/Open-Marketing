@@ -618,7 +618,7 @@ export function createLocalAgent(required: {
     }
 
     /** Control acceptance happens only after Jini has committed the question and assistant stub. */
-    async function begin(input: { agent?: RunningAgent; context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; ai?: RunAi; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[]; watch?: boolean; screen?: StudioScreen; replyLength?: StartRunRequest['replyLength']; authenticatedOwner?: boolean }): ReturnType<OwnerRunPort['start']> {
+    async function begin(input: { agent?: RunningAgent; context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; ai?: RunAi; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[]; watch?: boolean; screen?: StudioScreen; replyLength?: StartRunRequest['replyLength']; screenEngine?: StartRunRequest['screenEngine']; authenticatedOwner?: boolean }): ReturnType<OwnerRunPort['start']> {
         if (!input.agent || input.agent !== running) return unavailable();
         const { control, instanceId, grantKey, controlToken } = input.agent;
         const exactSecrets = [...(required.exactSecrets ?? []), controlToken, grantKey];
@@ -637,7 +637,7 @@ export function createLocalAgent(required: {
         runs.set(input.runId, run); tokens.set('Bearer ' + bearer, run);
         const request: StartRunRequest = { protocolVersion: 1, context, agentInstanceId: instanceId,
             conversationId: input.conversationId, runId: input.runId, grant, prompt: input.prompt,
-            ...(input.mode !== 'sandbox' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, screen: input.frontendSessionId ? input.screen : undefined, replyLength: input.replyLength };
+            ...(input.mode !== 'sandbox' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, screen: input.frontendSessionId ? input.screen : undefined, replyLength: input.replyLength, screenEngine: input.screenEngine };
         void dispatchRun({ control, run, request, exactSecrets }).catch(error =>
             observeFailureCause({ observer: required.observer, context, operation: 'server.agent.dispatch', error }, { classOnly: true }));
         return { ok: true, value: { runId: input.runId, status: 'pending', expiresAt: grant.expiresAt,
@@ -655,11 +655,11 @@ export function createLocalAgent(required: {
                 return releaseFinishedRun({ runs, tokens });
             };
             if (required.persistence) {
-                const { frontendSessionId, frontendBindToken, watch, screen, replyLength } = options;
+                const { frontendSessionId, frontendBindToken, watch, screen, replyLength, screenEngine } = options;
                 const excludedAgentPluginIds = options.excludedAgentPluginIds?.slice();
                 const authenticatedOwner = options.authenticatedOwner === true && !options.automation && context.principal.kind === 'owner' && !context.runId;
                 return required.persistence.start({ beforeAccept, context, prompt, typed: options.typed, conversationId: options.conversationId, attachments: options.attachments, surface: runSurface(options),
-                    launch: input => begin({ ...input, agent, context, prompt, frontendSessionId, frontendBindToken, excludedAgentPluginIds, watch, screen, replyLength, authenticatedOwner }) });
+                    launch: input => begin({ ...input, agent, context, prompt, frontendSessionId, frontendBindToken, excludedAgentPluginIds, watch, screen, replyLength, screenEngine, authenticatedOwner }) });
             }
             const admission = beforeAccept();
             if (!admission.ok) return admission;

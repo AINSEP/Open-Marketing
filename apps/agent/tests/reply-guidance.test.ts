@@ -12,3 +12,10 @@ describe('reply settings in the system instructions', () => {
   expect(replyGuidance({})).toEqual([]);
  });
 });
+
+describe('drawn screens', () => {
+  it('adds the chosen engine instructions to the system guidance, and nothing without one', () => {
+    expect(replyGuidance({ screenEngine: { id: 'openui', version: '1', instructions: 'Draw.' } })).toContain('Draw.');
+    expect(replyGuidance({})).not.toContain('Draw.');
+  });
+});

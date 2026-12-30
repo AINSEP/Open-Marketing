@@ -1534,5 +1534,13 @@
   "{title} preview": "پیش‌نمایش {title}",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "صفحه‌های ترسیم‌شده (آزمایشی)",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "این پاسخ یک صفحهٔ ترسیم‌شده دارد. برای دیدن آن صفحهٔ کامل گفتگو را باز کنید و صفحه‌های ترسیم‌شده را روشن کنید.",
+  "This screen needs a drawing engine that is not available.": "این صفحه به موتور ترسیمی نیاز دارد که در دسترس نیست.",
+  "Drawing the screen…": "در حال ترسیم صفحه…",
+  "This screen could not be drawn.": "این صفحه ترسیم نشد.",
+  "This screen was cut off before it finished.": "این صفحه پیش از تمام شدن قطع شد.",
+  "This screen stopped working.": "این صفحه از کار افتاد.",
+  "The map could not be loaded.": "نقشه بارگیری نشد."
 }

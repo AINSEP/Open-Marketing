@@ -1534,5 +1534,13 @@
   "{title} preview": "Предпросмотр: {title}",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "Рисованные экраны (пробная версия)",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "В этом ответе есть нарисованный экран. Чтобы увидеть его, откройте страницу чата и включите рисованные экраны.",
+  "This screen needs a drawing engine that is not available.": "Для этого экрана нужен движок отрисовки, который недоступен.",
+  "Drawing the screen…": "Рисуем экран…",
+  "This screen could not be drawn.": "Не удалось нарисовать этот экран.",
+  "This screen was cut off before it finished.": "Этот экран оборвался, не дорисовавшись.",
+  "This screen stopped working.": "Этот экран перестал работать.",
+  "The map could not be loaded.": "Не удалось загрузить карту."
 }

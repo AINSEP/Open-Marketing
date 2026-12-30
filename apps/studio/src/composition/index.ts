@@ -28,6 +28,7 @@ import { createThemePacks } from "../themes/packs.js";
 import { THEMES, ACCENTS } from "../themes/registry.js";
 import { createChatDisplay, type ChatDisplay } from '../shared/ui/chat-display.js';
 import { AdminKitProvider } from '@jini-ai/admin/react/kit';
+import { defaultScreenConfig, type ScreenAppConfig } from '../features/screen-engines/index.js';
 import { browserFrontendStream } from "./adapters/browser.js";
 import { studioAdminKit } from '../shared/ui/admin-kit.js';
 
@@ -47,6 +48,8 @@ export interface StudioAppDependencies { readonly root: Root; readonly runtime: 
   readonly scheduler?: StudioSchedulerHost;
   readonly office?: StudioOfficeHost;
   readonly words?: StudioWords;
+  /** Map tile style for drawn screens; its host receives the viewed area. */
+  readonly mapStyleUrl?: string;
   readonly frontend?: { root: HTMLElement; transport: StudioFrontendTransport;
     reducedMotion(required: Record<string, never>): boolean;
     scroll(required: { element: Element; options: ScrollIntoViewOptions }): void };
@@ -93,6 +96,10 @@ export function createStudioApp(required: StudioAppDependencies) {
       const stopErrors = watchStudioErrors({ doc, track: runtime.track, screen: navigation.getSnapshot });
       let bridge: ReturnType<typeof bindPageActions> | undefined;
       let watch: ReturnType<typeof createWatchMode> | undefined;
+      const screens: ScreenAppConfig = {
+        mapStyleUrl: required.mapStyleUrl ?? defaultScreenConfig.mapStyleUrl,
+        colorScheme: () => appearance?.root?.getAttribute('data-color-scheme') === 'dark' ? 'dark' : 'light',
+      };
       const chatDisplay = createChatDisplay({ storage: required.appearance?.storage });
       const session = createChatSession({ api, runtime, observer: required.observer, navigate: input => navigation.apply({ input: input.action }),
         frontendSessionId: () => bridge?.sessionId(), frontendBindToken: () => bridge?.bindToken(), reattachFrontend, watchTurn: input => watch?.turn({ ...input, attached: !!bridge?.sessionId() }) });
@@ -138,7 +145,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       let language: { initialLocale: Locale; languageUnavailable: boolean } | undefined;
       function paint() {
         if (!language || !mounted) return;
-        const shell = signInRequired ? createElement(StudioSignInRecovery) : createElement(StudioI18n, { api, navigation, session, runtime, appearance, doc, watch, chatDisplay, words, ...language, online: connection.isOnline(), reconnectVersion, quietReconnectVersion, addonRevision, connectorSignIn,
+        const shell = signInRequired ? createElement(StudioSignInRecovery) : createElement(StudioI18n, { screens, api, navigation, session, runtime, appearance, doc, watch, chatDisplay, words, ...language, online: connection.isOnline(), reconnectVersion, quietReconnectVersion, addonRevision, connectorSignIn,
           charts: required.charts ? { host: required.charts, revision: addonRevision } : undefined, calendar: required.calendar, scheduler: required.scheduler, office: required.office });
         const content = createElement(KitProvider, { overlayContainer: doc?.body,
           children: createElement(UiKitProvider, { kit: studioUiKit,

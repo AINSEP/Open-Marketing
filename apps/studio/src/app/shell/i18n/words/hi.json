@@ -1540,5 +1540,13 @@
   "{title} preview": "{title} का प्रीव्यू",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "खींची गई स्क्रीन (परीक्षण)",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "इस जवाब में एक खींची गई स्क्रीन है। इसे देखने के लिए पूरा चैट पेज खोलें और खींची गई स्क्रीन चालू करें।",
+  "This screen needs a drawing engine that is not available.": "इस स्क्रीन के लिए जो ड्रॉइंग इंजन चाहिए, वह उपलब्ध नहीं है।",
+  "Drawing the screen…": "स्क्रीन बनाई जा रही है…",
+  "This screen could not be drawn.": "यह स्क्रीन नहीं बनाई जा सकी।",
+  "This screen was cut off before it finished.": "यह स्क्रीन पूरी होने से पहले कट गई।",
+  "This screen stopped working.": "इस स्क्रीन ने काम करना बंद कर दिया।",
+  "The map could not be loaded.": "नक्शा लोड नहीं हो सका।"
 }

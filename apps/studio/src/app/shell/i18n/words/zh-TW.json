@@ -1529,5 +1529,13 @@
   "{title} preview": "預覽：{title}",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "繪製畫面（試用）",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "此回覆包含一個繪製畫面。開啟完整聊天頁面並啟用繪製畫面即可查看。",
+  "This screen needs a drawing engine that is not available.": "此畫面需要的繪製引擎無法使用。",
+  "Drawing the screen…": "正在繪製畫面…",
+  "This screen could not be drawn.": "無法繪製此畫面。",
+  "This screen was cut off before it finished.": "此畫面在完成前被截斷。",
+  "This screen stopped working.": "此畫面已停止運作。",
+  "The map could not be loaded.": "無法載入地圖。"
 }

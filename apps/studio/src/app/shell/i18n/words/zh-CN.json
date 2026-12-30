@@ -1531,5 +1531,13 @@
   "{title} preview": "预览：{title}",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "绘制界面（试用）",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "此回复包含一个绘制界面。打开完整聊天页面并开启绘制界面即可查看。",
+  "This screen needs a drawing engine that is not available.": "此界面需要的绘制引擎不可用。",
+  "Drawing the screen…": "正在绘制界面…",
+  "This screen could not be drawn.": "无法绘制此界面。",
+  "This screen was cut off before it finished.": "此界面在完成前被截断。",
+  "This screen stopped working.": "此界面已停止运行。",
+  "The map could not be loaded.": "无法加载地图。"
 }

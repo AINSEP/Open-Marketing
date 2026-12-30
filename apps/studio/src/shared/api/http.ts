@@ -22,6 +22,7 @@ import { timeoutReason } from './timeout.js';
 import { createSharedReads, type SharedReads } from './shared-reads.js';
 import { createStudioToolOperations } from './tool-operation.js';
 import { leadDisplaySchema, leadStageRequestSchema, oauthClientSetSchema, oauthStatusQuerySchema, pluginOAuthStatusSchema, isSafeUiValue, parseStudioSnapshot } from './validation.js';
+import type { AssistantRunRequest } from '@open-marketing/contracts';
 
 interface Dependencies {
     readonly baseUrl: string;
@@ -467,10 +468,10 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
                 parse: value => parseBoundary({ schema: z.strictObject({ rolledBack: z.literal(true) }), input: value.input }) }),
         },
         async start(input) {
-            const parsed = assistantRunRequestSchema.safeParse({ prompt: input.message.text, typed: input.typed, attachments: input.attachments, conversationId: input.conversationId, frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, watch: input.watch, screen: input.screen, replyLength: input.replyLength });
+            const parsed = assistantRunRequestSchema.safeParse({ prompt: input.message.text, typed: input.typed, attachments: input.attachments, conversationId: input.conversationId, frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, watch: input.watch, screen: input.screen, replyLength: input.replyLength, screenEngine: input.screenEngine });
             if (!parsed.success) return failure({ code: 'invalid_input', message: assistantRunRequestError({ error: parsed.error }) });
             const trace = { correlationId: 'om-chat-send-' + input.message.id, traceId: input.trace?.traceId ?? required.runtime.ids.next({}) };
-            return request({ dependencies: required, origin, path: '/api/runs', method: 'POST', body: parsed.data, signal: input.signal, trace,
+            return request({ dependencies: required, origin, path: '/api/runs', method: 'POST', body: fittingRunBody({ request: parsed.data }), signal: input.signal, trace,
                 parse: value => {
                     const receipt = parseBoundary({ schema: runReceiptSchema, input: value.input });
                     return receipt.ok ? receipt : failure({ code: 'protocol_mismatch', message: 'Invalid run receipt' });
@@ -648,4 +649,13 @@ function requestConnectorTool({ name, input, common }: {
         case 'connect_connector': return request({ ...common, path: '/api/connectors/connect', method: 'POST', body: input });
         case 'om_connector_disconnect': return request({ ...common, path: '/api/connectors/disconnect', method: 'POST', body: input });
     }
+}
+
+/** The server reads at most this much JSON for a new run. */
+const runBodyMaxBytes = 128 * 1024;
+/** A very long message leaves no room for drawn-screen instructions; it goes as an ordinary text turn. */
+export function fittingRunBody({ request }: { request: AssistantRunRequest }): AssistantRunRequest {
+    if (!request.screenEngine || new TextEncoder().encode(JSON.stringify(request)).length <= runBodyMaxBytes) return request;
+    const { screenEngine: _screenEngine, ...rest } = request;
+    return rest;
 }

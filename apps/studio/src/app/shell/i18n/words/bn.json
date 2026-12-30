@@ -1538,5 +1538,13 @@
   "{title} preview": "{title} প্রিভিউ",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "আঁকা স্ক্রিন (পরীক্ষামূলক)",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "এই উত্তরে একটি আঁকা স্ক্রিন আছে। দেখতে পূর্ণ চ্যাট পেজ খুলে আঁকা স্ক্রিন চালু করুন।",
+  "This screen needs a drawing engine that is not available.": "এই স্ক্রিনের জন্য প্রয়োজনীয় ড্রয়িং ইঞ্জিন নেই।",
+  "Drawing the screen…": "স্ক্রিন আঁকা হচ্ছে…",
+  "This screen could not be drawn.": "এই স্ক্রিনটি আঁকা যায়নি।",
+  "This screen was cut off before it finished.": "শেষ হওয়ার আগেই এই স্ক্রিনটি কেটে গেছে।",
+  "This screen stopped working.": "এই স্ক্রিনটি কাজ করা বন্ধ করেছে।",
+  "The map could not be loaded.": "ম্যাপটি লোড করা যায়নি।"
 }

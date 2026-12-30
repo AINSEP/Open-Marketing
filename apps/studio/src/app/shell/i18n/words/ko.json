@@ -1533,5 +1533,13 @@
   "{title} preview": "{title} 미리보기",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "그려진 화면(체험)",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "이 답변에는 그려진 화면이 있습니다. 보려면 전체 채팅 페이지를 열고 그려진 화면을 켜세요.",
+  "This screen needs a drawing engine that is not available.": "이 화면에 필요한 그리기 엔진을 사용할 수 없습니다.",
+  "Drawing the screen…": "화면을 그리는 중…",
+  "This screen could not be drawn.": "이 화면을 그릴 수 없습니다.",
+  "This screen was cut off before it finished.": "이 화면은 완성되기 전에 끊겼습니다.",
+  "This screen stopped working.": "이 화면이 작동을 멈췄습니다.",
+  "The map could not be loaded.": "지도를 불러올 수 없습니다."
 }

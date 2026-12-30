@@ -1536,5 +1536,13 @@
   "{title} preview": "Попередній перегляд: {title}",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "Намальовані екрани (пробна версія)",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "У цій відповіді є намальований екран. Щоб побачити його, відкрийте сторінку чату та ввімкніть намальовані екрани.",
+  "This screen needs a drawing engine that is not available.": "Для цього екрана потрібен рушій малювання, який недоступний.",
+  "Drawing the screen…": "Малюємо екран…",
+  "This screen could not be drawn.": "Не вдалося намалювати цей екран.",
+  "This screen was cut off before it finished.": "Цей екран обірвався, не домалювавшись.",
+  "This screen stopped working.": "Цей екран перестав працювати.",
+  "The map could not be loaded.": "Не вдалося завантажити карту."
 }

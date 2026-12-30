@@ -1533,5 +1533,13 @@
   "{title} preview": "Anteprima di {title}",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "Schermate disegnate (prova)",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "Questa risposta contiene una schermata disegnata. Apri la pagina della chat e attiva le schermate disegnate per vederla.",
+  "This screen needs a drawing engine that is not available.": "Questa schermata richiede un motore di disegno non disponibile.",
+  "Drawing the screen…": "Disegno della schermata…",
+  "This screen could not be drawn.": "Impossibile disegnare questa schermata.",
+  "This screen was cut off before it finished.": "Questa schermata si è interrotta prima di finire.",
+  "This screen stopped working.": "Questa schermata ha smesso di funzionare.",
+  "The map could not be loaded.": "Impossibile caricare la mappa."
 }
