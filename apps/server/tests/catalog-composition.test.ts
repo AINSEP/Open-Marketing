@@ -74,6 +74,7 @@ import { bindOfficeDocuments } from '../src/composition/office-docs.js';
 import { officeDocumentTools } from '../src/composition/office-doc-tools.js';
 import { bindOfficeSheets, officeSheetTools } from '../src/composition/office-sheets.js';
 import { officePdfTools } from '../src/composition/office-pdf.js';
+import { bindOfficeNotes, officeNoteTools } from '../src/composition/office-notes-tools.js';
 import { bindPostDrafts } from '../src/composition/post-drafts.js';
 import { bindSavedReports } from '../src/composition/saved-reports.js';
 import { bindAudience } from '../src/composition/audience-segments.js';
@@ -589,6 +590,7 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
     const sheetTools = officeSheetTools({ sheets: bindOfficeSheets(f.database), library, ids: f.ids });
     const listLibrary = listOfficeLibrary({ media: f.media });
     const pdfTools = officePdfTools({ library: { ...library, listPdfs: input => listLibrary({ ...input, pattern: /\.pdf$/iu }) } });
+    const noteTools = officeNoteTools({ run: bindOfficeNotes({ db: f.native, unit: f.database.unit, ids: f.ids, clock: f.clock }) });
     const hosted = bindHostedConnectors({ kernel: f.database.kernel, workspaceId: f.owner.scope.workspaceId, principalId: f.owner.scope.ownerId,
         clock: f.clock, observer: f.observer, origin: () => null, loadKey: async () => new Uint8Array(32),
         http: { guard: createOAuthUrlGuard({ assertAllowed() {} }), fetchFn: async () => { throw new Error('Unexpected connector transport'); } } });
@@ -599,7 +601,7 @@ async function parityCatalog({ fixture: f }: { fixture: Awaited<ReturnType<typeo
     const scheduler = await bundledScheduler({ projectRoot: fileURLToPath(new URL('../../..', import.meta.url)) });
     const schedulerTools = value({ result: bindSchedulerTools({ plugin: scheduler!.plugin, port: () => ({}), timeZone: 'UTC', now: () => f.clock.now({}) }) });
     const definitions = [...base, ...value({ result: await backends.definitions({ context: f.owner }) }), ...office.definitions,
-        ...documentTools, ...sheetTools, ...pdfTools, ...connectorTools, ...schedulerTools, ...bootOnlyDefinitions({ fixture: f })];
+        ...documentTools, ...sheetTools, ...pdfTools, ...noteTools, ...connectorTools, ...schedulerTools, ...bootOnlyDefinitions({ fixture: f })];
     return { services, definitions };
 }
 
