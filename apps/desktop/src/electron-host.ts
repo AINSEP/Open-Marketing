@@ -1,5 +1,5 @@
 /** Secure Electron adapter; the real Electron module is loaded only by main.ts. */
-import type { BrowserWindow, BrowserWindowConstructorOptions, Rectangle, Screen, Session } from "electron";
+import type { BrowserWindow, BrowserWindowConstructorOptions, MediaAccessPermissionRequest, Rectangle, Screen, Session } from "electron";
 import { z } from "zod";
 import { isSameOrigin } from "@jini-ai/desktop-host/electron/navigation-policy";
 import { boundsOnScreen } from "@jini-ai/desktop-host/electron/usability";
@@ -96,9 +96,23 @@ function allowedUrl(required: { url: string; origin: string; devServer?: string 
  return URL.canParse(required.url) && devOrigins(required).includes(new URL(required.url).origin);
 }
 
+/** The one permission: audio capture by the Studio page itself, for hold-to-talk. No video, no frame
+ * (the sandboxed card page shares the origin), no other origin and no other permission.
+ */
+function microphoneOnly(required: { permission: string; media: readonly (string | undefined)[]; isMainFrame: boolean;
+ urls: readonly (string | undefined)[]; origin: string }): boolean {
+ if (required.permission !== "media" || !required.isMainFrame) return false;
+ if (required.media.length !== 1 || required.media[0] !== "audio") return false;
+ return required.urls.every(url => url !== undefined && sameOrigin({ url, origin: required.origin }));
+}
+
 function secureSession(required: { session: Session; origin: string; devServer?: string }): void {
- required.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
- required.session.setPermissionCheckHandler(() => false);
+ required.session.setPermissionRequestHandler((_contents, permission, callback, details) => {
+  const { mediaTypes = [], requestingUrl, isMainFrame } = details as MediaAccessPermissionRequest;
+  callback(microphoneOnly({ permission, media: mediaTypes, isMainFrame, urls: [requestingUrl], origin: required.origin }));
+ });
+ required.session.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) =>
+  microphoneOnly({ permission, media: [details.mediaType], isMainFrame: details.isMainFrame, urls: [requestingOrigin], origin: required.origin }));
  required.session.webRequest.onBeforeRequest((details, callback) => {
   callback({ cancel: !allowedUrl({ url: details.url, origin: required.origin, devServer: required.devServer }) });
  });
