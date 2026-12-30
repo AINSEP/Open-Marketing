@@ -1,3 +1,5 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TranscriptionPort } from '@jini-ai/voice';
 import { createNativeMacTranscriptionPort } from '@jini-ai/voice/macos';
@@ -102,13 +104,18 @@ describe('availability', () => {
         expect(await service.transcribe({ samples: tone({ length: 8 }), sampleRate: 16000 })).toEqual({ ok: false, kind: 'unsupported_platform' });
     });
 
-    // Not on a Mac, this runs the real Jini port: swiftc is genuinely absent.
+    // Not on a Mac: the real Jini port, with a PATH that holds no swiftc (Linux CI images ship one).
     it.skipIf(process.platform === 'darwin')('reports a missing swiftc through the real port', async () => {
-        const fixture = await createFixture({});
-        fixtures.push(fixture);
-        const service = createVoiceService({ ports: createMacVoicePorts({ stateRoot: fixture.stateRoot, platform: 'darwin' }) });
-        expect(await service.availability({})).toEqual({ available: false, reason: 'compiler_missing' });
-        expect(await service.transcribe({ samples: tone({ length: 8 }), sampleRate: 16000 })).toEqual({ ok: false, kind: 'compiler_missing' });
+        const stateRoot = await mkdtemp(join(tmpdir(), 'om-voice-'));
+        vi.stubEnv('PATH', stateRoot);
+        try {
+            const service = createVoiceService({ ports: createMacVoicePorts({ stateRoot, platform: 'darwin' }) });
+            expect(await service.availability({})).toEqual({ available: false, reason: 'compiler_missing' });
+            expect(await service.transcribe({ samples: tone({ length: 8 }), sampleRate: 16000 })).toEqual({ ok: false, kind: 'compiler_missing' });
+        } finally {
+            vi.unstubAllEnvs();
+            await rm(stateRoot, { recursive: true, force: true });
+        }
     });
 
     /** Jini's real macOS port with only the files and process calls replaced. */
