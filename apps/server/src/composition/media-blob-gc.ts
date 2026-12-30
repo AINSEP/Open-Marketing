@@ -37,11 +37,38 @@ const recordReference = `(
     OR json_extract(reference.payload,'$.storageKey')=$4
 )`;
 
+async function deferEntry({ db, context, id, journaledAt }: MediaSql & { id: string; journaledAt: string }): Promise<void> {
+    await db.query({ text: 'UPDATE server_media_blob_gc SET journaled_at=$4 WHERE owner_id=$1 AND workspace_id=$2 AND id=$3',
+        values: [context.scope.ownerId, context.scope.workspaceId, id, journaledAt] });
+}
+
 async function hasByteOwner({ db, context, sha256, storageKey, deleting = false }: MediaSql & { sha256: string; storageKey: string; deleting?: boolean }): Promise<boolean> {
     const result = await db.query({ text: `SELECT 1 FROM server_media_record reference WHERE
         ($5=0 OR NOT (reference.owner_id=$1 AND reference.workspace_id=$2 AND reference.kind='blob' AND reference.record_key=$3))
         AND ${recordReference} LIMIT 1`, values: [context.scope.ownerId, context.scope.workspaceId, sha256, storageKey, deleting ? 1 : 0] });
     return result.rows.length > 0;
+}
+
+/** Jini can tombstone a hash while an upload of the same bytes is still saving its row. Such a tombstone keeps its old
+ * date, so purging that owner later would skip the grace period. A blob with a media owner is live; its purge restamps it.
+ * Package and rendition owners stay tombstoned: nothing would tombstone their bytes again, and they already block unlink.
+ */
+async function reviveOwnedBlobs({ db, context }: MediaSql): Promise<void> {
+    await db.query({ text: `UPDATE server_media_record AS blob SET payload=json_set(json_remove(blob.payload,'$.tombstonedAt'),'$.status','active')
+        WHERE blob.owner_id=$1 AND blob.workspace_id=$2 AND blob.kind='blob' AND json_extract(blob.payload,'$.status')='tombstoned'
+        AND EXISTS (SELECT 1 FROM server_media_record reference WHERE reference.workspace_id=$2
+            AND reference.kind='media' AND json_extract(reference.payload,'$.source.sha256')=blob.record_key)`,
+        values: [context.scope.ownerId, context.scope.workspaceId] });
+}
+
+/** One failing item must not starve the rest. The first failure is reported after every item has had its turn. */
+async function eachIsolated<T>({ items, run }: { items: readonly T[]; run(required: { item: T }): Promise<unknown> }): Promise<{ error: unknown }[]> {
+    const failures: { error: unknown }[] = [];
+    for (const item of items) {
+        try { await run({ item }); }
+        catch (error) { failures.push({ error }); }
+    }
+    return failures;
 }
 
 async function dueBlobs({ db, context, cutoff, after }: MediaSql & { cutoff: string; after: string }): Promise<string[]> {
@@ -65,23 +92,32 @@ export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies,
         const blob = await blobRepo.findByHash({ workspaceId, sha256 });
         return !blob || hasByteOwner({ ...required, sha256, storageKey: blob.storageKey, deleting: true });
     } };
+    /** Unlink one journalled key. A failed entry moves behind the others so it cannot fill the batch for good. */
+    async function unlink({ item: entry }: { item: z.infer<typeof entrySchema> }): Promise<void> {
+        const sha256 = digestSchema.parse(entry.sha256);
+        try {
+            await runBlobGcUnlinkPass({ input: { workspaceId }, deps: {
+                blobRepo, journalRepo: { ...journalRepo, list: async () => [entry] },
+                blobStore: { ...blobStore, async remove({ storageKey }) {
+                    if (storageKey !== computeBlobStorageKey({ workspaceId, sha256 })) throw new Error('Unexpected media blob storage key');
+                    if (!await hasByteOwner({ ...required, sha256, storageKey })) await blobStore.remove({ storageKey });
+                } },
+            } });
+        } catch (error) {
+            await deferEntry({ ...required, id: entry.id, journaledAt: new Date(clock.nowMs()).toISOString() });
+            throw error;
+        }
+    }
     let after = '';
     return async function collectMediaBlobs(): Promise<void> {
+        await reviveOwnedBlobs(required);
         const cutoff = new Date(clock.nowMs() - DEFAULT_GC_GRACE_MS).toISOString();
         const candidates = await dueBlobs({ ...required, cutoff, after });
         after = candidates.length === batchSize ? candidates.at(-1)! : '';
-        for (const sha256 of candidates) {
-            await runBlobGcDeletePass({ deps: { mediaRepo, blobRepo, journalRepo, clock, idGen, referenceProbes }, input: { workspaceId, sha256 } });
-        }
-        const entries = await journalRepo.list({ workspaceId });
-        const keys = new Map(entries.map(entry => [entry.storageKey, entry.sha256]));
-        await runBlobGcUnlinkPass({ input: { workspaceId }, deps: {
-            blobRepo, journalRepo: { ...journalRepo, list: async () => entries },
-            blobStore: { ...blobStore, async remove({ storageKey }) {
-                const sha256 = digestSchema.parse(keys.get(storageKey));
-                if (storageKey !== computeBlobStorageKey({ workspaceId, sha256 })) throw new Error('Unexpected media blob storage key');
-                if (!await hasByteOwner({ ...required, sha256, storageKey })) await blobStore.remove({ storageKey });
-            } },
-        } });
+        const deletes = await eachIsolated({ items: candidates, run: ({ item: sha256 }) =>
+            runBlobGcDeletePass({ deps: { mediaRepo, blobRepo, journalRepo, clock, idGen, referenceProbes }, input: { workspaceId, sha256 } }) });
+        const entries = entrySchema.array().parse(await journalRepo.list({ workspaceId }));
+        const failures = [...deletes, ...await eachIsolated({ items: entries, run: unlink })];
+        if (failures.length) throw failures[0].error;
     };
 }

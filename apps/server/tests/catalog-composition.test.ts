@@ -239,11 +239,11 @@ it('collects purged source bytes after grace and preserves a source still used b
     const start = f.clock.now({});
     const clock = vi.spyOn(f.clock, 'now');
     try {
-        const upload = (filename: string, bytes = imageBytes) =>
+        const upload = ({ filename, bytes = imageBytes }: { filename: string; bytes?: Buffer }) =>
             f.media.uploadLibraryFile({ context: f.owner, bytes, filename });
-        const shared = value({ result: await upload('shared.png') });
-        const sibling = value({ result: await upload('sibling.png') });
-        const orphan = value({ result: await upload('orphan.png', Buffer.concat([imageBytes, Buffer.from([1])])) });
+        const shared = value({ result: await upload({ filename: 'shared.png' }) });
+        const sibling = value({ result: await upload({ filename: 'sibling.png' }) });
+        const orphan = value({ result: await upload({ filename: 'orphan.png', bytes: Buffer.concat([imageBytes, Buffer.from([1])]) }) });
         expect(shared.record.id).not.toEqual(sibling.record.id);
         expect(shared.blob.storageKey).toEqual(sibling.blob.storageKey);
         for (const asset of [shared, sibling, orphan]) value({ result: await f.media.trash({ context: f.owner, assetId: asset.record.id }) });
@@ -265,6 +265,57 @@ it('collects purged source bytes after grace and preserves a source still used b
         await expect(f.readMediaBlob(orphan.blob)).rejects.toThrow();
         expect(Buffer.from(await f.readMediaBlob(sibling.blob))).toEqual(imageBytes);
         expect(await f.media.get({ context: f.owner, assetId: sibling.record.id })).toMatchObject({ ok: true, value: { record: { status: 'trashed' } } });
+    } finally { await f.close(); }
+});
+
+it('restarts the grace period for bytes whose live owner was left on an old tombstone', async () => {
+    const f = await fixture();
+    const start = f.clock.now({});
+    const clock = vi.spyOn(f.clock, 'now');
+    try {
+        const owner = value({ result: await f.media.uploadLibraryFile({ context: f.owner, bytes: imageBytes, filename: 'raced.png' }) });
+        // The state an upload leaves when another purge of the same bytes tombstones the hash before its row is saved.
+        f.native.prepare("UPDATE server_media_record SET payload=json_set(payload,'$.status','tombstoned','$.tombstonedAt',?) WHERE kind='blob' AND record_key=?")
+            .run(new Date(start).toISOString(), owner.blob.sha256);
+        clock.mockReturnValue(start + 3 * DEFAULT_GC_GRACE_MS);
+        await f.reopenMedia().collectMediaBlobs();
+        value({ result: await f.media.trash({ context: f.owner, assetId: owner.record.id }) });
+        value({ result: await f.media.purge({ context: f.owner, assetId: owner.record.id }) });
+        await f.reopenMedia().collectMediaBlobs();
+        expect(Buffer.from(await f.readMediaBlob(owner.blob))).toEqual(imageBytes);
+        clock.mockReturnValue(start + 5 * DEFAULT_GC_GRACE_MS);
+        await f.reopenMedia().collectMediaBlobs();
+        await expect(f.readMediaBlob(owner.blob)).rejects.toThrow();
+    } finally { await f.close(); }
+});
+
+it('unlinks the other purged files when one unlink keeps failing', async () => {
+    const f = await fixture();
+    const start = f.clock.now({});
+    const clock = vi.spyOn(f.clock, 'now');
+    try {
+        const uploads = [];
+        for (const last of [1, 2]) {
+            uploads.push(value({ result: await f.media.uploadLibraryFile({ context: f.owner,
+                bytes: Buffer.concat([imageBytes, Buffer.from([last])]), filename: `file-${last}.png` }) }));
+        }
+        for (const asset of uploads) {
+            value({ result: await f.media.trash({ context: f.owner, assetId: asset.record.id }) });
+            value({ result: await f.media.purge({ context: f.owner, assetId: asset.record.id }) });
+        }
+        const remove = f.mediaBlobStore.remove.bind(f.mediaBlobStore);
+        let stuck: string | undefined;
+        vi.spyOn(f.mediaBlobStore, 'remove').mockImplementation(async input => {
+            stuck ??= input.storageKey;
+            if (input.storageKey === stuck) throw new Error('Fixture unlink refused');
+            await remove(input);
+        });
+        clock.mockReturnValue(start + DEFAULT_GC_GRACE_MS + 60 * 60_000);
+        await expect(f.reopenMedia().collectMediaBlobs()).rejects.toThrow('Fixture unlink refused');
+        const left = uploads.find(asset => asset.blob.storageKey === stuck)!;
+        const freed = uploads.find(asset => asset.blob.storageKey !== stuck)!;
+        expect(f.native.prepare('SELECT sha256 FROM server_media_blob_gc').all()).toEqual([{ sha256: left.blob.sha256 }]);
+        await expect(f.readMediaBlob(freed.blob)).rejects.toThrow();
     } finally { await f.close(); }
 });
 
