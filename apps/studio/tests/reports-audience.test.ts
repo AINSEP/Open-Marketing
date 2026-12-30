@@ -16,6 +16,13 @@ import { testStudio } from './support/studio.js';
 import { adAddons } from './support/ad-addons.js';
 import { currentRoute } from '../src/shared/ui/route-location.js';
 
+// Keep the lazy settings module pending until the test has selected its tab.
+const agentBehaviorImport = vi.hoisted(() => Promise.withResolvers<void>());
+vi.mock(import('../src/app/shell/AgentBehaviorSettings.js'), async importOriginal => {
+  await agentBehaviorImport.promise;
+  return importOriginal();
+});
+
 afterEach(cleanup);
 
 type Tool = NonNullable<StudioApiPort['tool']>;
@@ -170,7 +177,10 @@ it('toggles the Audience email column from Agent behavior and refreshes after a 
 
     await act(async () => { window.location.hash = '#settings'; });
     await user.click(await screen.findByRole('tab', { name: 'Agent behavior' }));
-    const toggle = screen.getByRole('switch', { name: 'Show contact email addresses' }) as HTMLInputElement;
+    expect(screen.queryByRole('switch', { name: 'Show contact email addresses' })).toBeNull();
+    agentBehaviorImport.resolve();
+    const toggle = await screen.findByRole<HTMLInputElement>('switch', { name: 'Show contact email addresses' });
+    await waitFor(() => expect(toggle.disabled).toBe(false));
     expect(toggle.checked).toBe(false);
     await user.click(toggle);
     await waitFor(() => expect(api.setSettings).toHaveBeenCalledWith(expect.objectContaining({

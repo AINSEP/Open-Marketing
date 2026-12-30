@@ -1,6 +1,6 @@
 import type { Locale } from '@open-marketing/contracts';
 
-const messageLimit = 65_536;
+export const replyCharacterLimit = 65_536;
 
 /** Ends a reply the model stopped at its own output limit. */
 export const outputLimitNotice = "\n\nThis reply was cut off because it reached the model's output limit. Ask me to continue.";
@@ -43,8 +43,8 @@ export function createReplyLimit({ locale = 'en' }: { locale?: Locale }) {
   push({ text }: { text: string }): string {
    if (truncated || !text) return '';
    const combined = suffix + text;
-   const exceeded = sent + combined.length > messageLimit;
-   const available = messageLimit - notice.length - sent;
+   const exceeded = sent + combined.length > replyCharacterLimit;
+   const available = replyCharacterLimit - notice.length - sent;
    const prefix = combined.slice(0, available).replace(/[\uD800-\uDBFF]$/u, '');
    sent += prefix.length;
    suffix = exceeded ? '' : combined.slice(prefix.length);

@@ -354,6 +354,18 @@ importers:
       '@types/papaparse':
         specifier: 5.5.2
         version: 5.5.2
+      '@univerjs/core':
+        specifier: 1.6.2
+        version: 1.6.2(react@19.3.1)(rxjs@7.8.2)
+      '@univerjs/engine-formula':
+        specifier: 1.6.2
+        version: 1.6.2(react@19.3.1)(rxjs@7.8.2)
+      '@univerjs/sheets':
+        specifier: 1.6.2
+        version: 1.6.2(react@19.3.1)(rxjs@7.8.2)
+      '@univerjs/sheets-formula':
+        specifier: 1.6.2
+        version: 1.6.2(react@19.3.1)(rxjs@7.8.2)
       better-sqlite3:
         specifier: 13.2.0
         version: 13.2.0
@@ -363,9 +375,18 @@ importers:
       csv-stringify:
         specifier: 6.9.0
         version: 6.9.0
+      dejavu-fonts-ttf:
+        specifier: 2.37.3
+        version: 2.37.3
       exceljs:
         specifier: 4.4.0
         version: 4.4.0
+      html-to-docx:
+        specifier: 2.0.0
+        version: 2.0.0
+      jsdom:
+        specifier: 27.4.0
+        version: 27.4.0(@noble/hashes@2.4.0)
       jszip:
         specifier: 3.10.2
         version: 3.10.2
@@ -402,6 +423,9 @@ importers:
       unpdf:
         specifier: 1.9.1
         version: 1.9.1(@napi-rs/canvas@1.2.1)
+      word-extractor:
+        specifier: 1.0.4
+        version: 1.0.4
       yaml:
         specifier: 2.9.1
         version: 2.9.1
@@ -3967,9 +3991,6 @@ packages:
   '@types/node@24.10.1':
     resolution: {integrity: sha512-GNWcUTRBgIRJD5zj+Tq0fKOJ5XZajIiBroOF0yvj2bSU1WvNdYS/dn9UxwsujGW4JX06dnHyjV2y9rRaybH0iQ==}
 
-  '@types/node@24.13.3':
-    resolution: {integrity: sha512-Dh8vAsV36ig5wa9OX4pXvMc9D3Veibfw2wix0CUwYODLD8nkj9UsLjASr49nPg+2eKzxhBV+v7L8pXvT4e639Q==}
-
   '@types/node@24.19.5':
     resolution: {integrity: sha512-ec/rFZqAUZi/EC7ULlCz+5PA1LhVyJRuKosNWxIwxqmTBl2s3HrNfHePxJboPKzzjPl4POoSp1b0bSyrjz2sRQ==}
 
@@ -7039,9 +7060,6 @@ packages:
   undici-types@7.16.0:
     resolution: {integrity: sha512-Zz+aZWSj8LE6zoxD+xrjh4VfkIG8Ya6LvYkZqtUQGJPZjYl53ypCaUwWqo7eI0x66KBGeRo+mlBEkMSeSZ38Nw==}
 
-  undici-types@7.18.2:
-    resolution: {integrity: sha512-AsuCzffGHJybSaRrmr5eHr81mwJU3kjw6M+uprWvCXiNeN9SOGwQ3Jn8jb8m3Z6izVgknn1R0FTCEAP2QrLY/w==}
-
   undici-types@7.24.6:
     resolution: {integrity: sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==}
 
@@ -8656,21 +8674,17 @@ snapshots:
       '@oozcitak/infra': 3.0.1
       '@oozcitak/url': 4.0.2
       '@oozcitak/util': 11.0.3
-    optional: true
 
   '@oozcitak/infra@3.0.1':
     dependencies:
       '@oozcitak/util': 11.0.3
-    optional: true
 
   '@oozcitak/url@4.0.2':
     dependencies:
       '@oozcitak/infra': 3.0.1
       '@oozcitak/util': 11.0.3
-    optional: true
 
-  '@oozcitak/util@11.0.3':
-    optional: true
+  '@oozcitak/util@11.0.3': {}
 
   '@oxlint/binding-android-arm-eabi@1.97.0':
     optional: true
@@ -9703,10 +9717,6 @@ snapshots:
   '@types/node@24.10.1':
     dependencies:
       undici-types: 7.16.0
-
-  '@types/node@24.13.3':
-    dependencies:
-      undici-types: 7.18.2
 
   '@types/node@24.19.5':
     dependencies:
@@ -10888,8 +10898,7 @@ snapshots:
     dependencies:
       fill-range: 7.1.1
 
-  browser-split@0.0.1:
-    optional: true
+  browser-split@0.0.1: {}
 
   buffer-crc32@0.2.13: {}
 
@@ -10964,8 +10973,7 @@ snapshots:
 
   callsites@3.1.0: {}
 
-  camelize@1.0.1:
-    optional: true
+  camelize@1.0.1: {}
 
   ccount@2.0.1: {}
 
@@ -11156,8 +11164,7 @@ snapshots:
       object-keys: 1.1.1
     optional: true
 
-  dejavu-fonts-ttf@2.37.3:
-    optional: true
+  dejavu-fonts-ttf@2.37.3: {}
 
   delayed-stream@1.0.0: {}
 
@@ -11222,11 +11229,9 @@ snapshots:
       domhandler: 6.0.1
       entities: 9.0.0
 
-  dom-walk@0.1.2:
-    optional: true
+  dom-walk@0.1.2: {}
 
-  domelementtype@1.3.1:
-    optional: true
+  domelementtype@1.3.1: {}
 
   domelementtype@2.3.0: {}
 
@@ -11235,7 +11240,6 @@ snapshots:
   domhandler@2.4.2:
     dependencies:
       domelementtype: 1.3.1
-    optional: true
 
   domhandler@5.0.3:
     dependencies:
@@ -11385,10 +11389,8 @@ snapshots:
       es-errors: 1.3.0
       punycode: 1.4.1
       safe-regex-test: 1.1.0
-    optional: true
 
-  entities@1.1.2:
-    optional: true
+  entities@1.1.2: {}
 
   entities@7.0.1: {}
 
@@ -11407,7 +11409,6 @@ snapshots:
       camelize: 1.0.1
       string-template: 0.2.1
       xtend: 4.0.2
-    optional: true
 
   es-define-property@1.0.1: {}
 
@@ -11664,7 +11665,6 @@ snapshots:
   ev-store@7.0.0:
     dependencies:
       individual: 3.0.0
-    optional: true
 
   eventsource-parser@3.1.1: {}
 
@@ -11763,7 +11763,6 @@ snapshots:
   fd-slicer@1.1.0:
     dependencies:
       pend: 1.2.0
-    optional: true
 
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
@@ -11950,7 +11949,6 @@ snapshots:
     dependencies:
       min-document: 2.19.2
       process: 0.11.10
-    optional: true
 
   globals@14.0.0: {}
 
@@ -12119,8 +12117,7 @@ snapshots:
     transitivePeerDependencies:
       - '@noble/hashes'
 
-  html-entities@2.6.0:
-    optional: true
+  html-entities@2.6.0: {}
 
   html-escaper@2.0.2: {}
 
@@ -12135,13 +12132,11 @@ snapshots:
       jszip: 3.10.2
       virtual-dom: 2.1.1
       xmlbuilder2: 4.1.0
-    optional: true
 
   html-to-vdom@0.7.0:
     dependencies:
       ent: 2.2.2
       htmlparser2: 3.10.1
-    optional: true
 
   html-void-elements@3.0.0: {}
 
@@ -12167,7 +12162,6 @@ snapshots:
       entities: 1.1.2
       inherits: 2.0.4
       readable-stream: 3.6.2
-    optional: true
 
   http-cache-semantics@4.3.0: {}
 
@@ -12221,8 +12215,7 @@ snapshots:
 
   imurmurhash@0.1.4: {}
 
-  individual@3.0.0:
-    optional: true
+  individual@3.0.0: {}
 
   inflight@1.0.6:
     dependencies:
@@ -12260,8 +12253,7 @@ snapshots:
 
   is-number@7.0.0: {}
 
-  is-object@1.0.2:
-    optional: true
+  is-object@1.0.2: {}
 
   is-path-inside@4.0.0: {}
 
@@ -12277,7 +12269,6 @@ snapshots:
       gopd: 1.2.0
       has-tostringtag: 1.0.2
       hasown: 2.0.4
-    optional: true
 
   isarray@1.0.0: {}
 
@@ -12838,7 +12829,6 @@ snapshots:
   min-document@2.19.2:
     dependencies:
       dom-walk: 0.1.2
-    optional: true
 
   minimatch@11.0.12:
     dependencies:
@@ -12871,8 +12861,7 @@ snapshots:
     dependencies:
       content-type: 2.1.0
 
-  next-tick@0.2.2:
-    optional: true
+  next-tick@0.2.2: {}
 
   node-abi@4.38.0:
     dependencies:
@@ -13090,8 +13079,7 @@ snapshots:
 
   process-nextick-args@2.0.1: {}
 
-  process@0.11.10:
-    optional: true
+  process@0.11.10: {}
 
   progress@2.0.3: {}
 
@@ -13198,7 +13186,7 @@ snapshots:
       '@protobufjs/path': 1.1.2
       '@protobufjs/pool': 1.1.0
       '@protobufjs/utf8': 1.1.2
-      '@types/node': 24.13.3
+      '@types/node': 24.19.5
       long: 5.3.2
 
   proxy-addr@2.0.8:
@@ -13211,8 +13199,7 @@ snapshots:
       end-of-stream: 1.4.5
       once: 1.4.0
 
-  punycode@1.4.1:
-    optional: true
+  punycode@1.4.1: {}
 
   punycode@2.3.1: {}
 
@@ -13430,7 +13417,6 @@ snapshots:
       call-bound: 1.0.4
       es-errors: 1.3.0
       is-regex: 1.2.1
-    optional: true
 
   safe-regex@2.1.1:
     dependencies:
@@ -13624,8 +13610,7 @@ snapshots:
 
   stemmer@2.0.1: {}
 
-  string-template@0.2.1:
-    optional: true
+  string-template@0.2.1: {}
 
   string-width@4.2.3:
     dependencies:
@@ -13825,8 +13810,6 @@ snapshots:
 
   undici-types@7.16.0: {}
 
-  undici-types@7.18.2: {}
-
   undici-types@7.24.6: {}
 
   undici-types@7.30.5: {}
@@ -13941,7 +13924,6 @@ snapshots:
       next-tick: 0.2.2
       x-is-array: 0.1.0
       x-is-string: 0.1.0
-    optional: true
 
   vite@7.3.8(@types/node@24.19.5)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1):
     dependencies:
@@ -14037,7 +14019,6 @@ snapshots:
     dependencies:
       saxes: 5.0.1
       yauzl: 2.10.0
-    optional: true
 
   word-wrap@1.2.5: {}
 
@@ -14051,11 +14032,9 @@ snapshots:
 
   ws@8.23.2: {}
 
-  x-is-array@0.1.0:
-    optional: true
+  x-is-array@0.1.0: {}
 
-  x-is-string@0.1.0:
-    optional: true
+  x-is-string@0.1.0: {}
 
   xml-name-validator@5.0.0: {}
 
@@ -14066,7 +14045,6 @@ snapshots:
       '@oozcitak/url': 4.0.2
       '@oozcitak/util': 11.0.3
       js-yaml: 4.3.2
-    optional: true
 
   xmlbuilder@10.1.1: {}
 
@@ -14074,8 +14052,7 @@ snapshots:
 
   xmlchars@2.2.0: {}
 
-  xtend@4.0.2:
-    optional: true
+  xtend@4.0.2: {}
 
   y-protocols@1.0.7(yjs@13.6.33):
     dependencies:
@@ -14106,7 +14083,6 @@ snapshots:
     dependencies:
       buffer-crc32: 0.2.13
       fd-slicer: 1.1.0
-    optional: true
 
   yauzl@3.4.0:
     dependencies:

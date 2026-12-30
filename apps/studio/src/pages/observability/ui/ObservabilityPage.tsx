@@ -11,7 +11,7 @@ import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { PageTabs } from '../../../shared/ui/PageTabs.js';
 import { ListFilter } from '../../../shared/ui/ListFilter.js';
 import { useListFilter } from '../../../shared/ui/list-filter.hooks.js';
-import { useDiagnosticHost, useObservability, usePageAddress, useShownRows, type ObservabilityHost, type ObservabilityModel } from '../model/observability.hooks.js';
+import { useDiagnosticHost, useNamedDiagnosticPages, useObservability, usePageAddress, useShownRows, type ObservabilityHost, type ObservabilityModel } from '../model/observability.hooks.js';
 import { detailsAddress, duration, groupKey, keyedExamples, kindNote, megabytes, namedRows, rowsAtOnce, spanTitle, visibleGroups, waterfall,
   type NamedRow, type SortKey, type TableRow, type View, type WaterfallRow } from '../model/observability.rules.js';
 import './observability.css';
@@ -56,7 +56,7 @@ function releasePointerFocus(event: MouseEvent<HTMLElement>) {
 
 export function ObservabilityPage(props: ObservabilityHost) {
   const { locale, t } = useI18n();
-  const data = props.api.diagnostics;
+  const data = useNamedDiagnosticPages({ data: props.api.diagnostics, t });
   const host = useDiagnosticHost(props);
   const page = usePageAddress();
   const addedTabs: readonly ObservabilityAddedTab<ReactNode>[] = [

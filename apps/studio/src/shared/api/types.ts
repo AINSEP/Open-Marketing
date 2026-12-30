@@ -129,7 +129,7 @@ export interface StudioApiPort {
   readonly diagnostics?: import('@jini-ai/core/contracts/observability-module').ObservabilityPageData;
   /** Read-only timings recorded on this computer. */
   readonly observability?: {
-    summary(required: { window: import('@open-marketing/contracts').ObservabilityWindow; signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').ObservabilitySummary>>;
+    summary(required: import('@open-marketing/contracts').ObservabilitySummaryQuery & { signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').ObservabilitySummary>>;
     trace(required: { traceId: string; signal?: AbortSignal }): Promise<Outcome<import('@open-marketing/contracts').TraceDetail>>;
   };
   /** Owner upload/connection forms use this surface; plaintext never enters chat. */

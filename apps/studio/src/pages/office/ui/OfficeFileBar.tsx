@@ -13,7 +13,7 @@ export function OfficeFileBar({ piece, file, header }: { piece: OfficePiece; fil
   const t = useT();
   const bar = useOfficeFileBar({ piece, file, header });
   const listLabel = t(listLabels[piece]);
-  return <div className="om-office__bar">
+  return <div className="om-office__bar" ref={bar.barRef} onWheel={bar.scrollTabs}>
     <TabStrip className="om-office__tabs" ariaLabel={listLabel} activeTabId={bar.active} onActivate={bar.onActivate} onClose={bar.onClose}
       onReorder={bar.onReorder} closeIcon={<Icon name="close" size={14} />}
       tabs={[{ id: bar.allFiles, title: listLabel, closable: false, draggable: false, content: <TabLabel icon="folder-outline" text={listLabel} /> },
@@ -38,11 +38,7 @@ function barButton({ id, icon, label, run, disabled }: OfficeHeaderAction) {
 }
 
 function menuAction({ id, label, icon, disabled, run }: OfficeHeaderAction) {
-  return { id, label, icon: menuIcon({ icon }), disabled, onClick: run };
-}
-
-function menuIcon({ icon }: Pick<OfficeHeaderAction, 'icon'>): IconName {
-  return icon === 'undo' ? 'history' : icon;
+  return { id, label, icon, disabled, onClick: run };
 }
 
 function TabLabel({ icon, text }: { icon: IconName; text: string }) {
@@ -50,11 +46,5 @@ function TabLabel({ icon, text }: { icon: IconName; text: string }) {
 }
 
 function BarButton({ icon, label, run, disabled }: { icon: OfficeHeaderAction['icon']; label: string; run(): void; disabled?: boolean }) {
-  return <button type="button" className="om-office__action" title={label} aria-label={label} disabled={disabled} onClick={run}>{icon === 'undo' ? <UndoGlyph /> : <Icon name={icon} size={16} />}</button>;
-}
-
-function UndoGlyph() {
-  return <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
-  </svg>;
+  return <button type="button" className="om-office__action" title={label} aria-label={label} disabled={disabled} onClick={run}><Icon name={icon} size={16} /></button>;
 }

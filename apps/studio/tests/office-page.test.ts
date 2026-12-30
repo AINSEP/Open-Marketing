@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { useT } from '@jini-ai/ui';
 import { createElement, type ComponentType, type ReactNode } from 'react';
-import { act, cleanup, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import type { OfficePage as OfficePageData, OfficeReply, Outcome } from '@open-marketing/contracts';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -12,7 +12,7 @@ import { SOON_TARGETS } from '../src/shared/navigation/index.js';
 import { OfficePage, createBrowserOfficeHost, useOfficeSaveNotice } from '../src/pages/office/index.js';
 import type { StudioOfficeHost } from '../src/pages/office/index.js';
 import { deckDeletion, deckWrites, officeInvoke, officeRoute, saveFailureText } from '../src/pages/office/model/office.js';
-import { createSampleStudioApi, createStudioToolOperations } from '../src/shared/api/index.js';
+import { createSampleStudioApi, createStudioToolOperations, type StudioApiPort } from '../src/shared/api/index.js';
 import { currentRoute, installCleanRoutes } from '../src/shared/ui/route-location.js';
 import { settledWrites } from '../src/shared/api/plugin-page.js';
 import type { PluginPageChat } from '../src/shared/api/plugin-page.js';
@@ -229,6 +229,38 @@ function officeApi({ reply = { ok: true, value: page } }: { reply?: Outcome<Offi
   const officeCommand = async (): Promise<Outcome<OfficeReply>> => ({ ok: true, value: { kind: 'value', value: {} } });
   return { runtime, api: { ...createSampleStudioApi({ runtime }), officePage: async () => reply, officeCommand } };
 }
+
+it('opens a PDF from the Library without unmounting its React root during the Studio commit', async () => {
+  window.history.replaceState(null, '', '/pdf');
+  const { runtime, api } = officeApi();
+  const { chat } = fakeChat();
+  const file = { id: 'fixture-pdf', name: 'Fixture.pdf', created: '2026-01-01T00:00:00.000Z' };
+  const host: StudioOfficeHost = { ...fakeOffice().host, importModule: () => import('@jini-ai/agent-plugins/office/ui/office.mjs') };
+  const officeCommand: NonNullable<StudioApiPort['officeCommand']> = async ({ name, signal }) => {
+    if (name === 'office.library') return { ok: true, value: { kind: 'value', value: { items: [file], cursor: null } } };
+    if (name === 'pdf.inspect') return { ok: true, value: { kind: 'value', value: { pageCount: 1 } } };
+    // Leave decoding behind the viewer boundary. This test exercises the two real React roots.
+    return new Promise(resolve => signal?.addEventListener('abort', () =>
+      resolve({ ok: false, error: { code: 'cancelled', message: 'Fixture closed', retryable: false } }), { once: true }));
+  };
+  const errors = vi.spyOn(console, 'error');
+  const view = render(createElement(OfficePage, { runtime, api: { ...api, officeCommand }, session: chat, host, piece: 'pdf' }));
+  try {
+    const link = await screen.findByRole('link', { name: file.name });
+    await act(async () => { fireEvent.click(link); });
+    const viewer = await waitFor(() => {
+      const panel = view.container.querySelector<HTMLElement>('[data-piece="pdf"][data-view="viewer"]');
+      expect(panel).not.toBeNull();
+      return panel!;
+    });
+    expect(currentRoute()).toBe('#/pdf/' + file.id);
+    expect(await within(viewer).findByRole('button', { name: 'Rename ' + file.name })).toBeTruthy();
+    expect(errors.mock.calls.flat().filter(message => typeof message === 'string' && message.includes('Attempted to synchronously unmount a root'))).toEqual([]);
+  } finally {
+    await act(async () => { view.unmount(); });
+    errors.mockRestore();
+  }
+});
 
 it('mounts only Slides at the deck in the address, refreshes it on a chat write, and tears everything down on leave', async () => {
   window.history.replaceState(null, '', '/slides#/slides/q3-report');

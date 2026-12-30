@@ -10,9 +10,9 @@ import { logTail } from './environment.mjs';
 const Database = createRequire(new URL('../../apps/server/package.json', import.meta.url))('better-sqlite3');
 
 /** @returns {Record<string, any>[]} SQLite rows vary with the evidence query. */
-export function query({ db, sql, params = [] }) {
+export function query({ db, sql, params = [], busyTimeoutMs = 1_000 }) {
   // Materialize one statement and close before the caller can await or poll again.
-  const connection = new Database(db, { readonly: true, timeout: 1_000 });
+  const connection = new Database(db, { readonly: true, timeout: busyTimeoutMs });
   try { return connection.prepare(sql).all(...params); }
   finally { connection.close(); }
 }

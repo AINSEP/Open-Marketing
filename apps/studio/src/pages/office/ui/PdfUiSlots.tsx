@@ -19,8 +19,8 @@ function IconButton({ label, icon, ...props }: Omit<ComponentProps<'button'>, 't
 }
 
 /**
- * The drop area under the heading says what the page is for and opens the file chooser.
- * Jini's description and its add button only repeat it, so this slot draws the title alone.
+ * Jini's drop area is shown as the upload button beside the search box (office-lists.css).
+ * Jini's description and its add button only repeat that, so this slot draws the title alone.
  */
 function PageHeading({ title }: { title: string; description?: string; actions?: ReactNode }) {
     return <header className="om-office__controls"><h2>{title}</h2></header>;

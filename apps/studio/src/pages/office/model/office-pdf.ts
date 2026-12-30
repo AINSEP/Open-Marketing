@@ -40,11 +40,13 @@ export async function connectPdf(connection: PieceConnection) {
                 : mirrorPageButtons({ root: scope.root, signal: scope.signal, publish: connection.onHeader, buttons: pdfButtons,
                     title: () => scope.root.querySelector('.jini-office-pdfs-open-head h1')?.textContent ?? '' });
             const unwatch = watchChatWrites({ session: connection.session, changes: pdfListWrites, refresh: changed.emit });
-            return () => {
+            return async () => {
                 unmirror?.();
                 unwatch();
-                // Opening a PDF replaces the list during the host's React commit. Jini owns a separate root.
-                if (typeof release === 'function') connection.runtime.timers.schedule({ delayMs: 0, callback: release });
+                // Navigating out of the PDF can dispose this nested root during Studio's React commit.
+                // Let that commit finish before asking Jini to unmount its root.
+                await Promise.resolve();
+                if (typeof release === 'function') release();
             };
         },
     };

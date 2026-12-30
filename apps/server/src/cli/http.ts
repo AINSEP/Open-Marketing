@@ -8,7 +8,7 @@ import {
   toolDescriptorSchema, toolOperationSchema, toolPageSchema, toolResultSchema, studioContributionsSchema,
 } from "@open-marketing/contracts";
 import type { AppError, Locale, Outcome } from "@open-marketing/contracts";
-import { leadSchema } from '../lead-route-schema.js';
+import { leadStageResultSchema } from '../lead-route-schema.js';
 
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 
@@ -53,7 +53,7 @@ export const routes = {
   status: { method: "GET", path: "/api/status", schema: z.strictObject({ ready: z.boolean(), mode: z.enum(["production", "local", "unavailable"]) }) },
   snapshot: { method: "GET", path: "/api/studio/snapshot", schema: studioSnapshot },
   campaigns: { method: "GET", path: "/api/campaigns", schema: campaignsPage },
-  setLeadStage: { method: 'POST', path: '/api/leads/stage', schema: leadSchema },
+  setLeadStage: { method: 'POST', path: '/api/leads/stage', schema: leadStageResultSchema },
   campaign: { method: "GET", path: "/api/campaigns/:id", schema: campaignDetailSchema },
   approvals: { method: "GET", path: "/api/safety/approvals", schema: approvalsPage },
   approval: { method: "GET", path: "/api/safety/approvals/:id", schema: confirmationCardSchema },

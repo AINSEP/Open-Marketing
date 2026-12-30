@@ -1,15 +1,11 @@
 /** Pure shaping of the observability answers: page names, sort order, durations and the waterfall. */
 import type { useT } from '@jini-ai/ui';
 import { observabilityWindowSchema, type ObservabilityGroup, type ObservabilityWindow, type TraceSpan } from '@open-marketing/contracts';
-import { pageLabel } from '../../../shared/observability/index.js';
-import { ROUTES } from '../../../shared/navigation/index.js';
+import { pageTitle } from './page-names.js';
 
 export type View = 'pages' | 'requests' | 'database' | 'jobs' | 'startup' | 'assistant-runs';
 export type SortKey = 'p50Ms' | 'p95Ms' | 'count' | 'failures';
 export interface WaterfallRow { readonly span: TraceSpan; readonly depth: number; readonly left: number; readonly width: number }
-
-/** The sidebar names, keyed the way `page.open` labels pages. */
-const pageNames = new Map(Object.entries(ROUTES).map(([route, page]) => [pageLabel({ page: route }), page.label]));
 
 const kinds: Readonly<Record<string, string>> = {
   'page.open': 'Page load', 'api.call': 'App request', http: 'Server request', 'server.tool.call': 'Assistant action',
@@ -42,8 +38,8 @@ function plainLabel(required: { name: string; label: string; t: ReturnType<typeo
 
 /** A page shows its sidebar name (translated); everything else its label in plain words, or its kind when none was recorded. */
 export function spanTitle(required: { name: string; label: string; t: ReturnType<typeof useT> }): string {
-  const page = required.name === 'page.open' ? pageNames.get(required.label) : undefined;
-  return page || !required.label ? required.t(page ?? kindName(required)) : plainLabel(required);
+  if (required.name === 'page.open' && required.label) return pageTitle(required);
+  return required.label ? plainLabel(required) : required.t(kindName(required));
 }
 
 /** The grey words beside a name: its kind, unless the name already says it. A page's kind is its table's. */

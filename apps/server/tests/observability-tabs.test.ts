@@ -3,9 +3,13 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { openDefaultLocalTrace } from '@jini-ai/provider-plugins/observability-sqlite-trace/default';
 import { createTracker } from '@jini-ai/observability/node';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import Database from 'better-sqlite3';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { bindObservability } from '../src/composition/observability.js';
+import { createNodeBootIo } from '../src/composition/serve.js';
 import { handleObservabilityRequest } from '../src/inbound/observability.js';
 import { forLocalStore } from '../src/observability/local-store.js';
 import { bindDiagnosticReads } from '../src/observability/read-routes.js';
@@ -100,3 +104,37 @@ it('records an opened page for the Pages tab', async () => {
     expect(await rows({ path: 'page-paints' })).toEqual([expect.objectContaining({ page: 'docs', navigation: 'first_load',
         firstByteMs: 10, firstContentMs: 100, largestContentMs: 200 })]);
 });
+
+
+it('counts the same settled page opens in Page speed and Details', async () => {
+    const now = Date.now();
+    const [trace, span] = traceparent.split('-').slice(1, 3);
+    const query = { appVersion: '1.2.3', since: String(now - 300), until: String(now) };
+    const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
+    const io = createNodeBootIo({ projectRoot, studioRoot: dataDir, ready() {} });
+    const observability = await bindObservability({ config: { path: join(dataDir, 'page-counts.sqlite'), scenario: 'default',
+        commit: 'release', capture: 'metadata' }, appDb: join(dataDir, 'app.sqlite'), projectRoot, ownerToken: 'fixture',
+        sessionTokens: [], clock: { now: () => now }, env: { OM_APP_VERSION: '1.2.3' },
+        openSqlite: io.openSqlite, loadModule: io.loadPluginModule });
+    try {
+        observability.timing.browser({ spans: [
+            { name: 'page.open', label: 'marketplace-plugins', startedAt: now - 300, durationMs: 250, outcome: 'ok',
+                traceparent, vitals: { fcpMs: 90 } },
+            { name: 'page.open', label: 'marketplace-plugins', startedAt: now - 200, durationMs: 20, outcome: 'aborted',
+                traceparent: `00-${trace}-${span!.replace(/.$/, '8')}-01` },
+            { name: 'page.open', label: 'marketplace-plugins', startedAt: now - 100, durationMs: 50, outcome: 'error',
+                traceparent: `00-${trace}-${span!.replace(/.$/, '9')}-01` },
+            // An open that started before the range is outside it, even if its paint is inside.
+            { name: 'page.open', label: 'marketplace-plugins', startedAt: now - 400, durationMs: 350, outcome: 'ok',
+                traceparent: `00-${trace}-${span!.replace(/.$/, 'a')}-01`, vitals: { fcpMs: 150 } },
+        ] });
+        await vi.waitFor(async () => {
+            const details = await handleObservabilityRequest({ services: { observability: observability.service },
+                request: { method: 'GET', path: '/api/observability/summary', query } });
+            expect(details.body).toMatchObject({ ok: true, value: { groups: [expect.objectContaining({
+                name: 'page.open', label: 'marketplace-plugins', count: 3, failures: 1 })] } });
+        }, { timeout: 15000 });
+        const response = await observability.service.readDiagnostics!({ request: { method: 'GET', path: '/api/observability/data/page-paints/totals', query } });
+        expect(response?.body).toMatchObject({ rows: [{ page: 'marketplace-plugins', views: 3, firstContentMs: { samples: 1, p50: 90 } }] });
+    } finally { await observability.dispose(); }
+}, 30000);

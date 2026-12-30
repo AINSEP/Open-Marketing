@@ -176,7 +176,9 @@ jobs:
           codesign --verify --verbose=2 "$dmg"
           xcrun stapler validate "$dmg"
           spctl -a -vvv -t open --context context:primary-signature "$dmg"
-      # Allow up to ten minutes for the installer or DMG copy and time for both readiness probes.
+      # Starts the packaged app with a throwaway home: its server and agent must import, run and stay up, Studio
+      # must mount without an exception, and no log may name a missing module or a crash. Needs no secrets.
+      # Allow up to ten minutes for the installer or DMG copy and time for the readiness probes.
       - name: Install and launch smoke test
         timeout-minutes: 20
         env:

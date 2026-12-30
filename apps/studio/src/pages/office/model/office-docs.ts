@@ -3,7 +3,8 @@ import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 import { withDocsIcons } from './docs-icons.js';
 import { downloadOfficeFile, importOfficePage, lastingSignal, officeImport, officeLibraryPicker, listOfficeFiles, officeListNavigation, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool } from './office-piece.js';
 import type { PieceAdapter, PieceConnection, PieceScope } from './office-piece.js';
-import type { PublishHeader } from './office-header.js';
+import type { OfficeHeader, PublishHeader } from './office-header.js';
+import { mirrorPageButtons, savedUndoButton } from './office-header.js';
 import type { OfficeProblem } from './office-problem.hooks.js';
 import { forgetOpenFile } from './office-tabs.hooks.js';
 
@@ -62,7 +63,7 @@ export async function connectDocs(connection: PieceConnection) {
                     .catch(() => header?.fail({ message: "Couldn't load the latest version of this document.", actionLabel: 'Try again', run: follow }));
             };
             const unwatch = watchChatWrites({ session: connection.session, changes: docWrites, refresh: follow });
-            return () => { unwatch(); if (typeof release === 'function') release(); };
+            return () => { unwatch(); header?.release(); if (typeof release === 'function') release(); };
         },
     };
 }
@@ -110,9 +111,11 @@ async function documentHeader({ scope, tools, publish, ref, changed }: EditorInp
     let opening = false;
     let message: string | undefined;
     let problem: OfficeProblem | undefined;
+    let saved: OfficeHeader['menu'] = [];
     const show = () => {
         if (signal.aborted) return;
         publish({ title, message, problem, rename: ({ title: name }) => { void rename({ name }); }, icons: [], menu: [
+            ...saved,
             { id: 'duplicate', label: t('Duplicate'), icon: 'copy', run: duplicate },
             { id: 'trash', label: t('Move to Trash'), icon: 'trash', run: trash },
         ] });
@@ -153,7 +156,10 @@ async function documentHeader({ scope, tools, publish, ref, changed }: EditorInp
             .catch(() => fail({ message: "Couldn't move this document to Trash.", actionLabel: 'Try again', run: trash }));
     };
     show();
+    const unmirror = mirrorPageButtons({ root: scope.root, signal, title: () => '', buttons: [savedUndoButton],
+        publish: ({ menu }) => { saved = menu; show(); } });
     return {
+        release: unmirror,
         /** Follows a rename made in chat. */
         retitle: ({ next }: { next: string }) => {
             title = next;
