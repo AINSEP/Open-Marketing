@@ -27,11 +27,15 @@ export async function settleAssistantSettings({ ctx }) {
   }
 }
 
-/** Due evaluations: the boot scan or a retry. The successor sits decades out on the harness interval. */
+// Covers the server's job retry backoff (1, 2, 4, then 8 s): a retry that soon is still the same boot evaluation.
+const retryHorizonMs = 10000;
+
+/** Due evaluations: the boot scan or its coming retry. The successor sits decades out on the harness interval. */
 function dueAlertCount({ ctx }) {
   // The deadline belongs to the poller; a busy SQLite connection must not start its own wait.
   const [row] = query({ db: ctx.files.db, busyTimeoutMs: 0, sql: `SELECT COUNT(*) AS count FROM job WHERE operation='alerts.evaluate'
-    AND (state IN ('leased','dispatching') OR (state IN ('pending','retry') AND available_at<=?))`, params: [Date.now()] });
+    AND (state IN ('leased','dispatching') OR (state='pending' AND available_at<=?) OR (state='retry' AND available_at<=?))`,
+    params: [Date.now(), Date.now() + retryHorizonMs] });
   return row.count;
 }
 

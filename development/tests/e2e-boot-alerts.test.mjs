@@ -37,6 +37,14 @@ it('fails the attempt instead of connecting accounts under an evaluation that ne
   } finally { await jobs.close(); }
 });
 
+it('waits for a retry that is due within the server retry backoff', async () => {
+  const jobs = await fixtureJobs({ state: 'retry' });
+  try {
+    jobs.native.prepare("UPDATE job SET available_at=? WHERE state='retry'").run(Date.now() + 8000);
+    await expect(awaitBootAlerts({ ctx: jobs.ctx }, { timeoutMs: 30 })).rejects.toThrow('boot alert evaluation');
+  } finally { await jobs.close(); }
+});
+
 it('ignores an alert retry scheduled for later', async () => {
   const jobs = await fixtureJobs({ state: 'retry' });
   try {
