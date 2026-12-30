@@ -93,6 +93,16 @@ describe('reader', () => {
         expect(percentile({ sorted: [], rank: 99 })).toBe(0);
     });
 
+    it('still counts page opens when more newer spans of other work exist than one read holds', async () => {
+        const db = spans();
+        db.prepare("INSERT INTO spans VALUES (?,?,NULL,'operation','page.open',100,110,'ok',0,?)").run(traceId, 'b'.repeat(16), JSON.stringify({ 'om.label': 'docs' }));
+        db.exec(`WITH RECURSIVE later(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM later WHERE n < 200000)
+            INSERT INTO spans SELECT '${traceId}', printf('%016d', n), NULL, 'db.query', 'db.query', 1000, 1001, 'ok', 0, '{}' FROM later`);
+        const reader = createTraceReader({ open: () => db, now: () => 2000 });
+        expect(await reader.pageTotals({ since: 0 })).toEqual({ rows: [expect.objectContaining({ page: 'docs', views: 1 })], truncated: false });
+        reader.close();
+    }, 30000);
+
     it('groups stored spans with counts, failures and the slowest traces', async () => {
         const db = spans();
         const reader = createTraceReader({ open: () => db, now: () => 2000 });

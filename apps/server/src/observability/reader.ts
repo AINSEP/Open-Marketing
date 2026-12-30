@@ -191,8 +191,11 @@ export function createTraceReader(required: { open: () => Database.Database; now
         return table ? connection : undefined;
     }
 
-    async function readGroups({ db, from, to, appVersion }: { db: Database.Database; from: number; to: number; appVersion?: string | undefined }): Promise<{ groups: Groups; truncated: boolean }> {
-        const { sql, bindings } = releaseScope({ db, appVersion });
+    /** `name` narrows the read before the row and group limits, so other kinds of work cannot crowd it out. */
+    async function readGroups({ db, from, to, appVersion, name }: { db: Database.Database; from: number; to: number; appVersion?: string | undefined; name?: string }): Promise<{ groups: Groups; truncated: boolean }> {
+        const release = releaseScope({ db, appVersion });
+        const sql = name === undefined ? release.sql : release.sql + ' AND name = ?';
+        const bindings = name === undefined ? release.bindings : [...release.bindings, name];
         const page = db.prepare<(number | string)[], Row>(`SELECT rowid AS row, kind, name, trace_id, started_at, ended_at, outcome, failed, attributes FROM spans
             WHERE started_at BETWEEN ? AND ? AND ended_at IS NOT NULL ${sql}
                 AND (started_at, rowid) < (?, ?) ORDER BY started_at DESC, rowid DESC LIMIT ?`);
@@ -292,11 +295,10 @@ export function createTraceReader(required: { open: () => Database.Database; now
         try {
             const db = database();
             if (!db) return { rows: [], truncated: false };
-            const read = await readGroups({ db, ...range, appVersion });
+            const read = await readGroups({ db, ...range, appVersion, name: 'page.open' });
             const groups = rankedGroups(read);
             warned = false;
-            const pages = groups.slice(0, maxGroups).filter(({ timing }) => timing.name === 'page.open')
-                .sort((left, right) => right.timing.count - left.timing.count);
+            const pages = groups.slice(0, maxGroups).sort((left, right) => right.timing.count - left.timing.count);
             return { rows: pages.slice(0, limit).map(pageTotal), truncated: read.truncated || groups.length > maxGroups || pages.length > limit };
         } catch (error) {
             unreadable({ error });
