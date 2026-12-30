@@ -126,7 +126,7 @@ async function fixture(required: { transport: 'memory' | 'http'; blocked?: boole
         } };
 }
 
-const afterTool = '\r\n \nCampaign is paused.';
+const afterTool = '\r\n \n  Campaign is paused.';
 it.each(Array.from({ length: afterTool.length + 1 }, (_, split) => split))(
     'keeps exactly one paragraph break when the follow-up is split at %i', async split => {
         const f = await fixture({ transport: 'memory', reply: [afterTool.slice(0, split), afterTool.slice(split)] });
@@ -135,7 +135,7 @@ it.each(Array.from({ length: afterTool.length + 1 }, (_, split) => split))(
             await vi.waitFor(async () => expect((await f.events()).at(-1)?.kind).toBe('ended'));
             const reply = (await f.events()).filter(event => event.kind === 'delta')
                 .map(event => (event.payload as { text: string }).text).join('');
-            expect(reply).toBe('Checking. \n\nCampaign is paused.');
+            expect(reply).toBe('Checking. \n\n  Campaign is paused.');
         } finally { await f.dispose(); }
     },
 );
