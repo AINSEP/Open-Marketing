@@ -1,0 +1,8 @@
+{
+  "name": "@openuidev/devtools",
+  "version": "0.3.2",
+  "private": true,
+  "type": "module",
+  "description": "No-op stand-in. The published widget downloads and runs a script from a public CDN in development; OM never does that.",
+  "exports": { ".": { "types": "./index.d.ts", "default": "./index.js" } }
+}

@@ -7,12 +7,17 @@ minimumReleaseAgeExclude:
   - '@jini-ai/*'
   # Electron 43 loses support on 2027-01-05. This one version is 14 days old on 2027-01-01; remove the line after that.
   - electron@45.8.2
+# Its install script reports the project to the vendor's analytics. It must never run.
+ignoredBuiltDependencies:
+  - '@openuidev/lang-core'
 onlyBuiltDependencies:
   - esbuild
   - electron
   - better-sqlite3
 
 overrides:
+  # react-lang auto-mounts this widget in development, and it downloads a script from a public CDN. OM ships a no-op.
+  '@openuidev/devtools': 'link:./development/stubs/openuidev-devtools'
   # Keep Vitest's Vite resolution in step with Studio.
   'vitest>vite': 7.3.8
   # No compatible parent update reaches these fixed versions.
