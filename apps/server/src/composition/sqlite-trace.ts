@@ -65,15 +65,16 @@ export function traceConfiguration({ env, appDb }: { env: Readonly<Record<string
     if (sameDatabaseFile({ path, appDb }))
         return localFailure<never>({ code: 'invalid_input', message: 'OM_TRACE_PATH must be separate from the application database' });
     const { OM_TRACE_SCENARIO: scenario, OM_TRACE_CAPTURE: capture } = parsed.data;
-    // One fixed commit tag keeps age pruning covering rows written by earlier releases.
-    const commit = parsed.data.OM_TRACE_COMMIT ?? (capture === 'metadata' ? 'release' : undefined);
+    const commit = parsed.data.OM_TRACE_COMMIT ?? (capture === 'metadata' ? appVersionFrom({ env }) : undefined);
     return { ok: true as const, value: { path, scenario, commit, capture } };
 }
 
 /** Timing is recorded on every launch, beside the app database. Test runs record only where they ask to. */
 function defaultTrace({ env, appDb }: { env: Readonly<Record<string, string | undefined>>; appDb: string }) {
     if (env.NODE_ENV === 'test' || env.VITEST !== undefined) return undefined;
-    return { path: join(dirname(appDb), 'observability.sqlite'), scenario: 'default', commit: 'release', capture: 'metadata' as const };
+    // Age pruning must cover earlier releases too. Jini's retention pass covers every tag in this file.
+    const commit = tag.safeParse(env.OM_TRACE_COMMIT).data ?? appVersionFrom({ env });
+    return { path: join(dirname(appDb), 'observability.sqlite'), scenario: 'default', commit, capture: 'metadata' as const };
 }
 
 /** Supplied by serve.ts, the only server file allowed to import code by computed URL. */

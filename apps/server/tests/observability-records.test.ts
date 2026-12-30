@@ -37,7 +37,7 @@ async function owner({ fixture, studioUrl }: { fixture: Fixture; studioUrl: stri
 }
 
 /** A real server process from source, as the desktop runs it (with its IPC channel). */
-async function serve({ fixture, env }: { fixture: Fixture; env?: Record<string, string> }) {
+async function serve({ fixture, env }: { fixture: Fixture; env?: Record<string, string | undefined> }) {
     const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
     const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(VITEST|NODE_ENV|OM_)/.test(name)));
     const child = spawn(process.execPath, ['--import', 'tsx', join(projectRoot, 'apps/server/src/composition/serve.ts')], {
@@ -64,11 +64,27 @@ it('records one launch per server start with the app, system and computer, and n
     await started.value.stop({});
     const [launch, ...others] = launches({ fixture });
     expect(others).toEqual([]);
-    expect(launch).toMatchObject({ app_version: '1.2.3', role: 'daemon', arch: process.arch, os: process.platform,
+    expect(launch).toMatchObject({ app_version: '1.2.3', commit: '1.2.3', role: 'daemon', arch: process.arch, os: process.platform,
         node_version: process.versions.node, electron_version: null, memory_bytes: expect.any(Number), stopped_at: expect.any(Number) });
     const text = JSON.stringify(launch);
     for (const secret of [hostname(), userInfo().username, homedir(), fixture.directory]) if (secret.length > 3) expect(text).not.toContain(secret);
 });
+
+it('stamps browser-mode timings with the app version and known commit', async () => {
+    const fixture = await fixtureRoot();
+    const { version } = JSON.parse(await fs.readFile(new URL('../../desktop/package.json', import.meta.url), 'utf8'));
+    const commit = '1234567890abcdef1234567890abcdef12345678';
+    const child = await serve({ fixture, env: { OM_SIGNIN_CHANNEL: 'launcher', OM_APP_VERSION: undefined, OM_TRACE_COMMIT: commit } });
+    await recorded({ fixture });
+    child.kill('SIGTERM');
+    await exited({ child });
+    expect(launches({ fixture })[0]).toMatchObject({ app_version: version, commit });
+    const db = new Database(join(fixture.stateRoot, 'observability.sqlite'), { readonly: true });
+    try {
+        expect(db.prepare('SELECT DISTINCT s."commit", l.app_version FROM spans s JOIN launches l USING (launch_id)').all())
+            .toEqual([{ commit, app_version: version }]);
+    } finally { db.close(); }
+}, 120000);
 
 it.each(['SIGTERM', 'SIGINT', 'SIGHUP'] as const)('records a clean stop on %s', async signal => {
     const fixture = await fixtureRoot();

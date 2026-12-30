@@ -11,7 +11,7 @@ import { errorEventDetail, errorEventFailure, redactCliDetail } from './cli-fail
 import { replyGuidance } from './reply-language.js';
 import { savedToolRequest, savedToolResult } from './saved-tool-result.js';
 import { createReplyFilter } from './reply-filter.js';
-import { createReplyLimit, outputLimitNotice, toolStepLimitNotice, toolStepLimitReason } from './reply-limit.js';
+import { createReplyLimit, outputLimitNotice, replyCharacterLimit, toolStepLimitNotice, toolStepLimitReason } from './reply-limit.js';
 import { missingChartNotice, toolDrewChart } from './chart-claim.js';
 import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
 
@@ -20,7 +20,7 @@ export type { ModelClient } from '../ports.js';
 interface ModelRun {
     request: StartRunRequest; events: RunEvent[]; controller: AbortController; signal: AbortSignal;
     usedPlugins: Map<string, AgentPluginUsageItem>;
-    reply: { started: boolean; breakBeforeText: boolean };
+    reply: { started: boolean; pendingParagraph: string | null };
     redactor?: StreamingRedactor;
     replyFilter?: ReturnType<typeof createReplyFilter>;
     replyLimit?: ReturnType<typeof createReplyLimit>;
@@ -215,7 +215,7 @@ function flushReply(required: { state: ModelRun; deps: ModelDependencies }): voi
 /** A tool step: held text is released ahead of it, and the next piece starts a new paragraph and redactor. */
 function markTextBoundary(required: { state: ModelRun; deps: ModelDependencies }): void {
     flushRedactor(required);
-    required.state.reply.breakBeforeText = required.state.reply.started;
+    required.state.reply.pendingParagraph = required.state.reply.started ? '' : null;
 }
 
 /** A full history must not hide how a failed or cancelled run ended. */
@@ -226,11 +226,18 @@ function flushStoppedReply(required: { state: ModelRun; deps: ModelDependencies 
 
 /** Only tool/turn boundaries can break prose. Ordinary streamed chunks concatenate as-is. */
 function separateReplyText({ reply, text }: { reply: ModelRun['reply']; text: string }): string {
-    if (!text.trim()) return text;
-    const separated = reply.breakBeforeText ? '\n\n' + text.replace(/^(?:[ \t]*\r?\n)+/, '') : text;
-    reply.started = true;
-    reply.breakBeforeText = false;
-    return separated;
+    if (reply.pendingParagraph === null) {
+        reply.started ||= Boolean(text.trim());
+        return text;
+    }
+    const content = (reply.pendingParagraph + text).replace(/^(?:[ \t]*(?:\r\n?|\n))+/u, '');
+    if (!content.trim()) {
+        // Keep possible indentation for the first line, bounded by the reply limit.
+        reply.pendingParagraph = content.slice(0, replyCharacterLimit);
+        return '';
+    }
+    reply.pendingParagraph = null;
+    return '\n\n' + content;
 }
 
 /** Reuse Jini's actual provider/tool loop with caller-injected adapters, never a local imitation.
@@ -537,7 +544,7 @@ export function createModelRuntime(required: ModelDependencies): JiniRuntimePort
             const deadline = required.client.deadline({ timeoutMs: deadlineAt - required.clock.now({}) });
             const controller = new AbortController();
             const state: ModelRun = { request: structuredClone(parsed.value), events: [], controller, signal: AbortSignal.any([controller.signal, deadline.signal]),
-                terminal: false, settled: false, bytes: 0, savedToolBytes: 0, savedInputBytes: 0, replaceableEvents: new Set(), tools: [], toolCalls: new Map(), drewChart: false, usedPlugins: new Map(), reply: { started: false, breakBeforeText: false }, publications: Promise.resolve(), releaseDeadline: deadline.dispose };
+                terminal: false, settled: false, bytes: 0, savedToolBytes: 0, savedInputBytes: 0, replaceableEvents: new Set(), tools: [], toolCalls: new Map(), drewChart: false, usedPlugins: new Map(), reply: { started: false, pendingParagraph: null }, publications: Promise.resolve(), releaseDeadline: deadline.dispose };
             runs.set(input.runId, state);
             state.work = executeRun({ state, deps: required });
             return { ok: true, value: { runId: input.runId, status: 'pending' } };

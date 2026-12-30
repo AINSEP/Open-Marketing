@@ -93,6 +93,16 @@ describe('reader', () => {
         expect(percentile({ sorted: [], rank: 99 })).toBe(0);
     });
 
+    it('still counts page opens when more newer spans of other work exist than one read holds', async () => {
+        const db = spans();
+        db.prepare("INSERT INTO spans VALUES (?,?,NULL,'operation','page.open',100,110,'ok',0,?)").run(traceId, 'b'.repeat(16), JSON.stringify({ 'om.label': 'docs' }));
+        db.exec(`WITH RECURSIVE later(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM later WHERE n < 200000)
+            INSERT INTO spans SELECT '${traceId}', printf('%016d', n), NULL, 'db.query', 'db.query', 1000, 1001, 'ok', 0, '{}' FROM later`);
+        const reader = createTraceReader({ open: () => db, now: () => 2000 });
+        expect(await reader.pageTotals({ since: 0 })).toEqual({ rows: [expect.objectContaining({ page: 'docs', views: 1 })], truncated: false });
+        reader.close();
+    }, 30000);
+
     it('groups stored spans with counts, failures and the slowest traces', async () => {
         const db = spans();
         const reader = createTraceReader({ open: () => db, now: () => 2000 });
@@ -252,6 +262,20 @@ describe('owner endpoints', () => {
             .toEqual({ ok: true, value: { window: '24h', from: 5, to: 5, recording: false, truncated: false, groups: [],
                 status: { lastRecordAt: null, records: 0, fileBytes: null, saveFailed: false, exporting: false } } });
         expect((await call({ method: 'GET', path: '/api/observability/traces/' + traceId })).status).toBe(200);
+    });
+
+    it('uses the requested release when summarizing stored timings over HTTP', async () => {
+        const db = spans();
+        db.exec("ALTER TABLE spans ADD COLUMN launch_id TEXT; CREATE TABLE launches (launch_id TEXT, app_version TEXT)");
+        db.exec("INSERT INTO launches VALUES ('first', '1.0.0'), ('second', '2.0.0')");
+        db.exec("UPDATE spans SET launch_id = CASE WHEN ended_at <= 1010 THEN 'first' ELSE 'second' END");
+        const reader = createTraceReader({ open: () => db, now: () => 2000 });
+        const scoped = createObservabilityService({ timing: createTiming({ tracker: createNoopTracker({}),
+            port: createNoopObservabilityPort({}) }), now: () => 2000 }, { reader });
+        const response = await handleObservabilityRequest({ services: { observability: scoped },
+            request: { method: 'GET', path: '/api/observability/summary', query: { appVersion: '1.0.0' } } });
+        expect(response?.body).toMatchObject({ ok: true, value: { groups: [{ count: 10, p95Ms: 10 }] } });
+        reader.close();
     });
 
     it('refuses unknown windows and malformed browser spans', async () => {
