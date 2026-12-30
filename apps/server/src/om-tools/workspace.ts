@@ -1,6 +1,6 @@
 import { diagnosticClearDefinitions } from './diagnostic-clear.js';
 import { productUsageSettingsSchema } from '@open-marketing/contracts';
-import { observabilitySummarySchema, observabilityWindowSchema, traceDetailSchema, traceIdSchema } from '@open-marketing/contracts';
+import { observabilityAppVersionSchema, observabilitySummarySchema, observabilityWindowSchema, traceDetailSchema, traceIdSchema } from '@open-marketing/contracts';
 import { createHash } from 'node:crypto';
 import { chartProviderCursorSchema, chartProviderPageSchema, idSchema, pageQuerySchema, memorySnapshotSchema, parseBoundary, recentEventsSchema, workspaceLanguageSchema, type Locale, type Outcome, type CallContext, type ChartProviderList } from '@open-marketing/contracts';
 import { z } from 'zod';
@@ -28,7 +28,7 @@ Fails when: Unexpected arguments are supplied to this zero-input lookup (invalid
     ];
 }
 
-const observabilityToolInput = z.strictObject({ window: observabilityWindowSchema.optional().describe('How far back to summarize: 1h, 24h (default), 7d, 30d or all kept records.'),
+const observabilityToolInput = z.strictObject({ appVersion: observabilityAppVersionSchema.optional(), window: observabilityWindowSchema.optional().describe('How far back to summarize: 1h, 24h (default), 7d, 30d or all kept records.'),
     traceId: traceIdSchema.optional().describe('Trace ID of one slow example, to see that request step by step.') });
 
 /** The owner routes and tools share the same scoped language binding and boot-local buffer. */
@@ -77,14 +77,14 @@ Fails when: The local memory diagnostics view is unavailable (unavailable) or it
         { ...serviceDefinition({ name: 'om_observability_summary', capability: `Show how long pages, requests, database queries and jobs took: the speed and errors on the Observability page.
 Use when: Someone says a page or action is slow, or asks for response times, percentiles or failures.
 Don't use when: You need current memory or CPU readings — use om_diagnostics_memory_get instead.
-Arguments: window is 1h, 24h (default), 7d, 30d or all. Pass traceId from a slow example to see that one request step by step.
+Arguments: window is 1h, 24h (default), 7d, 30d or all. Pass appVersion to select one release. Pass traceId from a slow example to see that one request step by step.
 Returns: Groups with count, failures, p50Ms, p90Ms, p95Ms, p99Ms and slowest trace ids, slowest p95 first; or one trace's spans.
 Side effects: None; read-only.
 Fails when: The timing records are not available (unavailable)`, policy: 'read', schema: observabilityToolInput,
             invoke: async ({ value }) => {
                 if (!services.observability) return localFailure({ message: 'Timing records unavailable' });
                 if (value.traceId) return parseBoundary({ schema: traceDetailSchema, input: services.observability.trace({ traceId: value.traceId }) });
-                const summary = await services.observability.summary({ window: value.window ?? '24h' });
+                const summary = await services.observability.summary({ window: value.window ?? '24h', appVersion: value.appVersion });
                 // The tool answer stays small enough to read; the screen shows every group.
                 return parseBoundary({ schema: observabilitySummarySchema, input: { ...summary, groups: summary.groups.slice(0, 50) } });
             } }),

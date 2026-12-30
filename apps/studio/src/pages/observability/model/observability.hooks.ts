@@ -72,14 +72,15 @@ export function usePageAddress() {
 export function useObservability(host: ObservabilityHost, optional: { header?: ObservabilityScope | undefined } = {}) {
   const [ownWindow, setWindow] = useState<ObservabilityWindow>('24h');
   const window = windowOf({ rangeId: optional.header?.rangeId }) ?? ownWindow;
+  const appVersion = optional.header?.appVersion;
   const [sort, setSort] = useState<SortKey>('p95Ms');
   const api = host.api.observability;
   const runtime = host.runtime;
-  const scope = useMemo(() => ({ api, runtime, window }), [api, runtime, window]);
+  const scope = useMemo(() => ({ api, runtime, window, appVersion }), [api, runtime, window, appVersion]);
   const [selection, setSelection] = useState<{ scope: typeof scope; group: string; example: string; steps: number }>();
   const [copiedSelection, setCopiedSelection] = useState<typeof selection>();
   const group = selection?.scope === scope ? selection.group : '';
-  const readSummary = useCallback<NonNullable<Read<ObservabilitySummary>>>(({ signal }) => api!.summary({ window, signal }), [api, window]);
+  const readSummary = useCallback<NonNullable<Read<ObservabilitySummary>>>(({ signal }) => api!.summary({ window, ...(appVersion !== undefined && { appVersion }), signal }), [api, window, appVersion]);
   const summary = useRead({ runtime, key: window, read: api && readSummary }, { stamp: optional.header });
   const selected = summary.value?.groups.find(item => groupKey({ group: item }) === group);
   const examples = exampleKeys({ entries: selected?.slowest ?? [] });

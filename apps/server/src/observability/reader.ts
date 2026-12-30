@@ -4,7 +4,7 @@
 import { statSync } from 'node:fs';
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import type Database from 'better-sqlite3';
-import type { ObservabilityGroup, ObservabilitySummary, ObservabilityWindow, TraceDetail, TraceSpan } from '@open-marketing/contracts';
+import type { ObservabilityGroup, ObservabilitySummary, ObservabilitySummaryQuery, ObservabilityWindow, TraceDetail, TraceSpan } from '@open-marketing/contracts';
 import { isLabelName, shownLabel } from './local-store.js';
 
 const windows: Readonly<Record<ObservabilityWindow, number>> = { '1h': 3_600_000, '24h': 86_400_000, '7d': 604_800_000,
@@ -99,6 +99,16 @@ function timing({ row, attributes }: { row: Row; attributes: TraceSpan['attribut
     return { calls, durationMs, peakMs: calls > 1 && typeof peak === 'number' ? Math.max(durationMs, peak) : durationMs };
 }
 
+/** Launch-linked spans carry the app version even when their older commit tag is `release`. */
+function releaseScope({ db, appVersion }: { db: Database.Database; appVersion?: string | undefined }) {
+    if (appVersion === undefined) return { sql: '', bindings: [] };
+    const linked = db.prepare(`SELECT 1 FROM pragma_table_info('spans') WHERE name = 'launch_id'
+        AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'launches')`).get();
+    return linked
+        ? { sql: 'AND launch_id IN (SELECT launch_id FROM launches WHERE app_version = ?)', bindings: [appVersion] }
+        : { sql: 'AND 0', bindings: [] };
+}
+
 function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): void {
     for (const row of rows) {
         const attributes = attributesOf({ text: row.attributes });
@@ -158,13 +168,15 @@ export function createTraceReader(required: { open: () => Database.Database; now
         return table ? connection : undefined;
     }
 
-    async function readGroups({ db, from, to }: { db: Database.Database; from: number; to: number }): Promise<{ groups: Groups; truncated: boolean }> {
-        const page = db.prepare<[number, number, number, number, number], Row>(`SELECT rowid AS row, kind, name, trace_id, started_at, ended_at, outcome, failed, attributes FROM spans
-            WHERE started_at BETWEEN ? AND ? AND ended_at IS NOT NULL AND (started_at, rowid) < (?, ?) ORDER BY started_at DESC, rowid DESC LIMIT ?`);
+    async function readGroups({ db, from, to, appVersion }: { db: Database.Database; from: number; to: number; appVersion?: string | undefined }): Promise<{ groups: Groups; truncated: boolean }> {
+        const { sql, bindings } = releaseScope({ db, appVersion });
+        const page = db.prepare<(number | string)[], Row>(`SELECT rowid AS row, kind, name, trace_id, started_at, ended_at, outcome, failed, attributes FROM spans
+            WHERE started_at BETWEEN ? AND ? AND ended_at IS NOT NULL ${sql}
+                AND (started_at, rowid) < (?, ?) ORDER BY started_at DESC, rowid DESC LIMIT ?`);
         const groups: Groups = new Map();
         let before: [number, number] = [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER];
         for (let read = 0; read < maxRows; read += pageSize) {
-            const rows = page.all(from, to, ...before, pageSize);
+            const rows = page.all(from, to, ...bindings, ...before, pageSize);
             collect({ rows, groups });
             if (rows.length < pageSize) return { groups, truncated: false };
             const last = rows.at(-1)!;
@@ -180,20 +192,21 @@ export function createTraceReader(required: { open: () => Database.Database; now
         return failedAt !== null && (lastRecordAt === null || lastRecordAt <= failedAt);
     }
 
-    async function readSummary({ window }: { window: ObservabilityWindow }, range: { from: number; to: number }): Promise<ObservabilitySummary> {
+    async function readSummary({ window, appVersion }: ObservabilitySummaryQuery, range: { from: number; to: number }): Promise<ObservabilitySummary> {
         const db = database();
-        const read = db ? await readGroups({ db, ...range }) : { groups: new Map() as Groups, truncated: false };
+        const read = db ? await readGroups({ db, ...range, appVersion }) : { groups: new Map() as Groups, truncated: false };
         const groups = [...read.groups.values()].map(group).sort((left, right) => right.p95Ms - left.p95Ms);
         const stored = storedRecords({ db });
         const status = { ...stored, fileBytes: optional.fileBytes?.() ?? null, saveFailed: unsaved(stored), exporting: exporting() };
         return { window, ...range, recording: true, truncated: read.truncated || groups.length > maxGroups, groups: groups.slice(0, maxGroups), status };
     }
 
-    async function summary({ window }: { window: ObservabilityWindow }): Promise<ObservabilitySummary> {
+    async function summary(query: ObservabilitySummaryQuery): Promise<ObservabilitySummary> {
+        const { window } = query;
         const to = required.now();
         const range = { from: Math.max(0, to - windows[window]), to };
         try {
-            const result = await readSummary({ window }, range);
+            const result = await readSummary(query, range);
             warned = false;
             return result;
         } catch (error) {

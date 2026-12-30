@@ -1,6 +1,6 @@
 /** Owner-only timing reads, and the one endpoint the browser sends its own spans to. */
 import {
-    browserSpanBatchSchema, browserSpanReceiptSchema, observabilitySummarySchema, observabilityWindowSchema, parseBoundary,
+    browserSpanBatchSchema, browserSpanReceiptSchema, observabilitySummarySchema, observabilitySummaryQuerySchema, parseBoundary,
     traceDetailSchema, traceIdSchema,
 } from '@open-marketing/contracts';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
@@ -23,9 +23,10 @@ function respond<T>({ outcome, schema }: { outcome: Outcome<T>; schema: z.ZodTyp
 }
 
 async function readSummary({ request, service }: { request: HttpRequest; service: ObservabilityService }): Promise<HttpResponse> {
-    const window = parseBoundary({ schema: observabilityWindowSchema, input: request.query?.window ?? '24h' });
-    if (!window.ok) return respond({ outcome: window, schema: observabilitySummarySchema });
-    return respond({ outcome: { ok: true, value: await service.summary({ window: window.value }) }, schema: observabilitySummarySchema });
+    const query = parseBoundary({ schema: observabilitySummaryQuerySchema,
+        input: { window: request.query?.window ?? '24h', appVersion: request.query?.appVersion } });
+    if (!query.ok) return respond({ outcome: query, schema: observabilitySummarySchema });
+    return respond({ outcome: { ok: true, value: await service.summary(query.value) }, schema: observabilitySummarySchema });
 }
 
 function readTrace({ request, service }: { request: HttpRequest; service: ObservabilityService }): HttpResponse {

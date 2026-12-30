@@ -45,6 +45,11 @@ export const browserSpanBatchSchema = z.strictObject({ spans: z.array(browserSpa
 export const browserSpanReceiptSchema = z.strictObject({ accepted: z.number().int().nonnegative().max(browserSpanBatchMaxSpans) });
 
 export const observabilityWindowSchema = z.enum(['1h', '24h', '7d', '30d', 'all']);
+export const observabilityAppVersionSchema = z.string().min(1).max(64);
+export const observabilitySummaryQuerySchema = z.strictObject({
+    window: observabilityWindowSchema, appVersion: observabilityAppVersionSchema.optional(),
+});
+export type ObservabilitySummaryQuery = z.infer<typeof observabilitySummaryQuerySchema>;
 const count = z.number().int().nonnegative();
 export const observabilityGroupSchema = z.strictObject({
     /** `page.open`, `api.call`, `http`, `server.tool.call`, `server.plugin.call`, `db.query`, `outbound.call`, `server.boot`, `server.boot.phase`, `job.run`, `agent.run`. */

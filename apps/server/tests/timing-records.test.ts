@@ -254,6 +254,20 @@ describe('owner endpoints', () => {
         expect((await call({ method: 'GET', path: '/api/observability/traces/' + traceId })).status).toBe(200);
     });
 
+    it('uses the requested release when summarizing stored timings over HTTP', async () => {
+        const db = spans();
+        db.exec("ALTER TABLE spans ADD COLUMN launch_id TEXT; CREATE TABLE launches (launch_id TEXT, app_version TEXT)");
+        db.exec("INSERT INTO launches VALUES ('first', '1.0.0'), ('second', '2.0.0')");
+        db.exec("UPDATE spans SET launch_id = CASE WHEN ended_at <= 1010 THEN 'first' ELSE 'second' END");
+        const reader = createTraceReader({ open: () => db, now: () => 2000 });
+        const scoped = createObservabilityService({ timing: createTiming({ tracker: createNoopTracker({}),
+            port: createNoopObservabilityPort({}) }), now: () => 2000 }, { reader });
+        const response = await handleObservabilityRequest({ services: { observability: scoped },
+            request: { method: 'GET', path: '/api/observability/summary', query: { appVersion: '1.0.0' } } });
+        expect(response?.body).toMatchObject({ ok: true, value: { groups: [{ count: 10, p95Ms: 10 }] } });
+        reader.close();
+    });
+
     it('refuses unknown windows and malformed browser spans', async () => {
         expect((await call({ method: 'GET', path: '/api/observability/summary', query: { window: '1y' } })).status).toBe(400);
         expect((await call({ method: 'POST', path: '/api/observability/browser-spans', body: { spans: [{ name: 'other' }] } })).status).toBe(400);
