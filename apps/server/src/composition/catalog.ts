@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { bindMediaBlobGc } from './media-blob-gc.js';
+import type { MediaUseSource } from './media-use.js';
 import { catalogMediaRepos, insertPackageRow, packageRow, readMediaRows, rollbackChatRows, type MediaSql } from './media-record-store.js';
 import { createDocumentArchiveReader } from '@jini-ai/cms/media/site/document-archive';
 import { createYauzlAgentPluginArchiveReader, type YauzlPort } from '@jini-ai/agent-plugins/lifecycle/yauzl';
@@ -92,7 +94,8 @@ async function activeRecords({ scope, context, repo }: { scope: CallContext['sco
  * @complexity O(1) construction; canonical lists load at most 1,001 records.
  */
 export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallContext; clock: ClockPort; ids: IdPort;
-    observer: ObserverPort; audit: AuditService; effects: MediaEffects }): MediaLibrary & ChatMedia & ReturnType<typeof createJiniLibraryFiles> & {
+    observer: ObserverPort; audit: AuditService; effects: MediaEffects; uses?: readonly MediaUseSource[] }): MediaLibrary & ChatMedia & ReturnType<typeof createJiniLibraryFiles> & {
+    collectMediaBlobs(): Promise<void>;
     stageBrowserUpload: StageBrowserUpload;
     listPublishedDocuments(input: { context: CallContext }): Promise<readonly Asset['record'][]>;
     listPublishedImages(input: { context: CallContext }): Promise<readonly Asset['record'][]> } {
@@ -110,7 +113,7 @@ export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallC
         transforms: createJiniImageTransform({ scope, dependencies }, { ...observed, inspection }),
         audit: { record: input => catalogAuditPort(required).record({ ...input, outcome: 'media:' + input.assetId }) },
     }, observed);
-    return { ...library, ...createJiniLibraryFiles({ scope, dependencies, effects: required.effects.files, inspection }, observed), ...packageAttachments({ ...required, blobStore: dependencies.blobStore }),
+    return { ...library, collectMediaBlobs: bindMediaBlobGc({ ...required, ...dependencies, uses: required.uses ?? [] }), ...createJiniLibraryFiles({ scope, dependencies, effects: required.effects.files, inspection }, observed), ...packageAttachments({ ...required, blobStore: dependencies.blobStore }),
         async stageBrowserUpload({ context, mediaId, uploadRoot }, options) {
             const asset = await adapter.get({ context, assetId: mediaId }, options);
             if (!asset.ok) return asset;
@@ -197,11 +200,13 @@ async function storePackage(required: MediaSql & { ids: IdPort; blobStore: JiniM
         const { workspaceId } = required.context.scope;
         const id = required.ids.next({});
         const sha256 = createHash('sha256').update(input.bytes).digest('hex');
-        const { storageKey } = await required.blobStore.put({ workspaceId, sha256, bytes: input.bytes });
-        const record = packageRow.parse({ workspaceId, name: input.name, size: input.bytes.byteLength,
-            packageKind: input.kind, storageKey, chatBatch: input.batchId });
-        await insertPackageRow({ ...required, id, record });
-        return { ok: true as const, value: { path: id, name: record.name, size: record.size } };
+        return await withSha256Lock({ key: sha256, criticalSection: async () => {
+            const { storageKey } = await required.blobStore.put({ workspaceId, sha256, bytes: input.bytes });
+            const record = packageRow.parse({ workspaceId, name: input.name, size: input.bytes.byteLength,
+                packageKind: input.kind, storageKey, chatBatch: input.batchId });
+            await insertPackageRow({ ...required, id, record });
+            return { ok: true as const, value: { path: id, name: record.name, size: record.size } };
+        } });
     } catch (error) {
         const cause = error instanceof Error ? error.message : String(error);
         return localFailure<never>({ message: `Package attachment unavailable: ${cause}`.slice(0, 1024) });

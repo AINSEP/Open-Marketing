@@ -53,11 +53,12 @@ export function generationRequest(required: { operationId?: string; amount?: num
  return { arguments: args, pluginDigest, schemaFingerprint, operationScope: "image-generation.v1", generation: { request, quote }, envelope: { operationId: request.operationId, connectionId: request.connectionId, accountId: null, effects: ["write", "generation"], argumentsDigest, moneyExposure: null, requiredLimit: null } };
 }
 /** Test-only SQLite in-memory driver; production code sees the db-shaped port, never this driver. */
-export function sqliteFixture(required: Record<string, never> = {}) {
+export function sqliteFixture(required: { legacyPaidSending?: boolean } = {}) {
  let failJournal = false;
  const fixture = createSqliteFixture({ migrations: [
   readFileSync(new URL("../migrations/0001_safety.sql", import.meta.url), "utf8"),
   readFileSync(new URL("../migrations/0002_confirmations.sql", import.meta.url), "utf8"),
+  ...(required.legacyPaidSending ? [] : [readFileSync(new URL("../migrations/0003_paid_sending_settled.sql", import.meta.url), "utf8")]),
  ] }, { beforeQuery(input) {
   if (failJournal && input.text.startsWith("INSERT INTO safety_journal")) throw new Error("journal fault");
  } });

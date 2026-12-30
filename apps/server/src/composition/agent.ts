@@ -38,6 +38,7 @@ interface LocalRun {
     bytes: number; controlReady: boolean; cancelOnStart?: RunTrace;
     cancellation?: ReturnType<OwnerRunPort['cancel']>;
     interruption?: Promise<Outcome<void>>;
+    pendingInterruption?: RunEvent;
     trace?: ReturnType<AssistantTraceHost['start']>;
     failure: ReturnType<typeof createRunFailure>;
     authenticatedOwner?: boolean;
@@ -301,6 +302,27 @@ function commitEvent(required: { run: LocalRun; event: RunEvent }): void {
     if (run.status !== 'running') run.grant.revoked = true;
 }
 
+/** Use the accepted local transcript while the terminal write is unavailable. */
+function localRunPage({ run, after }: { run: LocalRun; after: number }): Outcome<RunPage> {
+    const pending = run.pendingInterruption;
+    const events = run.events.filter(event => event.sequence > after).slice(0, 128);
+    if (pending && pending.sequence > after && events.length < 128) events.push(pending);
+    const tail = events.at(-1);
+    const status = tail ? terminalStatus({ kind: tail.kind }) : pending ? 'interrupted' : run.status;
+    return { ok: true, value: { runId: run.grant.runId, status, events: structuredClone(events.map(event =>
+        publicAssistantEvent({ event: event === pending ? event : incidentEvent({ run, event }) }))) } };
+}
+
+type Termination = { run: LocalRun; status: 'cancelled' | 'interrupted'; failure?: ChatFailure; expired?: true };
+
+/** Freeze the fallback event once so retries can deduplicate even after an ambiguous write. */
+function terminationEvent({ run, status, failure, expired, ids }: Termination & { ids: IdPort }): RunEvent {
+    const code = expired ? 'expired' : 'unavailable';
+    return incidentEvent({ run, event: { protocolVersion: 1, eventId: ids.next({}), runId: run.grant.runId,
+        correlationId: run.context.correlationId, traceId: run.context.traceId, sequence: run.events.length + 1,
+        kind: status === 'cancelled' ? 'cancelled' : 'error', payload: status === 'cancelled' ? {} : { code, ...failure } } });
+}
+
 /** Finished projections can be dropped because persisted history remains server-readable. */
 function releaseFinishedRun(required: { runs: Map<string, LocalRun>; tokens: Map<string, LocalRun> }): Outcome<void> {
     if (required.runs.size < 32) return { ok: true, value: undefined };
@@ -354,26 +376,33 @@ export function createLocalAgent(required: {
             : failure({ code: 'unavailable', message: 'OM agent unavailable' });
     }
 
+    async function persistTermination({ run, event }: { run: LocalRun; event: RunEvent }): Promise<Outcome<void>> {
+        try { return await required.persistence?.record({ context: run.context, event }) ?? { ok: true, value: undefined }; }
+        catch (error) {
+            observeFailureCause({ observer: required.observer, context: run.context, operation: 'server.agent.terminal', error }, { classOnly: true });
+            return failure({ code: 'unavailable', message: 'Terminal run event could not be saved' });
+        }
+    }
+
     /** Revocation is immediate. Persist before a slow frontend or tool cleanup can hide interruption. */
-    async function terminate(input: { run: LocalRun; status: 'cancelled' | 'interrupted'; failure?: ChatFailure; expired?: true }): Promise<Outcome<void>> {
-        input.run.grant.revoked = true;
-        const code = input.expired ? 'expired' : 'unavailable';
-        return writes.run({ key: input.run.grant.runId, fn: async () => {
-            if (input.run.status !== 'running') return { ok: true, value: undefined };
-            const event: RunEvent = { protocolVersion: 1, eventId: required.ids.next({}), runId: input.run.grant.runId,
-                correlationId: input.run.context.correlationId, traceId: input.run.context.traceId,
-                sequence: input.run.events.length + 1, kind: input.status === 'cancelled' ? 'cancelled' : 'error',
-                payload: input.status === 'cancelled' ? {} : { code, ...input.failure } };
-            const reported = incidentEvent({ run: input.run, event });
-            if (required.persistence) {
-                const saved = await required.persistence.record({ context: input.run.context, event: reported });
-                if (!saved.ok) return saved;
-            }
-            input.run.status = input.status; input.run.events.push(event);
-            input.run.trace?.observe(reported);
-            observe({ ...required, context: input.run.context, operation: 'server.agent.run', outcome: input.status });
-            const cleanup = cleanRevokedRun({ ...input, ...reportedFailure({ event: reported }) });
-            if (input.status === 'cancelled') await cleanup;
+    async function terminate(input: Termination): Promise<Outcome<void>> {
+        const { run } = input;
+        run.grant.revoked = true;
+        return writes.run({ key: run.grant.runId, fn: async () => {
+            if (run.status !== 'running') return { ok: true, value: undefined };
+            const pending = run.pendingInterruption;
+            const event = pending ?? terminationEvent({ ...input, ids: required.ids });
+            const status = event.kind === 'cancelled' ? 'cancelled' : 'interrupted';
+            if (status === 'interrupted') run.pendingInterruption = event;
+            const saved = await persistTermination({ run, event });
+            const cleanup = { run, status, ...reportedFailure({ event }) } as const;
+            if (status === 'interrupted' && !pending) void cleanRevokedRun(cleanup);
+            if (!saved.ok) return saved;
+            run.pendingInterruption = undefined;
+            commitEvent({ run, event });
+            run.trace?.observe(event);
+            observe({ ...required, context: run.context, operation: 'server.agent.run', outcome: status });
+            if (status === 'cancelled') await cleanRevokedRun(cleanup);
             return { ok: true, value: undefined };
         } });
     }
@@ -641,21 +670,22 @@ export function createLocalAgent(required: {
             const result = ownerRun(input);
             if (!result.ok) return required.persistence ? required.persistence.events(input) : result;
             const run = result.value;
-            if (run.grant.expiresAt <= required.clock.now({})) await terminate({ run, status: 'interrupted', expired: true });
-            if (run.controlReady && !run.grant.revoked && run.status === 'running' && running) await reconcile({ run, agent: running });
             await run.interruption;
-            if (required.persistence) return required.persistence.events(input);
-            const events = run.events.filter(event => event.sequence > input.after).slice(0, 128);
-            const terminal = events.at(-1)?.kind;
-            const status = events.length && !['ended', 'error', 'cancelled'].includes(terminal ?? '') ? 'running' : run.status;
-            return { ok: true, value: { runId: input.runId, status, events: structuredClone(events.map(event => publicAssistantEvent({ event: incidentEvent({ run, event }) }))) } };
+            if (run.pendingInterruption || run.grant.expiresAt <= required.clock.now({})) {
+                await terminate({ run, status: 'interrupted', expired: true });
+            } else if (run.controlReady && !run.grant.revoked && run.status === 'running' && running) {
+                await reconcile({ run, agent: running });
+            }
+            await run.interruption;
+            if (required.persistence && !run.pendingInterruption) return required.persistence.events(input);
+            return localRunPage({ run, after: input.after });
         },
         async cancel(input) {
             const result = ownerRun(input);
             if (!result.ok) return result;
             const run = result.value;
             if (run.status === 'cancelled') return { ok: true, value: { runId: input.runId, status: 'cancelled' } };
-            if (run.status !== 'running') return failure({ code: 'conflict', message: 'Run already terminal' });
+            if (run.status !== 'running' || run.pendingInterruption) return failure({ code: 'conflict', message: 'Run already terminal' });
             const agent = running;
             const terminal = await terminate({ run, status: 'cancelled' });
             if (!terminal.ok) return terminal;

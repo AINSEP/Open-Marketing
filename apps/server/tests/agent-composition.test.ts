@@ -2,7 +2,7 @@ import { ChildProcess, spawn } from 'node:child_process';
 import { PassThrough } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { expect, it, vi } from 'vitest';
-import { callContextSchema, runEventSchema, startRunSchema, type RunEvent, type StartRunRequest } from '@open-marketing/contracts';
+import { callContextSchema, runEventSchema, startRunSchema, type Outcome, type RunEvent, type StartRunRequest } from '@open-marketing/contracts';
 import type { createAgentControlClient } from '../src/agent-client/index.js';
 import type { HttpRuntime } from '../src/cli/http.js';
 import { agentProviderEnvironment, awaitReadiness, createLocalAgent, createNodeAgentEffects } from '../src/composition/agent.js';
@@ -68,7 +68,7 @@ function eventFor(required: { run: StartRunRequest; kind: RunEvent['kind']; sequ
         correlationId: run.context.correlationId, traceId: run.context.traceId, kind, payload: text === undefined ? {} : { text } });
 }
 
-function modelRuns(options: { beforeRecord?: (input: { event: RunEvent }) => Promise<void> } = {}) {
+function modelRuns(options: { beforeRecord?: (input: { event: RunEvent }) => Promise<void | Outcome<void>> } = {}) {
     const saved = new Map<string, RunEvent[]>();
     let runSequence = 0;
     const persistence: AssistantRuns = {
@@ -79,7 +79,8 @@ function modelRuns(options: { beforeRecord?: (input: { event: RunEvent }) => Pro
             return launch({ runId: 'run-' + ++runSequence, conversationId: 'chat', mode: 'model', expiresAt: 10000 });
         },
         async record({ event }) {
-            await options.beforeRecord?.({ event });
+            const recorded = await options.beforeRecord?.({ event });
+            if (recorded && !recorded.ok) return recorded;
             const events = saved.get(event.runId) ?? [];
             events.push(event);
             saved.set(event.runId, events);
@@ -89,7 +90,7 @@ function modelRuns(options: { beforeRecord?: (input: { event: RunEvent }) => Pro
             const events = saved.get(runId);
             if (!events) return { ok: false, error: { code: 'forbidden', message: 'Run unavailable in owner scope', retryable: false } };
             const last = events.at(-1)?.kind;
-            const status = last === 'ended' ? 'completed' : last === 'cancelled' ? 'cancelled' : 'running';
+            const status = last === 'ended' ? 'completed' : last === 'cancelled' ? 'cancelled' : last === 'error' ? 'interrupted' : 'running';
             return { ok: true, value: { runId, status, events: events.filter(event => event.sequence > after) } };
         },
         async context() { return { ok: true, value: { mode: 'local-sandbox' } }; },
@@ -371,7 +372,7 @@ it('sends the browser no failure for an error event that names no category', asy
     } finally { await exitSupervisor({ fixture: f }); }
 });
 
-function restartFixture() {
+function restartFixture(options: Parameters<typeof modelRuns>[0] = {}) {
     type Launch = Parameters<import('../src/composition/agent.js').AgentEffects['launch']>[0];
     const starts: Launch[] = [];
     const delays: { delayMs: number; run(): Promise<void>; cancel(): void }[] = [];
@@ -392,7 +393,7 @@ function restartFixture() {
         async inventory() { return { ok: true, value: { runtimes: [], launches: [] } }; },
         async health() { return { ok: true, value: { protocolVersion: 1, ready: true, runtime: 'available' } }; },
     }));
-    const { persistence, saved } = modelRuns();
+    const { persistence, saved } = modelRuns(options);
     const onRevoked = vi.fn(async () => {});
     const agent = createLocalAgent({
         clock: { now: () => now }, ids, observer: { observe }, randomToken: () => String(++token).padStart(64, '0'),
@@ -435,6 +436,55 @@ it('restarts a crashed helper after a delay and fails its run without replaying 
         expect(f.saved.get('run-1')).toMatchObject([{ kind: 'error', payload: { detail: 'The assistant helper stopped. This run was interrupted.' } }]);
         expect(f.onRevoked).toHaveBeenCalledWith(expect.objectContaining({ runId: 'run-1', status: 'interrupted', failure: { category: 'helper_stopped', detail: 'The assistant helper stopped. This run was interrupted.' } }));
         expect(f.observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'server.agent.restart', outcome: 'automatic:running' }));
+    } finally { await f.agent.stop({}); }
+});
+
+it('retries the same interruption event when a helper crash loses the first terminal write', async () => {
+    const writes: RunEvent[] = [];
+    const f = restartFixture({ async beforeRecord({ event }) {
+        if (event.kind !== 'error') return;
+        writes.push(event);
+        if (writes.length === 1) return { ok: false, error: { code: 'unavailable', message: 'Fixture terminal write failed', retryable: false } };
+    } });
+    try {
+        await f.start();
+        const run = await f.agent.owner.start({ context, prompt: 'Do this once' });
+        if (!run.ok) throw new Error('Fixture run failed to start');
+        const request = f.dispatch.mock.calls[0][0];
+        const started = eventFor({ run: request, kind: 'started', sequence: 1 });
+        expect(await f.agent.callbacks.record({ grant: request.grant, event: started })).toMatchObject({ ok: true });
+        f.crash();
+        const poll = { context, runId: run.value.runId, after: started.sequence };
+        expect(await f.agent.owner.events(poll)).toMatchObject({
+            ok: true, value: { status: 'interrupted', events: [{ kind: 'error', payload: { category: 'helper_stopped' } }] },
+        });
+        expect(writes).toHaveLength(2);
+        expect(writes[1]).toEqual(writes[0]);
+        expect(f.saved.get(run.value.runId)).toEqual([started, writes[0]]);
+        expect(f.onRevoked).toHaveBeenCalledOnce();
+        expect(f.dispatch).toHaveBeenCalledOnce();
+    } finally { await f.agent.stop({}); }
+});
+
+it('reports interruption while storage is down and persists the same event when polling resumes', async () => {
+    let storeDown = true;
+    const f = restartFixture({ async beforeRecord({ event }) {
+        if (storeDown && event.kind === 'error') throw new Error('Fixture terminal storage unavailable');
+    } });
+    try {
+        await f.start();
+        const run = await f.agent.owner.start({ context, prompt: 'Do this once' });
+        if (!run.ok) throw new Error('Fixture run failed to start');
+        f.crash();
+        const poll = { context, runId: run.value.runId, after: 0 };
+        const interrupted = await f.agent.owner.events(poll);
+        expect(interrupted).toMatchObject({ ok: true, value: { status: 'interrupted', events: [{ kind: 'error', sequence: 1 }] } });
+        if (!interrupted.ok) throw new Error('Missing local interruption');
+        expect(f.saved.has(poll.runId)).toBe(false);
+        storeDown = false;
+        expect(await f.agent.owner.events({ ...poll, after: 1 })).toMatchObject({ ok: true, value: { status: 'interrupted', events: [] } });
+        expect(f.saved.get(poll.runId)).toMatchObject([{ eventId: interrupted.value.events[0].eventId, sequence: 1, kind: 'error' }]);
+        expect(f.onRevoked).toHaveBeenCalledOnce();
     } finally { await f.agent.stop({}); }
 });
 

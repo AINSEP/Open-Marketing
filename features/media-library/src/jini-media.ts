@@ -1,4 +1,4 @@
-import { getMediaById, listMedia, parseMediaHtmlAttributes, purgeMedia, sniffContentType, trashMedia, updateMediaMetadata } from '@jini-ai/cms/media';
+import { MediaConflictError, getMediaById, listMedia, parseMediaHtmlAttributes, purgeMedia, sniffContentType, trashMedia, updateMediaMetadata } from '@jini-ai/cms/media';
 import type { MediaRecord } from '@jini-ai/cms/media';
 import { z } from 'zod';
 import { chatDocumentMaxBytes, chatImageMaxBytes, digestSchema, idSchema, parseBoundary } from '@open-marketing/contracts';
@@ -108,12 +108,39 @@ export function createJiniMediaAdapter(required: { scope: Scope; dependencies: J
     },
     purge(input, options) {
       return write({ input, options, operation: 'media.canonical.purge', run: async id => {
-        await purgeMedia({ deps: { ...deps, referenceCheck: noMediaReferences }, input: id });
+        const record = await deps.mediaRepo.findById(id);
+        if (!record) return fail({ code: 'forbidden', message: 'Asset is absent or inaccessible' });
+        await purgeReviewedRecord({ deps, id, record, ifVersion: input.ifVersion ?? record.version });
         return success({ value: undefined });
       } });
     },
   };
 }
+/** Keep Jini's eligibility checks and tombstone pass. The host deletes both row types with the same predicate. */
+async function purgeReviewedRecord({ deps, id, record, ifVersion }: { deps: JiniMediaDependencies; id: { workspaceId: string; id: string };
+  record: { source: { sha256: string } }; ifVersion: number }): Promise<void> {
+  await purgeMedia({ input: id, deps: {
+    ...deps, referenceCheck: noMediaReferences,
+    // The guarded host write removes renditions and media together.
+    renditionRepo: {
+      async removeByAsset() {},
+      listByAsset: input => deps.renditionRepo.listByAsset(input),
+      findOne: input => deps.renditionRepo.findOne(input),
+      save: record => deps.renditionRepo.save(record),
+    },
+    mediaRepo: {
+      findById: input => deps.mediaRepo.findById(input),
+      findBySlug: input => deps.mediaRepo.findBySlug(input),
+      save: record => deps.mediaRepo.save(record),
+      list: input => deps.mediaRepo.listBySource?.({ ...input, sha256: record.source.sha256 }) ?? deps.mediaRepo.list(input),
+      async remove(input) {
+        const { applied } = await deps.mediaRepo.removeTrashed({ ...input, ifVersion });
+        if (!applied) throw new MediaConflictError({ message: 'The file changed or is no longer available. Request a new approval.' });
+      },
+    },
+  } });
+}
+
 /** OM has no embeds that point at an asset. Chat history keeps its message and loses the picture. */
 const noMediaReferences = { async findReferences() { return []; } };
 /** Jini has trash and purge but no restore; this mirrors trashMedia's write. NEEDS: Jini restoreMedia. */
@@ -123,7 +150,8 @@ async function restoreRecord(required: { deps: JiniMediaDependencies; id: { work
   if (!record) return fail({ code: 'forbidden', message: 'Asset is absent or inaccessible' });
   if (record.status === 'active') return projectAsset({ deps, record, scope: required.scope });
   const next = { ...record, status: 'active' as const, updatedAt: new Date(deps.clock.nowMs()).toISOString(), version: record.version + 1 };
-  await deps.mediaRepo.save(next);
+  const { applied } = await deps.mediaRepo.saveIfVersion({ record: next, ifVersion: record.version });
+  if (!applied) return fail({ code: 'conflict', message: 'The file changed or is no longer available.' });
   return projectAsset({ deps, record: next, scope: required.scope });
 }
 /** Save is immutable and requires source bytes. Evidence is not stored in Jini record rows. @complexity O(1) calls. */
