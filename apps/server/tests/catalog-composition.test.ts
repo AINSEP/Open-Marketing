@@ -48,7 +48,7 @@ import { bindForms, seedSandboxForm } from '../src/composition/forms.js';
 import { bindPrivacy } from '../src/composition/privacy.js';
 import type { WorkbookRef } from '@jini-ai/office/spreadsheets';
 import { createSqlCollectionsHost } from '../src/collections/sql.js';
-import { addedSkillUses, databaseUses, workspaceNoteUses, type MediaUseSource } from '../src/composition/media-use.js';
+import { addedSkillUses, databaseUses, outsideMediaUses, workspaceNoteUses, type MediaUseSource } from '../src/composition/media-use.js';
 import { bindCatalogAudit, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports } from '../src/composition/catalog.js';
 import { bindSandboxCampaigns, bindCampaignJobs, bindPausedCampaignDeployment } from '../src/composition/campaigns.js';
 import { bindSandboxCreative } from '../src/composition/creative.js';
@@ -454,6 +454,18 @@ describe('deleted Library files that something still uses', () => {
             expect(await source.mentions({ ids: ['file-id'] })).toBe(true);
             expect(await source.mentions({ ids: ['another-id'] })).toBe(false);
         } finally { await removeStateRoot({ path: stateRoot }); }
+    });
+
+    it('asks routines once they open, and keeps files while expected routines are not open', async () => {
+        let open: MediaUseSource | undefined;
+        const ask = async ({ routinesExpected }: { routinesExpected: boolean }) => {
+            const uses = outsideMediaUses({ stateRoot: '/unused', filesystem: undefined, routinesExpected, routines: () => open });
+            return Promise.all(uses.map(source => source.mentions({ ids: ['file-id'] })));
+        };
+        expect(await ask({ routinesExpected: true })).toEqual([true]);
+        expect(await ask({ routinesExpected: false })).toEqual([false]);
+        open = { mentions: async () => false };
+        expect(await ask({ routinesExpected: true })).toEqual([false]);
     });
 
     it('finds a file named in any column of a database', async () => {

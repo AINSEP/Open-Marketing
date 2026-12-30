@@ -146,7 +146,7 @@ import type { SchedulerPlugin } from './scheduler.js';
 import { bindCalendarTools, calendarPluginId, type CalendarPlugin } from './calendar.js';
 import { createCalendarPage, handleCalendarPageRequest, type CalendarPageReader } from '../inbound/calendar-page.js';
 import { bindOffice } from './office.js';
-import { addedSkillUses, workspaceNoteUses, type MediaUseSource } from './media-use.js';
+import { outsideMediaUses } from './media-use.js';
 import { bindOfficeDocuments } from './office-docs.js';
 import { officeDocumentTools, readOfficeDocument, readOfficeLibrary } from './office-doc-tools.js';
 import { bindOfficePdfReads, officePdfTools } from './office-pdf.js';
@@ -624,8 +624,8 @@ export async function bootServer(required: {
         const audit = bindCatalogAudit({ unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
         const media = bindCatalogMedia({ db: campaignDb, context, clock: required.clock, ids: required.ids, observer: required.observer, audit,
             effects: createCatalogMediaEffects({ stateRoot: config.value.stateRoot, clock: required.clock }, { httpPorts: required.io.mediaHttpPorts }),
-            // Routines open later in boot; the collector asks for them when it runs.
-            uses: mediaUseSources({ io: required.io, stateRoot: config.value.stateRoot, routines: () => resources.routines }) });
+            uses: outsideMediaUses({ stateRoot: config.value.stateRoot, filesystem: required.io.memoryFiles,
+                routines: () => resources.routines, routinesExpected: Boolean(required.io.routines) }) });
         const office = bootOffice({ office: required.io.office, addons: resources.addons, native: resources.native, database, ids: required.ids, clock: required.clock, media, observer: required.observer });
         services.handleOfficeRequest = office?.handleRequest;
         const sharing = bindMediaSharing({ ...required, plugins: sharePlugins, db: campaignDb, unit: database.unit, media, integrations, addons: resources.addons });
@@ -856,16 +856,6 @@ function bindBootFailureNotices({ resources, ...required }: Omit<Parameters<type
     const countFailures = resources.trace?.failureCounts;
     if (!countFailures) return undefined;
     return startFailureNotices({ ...required, countFailures, enabled: async () => await resources.diagnosticRetention?.failureNoticesEnabled() ?? true });
-}
-
-/** Places outside the app database that can name a Library file. Routines that should be open but are not count
- * as a use, so their files are kept.
- */
-function mediaUseSources(required: { io: Pick<ServerBootIo, 'memoryFiles' | 'routines'>; stateRoot: string;
-    routines(): Awaited<ReturnType<typeof openBootRoutines>> }): MediaUseSource[] {
-    const { io, stateRoot, routines } = required;
-    const files = io.memoryFiles ? [workspaceNoteUses({ stateRoot, filesystem: io.memoryFiles }), addedSkillUses({ stateRoot, filesystem: io.memoryFiles })] : [];
-    return [...files, { mentions: async input => routines()?.mentions(input) ?? Boolean(io.routines) }];
 }
 
 /** An automatically selected port can be reused when the same workspace restarts. */

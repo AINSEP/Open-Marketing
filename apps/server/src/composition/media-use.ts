@@ -75,3 +75,13 @@ export function addedSkillUses({ stateRoot, filesystem }: { stateRoot: string; f
         return false;
     } };
 }
+
+/** Every store outside the app database that can name a Library file. Routines open later in boot than the
+ * collector is built; routines that should be open but are not count as a use, so their files are kept.
+ */
+export function outsideMediaUses(required: { stateRoot: string; filesystem: Files | undefined; routinesExpected: boolean;
+    routines(): MediaUseSource | undefined }): MediaUseSource[] {
+    const { stateRoot, filesystem, routines, routinesExpected } = required;
+    const files = filesystem ? [workspaceNoteUses({ stateRoot, filesystem }), addedSkillUses({ stateRoot, filesystem })] : [];
+    return [...files, { mentions: async input => routines()?.mentions(input) ?? routinesExpected }];
+}
