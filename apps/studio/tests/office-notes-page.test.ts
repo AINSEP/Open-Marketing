@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { notesI18n } from '@jini-ai/office/notes';
 import { supportedLocales } from '@open-marketing/contracts';
 import { officePieceRoute } from '../src/pages/office/model/office-piece.js';
+import { NotesPageHeading } from '../src/pages/office/ui/notes-ui.js';
 import { noteWrites, notesBridge } from '../src/pages/office/model/office-notes.js';
 
 const id = '11111111-1111-4111-8111-111111111111';
@@ -47,4 +48,9 @@ it('has the same Notes text from Jini for every language Studio offers', () => {
     const copies = supportedLocales.filter(locale => locale !== 'en').map(locale => Object.keys(notesI18n[locale] ?? {}).join('\n'));
     expect(copies[0]).toContain('New note');
     expect(copies.filter(keys => keys !== copies[0])).toEqual([]);
+});
+
+it('draws the heading buttons, which are the only way to start a note or go back to the list', () => {
+    const header = NotesPageHeading({ title: 'Notes', actions: 'New note' });
+    expect(header.props.children).toContain('New note');
 });

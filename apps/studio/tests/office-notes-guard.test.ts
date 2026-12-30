@@ -47,7 +47,9 @@ describe('the unsaved note guard', () => {
     it('drops the save Jini makes while closing a draft the person discarded, and only that one', async () => {
         const { root: page } = editor();
         const container = document.createElement('div');
-        container.append(page);
+        const wrapper = document.createElement('div');
+        wrapper.append(page);
+        container.append(wrapper);
         const mutate = vi.fn(async () => null);
         const bridge = { mutate } as unknown as Parameters<typeof mutateDraft>[0]['bridge'];
         const mutation = { operation: 'create', title: 'Left', body: '', tags: [], links: [] } as const;

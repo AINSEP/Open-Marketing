@@ -36,16 +36,20 @@ export function announceDraft({ target, event }: { target: Element; event: Exclu
 const discardedMark = 'data-om-note-discarded';
 
 /** Jini's Notes page saves a changed draft as its editor closes. After the person chose to discard, that save
- * must be dropped. The mark sits on the page's own root, which stays readable after it leaves the container. */
+ * must be dropped. Jini's root is some element inside the container and has left it by the time of that save,
+ * so every element gets the mark. */
 export function markDiscarded({ container }: { container: Element }): void {
-    for (const root of container.children) root.setAttribute(discardedMark, '');
+    for (const element of container.querySelectorAll('*')) element.setAttribute(discardedMark, '');
 }
 
 /** True once for a discarded draft. A new edit also clears the mark, so only the left draft is dropped. */
 export function takeDiscarded({ target }: { target: Element }): boolean {
-    const marked = target.closest('[' + discardedMark + ']');
-    marked?.removeAttribute(discardedMark);
-    return marked !== null;
+    let found = false;
+    for (let marked = target.closest('[' + discardedMark + ']'); marked; marked = target.closest('[' + discardedMark + ']')) {
+        marked.removeAttribute(discardedMark);
+        found = true;
+    }
+    return found;
 }
 
 /** Save through the page's bridge and report a save that worked. */

@@ -1,6 +1,6 @@
 {
   "id": "60-notes",
-  "why": "Find a launch note, add a line to it, approve moving it to Trash and bring it back, then open it on the Notes page, leave unsaved typing, rename it, trash and restore it there, and write a new one.",
+  "why": "Find a launch note, add a line to it, approve moving it to Trash and bring it back, then open it on the Notes page, leave unsaved typing, rename it, trash and restore it there, and write a new one. Discarding typing, in a saved or a new note, saves nothing.",
   "guards": "Only the synthetic note in this disposable workspace can receive the exact Trash approval.",
   "surfaces": [
     "web"
@@ -192,8 +192,106 @@
     {
       "do": "visible",
       "target": {
-        "text": "Note saved."
+        "role": "button",
+        "name": "Move to Trash"
       }
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "value",
+      "target": {
+        "css": ".jini-office-notes-page label:has-text('Title') input"
+      },
+      "value": "Clipkit creator brief"
+    },
+    {
+      "do": "fill",
+      "target": {
+        "css": ".jini-office-notes-page label:has-text('Title') input"
+      },
+      "value": "Thrown away edit"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Back to notes"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Discard changes"
+      }
+    },
+    {
+      "do": "count",
+      "target": {
+        "css": ".jini-office-note-list a:has-text('Clipkit creator brief')"
+      },
+      "value": 1
+    },
+    {
+      "do": "count",
+      "target": {
+        "css": ".jini-office-note-list a:has-text('Thrown away edit')"
+      },
+      "value": 0
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "New note"
+      }
+    },
+    {
+      "do": "fill",
+      "target": {
+        "css": ".jini-office-notes-page label:has-text('Title') input"
+      },
+      "value": "Thrown away draft"
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "link",
+        "name": "Back to notes"
+      }
+    },
+    {
+      "do": "click",
+      "target": {
+        "role": "button",
+        "name": "Discard changes"
+      }
+    },
+    {
+      "do": "count",
+      "target": {
+        "css": ".jini-office-note-list a:has-text('Clipkit creator brief')"
+      },
+      "value": 1
+    },
+    {
+      "do": "reload"
+    },
+    {
+      "do": "count",
+      "target": {
+        "css": ".jini-office-note-list a:has-text('Clipkit creator brief')"
+      },
+      "value": 1
+    },
+    {
+      "do": "count",
+      "target": {
+        "css": ".jini-office-note-list a:has-text('Thrown away')"
+      },
+      "value": 0
     }
   ],
   "modelTurns": [

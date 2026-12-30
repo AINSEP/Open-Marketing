@@ -1,4 +1,4 @@
-import { type ComponentProps } from 'react';
+import { type ComponentProps, type ReactNode } from 'react';
 import { RichTextEditor } from '@jini-ai/canvas/document-editor';
 import '@jini-ai/canvas/document-editor/style.css';
 import type { NotesUi } from '@jini-ai/office/notes/react';
@@ -21,4 +21,9 @@ export function NoteConfirmation({ onConfirm }: { onConfirm(): Promise<void> }) 
 
 export function NoteIconButton(props: ComponentProps<NotesUi['IconButton']>) {
     return <IconButton {...props} className="jini-office-icon-button" />;
+}
+
+/** The shared PDF heading draws the title alone. Notes has its only "New note" and "Back to notes" buttons here. */
+export function NotesPageHeading({ title, actions }: { title: string; actions?: ReactNode }) {
+    return <header className="om-office__controls"><h2>{title}</h2>{actions}</header>;
 }

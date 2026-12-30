@@ -3,7 +3,7 @@ import type { NotesOperations, NotesUi } from '@jini-ai/office/notes/react';
 import { sourceReference } from '@jini-ai/office/notes/wire';
 import type { Locale } from '@open-marketing/contracts';
 import { goToRoute } from '../../../shared/ui/route-location.js';
-import { NoteBodyEditor, NoteConfirmation, NoteIconButton } from '../ui/notes-ui.js';
+import { NoteBodyEditor, NoteConfirmation, NoteIconButton, NotesPageHeading } from '../ui/notes-ui.js';
 import { pdfUiSlots } from '../ui/PdfUiSlots.js';
 import { mutateDraft } from './notes-draft.js';
 import { noteErrorText, useNotesRead } from './notes-ui.hooks.js';
@@ -24,10 +24,10 @@ export function notesUi({ scope, bridge }: { scope: PieceScope; bridge: NotesOpe
         return copy?.[shown] ?? scope.t(shown);
     } };
     const slots = pdfUiSlots(words);
-    const { Glyph, EmptyState, PageHeading, PageDialog, useT } = slots;
+    const { Glyph, EmptyState, PageDialog, useT } = slots;
     const translate = slotTranslate(words);
     return {
-        Glyph, EmptyState, PageHeading, PageDialog,
+        Glyph, EmptyState, PageHeading: NotesPageHeading, PageDialog,
         IconButton: NoteIconButton,
         WorkspaceConfirmation: NoteConfirmation,
         RichTextEditor: NoteBodyEditor,
