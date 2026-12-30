@@ -110,14 +110,15 @@ export function createJiniMediaAdapter(required: { scope: Scope; dependencies: J
       return write({ input, options, operation: 'media.canonical.purge', run: async id => {
         const record = await deps.mediaRepo.findById(id);
         if (!record) return fail({ code: 'forbidden', message: 'Asset is absent or inaccessible' });
-        await purgeReviewedRecord({ deps, id, ifVersion: input.ifVersion ?? record.version });
+        await purgeReviewedRecord({ deps, id, record, ifVersion: input.ifVersion ?? record.version });
         return success({ value: undefined });
       } });
     },
   };
 }
 /** Keep Jini's eligibility checks and tombstone pass. The host deletes both row types with the same predicate. */
-async function purgeReviewedRecord({ deps, id, ifVersion }: { deps: JiniMediaDependencies; id: { workspaceId: string; id: string }; ifVersion: number }): Promise<void> {
+async function purgeReviewedRecord({ deps, id, record, ifVersion }: { deps: JiniMediaDependencies; id: { workspaceId: string; id: string };
+  record: { source: { sha256: string } }; ifVersion: number }): Promise<void> {
   await purgeMedia({ input: id, deps: {
     ...deps, referenceCheck: noMediaReferences,
     // The guarded host write removes renditions and media together.
@@ -131,7 +132,7 @@ async function purgeReviewedRecord({ deps, id, ifVersion }: { deps: JiniMediaDep
       findById: input => deps.mediaRepo.findById(input),
       findBySlug: input => deps.mediaRepo.findBySlug(input),
       save: record => deps.mediaRepo.save(record),
-      list: input => deps.mediaRepo.list(input),
+      list: input => deps.mediaRepo.listBySource?.({ ...input, sha256: record.source.sha256 }) ?? deps.mediaRepo.list(input),
       async remove(input) {
         const { applied } = await deps.mediaRepo.removeTrashed({ ...input, ifVersion });
         if (!applied) throw new MediaConflictError({ message: 'The file changed or is no longer available. Request a new approval.' });

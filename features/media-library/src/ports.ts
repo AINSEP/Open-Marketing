@@ -7,6 +7,9 @@ export type JiniMediaDependencies = UploadMediaDeps & ResolveMediaRenditionDeps 
     mediaRepo: UpdateMediaMetadataRequired["deps"]["mediaRepo"] & {
         /** Match the trashed record and remove it with its rendition rows in one write. */
         removeTrashed(required: { workspaceId: string; id: string; ifVersion: number }): Promise<{ applied: boolean }>;
+        /** The rows that share one stored file, for Jini's reference check. Without it the whole Library is listed,
+         * which a bounded store refuses past its limit. NEEDS: Jini should ask by hash. */
+        listBySource?(required: { workspaceId: string; sha256: string }): ReturnType<UpdateMediaMetadataRequired["deps"]["mediaRepo"]["list"]>;
     };
 };
 /** OM-owned append-only marketing metadata only. Canonical assets/blobs are owned by Jini. */

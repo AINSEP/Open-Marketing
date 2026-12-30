@@ -76,6 +76,16 @@ const assistantRun = (required: { name: string; schedule: unknown }) => ({ ...re
 const notices = () => (native.prepare('SELECT created_at, candidate FROM server_alert_notice ORDER BY created_at').all() as
     { created_at: number; candidate: string }[]).map(row => ({ at: new Date(row.created_at).toISOString(), ...JSON.parse(row.candidate) as { title: string; body: string; conversationId?: string } }));
 
+it('reports a Library file named by a saved routine, so its bytes are kept', async () => {
+    vi.useFakeTimers({ now: Date.parse('2027-01-04T08:00:00Z') });
+    const routines = await open();
+    try {
+        await call({ routines, name: 'om_scheduler_create', input: { remind: { text: 'Post LIB:file-123', at: '2027-01-04T09:00:00Z' } } });
+        expect(await routines.mentions({ ids: ['file-123'] })).toBe(true);
+        expect(await routines.mentions({ ids: ['file-999'] })).toBe(false);
+    } finally { await routines.stop({}); }
+});
+
 it('puts one notice in the feed when a reminder is due, and none again after a restart', async () => {
     vi.useFakeTimers({ now: Date.parse('2027-01-04T08:00:00Z') });
     let routines = await open();

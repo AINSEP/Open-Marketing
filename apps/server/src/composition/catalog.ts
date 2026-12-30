@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { bindMediaBlobGc } from './media-blob-gc.js';
+import type { MediaUseSource } from './media-use.js';
 import { catalogMediaRepos, insertPackageRow, packageRow, readMediaRows, rollbackChatRows, type MediaSql } from './media-record-store.js';
 import { createDocumentArchiveReader } from '@jini-ai/cms/media/site/document-archive';
 import { createYauzlAgentPluginArchiveReader, type YauzlPort } from '@jini-ai/agent-plugins/lifecycle/yauzl';
@@ -93,7 +94,7 @@ async function activeRecords({ scope, context, repo }: { scope: CallContext['sco
  * @complexity O(1) construction; canonical lists load at most 1,001 records.
  */
 export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallContext; clock: ClockPort; ids: IdPort;
-    observer: ObserverPort; audit: AuditService; effects: MediaEffects }): MediaLibrary & ChatMedia & ReturnType<typeof createJiniLibraryFiles> & {
+    observer: ObserverPort; audit: AuditService; effects: MediaEffects; uses?: readonly MediaUseSource[] }): MediaLibrary & ChatMedia & ReturnType<typeof createJiniLibraryFiles> & {
     collectMediaBlobs(): Promise<void>;
     stageBrowserUpload: StageBrowserUpload;
     listPublishedDocuments(input: { context: CallContext }): Promise<readonly Asset['record'][]>;
@@ -112,7 +113,7 @@ export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallC
         transforms: createJiniImageTransform({ scope, dependencies }, { ...observed, inspection }),
         audit: { record: input => catalogAuditPort(required).record({ ...input, outcome: 'media:' + input.assetId }) },
     }, observed);
-    return { ...library, collectMediaBlobs: bindMediaBlobGc({ ...required, ...dependencies }), ...createJiniLibraryFiles({ scope, dependencies, effects: required.effects.files, inspection }, observed), ...packageAttachments({ ...required, blobStore: dependencies.blobStore }),
+    return { ...library, collectMediaBlobs: bindMediaBlobGc({ ...required, ...dependencies, uses: required.uses ?? [] }), ...createJiniLibraryFiles({ scope, dependencies, effects: required.effects.files, inspection }, observed), ...packageAttachments({ ...required, blobStore: dependencies.blobStore }),
         async stageBrowserUpload({ context, mediaId, uploadRoot }, options) {
             const asset = await adapter.get({ context, assetId: mediaId }, options);
             if (!asset.ok) return asset;

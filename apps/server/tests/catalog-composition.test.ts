@@ -46,6 +46,9 @@ import { bindLeadImport } from '../src/composition/lead-import.js';
 import { bindLeadConversions } from '../src/composition/lead-conversions.js';
 import { bindForms, seedSandboxForm } from '../src/composition/forms.js';
 import { bindPrivacy } from '../src/composition/privacy.js';
+import type { WorkbookRef } from '@jini-ai/office/spreadsheets';
+import { createSqlCollectionsHost } from '../src/collections/sql.js';
+import { addedSkillUses, databaseUses, workspaceNoteUses, type MediaUseSource } from '../src/composition/media-use.js';
 import { bindCatalogAudit, bindCatalogScope, bindCatalogMeasure, bindCatalogMedia, createCatalogMediaEffects, sandboxPlatformReports } from '../src/composition/catalog.js';
 import { bindSandboxCampaigns, bindCampaignJobs, bindPausedCampaignDeployment } from '../src/composition/campaigns.js';
 import { bindSandboxCreative } from '../src/composition/creative.js';
@@ -194,7 +197,8 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
     }
     return { native, database, safety, ids, observer, owner, agent, services, tools, call, visits, identity, workers, forms, clock, fetched, media, stateRoot,
         failImport(input: { reject: boolean }) { rejectImport = input.reject; },
-        reopenMedia: () => bindCatalogMedia({ db: campaignDb, context: owner, clock, ids, observer, audit, effects: mediaEffects }),
+        reopenMedia: (input: { uses?: MediaUseSource[] } = {}) => bindCatalogMedia({ db: campaignDb, context: owner, clock, ids, observer, audit, effects: mediaEffects,
+            uses: [workspaceNoteUses({ stateRoot, filesystem: noteFilesystem }), ...input.uses ?? []] }),
         mediaBlobStore: nativeMediaEffects.blobStore,
         readMediaBlob: (input: { storageKey: string }) => createCatalogMediaEffects({ stateRoot, clock }).blobStore.get(input),
         async tick() { const done = new Promise<void>(resolve => { settled = resolve; }); scheduled!(); await done; },
@@ -316,6 +320,183 @@ it('unlinks the other purged files when one unlink keeps failing', async () => {
         const freed = uploads.find(asset => asset.blob.storageKey !== stuck)!;
         expect(f.native.prepare('SELECT sha256 FROM server_media_blob_gc').all()).toEqual([{ sha256: left.blob.sha256 }]);
         await expect(f.readMediaBlob(freed.blob)).rejects.toThrow();
+    } finally { await f.close(); }
+});
+
+type UseFixture = Awaited<ReturnType<typeof fixture>>;
+const officeRef = ({ id }: { id: string }) => 'LIB:' + id;
+async function completed({ f, name, input }: { f: UseFixture; name: string; input: unknown }) {
+    expect(await f.call({ name, input })).toMatchObject({ status: 'completed' });
+}
+const kit = (required: { logoAssetIds?: string[]; assetIds?: string[] }) => ({ business: { name: 'Plum', facts: [] }, offers: [],
+    audience: { pains: [], goals: [] }, voice: { use: [], avoid: [] }, colours: [], fonts: [], logoAssetIds: [], assetIds: [], prohibitedClaims: [], ...required });
+/** One entry per place that keeps a Library file ID. Each writes it the way the product does. */
+const libraryUses: { use: string; save(required: { f: UseFixture; id: string }): Promise<unknown> }[] = [
+    { use: 'a brand kit logo', save: ({ f, id }) => completed({ f, name: 'om_brand_save_draft', input: { kit: kit({ logoAssetIds: [id] }), expectedRevision: 0 } }) },
+    { use: 'a brand kit asset', save: ({ f, id }) => completed({ f, name: 'om_brand_save_draft', input: { kit: kit({ assetIds: [id] }), expectedRevision: 0 } }) },
+    { use: 'a social post draft', save: async ({ f, id }) => value({ result: await bindPostDrafts({ unit: f.database.unit, clock: f.clock })
+        .save({ context: f.owner, operationId: 'use-draft', request: { text: 'Picture post', mediaAssetIds: [id] } }) }) },
+    { use: 'a campaign ad', async save({ f, id }) {
+        const campaign = structuredClone(omInputExamples.om_campaign_save_local) as unknown as { ads: { creativeId: string }[]; creativeDigest: string };
+        campaign.ads[0]!.creativeId = id;
+        campaign.creativeDigest = createHash('sha256').update(imageBytes).digest('hex');
+        await completed({ f, name: 'om_campaign_save_local', input: campaign });
+    } },
+    { use: 'an Office slide chart (LIB:)', async save({ f, id }) {
+        const office = bindOffice({ db: f.native, unit: f.database.unit, ids: f.ids, files: bindOfficeFiles({ media: f.media, openCapture: async () => { throw new Error('No browser'); } }) });
+        value({ result: await office.run({ id: 'deck.create', actor: 'user', context: f.owner, value: { title: 'Report', slides: [{ title: 'Spend', notes: 'Costs.', layout: 'chart',
+            source: { reference: officeRef({ id }), worksheet: 'Sheet1', range: 'A1:B3', headers: true } }] } }) });
+    } },
+    { use: 'an Office document (LIB:)', async save({ f, id }) {
+        const documents = await bindOfficeDocuments({ ...f.database, ids: f.ids })({ context: f.owner });
+        await documents.create({ title: 'Notes', markdown: 'Picture ' + officeRef({ id }) });
+    } },
+    { use: 'an Office spreadsheet cell (LIB:)', async save({ f, id }) {
+        const { port } = await bindOfficeSheets(f.database)({ context: f.owner });
+        await port.importFile({ ref: 'uses' as WorkbookRef, file: { name: 'uses.csv', bytes: Buffer.from('picture\n' + officeRef({ id })), mimeType: 'text/csv' } });
+    } },
+    { use: 'a collection entry', async save({ f, id }) {
+        const collections = createSqlCollectionsHost({ kernel: f.database.kernel, workspaceId: f.owner.scope.workspaceId, clock: f.clock, ids: f.ids });
+        const run = async (required: { name: string; input: unknown }) => {
+            const tool = collections.tools.find(entry => entry.name === required.name)!;
+            expect(await tool.invoke({ context: f.owner, input: required.input })).toMatchObject({ ok: true });
+        };
+        await run({ name: 'collections_content_type_define', input: { key: 'influencer', label: 'Influencers', fields: [{ name: 'photo', kind: 'text', required: true, queryable: false }] } });
+        await run({ name: 'collections_entry_create', input: { type: 'influencer', slug: 'ada', title: 'Ada', fieldsJson: { ext: { site: { photo: id } } } } });
+    } },
+    { use: 'a workspace memory note', save: ({ f, id }) => completed({ f, name: 'om_memory_save', input: { name: 'Logo', fact: 'Always use ' + officeRef({ id }) } }) },
+];
+
+/** Upload one picture, save one use of it, delete it for good and run the collector after the grace period. */
+async function purgeAfterUse(required: { save?: (input: { f: UseFixture; id: string }) => Promise<unknown> }) {
+    const f = await fixture();
+    const start = f.clock.now({});
+    const uploaded = value({ result: await f.media.uploadLibraryFile({ context: f.owner, bytes: imageBytes, filename: 'used.png' }) });
+    const id = uploaded.record.id;
+    await required.save?.({ f, id });
+    value({ result: await f.media.trash({ context: f.owner, assetId: id }) });
+    value({ result: await f.media.purge({ context: f.owner, assetId: id }) });
+    const clock = vi.spyOn(f.clock, 'now').mockReturnValue(start + DEFAULT_GC_GRACE_MS + 60 * 60_000);
+    const collect = () => f.reopenMedia().collectMediaBlobs();
+    return { f, id, clock, start, collect, blob: uploaded.blob };
+}
+
+describe('deleted Library files that something still uses', () => {
+    it.each(libraryUses)('keeps the bytes used by $use', async ({ save }) => {
+        const { f, collect, blob } = await purgeAfterUse({ save });
+        try {
+            await collect();
+            await collect();
+            expect(Buffer.from(await f.readMediaBlob(blob))).toEqual(imageBytes);
+        } finally { await f.close(); }
+    });
+
+    it('keeps the bytes used by a scheduled picture post', async () => {
+        const f = await organicFixture({ image: true });
+        const start = f.clock.now({});
+        try {
+            const { record, blob } = await scheduleImage({ f, blobName: 'picture.png' });
+            await f.answer({ operationId: 'scheduled-image', choice: 'allow' });
+            const media = f.services.media!;
+            value({ result: await media.trash({ context: f.owner, assetId: record.id }) });
+            value({ result: await media.purge({ context: f.owner, assetId: record.id }) });
+            f.clock.now = () => start + DEFAULT_GC_GRACE_MS + 60 * 60_000;
+            await f.reopenMedia().collectMediaBlobs();
+            expect(Buffer.from(await f.readMediaBlob(blob))).toEqual(imageBytes);
+        } finally { await f.close(); }
+    });
+
+    it('removes the bytes once the last use is gone', async () => {
+        let draft: { draftId: string; revision: number } | undefined;
+        const drafts = ({ f }: { f: UseFixture }) => bindPostDrafts({ unit: f.database.unit, clock: f.clock });
+        const { f, collect, blob } = await purgeAfterUse({ async save({ f, id }) {
+            draft = value({ result: await drafts({ f }).save({ context: f.owner, operationId: 'use-draft', request: { text: 'Picture post', mediaAssetIds: [id] } }) });
+        } });
+        try {
+            await collect();
+            expect(Buffer.from(await f.readMediaBlob(blob))).toEqual(imageBytes);
+            value({ result: await drafts({ f }).remove({ context: f.owner, key: { draftId: draft!.draftId, revision: draft!.revision } }) });
+            await collect();
+            await expect(f.readMediaBlob(blob)).rejects.toThrow();
+        } finally { await f.close(); }
+    });
+
+    it('keeps bytes whose deleted Library IDs are unknown', async () => {
+        const { f, collect, blob } = await purgeAfterUse({});
+        try {
+            // Files deleted before this version left a tombstoned blob and no record of the IDs that used it.
+            f.native.prepare('DELETE FROM server_media_purged_asset').run();
+            await collect();
+            expect(Buffer.from(await f.readMediaBlob(blob))).toEqual(imageBytes);
+        } finally { await f.close(); }
+    });
+
+    it('keeps files stored before the upgrade, whose earlier IDs are unknown', () => {
+        const native = new Database(':memory:');
+        const run = ({ path }: { path: string }) => native.exec(readFileSync(new URL('../../../' + path, import.meta.url), 'utf8'));
+        try {
+            const earlier = migrationManifest.filter(entry => entry.version < 53);
+            for (const entry of earlier) run(entry);
+            native.prepare("INSERT INTO server_media_record VALUES ('owner','w','blob','old-bytes',?)").run(JSON.stringify({ workspaceId: 'w' }));
+            run({ path: 'apps/server/migrations/0024_media_blob_gc.sql' });
+            expect(native.prepare('SELECT sha256, asset_id FROM server_media_purged_asset').all()).toEqual([{ sha256: 'old-bytes', asset_id: '' }]);
+        } finally { native.close(); }
+    });
+
+    it('finds a file named by an added skill, and reports none for folders that do not exist', async () => {
+        const stateRoot = await mkdtemp(join(tmpdir(), 'om-media-use-'));
+        const source = addedSkillUses({ stateRoot, filesystem: noteFilesystem });
+        try {
+            expect(await source.mentions({ ids: ['file-id'] })).toBe(false);
+            expect(await workspaceNoteUses({ stateRoot, filesystem: noteFilesystem }).mentions({ ids: ['file-id'] })).toBe(false);
+            await mkdir(join(stateRoot, 'addons', 'scope', 'skills', 'brand'), { recursive: true });
+            await writeFile(join(stateRoot, 'addons', 'scope', 'skills', 'brand', 'SKILL.md'), 'Use LIB:file-id in emails.');
+            expect(await source.mentions({ ids: ['file-id'] })).toBe(true);
+            expect(await source.mentions({ ids: ['another-id'] })).toBe(false);
+        } finally { await removeStateRoot({ path: stateRoot }); }
+    });
+
+    it('finds a file named in any column of a database', async () => {
+        const native = new Database(':memory:');
+        try {
+            native.exec('CREATE TABLE "odd name" (first TEXT, "second x" BLOB)');
+            native.prepare('INSERT INTO "odd name" VALUES (?,?)').run(null, Buffer.from('logo file-id'));
+            const source = databaseUses({ query: async ({ text, values = [] }) => ({
+                rows: native.prepare(text).all(...values.length ? [Object.fromEntries(values.map((value, index) => [index + 1, value]))] : []) }) });
+            expect(await source.mentions({ ids: ['missing', 'file-id'] })).toBe(true);
+            expect(await source.mentions({ ids: ['missing'] })).toBe(false);
+        } finally { native.close(); }
+    });
+
+    it('keeps the bytes when an outside store mentions the file or cannot be read', async () => {
+        const { f, id, blob } = await purgeAfterUse({});
+        try {
+            const asked: (readonly string[])[] = [];
+            await f.reopenMedia({ uses: [{ async mentions({ ids }) { asked.push(ids); return true; } }] }).collectMediaBlobs();
+            const broken = f.reopenMedia({ uses: [{ async mentions() { throw new Error('Fixture store unreadable'); } }] });
+            await expect(broken.collectMediaBlobs()).rejects.toThrow('Fixture store unreadable');
+            expect(asked).toEqual([[id]]);
+            expect(Buffer.from(await f.readMediaBlob(blob))).toEqual(imageBytes);
+        } finally { await f.close(); }
+    });
+});
+
+it('purges and collects a file in a Library of more than 1,000 media rows', async () => {
+    const f = await fixture();
+    const start = f.clock.now({});
+    try {
+        const uploaded = value({ result: await f.media.uploadLibraryFile({ context: f.owner, bytes: imageBytes, filename: 'one.png' }) });
+        const stored = f.native.prepare("SELECT payload FROM server_media_record WHERE kind='media'").pluck().get() as string;
+        const copy = f.native.prepare("INSERT INTO server_media_record SELECT owner_id, workspace_id, kind, ?, ? FROM server_media_record WHERE kind='media' AND record_key=?");
+        for (let index = 0; index < 1001; index++) {
+            const id = 'copy-' + index;
+            copy.run(id, JSON.stringify({ ...JSON.parse(stored), id, slug: id, source: { ...JSON.parse(stored).source, sha256: createHash('sha256').update(id).digest('hex') } }), uploaded.record.id);
+        }
+        value({ result: await f.media.trash({ context: f.owner, assetId: uploaded.record.id }) });
+        expect(await f.media.purge({ context: f.owner, assetId: uploaded.record.id })).toMatchObject({ ok: true });
+        vi.spyOn(f.clock, 'now').mockReturnValue(start + DEFAULT_GC_GRACE_MS + 60 * 60_000);
+        await f.reopenMedia().collectMediaBlobs();
+        await expect(f.readMediaBlob(uploaded.blob)).rejects.toThrow();
     } finally { await f.close(); }
 });
 

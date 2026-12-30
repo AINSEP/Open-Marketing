@@ -49,6 +49,8 @@ export function catalogMediaRepos(required: MediaSql & { batchId?: string; publi
             async findById(input) { return (await read({ ...input, kind: 'media', schema: mediaRecord, where: 'AND record_key=$4' + published, values: [input.id] }))[0] ?? null; },
             async findBySlug(input) { return (await read({ ...input, kind: 'media', schema: mediaRecord, where: "AND json_extract(payload,'$.slug')=$4", values: [input.slug] }))[0] ?? null; },
             list: input => read({ ...input, kind: 'media', schema: mediaRecord, where: published }),
+            listBySource: ({ workspaceId, sha256 }) => read({ workspaceId, kind: 'media', schema: mediaRecord,
+                where: "AND json_extract(payload,'$.source.sha256')=$4" + published, values: [sha256] }),
             async save(record) {
                 const previous = (await read({ kind: 'media', workspaceId: record.workspaceId, schema: mediaRecord, where: 'AND record_key=$4', values: [record.id] }))[0];
                 if (previous && previous.source.sha256 !== record.source.sha256) throw new MediaConflictError({ message: 'Media source is immutable' });

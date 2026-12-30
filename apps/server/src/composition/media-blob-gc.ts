@@ -6,8 +6,11 @@ import { digestSchema, idSchema } from '@open-marketing/contracts';
 import type { JiniMediaDependencies } from '@open-marketing/media-library';
 import { z } from 'zod';
 import { catalogMediaRepos, type MediaSql } from './media-record-store.js';
+import { databaseUses, type MediaUseSource } from './media-use.js';
 
 const batchSize = 16;
+/** Searching every store is not free, so a file found in use is looked at again a day later, not every minute. */
+const useRecheckMs = 86_400_000;
 const entrySchema = z.object({ id: idSchema, workspaceId: idSchema, sha256: digestSchema,
     storageKey: z.string().max(1024), journaledAt: z.iso.datetime({ offset: true }) });
 
@@ -80,18 +83,55 @@ async function dueBlobs({ db, context, cutoff, after }: MediaSql & { cutoff: str
     return z.array(z.object({ sha256: digestSchema })).max(batchSize).parse(result.rows).map(row => row.sha256);
 }
 
+function assetKey({ context, sha256 }: MediaSql & { sha256: string }) {
+    return [context.scope.ownerId, context.scope.workspaceId, sha256];
+}
+
+/** Every ID that has named these bytes. No answer, or an unknown ID, means use cannot be determined. */
+async function purgedIds(required: MediaSql & { sha256: string }): Promise<string[] | undefined> {
+    const result = await required.db.query({ text: 'SELECT asset_id AS id FROM server_media_purged_asset WHERE owner_id=$1 AND workspace_id=$2 AND sha256=$3',
+        values: assetKey(required) });
+    const ids = z.array(z.object({ id: z.string() })).parse(result.rows).map(row => row.id);
+    return ids.length && !ids.includes('') ? ids : undefined;
+}
+
+/** True when the bytes must stay. A source that cannot be read throws, which also keeps them. */
+function bindUseCheck(required: MediaSql & Pick<JiniMediaDependencies, 'clock'> & { uses: readonly MediaUseSource[] }) {
+    const sources = [databaseUses({ query: statement => required.db.query(statement) }), ...required.uses];
+    const keptUntil = new Map<string, number>();
+    async function mentioned({ ids }: { ids: readonly string[] }): Promise<boolean> {
+        for (const source of sources) if (await source.mentions({ ids })) return true;
+        return false;
+    }
+    return async function inUse({ sha256 }: { sha256: string }): Promise<boolean> {
+        if ((keptUntil.get(sha256) ?? 0) > required.clock.nowMs()) return true;
+        const ids = await purgedIds({ ...required, sha256 });
+        const used = !ids || await mentioned({ ids });
+        if (used) keptUntil.set(sha256, required.clock.nowMs() + useRecheckMs);
+        return used;
+    };
+}
+
 /** Run the two CMS passes against the complete workspace inventory, including unpublished attachments.
  * Jini serializes both passes with uploads/renditions on the same hash. OM's package writes use that lock too.
  */
-export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies, 'blobStore' | 'clock' | 'idGen'>) {
+export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies, 'blobStore' | 'clock' | 'idGen'> & { uses: readonly MediaUseSource[] }) {
     const { context, clock, idGen, blobStore } = required;
     const { workspaceId } = context.scope;
     const { mediaRepo, blobRepo } = catalogMediaRepos(required);
     const journalRepo = bindJournal(required);
+    const inUse = bindUseCheck(required);
     const referenceProbes = { async hasLiveEntryRefs({ sha256 }: { sha256: string }) {
         const blob = await blobRepo.findByHash({ workspaceId, sha256 });
-        return !blob || hasByteOwner({ ...required, sha256, storageKey: blob.storageKey, deleting: true });
+        return !blob || await hasByteOwner({ ...required, sha256, storageKey: blob.storageKey, deleting: true }) || inUse({ sha256 });
     } };
+    /** The recorded IDs are only needed while their bytes exist. */
+    async function removeUnused({ sha256, storageKey }: { sha256: string; storageKey: string }): Promise<void> {
+        if (await hasByteOwner({ ...required, sha256, storageKey }) || await inUse({ sha256 })) return;
+        await blobStore.remove({ storageKey });
+        await required.db.query({ text: 'DELETE FROM server_media_purged_asset WHERE owner_id=$1 AND workspace_id=$2 AND sha256=$3',
+            values: assetKey({ ...required, sha256 }) });
+    }
     /** Unlink one journalled key. A failed entry moves behind the others so it cannot fill the batch for good. */
     async function unlink({ item: entry }: { item: z.infer<typeof entrySchema> }): Promise<void> {
         const sha256 = digestSchema.parse(entry.sha256);
@@ -100,7 +140,7 @@ export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies,
                 blobRepo, journalRepo: { ...journalRepo, list: async () => [entry] },
                 blobStore: { ...blobStore, async remove({ storageKey }) {
                     if (storageKey !== computeBlobStorageKey({ workspaceId, sha256 })) throw new Error('Unexpected media blob storage key');
-                    if (!await hasByteOwner({ ...required, sha256, storageKey })) await blobStore.remove({ storageKey });
+                    await removeUnused({ sha256, storageKey });
                 } },
             } });
         } catch (error) {
@@ -115,7 +155,9 @@ export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies,
         const candidates = await dueBlobs({ ...required, cutoff, after });
         after = candidates.length === batchSize ? candidates.at(-1)! : '';
         const deletes = await eachIsolated({ items: candidates, run: ({ item: sha256 }) =>
-            runBlobGcDeletePass({ deps: { mediaRepo, blobRepo, journalRepo, clock, idGen, referenceProbes }, input: { workspaceId, sha256 } }) });
+            runBlobGcDeletePass({ input: { workspaceId, sha256 }, deps: { blobRepo, journalRepo, clock, idGen, referenceProbes,
+                // Jini looks for one hash in the list it is given; the whole Library can pass the store's limit.
+                mediaRepo: { ...mediaRepo, list: () => mediaRepo.listBySource!({ workspaceId, sha256 }) } } }) });
         const entries = entrySchema.array().parse(await journalRepo.list({ workspaceId }));
         const failures = [...deletes, ...await eachIsolated({ items: entries, run: unlink })];
         if (failures.length) throw failures[0].error;
