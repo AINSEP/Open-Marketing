@@ -300,3 +300,39 @@ it.each(["memory", "sql"] as const)("rejects an unusable timezone when opening t
   ).toThrow("Paid sending timezone required");
  } finally { sqlite?.close(); }
 });
+
+/** A SQL reserve can wait for the database lane; the gate stands in for that queue. */
+async function queuedReserve(required: { fixture: ReturnType<typeof sqliteFixture>; request: ReturnType<typeof send>; queuedAt: number; runsAt: number }) {
+ const time = timing({ now: required.queuedAt });
+ let release!: () => void;
+ const gate = new Promise<void>(resolve => { release = resolve; });
+ const db: typeof required.fixture.port = { ...required.fixture.port, transaction: async input => { await gate; return required.fixture.port.transaction(input); } };
+ const allowances = createSqlPaidSendingAllowances({ db, clock: time.clock, observer, timezone: "UTC" });
+ const pending = allowances.reserve(required.request);
+ time.setNow({ now: required.runsAt });
+ release();
+ return { allowances, outcome: await pending };
+}
+
+describe("paid-sending reserve queued behind another transaction", () => {
+ it("refuses a quote that expired while it waited", async () => {
+  const fixture = sqliteFixture();
+  try {
+   const queued = await queuedReserve({ fixture, request: send({ operationId: "expired", cents: 500 }), queuedAt: NOW, runsAt: NOW + 60_000 });
+   expect(queued.outcome).toMatchObject(spendRequired);
+  } finally { fixture.close(); }
+ });
+ it("charges the day it commits on, so that day admits nothing more", async () => {
+  const fixture = sqliteFixture();
+  const midnight = Date.parse("2026-10-02T00:00:00Z");
+  const lasting = (required: { operationId: string }) => {
+   const request = send({ operationId: required.operationId, cents: 500 });
+   return { ...request, quote: { ...request.quote, expiresAt: midnight + 60_000 } };
+  };
+  try {
+   const queued = await queuedReserve({ fixture, request: lasting({ operationId: "queued" }), queuedAt: midnight - 100, runsAt: midnight + 100 });
+   expect(queued.outcome).toMatchObject({ ok: true, value: { dispatchDay: "UTC:2026-10-02" } });
+   expect(await queued.allowances.reserve(lasting({ operationId: "second" }))).toMatchObject(spendRequired);
+  } finally { fixture.close(); }
+ });
+});

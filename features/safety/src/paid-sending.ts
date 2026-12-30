@@ -23,7 +23,7 @@ type DayUsage = { count: number; spent: number };
 type Ledger = { usage: DayUsage; observations?: number; now?: number; charge?: Charge; observation?: Settlement; next?: Charge };
 type State = z.infer<typeof stateSchema>;
 type Change<T> = (required: { current: State; ledger: Ledger }) => Outcome<T>;
-type Access<T> = { context: CallContext; operation: string; operationId: string; write: boolean; evidence: unknown; change: Change<T>; now?: number; settlement?: Settlement };
+type Access<T> = { context: CallContext; operation: string; operationId: string; write: boolean; evidence: unknown; change: Change<T>; readClock?: () => number; settlement?: Settlement };
 type Store = { access<T>(required: Access<T>): Promise<Outcome<T>> };
 /** Outcomes that replay already-committed evidence; stores return them without a revision or journal write. */
 const replays = new WeakSet<object>();
@@ -75,7 +75,7 @@ function service(required: { store: Store; observer: ObserverPort; clock: ClockP
         const context = parsed.value.context;
         if (!admitted({ context, operation: input.operation })) return failure({ code: "forbidden", message: "Paid sending accounting caller forbidden" });
         return access({ context, operation: input.operation, operationId: input.operationId, write: input.write, evidence: parsed.value, change: input.change(parsed.value),
-            now: input.operation === "reserve" ? required.clock.now({}) : undefined, settlement: input.settlement?.(parsed.value) });
+            readClock: input.operation === "reserve" ? () => required.clock.now({}) : undefined, settlement: input.settlement?.(parsed.value) });
     }
     return {
         get: (input, options) => run({ schema: z.strictObject({ context: callContextSchema }), value: input, operation: "get", operationId: "settings", write: false, change: () => current => success({ value: settings(current) }) }, options),
@@ -186,8 +186,10 @@ export function createSqlPaidSendingAllowances(required: { db: SafetySqlDatabase
         const current = stateSchema.parse(row ? JSON.parse(row.payload) : initial);
         const revision = current.revision;
         const before = settings({ current });
-        const day = advanceCycle({ current, now: input.now });
-        const ledger = await loadLedger({ ...input, session, scopeKey, day });
+        // Read the clock only once this transaction holds the state: a queued reserve must use its commit-time day and quote expiry.
+        const now = input.readClock?.();
+        const day = advanceCycle({ current, now });
+        const ledger = await loadLedger({ ...input, session, scopeKey, now, day });
         const result = input.change({ current, ledger });
         if (!result.ok || !input.write || replays.has(result)) return result;
         current.revision++;
@@ -217,9 +219,10 @@ export function createMemoryPaidSendingAllowances(required: { timezone: string; 
         const scopeKey = key(input);
         const scope: MemoryScope = states.get(scopeKey) ?? { current: initial, charges: new Map(), observations: new Map(), counts: new Map(), days: new Map() };
         const current = structuredClone(scope.current);
-        const day = advanceCycle({ current, now: input.now });
+        const now = input.readClock?.();
+        const day = advanceCycle({ current, now });
         const charges = scope.days.get(day ?? "");
-        const ledger: Ledger = { now: input.now, usage: { count: charges?.size ?? 0, spent: 0 },
+        const ledger: Ledger = { now, usage: { count: charges?.size ?? 0, spent: 0 },
             charge: scope.charges.get(input.operationId), observations: scope.counts.get(input.operationId), observation: input.settlement && scope.observations.get(input.settlement.observationId) };
         for (const charge of charges?.values() ?? []) ledger.usage.spent += charge.actual;
         const result = input.change({ current, ledger });
