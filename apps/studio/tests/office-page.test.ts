@@ -235,8 +235,7 @@ it('opens a PDF from the Library without unmounting its React root during the St
   const { runtime, api } = officeApi();
   const { chat } = fakeChat();
   const file = { id: 'fixture-pdf', name: 'Fixture.pdf', created: '2026-01-01T00:00:00.000Z' };
-  const pluginEntry = '@jini-ai/agent-plugins/office/ui/office.mjs';
-  const host: StudioOfficeHost = { ...fakeOffice().host, importModule: () => import(pluginEntry) };
+  const host: StudioOfficeHost = { ...fakeOffice().host, importModule: () => import('@jini-ai/agent-plugins/office/ui/office.mjs') };
   const officeCommand: NonNullable<StudioApiPort['officeCommand']> = async ({ name, signal }) => {
     if (name === 'office.library') return { ok: true, value: { kind: 'value', value: { items: [file], cursor: null } } };
     if (name === 'pdf.inspect') return { ok: true, value: { kind: 'value', value: { pageCount: 1 } } };
