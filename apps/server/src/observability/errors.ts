@@ -61,7 +61,8 @@ export function raiseThrown<T>({ settled }: { settled: Settled<T> }): T {
 export function keepPageError({ port, event }: { port: ObservabilityPort; event: CaptureEvent }): void {
     if (event.name !== 'studio.render_crash' && event.name !== 'studio.uncaught_error') return;
     const name = event.errorName ?? 'Error';
-    const message = event.errorMessage ?? (event.location ? `${name} at ${event.location}` : name);
+    const detail = event.errorMessage ?? (event.location ? `${name} at ${event.location}` : name);
+    const message = `${event.screen}: ${detail}`;
     // `page` is how the reads tell a browser error from a server one. The class and code keep different
     // errors apart; a screen given as the label would replace the class, so it is only an attribute.
     keepError({ port, operation: event.name, error: Object.assign(namedError({ name }, { message }), { code: event.errorCode }) }, { origin: 'page',

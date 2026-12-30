@@ -1,6 +1,8 @@
-/** What may be kept from a thrown value: its class name and one code position. Never the message or the
- * stack text, which can carry customer data, addresses, tokens or links. */
-export interface SafeError { readonly errorName: string; readonly location?: string }
+import { redactSecrets } from '@jini-ai/core/redaction';
+import { redactPageMessage } from '@jini-ai/observability/redaction/secrets-only';
+
+/** A bounded, masked message and one code position for local diagnostics. */
+export interface SafeError { readonly errorName: string; readonly location?: string; readonly errorMessage?: string }
 export interface UncaughtError extends SafeError { readonly errorCode: 'uncaught_error' | 'unhandled_rejection' }
 
 /** Error events that name no thrown object still carry the script position. */
@@ -33,13 +35,20 @@ function positionLocation({ filename, lineno, colno }: ErrorPosition): string | 
   return filename ? frameLocation({ line: `at ${filename}:${lineno ?? 0}:${colno ?? 0}` }) : undefined;
 }
 
-/** @example describeError({ error: new TypeError('private') }) // { errorName: 'TypeError', location: 'index.js:4:9' }
+function maskedMessage({ text }: { text: string }): string {
+  if (text.length > 4096) return 'Error message exceeds the recording limit.';
+  const message = redactPageMessage({ text, limit: 4096 });
+  return redactSecrets({ input: message }).slice(0, 512).replace(/[\uD800-\uDBFF]$/u, '');
+}
+
+/** @example describeError({ error: new TypeError('Cannot read name') })
  * @complexity O(s) in the stack length. */
 export function describeError(required: { error: unknown }, optional: ErrorPosition = {}): SafeError {
   const error = required.error instanceof Error ? required.error : undefined;
   const errorName = error && namePattern.test(error.name) ? error.name : 'Error';
   const location = (error && stackLocation({ error })) ?? positionLocation(optional);
-  return { errorName, ...(location && { location }) };
+  const errorMessage = error && maskedMessage({ text: error.message });
+  return { errorName, ...(location && { location }), ...(errorMessage && { errorMessage }) };
 }
 
 /** Reports errors nothing else caught. Each distinct name and position is reported once, at most 20 per

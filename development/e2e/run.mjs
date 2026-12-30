@@ -9,8 +9,8 @@ import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { openDesktop } from './desktop.mjs';
 import { assertWithinClocks, caps, caseDiagnostic, laneClocks, startClock, stopClock, summaryTable } from './budget.mjs';
-import { infra, logTail, loopback, ownerSetupTimeoutMs, paths, root, rotateState, scratch } from './environment.mjs';
-import { rows, runRecords, saveEvidence, usage } from './evidence.mjs';
+import { infra, loopback, ownerSetupTimeoutMs, paths, root, rotateState, scratch } from './environment.mjs';
+import { keepServerLog, rows, runRecords, saveEvidence, usage } from './evidence.mjs';
 import { fixtureTls } from './fake-services/tls.mjs';
 import { fixtureValues, startSites } from './fake-services/sites.mjs';
 import { writeToolEvidence } from './tool-coverage/om-evidence.mjs';
@@ -355,7 +355,7 @@ async function attempt({ pair, options, config, plugins, destination }, { shared
     const ctx = await setup({ pair, options, config, plugins, isolated, sites, dates }, { shared });
     ctx.destination = destination;
     const failure = await exerciseAttempt({ ctx, options }, { shared });
-    await keepServerLog({ isolated, config, destination });
+    await keepServerLog({ isolated, session: ctx.session, destination, redact: ({ text }) => redact({ text, config }) });
     const result = await inspect({ ctx, pair, options, destination, config, failure });
     await writeToolEvidence({ ctx, result });
     return { ...result, bootFailed: !ctx.owner };
@@ -410,12 +410,6 @@ async function failureSnapshot({ page, destination }) {
   await page.screenshot({ path: join(destination, 'failure.png'), timeout: 10_000 }).catch(() => { /* Failure evidence is optional. Keep the original scenario error. */ return undefined; });
   const text = await page.locator('body').innerText({ timeout: 5_000 }).catch(() => '');
   if (text) await writeFile(join(destination, 'failure-page.txt'), text + '\n', { mode: 0o600 });
-}
-
-// Preserve this server's stderr before its scratch files are cleared.
-async function keepServerLog({ isolated, config, destination }) {
-  const text = await logTail({ path: isolated.log, lines: 400 });
-  if (text) await writeFile(join(destination, 'server.log'), redact({ text, config }) + '\n', { mode: 0o600 });
 }
 
 function matchesLane({ scenario, surface, options }) {

@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { logTail } from './environment.mjs';
 
 // The fixture model reads while the server's handle is open in the same process.
 // Resolve the same SQLite library so closing a reader preserves the writer's locks.
@@ -141,4 +142,10 @@ export function transcript({ runs }) {
     if (run.calls.length) lines.push('');
   }
   return lines.join('\n');
+}
+
+/** Retain the server's last lines before the test-owned state and its logs are removed. */
+export async function keepServerLog({ isolated, session, destination, redact }) {
+  const text = await logTail({ path: session?.serverLog ?? isolated.log, lines: 400 });
+  if (text) await writeFile(join(destination, 'server.log'), redact({ text }) + '\n', { mode: 0o600 });
 }

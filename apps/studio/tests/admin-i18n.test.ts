@@ -153,9 +153,9 @@ it.each([
     });
     expect(onCaughtError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'Fixture crash' }), expect.anything());
     expect(screen.getByRole('alert').textContent).toBe(message);
-    // The error name and code position are recorded; the message text never is.
+    // The event keeps the active screen and the masked diagnostic message.
     expect(track).toHaveBeenCalledWith({ name: 'studio.render_crash' }, { properties: { screen: 'settings', errorCode: 'render_crash',
-      errorName: 'Error', location: expect.stringMatching(/^admin-i18n\.test\.ts:\d+:\d+$/) } });
+      errorName: 'Error', errorMessage: 'Fixture crash', location: expect.stringMatching(/^admin-i18n\.test\.ts:\d+:\d+$/) } });
   } finally {
     await act(async () => root.unmount());
     container.remove();

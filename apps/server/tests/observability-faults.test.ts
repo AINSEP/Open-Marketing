@@ -63,7 +63,7 @@ it('reads a browser error as a browser error and keeps its masked message', asyn
         errorCode: 'unhandled_rejection', errorName: 'RangeError', location: 'index.js:9:1' } });
     await until({ check: async () => { expect(await rows({ path: '/errors', query: { origins: 'page,window' } })).toHaveLength(2); } });
     const messages = (await rows({ path: '/errors', query: { origins: 'page,window' } })).map(row => row.message).sort();
-    expect(messages).toEqual(['RangeError at index.js:9:1', 'no user [REDACTED:email] in list']);
+    expect(messages).toEqual(['observability: RangeError at index.js:9:1', 'observability: no user [REDACTED:email] in list']);
     expect(await rows({ path: '/errors', query: { excludeOrigins: 'page,window' } })).toEqual([]);
 });
 
@@ -72,6 +72,9 @@ it('compares two releases by app version and explains a missing or identical pai
     const script = fileURLToPath(new URL('./observe-release.fixture.ts', import.meta.url));
     for (const version of ['1.0.0', '2.0.0']) await promisify(execFile)(process.execPath, ['--import', 'tsx', script, root, version], { timeout: 30000 });
     const { read } = await observe({ root, version: '3.0.0' });
+    const versions = await read({ path: '/versions' });
+    expect(versions.status).toBe(200);
+    expect(versions.body.rows.map(row => row.appVersion)).toEqual(['2.0.0', '1.0.0']);
     const compare = (query: Record<string, string>) => read({ path: '/versions/comparison', query: { releaseKind: 'version', ...query } });
     const compared = await compare({ baseline: '1.0.0', candidate: '2.0.0' });
     expect(compared.status).toBe(200);
@@ -105,4 +108,19 @@ it('groups thrown errors by where they were thrown, not only by the operation th
     function writingFailed() { return new TypeError('write failed'); }
     for (const error of [readingFailed(), writingFailed()]) keepError({ port: observability.port, operation: 'job.run', error });
     await until({ check: async () => { expect(await rows({ path: '/errors' })).toHaveLength(2); } });
+});
+
+it('keeps distinct messages apart when the class and operation match and there is no stack', async () => {
+    const root = await directory();
+    const { observability, rows } = await observe({ root });
+    for (const message of ['read failed', 'write failed', 'read failed']) {
+        const error = Object.assign(new TypeError(message), { stack: undefined });
+        keepError({ port: observability.port, operation: 'job.run', error });
+    }
+    await until({ check: async () => {
+        expect(await rows({ path: '/errors' })).toEqual(expect.arrayContaining([
+            expect.objectContaining({ message: 'read failed', count: 2 }),
+            expect.objectContaining({ message: 'write failed', count: 1 }),
+        ]));
+    } });
 });
