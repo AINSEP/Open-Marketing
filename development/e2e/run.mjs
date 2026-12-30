@@ -158,16 +158,17 @@ async function ownerApiCredentials({ ctx, url }) {
 }
 
 function ownerApi({ ctx }) {
-  return async ({ path, body }) => {
+  return async ({ path, body, signal }) => {
     const origin = ctx.session.origin;
     const url = loopback({ address: origin + path });
     assert(url.origin === origin && path.startsWith('/api/'), 'Owner API request escaped its fixture scope');
     const request = body instanceof Uint8Array ? body : JSON.stringify(body);
     const credentials = await ownerApiCredentials({ ctx, url });
+    const requestDeadline = AbortSignal.timeout(ownerSetupTimeoutMs);
     const response = await fetch(url, { method: body === undefined ? 'GET' : 'POST', redirect: 'error',
       headers: { ...credentials, origin,
         'content-type': body instanceof Uint8Array ? 'image/png' : 'application/json' },
-      body: request, signal: AbortSignal.timeout(ownerSetupTimeoutMs) }).catch(error => {
+      body: request, signal: signal ? AbortSignal.any([signal, requestDeadline]) : requestDeadline }).catch(error => {
       throw new Error('Owner API ' + url.pathname + ' did not answer: ' + error.message, { cause: error });
     });
     const outcome = await response.json();
