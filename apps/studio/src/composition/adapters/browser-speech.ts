@@ -1,8 +1,10 @@
-import type { PushToTalkCapture, TranscriptionResult, VoiceInputSource } from '@jini-ai/voice';
-import type { StudioRuntime } from '../../shared/api/index.js';
+import type { PushToTalkCapture, TranscriptionResult } from '@jini-ai/voice';
+import type { StudioRuntime, StudioVoiceInput, VoicePreview } from '../../shared/api/index.js';
 
 interface SpeechRecognitionPort {
   lang: string;
+  continuous: boolean;
+  interimResults: boolean;
   onstart: (() => void) | null;
   onend: (() => void) | null;
   onerror: ((event: { error: string }) => void) | null;
@@ -15,17 +17,17 @@ type RecognitionConstructor = new () => SpeechRecognitionPort;
 type SpeechWindow = Window & { SpeechRecognition?: RecognitionConstructor; webkitSpeechRecognition?: RecognitionConstructor };
 type CaptureEffects = Pick<StudioRuntime, 'clock' | 'timers'>;
 
-export function browserVoiceInput({ host, clock, timers }: CaptureEffects & { host: SpeechWindow }): VoiceInputSource | undefined {
+export function browserVoiceInput({ host, clock, timers }: CaptureEffects & { host: SpeechWindow }): StudioVoiceInput | undefined {
   const Recognition = host.SpeechRecognition ?? host.webkitSpeechRecognition;
   if (typeof Recognition !== 'function') return undefined;
   return {
     async isAvailable() { return { available: true }; },
-    createCapture: () => recognitionCapture({ recognition: new Recognition(), clock, timers, language: host.document.documentElement.lang }),
+    createCapture: (preview?: VoicePreview) => recognitionCapture({ recognition: new Recognition(), clock, timers, language: host.document.documentElement.lang, preview }),
   };
 }
 
-function recognitionCapture({ recognition, clock, timers, language }: CaptureEffects & {
-  recognition: SpeechRecognitionPort; language: string;
+function recognitionCapture({ recognition, clock, timers, language, preview }: CaptureEffects & {
+  recognition: SpeechRecognitionPort; language: string; preview: VoicePreview | undefined;
 }): PushToTalkCapture {
   const ready = Promise.withResolvers<void>();
   const finished = Promise.withResolvers<TranscriptionResult>();
@@ -36,6 +38,10 @@ function recognitionCapture({ recognition, clock, timers, language }: CaptureEff
   let transcript = '';
   let deadline: unknown;
   recognition.lang = language;
+  // Without this Chrome ends the session at the first pause and the rest of a held sentence is lost.
+  recognition.continuous = true;
+  // Words show in the box while the person is still speaking.
+  recognition.interimResults = true;
 
   function detach() {
     if (deadline !== undefined) timers.cancel({ handle: deadline });
@@ -44,6 +50,7 @@ function recognitionCapture({ recognition, clock, timers, language }: CaptureEff
 
   function cancel() {
     detach();
+    preview?.clear();
     ready.reject(new DOMException('Voice input cancelled', 'AbortError'));
     finished.resolve({ text: '', elapsedMs: 0 });
     recognition.abort();
@@ -51,7 +58,8 @@ function recognitionCapture({ recognition, clock, timers, language }: CaptureEff
 
   recognition.onresult = ({ results }) => {
     const bounded = Array.from({ length: Math.min(results.length, 64) }, (_, index) => results[index]?.[0]?.transcript.slice(0, 8192) ?? '');
-    transcript = bounded.join(' ').trim().slice(0, 8192);
+    transcript = bounded.join(' ').replace(/\s+/g, ' ').trim().slice(0, 8192);
+    preview?.show({ text: transcript });
   };
   recognition.onerror = ({ error }) => {
     if (error === 'no-speech') return;
@@ -63,6 +71,8 @@ function recognitionCapture({ recognition, clock, timers, language }: CaptureEff
   recognition.onend = () => {
     detach();
     ready.reject(new DOMException('Speech recognition ended', 'AbortError'));
+    // The composer inserts the final transcript itself, so the preview leaves first. On an error the words stay.
+    preview?.clear();
     finished.resolve({ text: transcript, elapsedMs: Math.max(0, clock.now({}) - startedAt) });
   };
 
