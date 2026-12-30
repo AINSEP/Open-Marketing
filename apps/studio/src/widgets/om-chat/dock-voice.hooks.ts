@@ -22,7 +22,9 @@ function composerPreview(textarea: HTMLTextAreaElement): VoicePreview {
       write(shown);
     },
     clear() {
-      write(textarea.value === shown ? base : textarea.value.replace(added, ''));
+      const value = textarea.value;
+      // Remove the preview only from where it was put: the same words may appear elsewhere.
+      if (added && value.slice(base.length, shown.length) === added) write(base + value.slice(shown.length));
       shown = textarea.value;
       added = '';
     },
