@@ -19,17 +19,21 @@ export type ReplyPiece =
 const openMark = '```om-screen ';
 const openLine = /^```om-screen ([a-z0-9-]{1,40})@([a-z0-9.-]{1,20})[ \t]*\r?$/;
 const closeLine = /^```[ \t]*\r?$/;
+const codeFence = /^ {0,3}(?:(`{3,})([^`]*)|(~{3,})(.*))$/;
 
 export function screenFence({ id, version }: ScreenEngineRef): string { return openMark + id + '@' + version; }
 
-interface SplitState { inScreen: boolean; count: number; length: number; held: string; midLine: boolean; out: ReplyPiece[] }
+interface SplitState { inScreen: boolean; count: number; length: number; held: string; midLine: boolean; out: ReplyPiece[];
+  /** The line of ordinary text being read, and the fence of the ordinary code block it is in. */
+  current: string; code: string }
 
-/** Splits a reply that arrives in pieces. Only the start of a line that could still be a fence is held
- * back, so ordinary text is passed on as it arrives.
+/** Splits a reply that arrives in pieces. Only the start of a line that could still open or close a
+ * screen is held back, so ordinary text is passed on as it arrives. Nothing is held inside an ordinary
+ * code block: text held there would come out after later events and draw a second, empty block.
  * @complexity O(characters) across all pushes.
  */
 export function createReplySplitter() {
-  const state: SplitState = { inScreen: false, count: 0, length: 0, held: '', midLine: false, out: [] };
+  const state: SplitState = { inScreen: false, count: 0, length: 0, held: '', midLine: false, out: [], current: '', code: '' };
   const drain = (): ReplyPiece[] => state.out.splice(0);
   return {
     push({ text }: { text: string }): ReplyPiece[] {
@@ -64,11 +68,11 @@ function take({ state, chunk }: { state: SplitState; chunk: string }): void {
 
 function mayBeFence({ state, start }: { state: SplitState; start: string }): boolean {
   if (state.inScreen) return '```'.startsWith(start) || /^```[ \t]*\r?$/.test(start);
-  return openMark.startsWith(start) || start.startsWith(openMark);
+  return !state.code && (openMark.startsWith(start) || start.startsWith(openMark));
 }
 
 function line({ state, line: text, newline }: { state: SplitState; line: string; newline: string }): void {
-  const opened = state.inScreen ? null : openLine.exec(text);
+  const opened = state.inScreen || state.code ? null : openLine.exec(text);
   if (opened) {
     state.inScreen = true;
     state.length = 0;
@@ -84,9 +88,25 @@ function line({ state, line: text, newline }: { state: SplitState; line: string;
 }
 
 function content({ state, text }: { state: SplitState; text: string }): void {
-  if (!state.inScreen) { state.out.push({ kind: 'text', text }); return; }
+  if (!state.inScreen) {
+    state.out.push({ kind: 'text', text });
+    state.current += text;
+    if (!text.endsWith('\n')) return;
+    state.code = fenceAfter({ open: state.code, line: state.current.slice(0, -1).replace(/\r$/, '') });
+    state.current = '';
+    return;
+  }
   state.out.push({ kind: 'source', index: state.count, at: state.length, text });
   state.length += text.length;
+}
+
+/** The open code fence once this line is read. A block closes on its own mark, at least as long. */
+function fenceAfter({ open, line: text }: { open: string; line: string }): string {
+  const found = codeFence.exec(text);
+  const mark = found?.[1] ?? found?.[3];
+  if (!mark) return open;
+  if (!open) return mark;
+  return mark.startsWith(open) && !(found?.[2] ?? found?.[4])?.trim() ? '' : open;
 }
 
 /** A whole, saved reply. */

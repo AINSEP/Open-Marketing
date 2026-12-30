@@ -37,6 +37,18 @@ describe('reply fence', () => {
     expect(joined({ pieces: splitReply({ text }) })).toEqual({ text, source: '', kinds: [] });
   });
 
+  it('has the closing fence of a code block out before the reply ends', () => {
+    const text = '```text\nkeep\n```';
+    const pieces = createReplySplitter().push({ text });
+    expect(joined({ pieces })).toEqual({ text, source: '', kinds: [] });
+  });
+
+  it('shows a screen fence quoted inside a code block as text, and draws one after it', () => {
+    const quoted = '````md\n' + fence + '\nroot = Col([])\n```\n````\n';
+    expect(joined({ pieces: splitReply({ text: quoted }) })).toEqual({ text: quoted, source: '', kinds: [] });
+    expect(joined({ pieces: splitReply({ text: quoted + reply }) }).kinds).toEqual(['open', 'close']);
+  });
+
   it('reports a screen that never closed', () => {
     expect(joined({ pieces: splitReply({ text: fence + '\nroot = Col([' }) }).kinds).toEqual(['open']);
   });
