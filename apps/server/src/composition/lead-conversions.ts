@@ -99,7 +99,8 @@ async function outcomeSharing(required: LeadOutcome & { mayQueue: boolean }, opt
     const saved = await inbox(required).readConversion({ context, sourceId, eventId: lead.leadId + ':' + stage }, options);
     if (!saved.ok) return saved;
     // Replays report the durable intent without rechecking consent or enqueuing a second delivery.
-    if (saved.value) return queued;
+    // A new change never enqueues a second delivery either, so with sharing off it has nothing queued to report.
+    if (saved.value) return !required.mayQueue || await enabled({ db, scope: context.scope }) ? queued : notShared;
     if (!required.mayQueue || !lead.subjectId || !await enabled({ db, scope: context.scope })) return notShared;
     return queueOutcome({ ...required, subjectId: lead.subjectId }, options);
 }

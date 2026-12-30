@@ -1002,6 +1002,16 @@ it('acquires the safety barrier before entering the conversion egress lane', asy
     } finally { f.close(); }
 });
 
+/** Sharing is off and the first intent was denied, so winning the lead again has nothing queued to report. */
+async function expectNothingQueuedAfterSharingOff({ sharingOff, leads, stages, change }: { sharingOff: boolean; leads: ReturnType<typeof createLeadsService>;
+    stages: ReturnType<typeof bindLeadConversions>['leads']; change: Parameters<ReturnType<typeof createLeadsService>['setStage']>[0] }) {
+    if (!sharingOff) return;
+    const current = value({ result: await leads.get({ context, leadId: change.leadId }) })!;
+    const lost = value({ result: await stages.setStage({ ...change, to: 'disqualified', expectedRevision: current.revision, changeId: 'lost' }) });
+    expect(value({ result: await stages.setStage({ ...change, expectedRevision: lost.revision, changeId: 'won-after-off' }) }))
+        .toMatchObject({ conversionSharing: 'not_shared' });
+}
+
 function leadGrantAttribution({ pluginId, attributed }: { pluginId: string; attributed: boolean }) {
     return attributed ? { campaign: { pluginId, accountId: grant.accountId, vendorCampaignId: 'campaign' }, touchId: 'touch', touchedAt: 1000 }
         : { campaign: null, touchId: null, touchedAt: null };
@@ -1067,5 +1077,6 @@ it.each([
         expect(await workers.processOne()).toMatchObject(queued ? { kind: 'completed', state } : { kind: 'idle' });
         expect(await workers.processOne()).toEqual({ kind: 'idle' });
         expect(f.calls.filter(call => call.options?.method === 'POST')).toHaveLength(disableBeforeDispatch ? 0 : queued);
+        await expectNothingQueuedAfterSharingOff({ sharingOff: disableBeforeDispatch, leads, stages: binding.leads, change });
     } finally { await workers.stop({}); f.close(); }
 });
