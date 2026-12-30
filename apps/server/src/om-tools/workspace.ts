@@ -28,7 +28,7 @@ Fails when: Unexpected arguments are supplied to this zero-input lookup (invalid
     ];
 }
 
-const observabilityToolInput = z.strictObject({ appVersion: observabilityAppVersionSchema.optional(), window: observabilityWindowSchema.optional().describe('How far back to summarize: 1h, 24h (default), 7d, 30d or all kept records.'),
+const observabilityToolInput = z.strictObject({ appVersion: observabilityAppVersionSchema.optional().describe('Only the records of one app release, for example 0.1.6; all releases when omitted.'), window: observabilityWindowSchema.optional().describe('How far back to summarize: 1h, 24h (default), 7d, 30d or all kept records.'),
     traceId: traceIdSchema.optional().describe('Trace ID of one slow example, to see that request step by step.') });
 
 /** The owner routes and tools share the same scoped language binding and boot-local buffer. */

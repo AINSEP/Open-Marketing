@@ -3,11 +3,13 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { openDefaultLocalTrace } from '@jini-ai/provider-plugins/observability-sqlite-trace/default';
 import { createTracker } from '@jini-ai/observability/node';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { bindObservability } from '../src/composition/observability.js';
+import { createNodeBootIo } from '../src/composition/serve.js';
 import { handleObservabilityRequest } from '../src/inbound/observability.js';
 import { forLocalStore } from '../src/observability/local-store.js';
 import { bindDiagnosticReads } from '../src/observability/read-routes.js';
@@ -108,10 +110,12 @@ it('counts the same settled page opens in Page speed and Details', async () => {
     const now = Date.now();
     const [trace, span] = traceparent.split('-').slice(1, 3);
     const query = { appVersion: '1.2.3', since: String(now - 300), until: String(now) };
+    const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
+    const io = createNodeBootIo({ projectRoot, studioRoot: dataDir, ready() {} });
     const observability = await bindObservability({ config: { path: join(dataDir, 'page-counts.sqlite'), scenario: 'default',
-        commit: 'release', capture: 'metadata' }, appDb: join(dataDir, 'app.sqlite'), projectRoot: dataDir, ownerToken: 'fixture',
+        commit: 'release', capture: 'metadata' }, appDb: join(dataDir, 'app.sqlite'), projectRoot, ownerToken: 'fixture',
         sessionTokens: [], clock: { now: () => now }, env: { OM_APP_VERSION: '1.2.3' },
-        openSqlite: ({ path }) => new Database(path), loadModule: ({ moduleUrl }) => import(moduleUrl) });
+        openSqlite: io.openSqlite, loadModule: io.loadPluginModule });
     try {
         observability.timing.browser({ spans: [
             { name: 'page.open', label: 'marketplace-plugins', startedAt: now - 300, durationMs: 250, outcome: 'ok',
