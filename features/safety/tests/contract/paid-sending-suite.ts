@@ -193,24 +193,24 @@ export function paidSendingAllowanceSuite({ adapter }: { adapter: "memory" | "sq
         it("accepts new-day sends after 1,000 settlements while retaining receipts and daily charges", async () => {
             const f = fixture();
             const now = f.time.clock.now({});
-            const observation = (operationId: string) => ({ reservationId: operationId, observationId: "receipt-" + operationId,
+            const observation = ({ operationId }: { operationId: string }) => ({ reservationId: operationId, observationId: "receipt-" + operationId,
                 actual: { currency: "USD", minorUnits: 0 } });
             try {
                 for (let index = 0; index < 1000; index++) {
                     const operationId = "past-" + index;
                     unwrap({ outcome: await f.allowances.reserve(request({ operationId, amount: 0, now })) });
-                    unwrap({ outcome: await f.allowances.settle({ context, settlement: observation(operationId) }) });
+                    unwrap({ outcome: await f.allowances.settle({ context, settlement: observation({ operationId }) }) });
                 }
                 f.time.setNow({ now: now + 3_600_000 });
                 const day = f.time.clock.now({});
                 const allowances = f.sql ? f.open() : f.allowances;
                 const current = request({ operationId: "current-day", amount: 400, now: day });
                 expect(await allowances.reserve(current)).toMatchObject({ ok: true });
-                expect(await allowances.settle({ context, settlement: observation("past-0") })).toEqual({ ok: true, value: undefined });
+                expect(await allowances.settle({ context, settlement: observation({ operationId: "past-0" }) })).toEqual({ ok: true, value: undefined });
                 expect(await allowances.reserve(request({ operationId: "past-0", amount: 0, now: day }))).toMatchObject({ ok: false, error: { code: "conflict" } });
-                unwrap({ outcome: await allowances.settle({ context, settlement: { ...observation("past-0"),
+                unwrap({ outcome: await allowances.settle({ context, settlement: { ...observation({ operationId: "past-0" }),
                     observationId: "linked-correction", correctsObservationId: "receipt-past-0", actual: { currency: "USD", minorUnits: 500 } } }) });
-                unwrap({ outcome: await allowances.settle({ context, settlement: { ...observation("current-day"), actual: current.quote.upperBound } }) });
+                unwrap({ outcome: await allowances.settle({ context, settlement: { ...observation({ operationId: "current-day" }), actual: current.quote.upperBound } }) });
                 expect(await allowances.reserve(request({ operationId: "over", amount: 101, now: day }))).toMatchObject({ ok: false, error: { message: "exact_spend_required" } });
                 expect(await allowances.reserve(request({ operationId: "exact", amount: 100, now: day }))).toMatchObject({ ok: true });
             } finally { f.close(); }
