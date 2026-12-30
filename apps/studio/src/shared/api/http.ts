@@ -4,7 +4,7 @@ import { createObservabilityClient } from '@jini-ai/observability/client';
 import { diagnosticRetentionPath, diagnosticRetentionViewSchema } from '@open-marketing/contracts';
 import { databaseBackupPath, databaseBackupViewSchema } from '@open-marketing/contracts';
 import { audienceEmailsSchema, connectorGrantListSchema, connectorGrantRevokedSchema, connectorGrantsPath, chatDocumentMaxBytes, conversationMoveSchema } from '@open-marketing/contracts';
-import { observabilitySummaryPath, observabilitySummarySchema, observabilityTracesPath, observabilityWindowSchema, traceDetailSchema } from '@open-marketing/contracts';
+import { observabilitySummaryPath, observabilitySummarySchema, observabilityTracesPath, observabilitySummaryQuerySchema, traceDetailSchema } from '@open-marketing/contracts';
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 import { localAccessLockSchema, localAccessPath, localAccessSetTool, localAccessStatusSchema, memoryPath, memorySnapshotSchema, workspaceLanguagePath, workspaceLanguageSchema } from '@open-marketing/contracts';
 import { productUsageSettingsSchema, usageSharingPath } from '@open-marketing/contracts';
@@ -388,7 +388,7 @@ export function createHttpStudioApi(dependencies: Dependencies): StudioApiPort {
                 signal: AbortSignal.timeout(defaultLimits.timeoutMs) }),
         }) : undefined,
         observability: {
-            summary: input => addonRead({ dependencies: required, origin, path: observabilitySummaryPath, schema: observabilitySummarySchema, querySchema: z.strictObject({ window: observabilityWindowSchema }), query: { window: input.window }, signal: input.signal }),
+            summary: input => addonRead({ dependencies: required, origin, path: observabilitySummaryPath, schema: observabilitySummarySchema, querySchema: observabilitySummaryQuerySchema, query: { window: input.window, appVersion: input.appVersion, since: input.since, until: input.until }, signal: input.signal }),
             trace: input => addonRead({ dependencies: required, origin, path: observabilityTracesPath + '/' + encodeURIComponent(input.traceId), schema: traceDetailSchema, querySchema: z.strictObject({}), query: {}, signal: input.signal }),
         },
         acknowledgeAlert: ({ noticeId, ...options }) => action({ ...options, name: 'om_alerts_acknowledge', input: { noticeId }, schema: acknowledgedSchema }),

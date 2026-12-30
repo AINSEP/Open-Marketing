@@ -201,10 +201,12 @@ it('cuts a long table to its first rows and finds the rest by search', async () 
 });
 
 /** The shared page as the app opens it, over a client whose every read answers with no rows. */
-function openShared({ reads }: { reads: readonly ('readErrorGroups' | 'readResourceSeries' | 'readProductUsage')[] }) {
+function openShared({ reads, versions }: { reads: readonly ('readErrorGroups' | 'readResourceSeries' | 'readProductUsage' | 'readLaunches' | 'readTimings')[]; versions?: string[] }) {
   const { props } = testStudio();
   const diagnostics = createObservabilityClient({ baseUrl: 'http://localhost/api/observability/data',
-    fetch: async () => Response.json({ rows: [], truncated: false }) }, { reads: [...reads] });
+    fetch: async request => Response.json(String(request).includes('/timings/launches')
+      ? { launches: (versions ?? []).map(appVersion => ({ appVersion })), truncated: false }
+      : { rows: [], truncated: false }) }, { reads: [...reads] });
   const read = vi.fn(async (_query: { window: string }) => ({ ok: true as const, value: summary() }));
   const observability = { summary: read, trace: async () => ({ ok: true as const, value: { traceId, truncated: false, spans: [] } }) };
   render(createElement(ObservabilityPage, { api: { ...props.api, diagnostics, observability }, runtime: props.runtime }));
@@ -238,6 +240,35 @@ it('gives Details the time range and Refresh of the page header, not a second pa
   expect(document.querySelector('.observability-controls')).toBeNull();
   fireEvent.change(screen.getByRole('combobox', { name: 'Time range' }), { target: { value: '30d' } });
   await vi.waitFor(() => expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ window: '30d' })));
+});
+
+it('reads Overview and Details for the selected release', async () => {
+  const { read } = openShared({ reads: ['readErrorGroups', 'readTimings', 'readLaunches'], versions: ['1.0.0', '2.0.0'] });
+  expect(await selected({ name: 'Overview' })).toBe('true');
+  fireEvent.change(await screen.findByRole('combobox', { name: 'Version' }), { target: { value: '2.0.0' } });
+  await vi.waitFor(() => expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ window: '24h', appVersion: '2.0.0' })));
+  read.mockClear();
+  fireEvent.click(screen.getByRole('tab', { name: 'Details' }));
+  await vi.waitFor(() => expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ window: '24h', appVersion: '2.0.0' })));
+});
+
+it('uses the same unambiguous page names in Pages and Details', async () => {
+  const { props } = testStudio();
+  const groups = ['marketplace-plugins', 'addons-plugins'].map(label => group({ name: 'page.open', label }));
+  const figure = { samples: 0, p50: null, p95: null };
+  const diagnostics = createObservabilityClient({ baseUrl: 'http://localhost/api/observability/data', fetch: async () => Response.json({
+    rows: groups.map(({ label: page }) => ({ page, views: 1, firstContentMs: figure, largestContentMs: figure,
+      firstByteMs: figure, interactionDelayMs: figure, layoutShift: figure, lastSeenAt: 1 })), truncated: false,
+  }) }, { reads: ['readPagePaintTotals'] });
+  const observability = { summary: async () => ({ ok: true as const, value: { ...summary(), groups } }),
+    trace: async () => ({ ok: true as const, value: { traceId, truncated: false, spans: [] } }) };
+  render(createElement(ObservabilityPage, { api: { ...props.api, diagnostics, observability }, runtime: props.runtime }));
+
+  expect(await screen.findByText('Plugins (Marketplace)')).toBeTruthy();
+  expect(screen.getByText('Plugins (Add-ons)')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: 'Details' }));
+  expect(await screen.findByText('Plugins (Marketplace)')).toBeTruthy();
+  expect(screen.getByText('Plugins (Add-ons)')).toBeTruthy();
 });
 
 it('says which recording the Product usage tab is about', async () => {

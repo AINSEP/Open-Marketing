@@ -4,7 +4,9 @@
 import { statSync } from 'node:fs';
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import type Database from 'better-sqlite3';
-import type { ObservabilityGroup, ObservabilitySummary, ObservabilityWindow, TraceDetail, TraceSpan } from '@open-marketing/contracts';
+import type { ObservabilityReader, PagePaintFigure, PagePaintTotalsRow } from '@jini-ai/core/contracts/observability-module';
+import { TraceTimingError } from '@jini-ai/provider-plugins/observability-sqlite-trace/reader';
+import type { ObservabilityGroup, ObservabilitySummary, ObservabilitySummaryQuery, ObservabilityWindow, TraceDetail, TraceSpan } from '@open-marketing/contracts';
 import { isLabelName, shownLabel } from './local-store.js';
 
 const windows: Readonly<Record<ObservabilityWindow, number>> = { '1h': 3_600_000, '24h': 86_400_000, '7d': 604_800_000,
@@ -17,7 +19,7 @@ const maxTraceSpans = 500;
 type Row = { row: number; kind: string; name: string; trace_id: string; started_at: number; ended_at: number; outcome: string | null; failed: number; attributes: string };
 type DetailRow = Omit<Row, 'row' | 'ended_at'> & { span_id: string; parent_span_id: string | null; ended_at: number | null };
 /** `calls` is above one for a row the store folded repeats into. */
-type Sample = { peakMs: number; durationMs: number; calls: number; traceId: string; startedAt: number; failed: boolean; left: boolean };
+type Sample = { peakMs: number; durationMs: number; calls: number; traceId: string; startedAt: number; failed: boolean; left: boolean; vitals?: TraceSpan['attributes'] };
 
 /** The person moved on before it finished. Never a failure, also for rows stored as one before. */
 function wasLeft({ outcome }: { outcome: string | null }): boolean {
@@ -88,6 +90,26 @@ function group({ key, samples }: { key: { name: string; label: string }; samples
 
 type Groups = Map<string, { key: { name: string; label: string }; samples: Sample[] }>;
 
+function rankedGroups({ groups }: { groups: Groups }) {
+    return [...groups.values()].map(entry => ({ samples: entry.samples, timing: group(entry) }))
+        .sort((left, right) => right.timing.p95Ms - left.timing.p95Ms);
+}
+
+function vitalFigure({ samples, key }: { samples: Sample[]; key: string }): PagePaintFigure {
+    const sorted = samples.map(sample => sample.vitals?.[`om.vital.${key}`])
+        .filter(value => typeof value === 'number').sort((left, right) => left - right);
+    if (!sorted.length) return { samples: 0, p50: null, p95: null };
+    return { samples: sorted.length, p50: percentile({ sorted, rank: 50 }), p95: percentile({ sorted, rank: 95 }) };
+}
+
+/** Count every settled open as Details does. Only completed page draws supply paint metrics. */
+function pageTotal({ samples, timing }: ReturnType<typeof rankedGroups>[number]): PagePaintTotalsRow {
+    return { page: timing.label, views: timing.count, lastSeenAt: samples[0]!.startedAt,
+        firstContentMs: vitalFigure({ samples, key: 'fcpMs' }), largestContentMs: vitalFigure({ samples, key: 'lcpMs' }),
+        firstByteMs: vitalFigure({ samples, key: 'ttfbMs' }), interactionDelayMs: vitalFigure({ samples, key: 'inpMs' }),
+        layoutShift: vitalFigure({ samples, key: 'cls' }) };
+}
+
 /** A folded row stands for `repeat.count` calls, each counted at their mean duration. */
 function timing({ row, attributes }: { row: Row; attributes: TraceSpan['attributes'] }): { calls: number; durationMs: number; peakMs: number } {
     const repeat = attributes['repeat.count'];
@@ -99,6 +121,16 @@ function timing({ row, attributes }: { row: Row; attributes: TraceSpan['attribut
     return { calls, durationMs, peakMs: calls > 1 && typeof peak === 'number' ? Math.max(durationMs, peak) : durationMs };
 }
 
+/** Launch-linked spans carry the app version even when their older commit tag is `release`. */
+function releaseScope({ db, appVersion }: { db: Database.Database; appVersion?: string | undefined }) {
+    if (appVersion === undefined) return { sql: '', bindings: [] };
+    const linked = db.prepare(`SELECT 1 FROM pragma_table_info('spans') WHERE name = 'launch_id'
+        AND EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'launches')`).get();
+    return linked
+        ? { sql: 'AND launch_id IN (SELECT launch_id FROM launches WHERE app_version = ?)', bindings: [appVersion] }
+        : { sql: 'AND 0', bindings: [] };
+}
+
 function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): void {
     for (const row of rows) {
         const attributes = attributesOf({ text: row.attributes });
@@ -108,6 +140,7 @@ function collect({ rows, groups }: { rows: readonly Row[]; groups: Groups }): vo
         groups.set(id, entry);
         const left = wasLeft(row);
         entry.samples.push({ traceId: row.trace_id, startedAt: row.started_at, left, failed: row.failed !== 0 && !left,
+            ...(key.name === 'page.open' && row.outcome === 'ok' && { vitals: attributes }),
             ...timing({ row, attributes }) });
     }
 }
@@ -158,13 +191,18 @@ export function createTraceReader(required: { open: () => Database.Database; now
         return table ? connection : undefined;
     }
 
-    async function readGroups({ db, from, to }: { db: Database.Database; from: number; to: number }): Promise<{ groups: Groups; truncated: boolean }> {
-        const page = db.prepare<[number, number, number, number, number], Row>(`SELECT rowid AS row, kind, name, trace_id, started_at, ended_at, outcome, failed, attributes FROM spans
-            WHERE started_at BETWEEN ? AND ? AND ended_at IS NOT NULL AND (started_at, rowid) < (?, ?) ORDER BY started_at DESC, rowid DESC LIMIT ?`);
+    /** `name` narrows the read before the row and group limits, so other kinds of work cannot crowd it out. */
+    async function readGroups({ db, from, to, appVersion, name }: { db: Database.Database; from: number; to: number; appVersion?: string | undefined; name?: string }): Promise<{ groups: Groups; truncated: boolean }> {
+        const release = releaseScope({ db, appVersion });
+        const sql = name === undefined ? release.sql : release.sql + ' AND name = ?';
+        const bindings = name === undefined ? release.bindings : [...release.bindings, name];
+        const page = db.prepare<(number | string)[], Row>(`SELECT rowid AS row, kind, name, trace_id, started_at, ended_at, outcome, failed, attributes FROM spans
+            WHERE started_at BETWEEN ? AND ? AND ended_at IS NOT NULL ${sql}
+                AND (started_at, rowid) < (?, ?) ORDER BY started_at DESC, rowid DESC LIMIT ?`);
         const groups: Groups = new Map();
         let before: [number, number] = [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER];
         for (let read = 0; read < maxRows; read += pageSize) {
-            const rows = page.all(from, to, ...before, pageSize);
+            const rows = page.all(from, to, ...bindings, ...before, pageSize);
             collect({ rows, groups });
             if (rows.length < pageSize) return { groups, truncated: false };
             const last = rows.at(-1)!;
@@ -180,20 +218,25 @@ export function createTraceReader(required: { open: () => Database.Database; now
         return failedAt !== null && (lastRecordAt === null || lastRecordAt <= failedAt);
     }
 
-    async function readSummary({ window }: { window: ObservabilityWindow }, range: { from: number; to: number }): Promise<ObservabilitySummary> {
+    async function readSummary({ window, appVersion }: ObservabilitySummaryQuery, range: { from: number; to: number }): Promise<ObservabilitySummary> {
         const db = database();
-        const read = db ? await readGroups({ db, ...range }) : { groups: new Map() as Groups, truncated: false };
-        const groups = [...read.groups.values()].map(group).sort((left, right) => right.p95Ms - left.p95Ms);
+        const read = db ? await readGroups({ db, ...range, appVersion }) : { groups: new Map() as Groups, truncated: false };
+        const groups = rankedGroups(read).map(({ timing }) => timing);
         const stored = storedRecords({ db });
         const status = { ...stored, fileBytes: optional.fileBytes?.() ?? null, saveFailed: unsaved(stored), exporting: exporting() };
         return { window, ...range, recording: true, truncated: read.truncated || groups.length > maxGroups, groups: groups.slice(0, maxGroups), status };
     }
 
-    async function summary({ window }: { window: ObservabilityWindow }): Promise<ObservabilitySummary> {
-        const to = required.now();
-        const range = { from: Math.max(0, to - windows[window]), to };
+    function rangeOf({ window, since, until }: ObservabilitySummaryQuery) {
+        const to = until ?? required.now();
+        return { from: since ?? Math.max(0, to - windows[window]), to };
+    }
+
+    async function summary(query: ObservabilitySummaryQuery): Promise<ObservabilitySummary> {
+        const { window } = query;
+        const range = rangeOf(query);
         try {
-            const result = await readSummary({ window }, range);
+            const result = await readSummary(query, range);
             warned = false;
             return result;
         } catch (error) {
@@ -244,7 +287,26 @@ export function createTraceReader(required: { open: () => Database.Database; now
         }
     }
 
-    return { summary, trace, failureCounts, close };
+    const pageTotals: NonNullable<ObservabilityReader['readPagePaintTotals']> = async (query = {}) => {
+        const { limit = 100, appVersion } = query;
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
+            throw new TraceTimingError('sqlite_trace_invalid_timing_query', 'Page totals limit must be a whole number from 1 to 1000.');
+        const range = rangeOf({ window: '24h', ...query });
+        try {
+            const db = database();
+            if (!db) return { rows: [], truncated: false };
+            const read = await readGroups({ db, ...range, appVersion, name: 'page.open' });
+            const groups = rankedGroups(read);
+            warned = false;
+            const pages = groups.slice(0, maxGroups).sort((left, right) => right.timing.count - left.timing.count);
+            return { rows: pages.slice(0, limit).map(pageTotal), truncated: read.truncated || groups.length > maxGroups || pages.length > limit };
+        } catch (error) {
+            unreadable({ error });
+            return { rows: [], truncated: false, recording: false };
+        }
+    };
+
+    return { summary, trace, failureCounts, pageTotals, close };
 }
 export type TraceReader = ReturnType<typeof createTraceReader>;
 
