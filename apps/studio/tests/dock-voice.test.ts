@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
+import type { StudioVoiceInput, VoicePreview } from '../src/shared/api/index.js';
 import { OMChatPane } from '../src/widgets/om-chat/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
 import { testStudio } from './support/studio.js';
@@ -43,5 +44,55 @@ it.each([false, undefined])('hides the mic when speech support is %s', async sup
       sample: true, available: true, open: true, toggle() {} }));
     await act(async () => {});
     expect(view.container.querySelector('.jini-push-to-talk')).toBeNull();
+  } finally { cleanup(); host.dispose(); }
+});
+
+/** A source that reports words while the hold is on. Removes its preview before the final transcript. */
+function previewingSource() {
+  let preview: VoicePreview | undefined;
+  const voiceInput: StudioVoiceInput = {
+    isAvailable: async () => ({ available: true }),
+    createCapture: (given?: VoicePreview) => {
+      preview = given;
+      return { start: async () => {}, cancel: async () => {},
+        stopAndTranscribe: async () => { preview?.clear(); return { text: 'browser transcript', elapsedMs: 0 }; } };
+    },
+  };
+  return { voiceInput, hear: ({ text }: { text: string }) => preview?.show({ text }) };
+}
+
+it('shows the words in the draft during the hold and keeps one copy after release', async () => {
+  const host = testStudio();
+  const { voiceInput, hear } = previewingSource();
+  try {
+    render(createElement(OMChatPane, { ...host.props, runtime: { ...host.props.runtime, voiceInput },
+      sample: true, available: true, open: true, toggle() {} }));
+    const mic = await screen.findByRole('button', { name: 'Hold to talk' });
+    const box = screen.getByRole('textbox');
+    fireEvent.change(box, { target: { value: 'Keep this' } });
+    const pointer = { pointerId: 1, isPrimary: true, button: 0 };
+    await act(async () => { fireEvent.pointerDown(mic, pointer); });
+    await act(async () => { hear({ text: 'browser' }); });
+    expect(box).toHaveProperty('value', 'Keep this browser');
+    await act(async () => { fireEvent.pointerUp(mic, pointer); });
+    expect(box).toHaveProperty('value', 'Keep this browser transcript');
+  } finally { cleanup(); host.dispose(); }
+});
+
+it('removes only the preview when the same words are already in the draft', async () => {
+  const host = testStudio();
+  const { voiceInput, hear } = previewingSource();
+  try {
+    render(createElement(OMChatPane, { ...host.props, runtime: { ...host.props.runtime, voiceInput },
+      sample: true, available: true, open: true, toggle() {} }));
+    const mic = await screen.findByRole('button', { name: 'Hold to talk' });
+    const box = screen.getByRole('textbox');
+    fireEvent.change(box, { target: { value: 'browser. ' } });
+    const pointer = { pointerId: 1, isPrimary: true, button: 0 };
+    await act(async () => { fireEvent.pointerDown(mic, pointer); });
+    await act(async () => { hear({ text: 'browser' }); });
+    fireEvent.change(box, { target: { value: 'browser. browser!' } });
+    await act(async () => { fireEvent.pointerUp(mic, pointer); });
+    expect((box as HTMLTextAreaElement).value.startsWith('browser. !')).toBe(true);
   } finally { cleanup(); host.dispose(); }
 });

@@ -1,6 +1,7 @@
 /** Hold-to-talk failures: one fixed word each, so records never hold audio or transcript text. */
-import type { PushToTalkCapture, VoiceInputSource } from '@jini-ai/voice';
+import type { PushToTalkCapture } from '@jini-ai/voice';
 import { voiceFailureKindSchema, type VoiceFailureKind } from '@open-marketing/contracts';
+import type { StudioVoiceInput, VoicePreview } from './types.js';
 
 export class VoiceInputError extends Error {
   readonly kind: VoiceFailureKind;
@@ -49,7 +50,7 @@ function observedCapture({ capture, report }: { capture: PushToTalkCapture; repo
  * reported once, except on a computer that is not a Mac, where that is simply how it is.
  * Jini still receives each result and rejection unchanged.
  * @complexity O(1) per call. */
-export function observeVoiceInput({ source, report }: { source: VoiceInputSource; report: Report }): VoiceInputSource {
+export function observeVoiceInput({ source, report }: { source: StudioVoiceInput; report: Report }): StudioVoiceInput {
   let toldUnavailable = false;
   function unavailable({ reason }: { reason?: string }): void {
     const parsed = voiceFailureKindSchema.safeParse(reason === 'capture-unavailable' ? 'capture_unavailable' : reason);
@@ -63,6 +64,6 @@ export function observeVoiceInput({ source, report }: { source: VoiceInputSource
       if (!result.available) unavailable(result);
       return result;
     },
-    createCapture: () => observedCapture({ capture: source.createCapture(), report }),
+    createCapture: (preview?: VoicePreview) => observedCapture({ capture: source.createCapture(preview), report }),
   };
 }

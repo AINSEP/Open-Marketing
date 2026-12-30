@@ -1,7 +1,8 @@
 /** @vitest-environment jsdom */
 import { captureEventSchema } from '@open-marketing/contracts';
 import { VoiceCaptureError } from '@jini-ai/voice/browser';
-import type { PushToTalkCapture, VoiceInputSource } from '@jini-ai/voice';
+import type { PushToTalkCapture } from '@jini-ai/voice';
+import type { StudioVoiceInput } from '../src/shared/api/index.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { serverVoiceInput } from '../src/composition/adapters/server-voice.js';
 import { createHttpStudioApi, instrumentStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
@@ -89,7 +90,7 @@ describe('server voice input', () => {
 });
 
 /** The source the app actually renders: wrapped once by the API instrumentation. */
-function recorded({ source }: { source: VoiceInputSource }) {
+function recorded({ source }: { source: StudioVoiceInput }) {
   const host = testStudio();
   const captureEvent = vi.fn(async (_required: { event: unknown }) => ({ ok: true as const, value: { status: 'recorded' as const } }));
   const { runtime } = instrumentStudioApi({ api: { ...host.props.api, captureEvent } as StudioApiPort,
@@ -97,7 +98,7 @@ function recorded({ source }: { source: VoiceInputSource }) {
   const events = () => captureEvent.mock.calls.map(([call]) => captureEventSchema.parse(call.event));
   return { host, events, voiceInput: runtime.voiceInput! };
 }
-const failing = (capture: Partial<PushToTalkCapture>): VoiceInputSource => ({
+const failing = (capture: Partial<PushToTalkCapture>): StudioVoiceInput => ({
   isAvailable: async () => ({ available: true }),
   createCapture: () => ({ start: async () => {}, stopAndTranscribe: async () => ({ text: 'private words', elapsedMs: 0 }), cancel: async () => {}, ...capture }),
 });
@@ -144,4 +145,14 @@ describe('voice failures reach the diagnostics events', () => {
       expect(events().map(event => 'errorCode' in event && event.errorCode)).toEqual(expected);
     } finally { host.dispose(); }
   });
+});
+
+it('hands the composer preview through the failure recorder to the source', () => {
+  const createCapture = vi.fn(failing({}).createCapture);
+  const { host, voiceInput } = recorded({ source: { ...failing({}), createCapture } });
+  const preview = { show() {}, clear() {} };
+  try {
+    voiceInput.createCapture(preview);
+    expect(createCapture).toHaveBeenCalledWith(preview);
+  } finally { host.dispose(); }
 });
