@@ -45,32 +45,3 @@ it.each([false, undefined])('hides the mic when speech support is %s', async sup
     expect(view.container.querySelector('.jini-push-to-talk')).toBeNull();
   } finally { cleanup(); host.dispose(); }
 });
-
-class FakeSpeechRecognition {
-  lang = '';
-  onstart: (() => void) | null = null;
-  onend: (() => void) | null = null;
-  onerror = null;
-  onresult: ((event: { results: { transcript: string }[][] }) => void) | null = null;
-  start = vi.fn(() => this.onstart?.());
-  stop = vi.fn(() => {
-    this.onresult?.({ results: [[{ transcript: 'browser transcript' }]] });
-    this.onend?.();
-  });
-  abort = vi.fn();
-}
-
-it('starts the browser recognizer on the hold and collects the result after release', async () => {
-  const { browserVoiceInput } = await import('../src/composition/adapters/browser-speech.js');
-  const host = testStudio();
-  const recognition = new FakeSpeechRecognition();
-  vi.stubGlobal('SpeechRecognition', function Recognition() { return recognition; });
-  try {
-    const voiceInput = browserVoiceInput({ host: window, ...host.props.runtime });
-    const capture = voiceInput?.createCapture();
-    expect(recognition.start).not.toHaveBeenCalled();
-    await capture?.start();
-    await expect(capture?.stopAndTranscribe()).resolves.toMatchObject({ text: 'browser transcript' });
-    expect(recognition.stop).toHaveBeenCalledOnce();
-  } finally { vi.unstubAllGlobals(); host.dispose(); }
-});

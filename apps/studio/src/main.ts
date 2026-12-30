@@ -34,11 +34,11 @@ document.head.appendChild(icon);
 const element = document.getElementById("root");
 if (element) {
   installCleanRoutes();
-  const runtime = browserRuntime({ host: window, now: () => Date.now(), nextId: () => crypto.randomUUID() });
   const configured = document.querySelector<HTMLMetaElement>('meta[name="om-server-url"]')?.content;
   const rawFetch = window.fetch.bind(window);
   const observer = { observe: (event: Parameters<import('@open-marketing/contracts').ObserverPort['observe']>[0]) => console.info(event) };
   const baseUrl = configured === '/' ? window.location.origin : configured;
+  const runtime = browserRuntime({ host: window, now: () => Date.now(), nextId: () => crypto.randomUUID() }, { serverUrl: baseUrl });
   // Spans are sent with the untraced fetch, so sending them is never traced itself.
   const observability = baseUrl === undefined ? undefined : createStudioObservability({ host: window, send: rawFetch,
     url: new URL(observabilityBrowserSpansPath, baseUrl).href });
