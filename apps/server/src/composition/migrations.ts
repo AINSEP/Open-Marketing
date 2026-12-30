@@ -58,6 +58,7 @@ export const migrationManifest = [
     { version: 50, feature: 'server', local: 22, path: 'apps/server/migrations/0022_run_receipts.sql' },
     { version: 51, feature: 'server', local: 23, path: 'apps/server/migrations/0023_record_retention.sql' },
     { version: 52, feature: 'safety', local: 3, path: 'features/safety/migrations/0003_paid_sending_settled.sql' },
+    { version: 53, feature: 'server', local: 24, path: 'apps/server/migrations/0024_media_blob_gc.sql' },
 ] as const;
 
 /** Load trusted scripts through injected filesystem access; validate the full batch before execution.

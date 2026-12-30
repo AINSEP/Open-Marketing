@@ -323,6 +323,7 @@ export function createFormWorkers(required: {
     organicSchedules?: Pick<ReturnType<typeof bindOrganicSchedules>, 'offerReview'>;
     privacy?: Pick<PrivacyService, 'advance'>;
     textErasure?: Pick<TextErasure, 'advance'>;
+    collectMediaBlobs?(): Promise<void>;
     forms: Pick<ReturnType<typeof bindForms>, 'accept'>; schedule: SchedulerPort['schedule'];
     jobSpan?: Timing['job'];
 }) {
@@ -347,6 +348,7 @@ export function createFormWorkers(required: {
     let creativeCursor: string | undefined;
     let creativeIdleUntil = 0;
     let textErasureIdleUntil = 0;
+    let mediaGcDueAt = 0;
     let outboxRestTicks = 0;
     let resuming: Promise<void> = Promise.resolve();
     /** Looking for work writes (recovery and claim), so the pump rests about a second after finding none.
@@ -378,9 +380,17 @@ export function createFormWorkers(required: {
         } catch (error) { observe({ ...required, outcome: 'text_erasure_unavailable', cause: { error } }); }
         textErasureIdleUntil = required.clock.now({}) + idlePollMs;
     }
+    // A periodic read advances already-approved purges even when the Library is idle.
+    async function pollMediaGc(): Promise<void> {
+        const now = required.clock.now({});
+        if (!required.collectMediaBlobs || now < mediaGcDueAt) return;
+        mediaGcDueAt = now + 60_000;
+        try { await required.collectMediaBlobs(); }
+        catch (error) { observe({ ...required, outcome: 'media_gc_unavailable', cause: { error } }); }
+    }
     // Reuse Jini's serial cadence while preserving OM's durable job leases and retry semantics.
     const pump = createSerialPump({ scheduler: { schedule: input => ({ cancel: required.schedule(input) }) },
-        intervalMs: 250, callback: async () => { await pollOutbox(); await pollCreative(); await pollTextErasure(); } },
+        intervalMs: 250, callback: async () => { await pollOutbox(); await pollCreative(); await pollTextErasure(); await pollMediaGc(); } },
     { onError: () => observe({ ...required, outcome: 'unavailable' }) });
     return {
         processOne,

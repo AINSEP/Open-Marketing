@@ -1,3 +1,4 @@
+import { DEFAULT_GC_GRACE_MS } from '@jini-ai/cms/media';
 import { omInputExamples } from '../src/om-tools/input-examples.js';
 import { strToU8, zipSync } from 'fflate';
 import { bindHostedConnectors } from '../src/composition/hosted-connectors.js';
@@ -173,7 +174,7 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
         } });
     let scheduled: (() => void) | undefined;
     let settled: (() => void) | undefined;
-    const workers = createFormWorkers({ organicSchedules, unit: database.unit, forms, creative, clock, ids, observer, context: owner,
+    const workers = createFormWorkers({ organicSchedules, collectMediaBlobs: media.collectMediaBlobs, unit: database.unit, forms, creative, clock, ids, observer, context: owner,
         schedule(input) { scheduled = input.callback; settled?.(); settled = undefined; return () => { scheduled = undefined; }; } });
     async function call(input: { name: string; input: unknown; operationId?: string; choice?: 'allow' | 'always_allow' }): Promise<ToolResult> {
         const call: ToolCall = { name: input.name, input: input.input as ToolCall['input'], operationId: input.operationId ?? ids.next({}) };
@@ -194,6 +195,7 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
     return { native, database, safety, ids, observer, owner, agent, services, tools, call, visits, identity, workers, forms, clock, fetched, media, stateRoot,
         failImport(input: { reject: boolean }) { rejectImport = input.reject; },
         reopenMedia: () => bindCatalogMedia({ db: campaignDb, context: owner, clock, ids, observer, audit, effects: mediaEffects }),
+        mediaBlobStore: nativeMediaEffects.blobStore,
         readMediaBlob: (input: { storageKey: string }) => createCatalogMediaEffects({ stateRoot, clock }).blobStore.get(input),
         async tick() { const done = new Promise<void>(resolve => { settled = resolve; }); scheduled!(); await done; },
         async close() { tools.dispose({}); await workers.stop({}); privacy.participants.dispose({}); native.close(); await removeStateRoot({ path: stateRoot }); } };
@@ -229,6 +231,40 @@ it('keeps the asset and rendition if a restore lands at the approved purge delet
         expect(await f.tools.operation({ context: f.agent, operationId: call.operationId })).toMatchObject({ value: { status: 'unknown', error: { code: 'conflict' } } });
         expect(await f.media.get({ context: f.owner, ...input })).toMatchObject({ ok: true, value: { record: { status: 'active' } } });
         expect(f.native.prepare("SELECT COUNT(*) AS count FROM server_media_record WHERE kind='rendition' AND json_extract(payload,'$.assetId')=?").get(input.assetId)).toEqual({ count: 1 });
+    } finally { await f.close(); }
+});
+
+it('collects purged source bytes after grace and preserves a source still used by a trashed asset', async () => {
+    const f = await fixture();
+    const start = f.clock.now({});
+    const clock = vi.spyOn(f.clock, 'now');
+    try {
+        const upload = (filename: string, bytes = imageBytes) =>
+            f.media.uploadLibraryFile({ context: f.owner, bytes, filename });
+        const shared = value({ result: await upload('shared.png') });
+        const sibling = value({ result: await upload('sibling.png') });
+        const orphan = value({ result: await upload('orphan.png', Buffer.concat([imageBytes, Buffer.from([1])])) });
+        expect(shared.record.id).not.toEqual(sibling.record.id);
+        expect(shared.blob.storageKey).toEqual(sibling.blob.storageKey);
+        for (const asset of [shared, sibling, orphan]) value({ result: await f.media.trash({ context: f.owner, assetId: asset.record.id }) });
+        for (const asset of [shared, orphan]) value({ result: await f.media.purge({ context: f.owner, assetId: asset.record.id }) });
+        // A stale tombstone must be harmless even if it predates the shared ownership check.
+        f.native.prepare("UPDATE server_media_record SET payload=json_set(payload,'$.status','tombstoned','$.tombstonedAt',?) WHERE kind='blob' AND record_key=?")
+            .run(new Date(start).toISOString(), sibling.blob.sha256);
+        value({ result: f.workers.start({}) });
+        clock.mockReturnValue(start + DEFAULT_GC_GRACE_MS - 1);
+        await f.tick();
+        expect(Buffer.from(await f.readMediaBlob(orphan.blob))).toEqual(Buffer.concat([imageBytes, Buffer.from([1])]));
+        clock.mockReturnValue(start + DEFAULT_GC_GRACE_MS + 60 * 60_000);
+        vi.spyOn(f.mediaBlobStore, 'remove').mockRejectedValueOnce(new Error('Fixture unlink interrupted'));
+        await f.tick();
+        expect(f.native.prepare("SELECT COUNT(*) AS count FROM server_media_record WHERE kind='blob' AND record_key=?").get(orphan.blob.sha256)).toEqual({ count: 0 });
+        expect(f.native.prepare('SELECT sha256 FROM server_media_blob_gc').all()).toEqual([{ sha256: orphan.blob.sha256 }]);
+        await f.reopenMedia().collectMediaBlobs();
+        expect(f.native.prepare('SELECT sha256 FROM server_media_blob_gc').all()).toEqual([]);
+        await expect(f.readMediaBlob(orphan.blob)).rejects.toThrow();
+        expect(Buffer.from(await f.readMediaBlob(sibling.blob))).toEqual(imageBytes);
+        expect(await f.media.get({ context: f.owner, assetId: sibling.record.id })).toMatchObject({ ok: true, value: { record: { status: 'trashed' } } });
     } finally { await f.close(); }
 });
 

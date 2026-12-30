@@ -1,0 +1,87 @@
+import {
+    computeBlobStorageKey, DEFAULT_GC_GRACE_MS, runBlobGcDeletePass, runBlobGcUnlinkPass,
+    type BlobGcJournalRepoPort,
+} from '@jini-ai/cms/media';
+import { digestSchema, idSchema } from '@open-marketing/contracts';
+import type { JiniMediaDependencies } from '@open-marketing/media-library';
+import { z } from 'zod';
+import { catalogMediaRepos, type MediaSql } from './media-record-store.js';
+
+const batchSize = 16;
+const entrySchema = z.object({ id: idSchema, workspaceId: idSchema, sha256: digestSchema,
+    storageKey: z.string().max(1024), journaledAt: z.iso.datetime({ offset: true }) });
+
+/** Jini's pending unlink journal survives a restart between the committed delete and the physical unlink. */
+function bindJournal({ db, context }: MediaSql): BlobGcJournalRepoPort {
+    const scope = [context.scope.ownerId, context.scope.workspaceId];
+    return {
+        async save(entry) {
+            const { id, sha256, storageKey, journaledAt } = entrySchema.parse(entry);
+            await db.query({ text: 'INSERT INTO server_media_blob_gc VALUES ($1,$2,$3,$4,$5,$6)', values: [...scope, id, sha256, storageKey, journaledAt] });
+        },
+        async list() {
+            const result = await db.query({ text: `SELECT id, workspace_id AS workspaceId, sha256, storage_key AS storageKey, journaled_at AS journaledAt
+                FROM server_media_blob_gc WHERE owner_id=$1 AND workspace_id=$2 ORDER BY journaled_at,id LIMIT $3`, values: [...scope, batchSize] });
+            return entrySchema.array().max(batchSize).parse(result.rows);
+        },
+        async remove({ id }) {
+            await db.query({ text: 'DELETE FROM server_media_blob_gc WHERE owner_id=$1 AND workspace_id=$2 AND id=$3', values: [...scope, id] });
+        },
+    };
+}
+
+// Package attachments and rendition rows can own the same key without their own canonical blob row.
+// A trashed or provisional media record still owns its source.
+const recordReference = `(
+    (reference.kind='media' AND reference.workspace_id=$2 AND json_extract(reference.payload,'$.source.sha256')=$3)
+    OR json_extract(reference.payload,'$.storageKey')=$4
+)`;
+
+async function hasByteOwner({ db, context, sha256, storageKey, deleting = false }: MediaSql & { sha256: string; storageKey: string; deleting?: boolean }): Promise<boolean> {
+    const result = await db.query({ text: `SELECT 1 FROM server_media_record reference WHERE
+        ($5=0 OR NOT (reference.owner_id=$1 AND reference.workspace_id=$2 AND reference.kind='blob' AND reference.record_key=$3))
+        AND ${recordReference} LIMIT 1`, values: [context.scope.ownerId, context.scope.workspaceId, sha256, storageKey, deleting ? 1 : 0] });
+    return result.rows.length > 0;
+}
+
+async function dueBlobs({ db, context, cutoff, after }: MediaSql & { cutoff: string; after: string }): Promise<string[]> {
+    const result = await db.query({ text: `SELECT blob.record_key AS sha256 FROM server_media_record blob
+        WHERE owner_id=$1 AND workspace_id=$2 AND kind='blob' AND json_extract(payload,'$.status')='tombstoned'
+        AND julianday(json_extract(payload,'$.tombstonedAt')) <= julianday($3)
+        AND record_key>$4 ORDER BY record_key LIMIT $5`,
+        values: [context.scope.ownerId, context.scope.workspaceId, cutoff, after, batchSize] });
+    return z.array(z.object({ sha256: digestSchema })).max(batchSize).parse(result.rows).map(row => row.sha256);
+}
+
+/** Run the two CMS passes against the complete workspace inventory, including unpublished attachments.
+ * Jini serializes both passes with uploads/renditions on the same hash. OM's package writes use that lock too.
+ */
+export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies, 'blobStore' | 'clock' | 'idGen'>) {
+    const { context, clock, idGen, blobStore } = required;
+    const { workspaceId } = context.scope;
+    const { mediaRepo, blobRepo } = catalogMediaRepos(required);
+    const journalRepo = bindJournal(required);
+    const referenceProbes = { async hasLiveEntryRefs({ sha256 }: { sha256: string }) {
+        const blob = await blobRepo.findByHash({ workspaceId, sha256 });
+        return !blob || hasByteOwner({ ...required, sha256, storageKey: blob.storageKey, deleting: true });
+    } };
+    let after = '';
+    return async function collectMediaBlobs(): Promise<void> {
+        const cutoff = new Date(clock.nowMs() - DEFAULT_GC_GRACE_MS).toISOString();
+        const candidates = await dueBlobs({ ...required, cutoff, after });
+        after = candidates.length === batchSize ? candidates.at(-1)! : '';
+        for (const sha256 of candidates) {
+            await runBlobGcDeletePass({ deps: { mediaRepo, blobRepo, journalRepo, clock, idGen, referenceProbes }, input: { workspaceId, sha256 } });
+        }
+        const entries = await journalRepo.list({ workspaceId });
+        const keys = new Map(entries.map(entry => [entry.storageKey, entry.sha256]));
+        await runBlobGcUnlinkPass({ input: { workspaceId }, deps: {
+            blobRepo, journalRepo: { ...journalRepo, list: async () => entries },
+            blobStore: { ...blobStore, async remove({ storageKey }) {
+                const sha256 = digestSchema.parse(keys.get(storageKey));
+                if (storageKey !== computeBlobStorageKey({ workspaceId, sha256 })) throw new Error('Unexpected media blob storage key');
+                if (!await hasByteOwner({ ...required, sha256, storageKey })) await blobStore.remove({ storageKey });
+            } },
+        } });
+    };
+}
