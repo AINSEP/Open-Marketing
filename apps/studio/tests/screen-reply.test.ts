@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AgentEvent, ChatTransport, RunHandlers } from '@jini-ai/chat';
 import { fittingRunBody } from '../src/shared/api/http.js';
 import { createReplySplitter, createScreenEngineRegistry, drawnScreensKey, readDrawnScreens, runScreenAction, saveDrawnScreens, screenFence, screenMessage, screenSlotName, screenTransport, splitReply, type ScreenEngine } from '../src/features/screen-engines/index.js';
+import { foldScreen } from '../src/features/screen-engines/events.js';
 
 const fence = screenFence({ id: 'openui', version: '1' });
 const reply = 'Here it is.\n' + fence + '\nroot = Col([t])\nt = Title("Hi")\n```\nAnything else?';
@@ -75,6 +76,19 @@ describe('chat transport', () => {
     expect(text).toBe('Here it is.\nAnything else?');
     expect(run.seen.some(event => event.kind === 'ext' && event.name === screenSlotName)).toBe(true);
     expect(run.done[0]!.filter(event => event.kind === 'text')).toHaveLength(2);
+  });
+
+  it('keeps every piece of a screen when the reply repeats one', async () => {
+    const chunks = [fence + '\nb = Button(', ' "', 'Go', '",', ' "', 'sm', '")\n', '```'];
+    const run = transportRun({ chosen: engine, chunks });
+    await run.run();
+    const screen = run.seen.flatMap(event => event.kind === 'ext' ? [event] : []);
+    // Jini merges a reply's events and drops exact copies, so no two may be equal.
+    expect(new Set(screen.map(event => JSON.stringify(event))).size).toBe(screen.length);
+    const source = 'b = Button( "Go", "sm")\n';
+    expect(foldScreen({ events: screen.map(event => event.data) }).source).toBe(source);
+    const replayed = run.done[0]!.flatMap(event => event.kind === 'ext' ? [event.data] : []);
+    expect(foldScreen({ events: [...screen.map(event => event.data), ...replayed] }).source).toBe(source);
   });
 
   it('passes an ordinary reply through', async () => {

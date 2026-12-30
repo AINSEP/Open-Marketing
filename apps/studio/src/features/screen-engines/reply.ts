@@ -11,7 +11,9 @@ import type { ScreenEngineRef } from './contract.js';
 export type ReplyPiece =
   | { readonly kind: 'text'; readonly text: string }
   | { readonly kind: 'open'; readonly index: number; readonly engine: ScreenEngineRef }
-  | { readonly kind: 'source'; readonly index: number; readonly text: string }
+  /** `at` is where the text sits in the screen. It also keeps two equal pieces from being equal events:
+   * Jini drops an extension event that is a copy of an earlier one in the same reply. */
+  | { readonly kind: 'source'; readonly index: number; readonly at: number; readonly text: string }
   | { readonly kind: 'close'; readonly index: number };
 
 const openMark = '```om-screen ';
@@ -20,14 +22,14 @@ const closeLine = /^```[ \t]*\r?$/;
 
 export function screenFence({ id, version }: ScreenEngineRef): string { return openMark + id + '@' + version; }
 
-interface SplitState { inScreen: boolean; count: number; held: string; midLine: boolean; out: ReplyPiece[] }
+interface SplitState { inScreen: boolean; count: number; length: number; held: string; midLine: boolean; out: ReplyPiece[] }
 
 /** Splits a reply that arrives in pieces. Only the start of a line that could still be a fence is held
  * back, so ordinary text is passed on as it arrives.
  * @complexity O(characters) across all pushes.
  */
 export function createReplySplitter() {
-  const state: SplitState = { inScreen: false, count: 0, held: '', midLine: false, out: [] };
+  const state: SplitState = { inScreen: false, count: 0, length: 0, held: '', midLine: false, out: [] };
   const drain = (): ReplyPiece[] => state.out.splice(0);
   return {
     push({ text }: { text: string }): ReplyPiece[] {
@@ -69,6 +71,7 @@ function line({ state, line: text, newline }: { state: SplitState; line: string;
   const opened = state.inScreen ? null : openLine.exec(text);
   if (opened) {
     state.inScreen = true;
+    state.length = 0;
     state.out.push({ kind: 'open', index: state.count, engine: { id: opened[1]!, version: opened[2]! } });
     return;
   }
@@ -81,7 +84,9 @@ function line({ state, line: text, newline }: { state: SplitState; line: string;
 }
 
 function content({ state, text }: { state: SplitState; text: string }): void {
-  state.out.push(state.inScreen ? { kind: 'source', index: state.count, text } : { kind: 'text', text });
+  if (!state.inScreen) { state.out.push({ kind: 'text', text }); return; }
+  state.out.push({ kind: 'source', index: state.count, at: state.length, text });
+  state.length += text.length;
 }
 
 /** A whole, saved reply. */

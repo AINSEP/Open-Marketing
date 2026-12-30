@@ -20,7 +20,8 @@ export function foldScreen({ events }: { events: readonly unknown[] }) {
   const screen = { engine: { id: '', version: '' }, source: '', closed: false };
   for (const event of events as readonly ScreenEvent[]) {
     if (event.kind === 'open') screen.engine = event.engine;
-    else if (event.kind === 'source') screen.source += event.text;
+    // Written by position, so a replay that cuts the reply differently overwrites instead of repeating.
+    else if (event.kind === 'source') screen.source = screen.source.slice(0, event.at) + event.text + screen.source.slice(event.at + event.text.length);
     else screen.closed = true;
   }
   return screen;
