@@ -101,7 +101,9 @@ function fakeEffects({ health = async () => ({ ready: true }), title = async ({ 
  const effects = {
   tempDir: ({ prefix }) => { calls.push(['temp', prefix]); return `/tmp/${prefix}${calls.length}`; },
   freePort: async () => 9222,
-  install: ({ installer, installDir }) => { calls.push(['install', installer, installDir]); return { app: installDir, executable }; },
+  install: ({ installer, installDir }) => { calls.push(['install', installer, installDir]); return { app: installDir, executable, resources: `${installDir}/resources` }; },
+  checkImports: () => {}, checkPage: async () => {}, assertHealthy: () => {}, assertIsolated: () => {}, killLeftovers: () => {},
+  processes: () => ({ server: 11, agent: 12, all: [11, 12] }),
   launch: ({ executable: launched, home, debugPort }) => { calls.push(['launch', launched, home, debugPort]); return { pid: 4321 }; },
   stopApp: async ({ app }) => calls.push(['stop', app.pid]),
   remove: ({ path }) => { calls.push(['remove', path]); },
@@ -200,4 +202,61 @@ it('keeps the original readiness error and attempts both removals after Windows 
   expect(calls.filter(([name]) => name === 'remove')).toHaveLength(2);
   expect(report).toHaveBeenCalledWith(expect.stringContaining('install directory still open'));
  } finally { report.mockRestore(); }
+});
+
+it('recognizes an unpacked Linux build', () => {
+ expect(parseSmokeOptions({ args: ['--installer', 'apps/desktop/release/linux-unpacked'] })).toMatchObject({ kind: 'linux' });
+});
+
+it('stops waiting at once on an error that waiting cannot fix', async () => {
+ let attempts = 0;
+ const attempt = async () => { attempts += 1; throw Object.assign(new Error('the app quit'), { fatal: true }); };
+ await expect(retryUntil({ attempt, timeoutMs: 5000, now: () => 0, sleep: async () => {} })).rejects.toThrow('the app quit');
+ expect(attempts).toBe(1);
+});
+
+async function failingSmoke({ overrides }) {
+ let time = 0;
+ const { calls, effects } = fakeEffects({ now: () => time, sleep: async () => { time += 1000; } });
+ Object.assign(effects, overrides);
+ const error = await smokeInstaller({ options: { ...options, timeoutMs: 2000 }, effects }).then(() => undefined, error => error);
+ return { calls, error };
+}
+
+it('does not launch an app whose server or agent cannot be imported', async () => {
+ const { calls, error } = await failingSmoke({ overrides: { checkImports: () => { throw new Error("Cannot find package 'x'"); } } });
+ expect(error.message).toContain("Cannot find package 'x'");
+ expect(calls.map(([name]) => name)).not.toContain('launch');
+ expect(calls.filter(([name]) => name === 'remove')).toHaveLength(2);
+});
+
+it('fails when the agent process never appears, even though health and the window are fine', async () => {
+ const { calls, error } = await failingSmoke({ overrides: { processes: () => ({ server: 11, agent: undefined, all: [11] }) } });
+ expect(error.message).toContain('No running agent process');
+ expect(calls).toContainEqual(['stop', 4321]);
+});
+
+it('fails when a process is replaced shortly after start-up', async () => {
+ let reads = 0;
+ const { error } = await failingSmoke({ overrides: { processes: () => ({ server: 11, agent: reads++ ? 13 : 12, all: [] }) } });
+ expect(error.message).toBe('The agent process exited shortly after start-up');
+});
+
+it('fails when the Studio page never mounts', async () => {
+ const { error } = await failingSmoke({ overrides: { checkPage: async () => { throw new Error('The Studio page has not mounted'); } } });
+ expect(error.message).toContain('has not mounted');
+});
+
+it('passes on a platform that cannot list processes', async () => {
+ const { effects } = fakeEffects();
+ effects.processes = () => undefined;
+ await expect(smokeInstaller({ options, effects })).resolves.toMatchObject({ title: 'Open Marketing' });
+});
+
+it('still kills leftover processes and removes folders when stopping the app fails', async () => {
+ const { calls, effects } = fakeEffects();
+ effects.stopApp = async () => { throw new Error('will not stop'); };
+ effects.killLeftovers = () => { calls.push(['leftovers']); };
+ await expect(smokeInstaller({ options, effects })).rejects.toThrow('will not stop');
+ expect(calls.map(([name]) => name).slice(-3)).toEqual(['leftovers', 'remove', 'remove']);
 });
