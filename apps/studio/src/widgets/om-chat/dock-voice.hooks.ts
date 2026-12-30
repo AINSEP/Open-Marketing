@@ -1,5 +1,47 @@
-import { useMicButtonView, type PushToTalkMicButtonProps } from '@jini-ai/voice/react';
+import { findComposerTextarea, useMicButtonView, type PushToTalkMicButtonProps } from '@jini-ai/voice/react';
+import { useMemo, useRef } from 'react';
+import type { StudioVoiceInput, VoicePreview } from '../../shared/api/index.js';
 import { useDockChatI18n } from './dock-chrome.hooks.js';
+
+/** Writes the words heard so far into the composer, and takes them out again before the final insert. */
+function composerPreview(textarea: HTMLTextAreaElement): VoicePreview {
+  const base = textarea.value;
+  let shown = base;
+  let added = '';
+  const write = (value: string) => {
+    if (value === textarea.value) return;
+    textarea.setRangeText(value, 0, textarea.value.length, 'end');
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  return {
+    show(text) {
+      // The person typed or sent during the hold, so the box is theirs again.
+      if (textarea.value !== shown) return;
+      added = text && base && !/\s$/.test(base) ? ` ${text}` : text;
+      shown = base + added;
+      write(shown);
+    },
+    clear() {
+      write(textarea.value === shown ? base : textarea.value.replace(added, ''));
+      shown = textarea.value;
+      added = '';
+    },
+  };
+}
+
+/** The host's voice source, previewing into the composer that owns the element given `anchor`. */
+export function useLiveVoiceInput(input: StudioVoiceInput | undefined) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  // Jini starts a new voice session when the source changes, so it must stay the same object.
+  const source = useMemo(() => input && {
+    ...input,
+    createCapture: () => {
+      const textarea = findComposerTextarea({ anchor: anchor.current });
+      return input.createCapture(textarea ? composerPreview(textarea) : undefined);
+    },
+  }, [input]);
+  return { anchor, source };
+}
 
 export const useSupportedMicView: typeof useMicButtonView = input => {
   const view = useMicButtonView(input);

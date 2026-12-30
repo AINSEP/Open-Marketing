@@ -74,3 +74,24 @@ it('starts the browser recognizer on the hold and collects the result after rele
     expect(recognition.stop).toHaveBeenCalledOnce();
   } finally { vi.unstubAllGlobals(); host.dispose(); }
 });
+
+it('shows the words in the draft during the hold and keeps one copy after release', async () => {
+  const { browserVoiceInput } = await import('../src/composition/adapters/browser-speech.js');
+  const host = testStudio();
+  const recognition = new FakeSpeechRecognition();
+  vi.stubGlobal('SpeechRecognition', function Recognition() { return recognition; });
+  try {
+    const voiceInput = browserVoiceInput({ host: window, ...host.props.runtime });
+    render(createElement(OMChatPane, { ...host.props, runtime: { ...host.props.runtime, voiceInput },
+      sample: true, available: true, open: true, toggle() {} }));
+    const mic = await screen.findByRole('button', { name: 'Hold to talk' });
+    const box = screen.getByRole('textbox');
+    fireEvent.change(box, { target: { value: 'Keep this' } });
+    const pointer = { pointerId: 1, isPrimary: true, button: 0 };
+    await act(async () => { fireEvent.pointerDown(mic, pointer); });
+    await act(async () => { recognition.onresult?.({ results: [[{ transcript: 'browser' }]] }); });
+    expect(box).toHaveProperty('value', 'Keep this browser');
+    await act(async () => { fireEvent.pointerUp(mic, pointer); });
+    expect(box).toHaveProperty('value', 'Keep this browser transcript');
+  } finally { cleanup(); vi.unstubAllGlobals(); host.dispose(); }
+});
