@@ -8,7 +8,7 @@
  * it started are always stopped and the install removed.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, cpSync, lstatSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -178,10 +178,24 @@ export function nativeEffects({ platform = process.platform, run = spawnSync, re
   assertIsolated,
   now: () => Date.now(),
   sleep: ({ ms }) => new Promise(resolveSleep => setTimeout(resolveSleep, ms)),
-  remove: ({ path }) => removeDirectory(path, { recursive: true, force: true,
-   ...(platform === 'win32' ? { maxRetries: 12, retryDelay: 250 } : {}) }),
+  remove: ({ path }) => {
+   if (platform !== 'win32') allowRemoval({ path });
+   return removeDirectory(path, { recursive: true, force: true,
+    ...(platform === 'win32' ? { maxRetries: 12, retryDelay: 250 } : {}) });
+  },
   dumpLogs: ({ home, app }) => console.error(failureReport({ app, home, output: output.text() })),
  };
+}
+
+/** Make every folder under `path` writable so it can be removed: the app installs its packages read-only.
+ * Links are never followed, so nothing outside `path` changes.
+ * @complexity O(entries under path).
+ */
+function allowRemoval({ path }) {
+ const entry = lstatSync(path, { throwIfNoEntry: false });
+ if (!entry?.isDirectory()) return;
+ chmodSync(path, entry.mode | 0o700);
+ for (const name of readdirSync(path)) allowRemoval({ path: join(path, name) });
 }
 
 /** @returns {Promise<Array<{ type: string, url: string, webSocketDebuggerUrl: string }>>} */

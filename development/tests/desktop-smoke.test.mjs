@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -175,6 +175,28 @@ it('configures Windows directory removal to retry transient EPERM', () => {
   recursive: true, force: true, maxRetries: expect.any(Number), retryDelay: expect.any(Number),
  });
  expect(removeDirectory.mock.calls[0][1].maxRetries).toBeGreaterThan(0);
+});
+
+it.skipIf(process.platform === 'win32')('removes read-only package folders without touching what links point at', async () => {
+ const root = mkdtempSync(join(tmpdir(), 'om-smoke-readonly-'));
+ const home = join(root, 'home');
+ const outside = join(root, 'outside');
+ const installed = join(home, 'addons', 'package');
+ mkdirSync(installed, { recursive: true });
+ mkdirSync(outside);
+ writeFileSync(join(installed, 'plugin.json'), '{}');
+ symlinkSync(outside, join(installed, 'link'));
+ chmodSync(outside, 0o500);
+ chmodSync(installed, 0o500);
+ try {
+  await nativeEffects({ platform: 'linux' }).remove({ path: home });
+  expect(existsSync(home)).toBe(false);
+  expect(statSync(outside).mode & 0o777).toBe(0o500);
+ } finally {
+  if (existsSync(installed)) chmodSync(installed, 0o700);
+  chmodSync(outside, 0o700);
+  rmSync(root, { recursive: true, force: true });
+ }
 });
 
 it('waits for each asynchronous removal before finishing cleanup', async () => {
