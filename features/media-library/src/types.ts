@@ -57,7 +57,7 @@ export interface MediaLibrary {
     /** Trash and restore keep the bytes; purge deletes a trashed asset for good. */
     trash(required: { context: CallContext; assetId: string }, optional?: CallOptions): Promise<Outcome<Asset>>;
     restore(required: { context: CallContext; assetId: string }, optional?: CallOptions): Promise<Outcome<Asset>>;
-    purge(required: { context: CallContext; assetId: string }, optional?: CallOptions): Promise<Outcome<void>>;
+    purge(required: { context: CallContext; assetId: string; ifVersion?: number }, optional?: CallOptions): Promise<Outcome<void>>;
     recordProvenance(required: { context: CallContext; link: ProvenanceLink }, optional?: CallOptions): Promise<Outcome<void>>;
     recordCost(required: { context: CallContext; cost: AssetCost }, optional?: CallOptions): Promise<Outcome<void>>;
 }

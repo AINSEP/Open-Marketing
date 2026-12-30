@@ -199,6 +199,39 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
         async close() { tools.dispose({}); await workers.stop({}); privacy.participants.dispose({}); native.close(); await removeStateRoot({ path: stateRoot }); } };
 }
 
+it('keeps the asset and rendition if a restore lands at the approved purge delete', async () => {
+    const f = await fixture();
+    try {
+        const uploaded = value({ result: await f.media.uploadImage({ context: f.owner, bytes: imageBytes, filename: 'race.png', contentTypes: ['image/png'] }) });
+        const input = { assetId: uploaded.record.id };
+        value({ result: await f.media.trash({ context: f.owner, ...input }) });
+        const query = f.database.workspace.query;
+        let restored = false;
+        vi.spyOn(f.database.workspace, 'query').mockImplementation(async statement => {
+            if (!restored && statement.text.includes('DELETE FROM server_media_record') && statement.values?.includes(input.assetId)
+                && !statement.values.includes('rendition')) {
+                restored = true;
+                value({ result: await f.reopenMedia().restore({ context: f.owner, ...input }) });
+            }
+            return query(statement);
+        });
+        const call = { name: 'om_media_purge', input, operationId: 'restore-race' };
+        expect(await f.tools.dispatch({ context: f.agent, call })).toMatchObject({ value: { status: 'pending' } });
+        const card = value({ result: await f.tools.card({ context: f.agent, operationId: call.operationId }) })!;
+        value({ result: await f.tools.answer({ context: f.owner,
+            approver: { kind: 'local_token', ownerId: f.owner.scope.ownerId, deviceId: 'fixture', tokenId: 'fixture' },
+            response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } }) });
+        await vi.waitFor(async () => {
+            const result = value({ result: await f.tools.operation({ context: f.agent, operationId: call.operationId }) });
+            expect(result.status).not.toBe('pending');
+        });
+        expect(restored).toBe(true);
+        expect(await f.tools.operation({ context: f.agent, operationId: call.operationId })).toMatchObject({ value: { status: 'unknown', error: { code: 'conflict' } } });
+        expect(await f.media.get({ context: f.owner, ...input })).toMatchObject({ ok: true, value: { record: { status: 'active' } } });
+        expect(f.native.prepare("SELECT COUNT(*) AS count FROM server_media_record WHERE kind='rendition' AND json_extract(payload,'$.assetId')=?").get(input.assetId)).toEqual({ count: 1 });
+    } finally { await f.close(); }
+});
+
 it('stores a Jini 0.7.4 image upload and original rendition through the SQL media boundary', async () => {
     const f = await fixture();
     try {

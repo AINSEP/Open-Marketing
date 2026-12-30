@@ -196,7 +196,7 @@ Fails when: The item has an active share or cannot be deleted in its current sta
             invoke: async ({ context, value, signal, reviewedArguments }) => {
                 const current = await recheckMediaRemoval({ media, context, ...value, signal, version: reviewedArguments?.fileVersion });
                 if (!current.ok) return current;
-                const result = await media.purge({ context, ...value }, { signal });
+                const result = await media.purge({ context, ...value, ifVersion: current.value }, { signal });
                 return result.ok ? { ok: true, value: { purged: true } } : result;
             } }),
             search: { keywords: ['delete forever', 'purge one file', 'trashed asset'],

@@ -13,13 +13,28 @@ import { createJiniGuardedAssetImport } from './import-adapter.js';
 import { createMemoryImageInspection } from './image-inspection.js';
 import { checkContext, fail, importSchema, scopeKey, success } from './validation.js';
 
+/** Jini's memory rows provide the same conditional delete as the SQL binding. */
+class MemoryPurgeRepo extends InMemoryMediaRepo {
+  constructor(private readonly renditions: InMemoryAssetRenditionRepo) { super({}); }
+
+  async removeTrashed(input: { workspaceId: string; id: string; ifVersion: number }): Promise<{ applied: boolean }> {
+    const index = this.rows.findIndex(row => row.workspaceId === input.workspaceId && row.id === input.id &&
+      row.status === 'trashed' && row.version === input.ifVersion);
+    if (index === -1) return { applied: false };
+    this.rows.splice(index, 1);
+    await this.renditions.removeByAsset({ workspaceId: input.workspaceId, assetId: input.id });
+    return { applied: true };
+  }
+}
+
 /** Convenience doubles default to this explicit test scope; production adapters require a bound scope. */
 const testScope: Scope = { ownerId: 'owner', workspaceId: 'workspace' };
 /** Jini owns all canonical in-memory repositories and algorithms. Caller supplies deterministic clock/IDs.
  * @example createMemoryJiniDependencies({ clock, ids }) @complexity O(1) setup, no effects.
  */
 export function createMemoryJiniDependencies(required: { clock: ClockPort; ids: IdPort }): JiniMediaDependencies {
-  return { createHash, mediaRepo: new InMemoryMediaRepo({}), blobRepo: new InMemoryAssetBlobRepo({}), renditionRepo: new InMemoryAssetRenditionRepo({}),
+  const renditionRepo = new InMemoryAssetRenditionRepo({});
+  return { createHash, mediaRepo: new MemoryPurgeRepo(renditionRepo), blobRepo: new InMemoryAssetBlobRepo({}), renditionRepo,
     transformRepo: new InMemoryTransformDefinitionRepo({}), blobStore: new InMemoryBlobStore(), imageTransformer: new InMemoryImageTransformer(),
     clock: { nowMs() { return required.clock.now({}); } }, idGen: { newId() { return required.ids.next({}); } } };
 }

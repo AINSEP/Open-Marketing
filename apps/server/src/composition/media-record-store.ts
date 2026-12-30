@@ -67,6 +67,7 @@ export function catalogMediaRepos(required: MediaSql & { batchId?: string; publi
                     values: [required.context.scope.ownerId, record.workspaceId, record.id, JSON.stringify(mediaRecord.parse(record)), ifVersion, record.source.sha256] });
                 return { applied: result.rows.length === 1 };
             },
+            removeTrashed: input => removeTrashedMedia({ ...required, ...input }),
             remove: input => removeMediaRows({ ...required, ...input, kind: 'media', where: 'AND record_key=$4', values: [input.id] }),
         },
         blobRepo: {
@@ -120,6 +121,20 @@ async function saveMediaRow(required: MediaSql & { kind: MediaKind; key: string;
     await required.db.query({ text: `INSERT INTO server_media_record(owner_id,workspace_id,kind,record_key,payload) VALUES($1,$2,$3,$4,$5) ${conflict}`,
         values: [required.context.scope.ownerId, required.record.workspaceId, required.kind, required.key, JSON.stringify(required.record)] });
 }
+/** Evaluate the approved state once before deleting both the asset and any derived metadata. */
+async function removeTrashedMedia(required: MediaSql & { workspaceId: string; id: string; ifVersion: number }): Promise<{ applied: boolean }> {
+    checkMediaWorkspace(required);
+    const result = await required.db.query({ text: `WITH approved AS MATERIALIZED (
+        SELECT record_key FROM server_media_record WHERE owner_id=$1 AND workspace_id=$2 AND kind='media' AND record_key=$3
+        AND json_extract(payload,'$.version')=$4 AND json_extract(payload,'$.status')='trashed'
+        AND json_extract(payload,'$.chatBatch') IS NULL
+    ) DELETE FROM server_media_record WHERE owner_id=$1 AND workspace_id=$2 AND (
+        (kind='media' AND record_key IN (SELECT record_key FROM approved)) OR
+        (kind='rendition' AND json_extract(payload,'$.assetId') IN (SELECT record_key FROM approved)))
+    RETURNING kind`, values: [required.context.scope.ownerId, required.workspaceId, required.id, required.ifVersion] });
+    return { applied: result.rows.some(row => row.kind === 'media') };
+}
+
 /** Jini upload compensation removes only canonical metadata; shared blobs are retained by its owner. */
 async function removeMediaRows(required: MediaSql & { kind: Exclude<MediaKind, 'transform'>; workspaceId: string; where: string; values: unknown[] }): Promise<void> {
     checkMediaWorkspace(required);

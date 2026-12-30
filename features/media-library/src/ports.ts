@@ -3,7 +3,12 @@ import type { Outcome, CallContext, CallOptions } from '@open-marketing/contract
 import type { MediaLibrary, Asset, AssetDetails, AssetCost, AssetImportRequest, AssetQuery, AssetPage, ImportedAsset, PlacementCropRequest, PlacementCrop, ProvenanceLink, ImageInspection } from './types.js';
 
 /** Public upstream dependencies for the feature adapter; no Jini internals or driver types. */
-export type JiniMediaDependencies = UploadMediaDeps & ResolveMediaRenditionDeps & Pick<UpdateMediaMetadataRequired["deps"], "mediaRepo">;
+export type JiniMediaDependencies = UploadMediaDeps & ResolveMediaRenditionDeps & {
+    mediaRepo: UpdateMediaMetadataRequired["deps"]["mediaRepo"] & {
+        /** Match the trashed record and remove it with its rendition rows in one write. */
+        removeTrashed(required: { workspaceId: string; id: string; ifVersion: number }): Promise<{ applied: boolean }>;
+    };
+};
 /** OM-owned append-only marketing metadata only. Canonical assets/blobs are owned by Jini. */
 export interface MediaRepoPort {
     saveCrop(required: { context: CallContext; crop: PlacementCrop }, optional?: CallOptions): Promise<Outcome<PlacementCrop>>;
@@ -21,7 +26,7 @@ export interface JiniMediaPort {
     updateDetails(required: { context: CallContext; assetId: string; details: AssetDetails }, optional?: CallOptions): Promise<Outcome<Asset>>;
     trash(required: { context: CallContext; assetId: string }, optional?: CallOptions): Promise<Outcome<Asset>>;
     restore(required: { context: CallContext; assetId: string }, optional?: CallOptions): Promise<Outcome<Asset>>;
-    purge(required: { context: CallContext; assetId: string }, optional?: CallOptions): Promise<Outcome<void>>;
+    purge(required: { context: CallContext; assetId: string; ifVersion?: number }, optional?: CallOptions): Promise<Outcome<void>>;
 }
 /** Scope/error wrapper around Jini's content-addressed blob store; adapters reuse its putIfAbsent. */
 export interface BlobStorePort {
