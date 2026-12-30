@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ObserverPort } from "@open-marketing/contracts";
 import {
@@ -141,6 +142,31 @@ it("round-trips safe integer settings and refuses seeded fractional or negative 
  expect(paidSendingAllowanceSchema.safeParse({ dailyLimit: usd({ cents: 0.5 }), timezone: "UTC", revision: 1 }).success).toBe(false);
 });
 
+it("upgrades existing pending and settled reservations without losing charges or receipt identity", async () => {
+ const sqlite = sqliteFixture({ legacyPaidSending: true });
+ const scope = JSON.stringify(["paid-sending", context.scope.ownerId, context.scope.workspaceId]);
+ const pending = { operationId: "legacy-pending", cents: 200 };
+ const settled = { operationId: "legacy-settled", cents: 300 };
+ const settlement = { reservationId: settled.operationId, observationId: "legacy-evidence", actual: usd({ cents: 300 }) };
+ const payload = { dailyLimit: usd({ cents: 500 }), timezone: "UTC", revision: 3,
+  reservations: [
+   { quote: send(pending).quote, reservation: reserved(pending), actual: null, latestObservation: null },
+   { quote: send(settled).quote, reservation: reserved(settled), actual: settlement.actual, latestObservation: settlement.observationId },
+  ], observations: [settlement] };
+ try {
+  sqlite.db.prepare("INSERT INTO safety_state (scope_key, version, payload) VALUES (?, 3, ?)").run(scope, JSON.stringify(payload));
+  const evidence = JSON.stringify({ evidence: { context, settlement } });
+  sqlite.db.prepare("INSERT INTO safety_journal VALUES (?, 3, 'paid_sending_settle', ?, ?)").run(scope, settled.operationId, evidence);
+  sqlite.db.exec(readFileSync(new URL("../migrations/0003_paid_sending_settled.sql", import.meta.url), "utf8"));
+  const allowances = createSqlPaidSendingAllowances({ db: sqlite.port, clock: timing().clock, observer, timezone: "UTC" });
+  expect(await allowances.reserve(send(pending))).toEqual({ ok: true, value: reserved(pending) });
+  expect(await allowances.reserve(send(settled))).toMatchObject({ ok: false, error: { code: "conflict" } });
+  expect(await allowances.settle({ context, settlement })).toEqual({ ok: true, value: undefined });
+  expect(await allowances.reserve(send({ operationId: "over", cents: 1 }))).toEqual(spendRequired);
+  expect(sqlite.db.prepare("SELECT payload FROM safety_journal").all()).toEqual([{ payload: evidence }]);
+ } finally { sqlite.close(); }
+});
+
 describe("durable paid-sending accounting", () => {
  let sqlite: ReturnType<typeof sqliteFixture>;
  let time: ReturnType<typeof timing>;
@@ -227,13 +253,11 @@ describe("durable paid-sending accounting", () => {
   unwrap({ outcome: await open().reserve(send(operation)) });
   const base = { reservationId: operation.operationId, observationId: "seed-0", actual: usd({ cents: 0 }) };
   unwrap({ outcome: await open().settle({ context, settlement: base }) });
-  const row = sqlite.db.prepare("SELECT payload FROM safety_state").get() as { payload: string };
-  const state = JSON.parse(row.payload);
+  const allowances = open();
   for (let index = 1; index < 999; index++) {
-   state.observations.push({ ...base, observationId: "seed-" + index, correctsObservationId: "seed-" + (index - 1) });
+   unwrap({ outcome: await allowances.settle({ context, settlement: { ...base,
+    observationId: "seed-" + index, correctsObservationId: "seed-" + (index - 1) } }) });
   }
-  state.reservations[0].latestObservation = "seed-998";
-  sqlite.db.prepare("UPDATE safety_state SET payload=?").run(JSON.stringify(state));
   const final = { ...base, observationId: "final-observation", correctsObservationId: "seed-998", actual: usd({ cents: 500 }) };
   unwrap({ outcome: await open().settle({ context, settlement: final }) });
   const overflow = { ...base, observationId: "overflow", correctsObservationId: final.observationId };
@@ -275,4 +299,40 @@ it.each(["memory", "sql"] as const)("rejects an unusable timezone when opening t
    : createMemoryPaidSendingAllowances(dependencies),
   ).toThrow("Paid sending timezone required");
  } finally { sqlite?.close(); }
+});
+
+/** A SQL reserve can wait for the database lane; the gate stands in for that queue. */
+async function queuedReserve(required: { fixture: ReturnType<typeof sqliteFixture>; request: ReturnType<typeof send>; queuedAt: number; runsAt: number }) {
+ const time = timing({ now: required.queuedAt });
+ let release!: () => void;
+ const gate = new Promise<void>(resolve => { release = resolve; });
+ const db: typeof required.fixture.port = { ...required.fixture.port, transaction: async input => { await gate; return required.fixture.port.transaction(input); } };
+ const allowances = createSqlPaidSendingAllowances({ db, clock: time.clock, observer, timezone: "UTC" });
+ const pending = allowances.reserve(required.request);
+ time.setNow({ now: required.runsAt });
+ release();
+ return { allowances, outcome: await pending };
+}
+
+describe("paid-sending reserve queued behind another transaction", () => {
+ it("refuses a quote that expired while it waited", async () => {
+  const fixture = sqliteFixture();
+  try {
+   const queued = await queuedReserve({ fixture, request: send({ operationId: "expired", cents: 500 }), queuedAt: NOW, runsAt: NOW + 60_000 });
+   expect(queued.outcome).toMatchObject(spendRequired);
+  } finally { fixture.close(); }
+ });
+ it("charges the day it commits on, so that day admits nothing more", async () => {
+  const fixture = sqliteFixture();
+  const midnight = Date.parse("2026-10-02T00:00:00Z");
+  const lasting = (required: { operationId: string }) => {
+   const request = send({ operationId: required.operationId, cents: 500 });
+   return { ...request, quote: { ...request.quote, expiresAt: midnight + 60_000 } };
+  };
+  try {
+   const queued = await queuedReserve({ fixture, request: lasting({ operationId: "queued" }), queuedAt: midnight - 100, runsAt: midnight + 100 });
+   expect(queued.outcome).toMatchObject({ ok: true, value: { dispatchDay: "UTC:2026-10-02" } });
+   expect(await queued.allowances.reserve(lasting({ operationId: "second" }))).toMatchObject(spendRequired);
+  } finally { fixture.close(); }
+ });
 });

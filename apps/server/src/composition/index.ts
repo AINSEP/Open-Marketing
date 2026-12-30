@@ -146,6 +146,7 @@ import type { SchedulerPlugin } from './scheduler.js';
 import { bindCalendarTools, calendarPluginId, type CalendarPlugin } from './calendar.js';
 import { createCalendarPage, handleCalendarPageRequest, type CalendarPageReader } from '../inbound/calendar-page.js';
 import { bindOffice } from './office.js';
+import { outsideMediaUses } from './media-use.js';
 import { bindOfficeDocuments } from './office-docs.js';
 import { officeDocumentTools, readOfficeDocument, readOfficeLibrary } from './office-doc-tools.js';
 import { bindOfficePdfReads, officePdfTools } from './office-pdf.js';
@@ -622,7 +623,9 @@ export async function bootServer(required: {
         services.formSubjects = forms.subjects;
         const audit = bindCatalogAudit({ unit: database.unit, clock: required.clock, ids: required.ids, observer: required.observer });
         const media = bindCatalogMedia({ db: campaignDb, context, clock: required.clock, ids: required.ids, observer: required.observer, audit,
-            effects: createCatalogMediaEffects({ stateRoot: config.value.stateRoot, clock: required.clock }, { httpPorts: required.io.mediaHttpPorts }) });
+            effects: createCatalogMediaEffects({ stateRoot: config.value.stateRoot, clock: required.clock }, { httpPorts: required.io.mediaHttpPorts }),
+            uses: outsideMediaUses({ stateRoot: config.value.stateRoot, filesystem: required.io.memoryFiles,
+                routines: () => resources.routines, routinesExpected: Boolean(required.io.routines) }) });
         const office = bootOffice({ office: required.io.office, addons: resources.addons, native: resources.native, database, ids: required.ids, clock: required.clock, media, observer: required.observer });
         services.handleOfficeRequest = office?.handleRequest;
         const sharing = bindMediaSharing({ ...required, plugins: sharePlugins, db: campaignDb, unit: database.unit, media, integrations, addons: resources.addons });
@@ -742,7 +745,7 @@ export async function bootServer(required: {
             dispatch: input => resources.tools!.dispatch(input), operation: input => resources.tools!.operation(input) });
         services.organicSchedules = organicSchedules;
         services.postDrafts = bindPostDrafts({ unit: database.unit, clock: required.clock });
-        resources.workers = createFormWorkers({ conversions: conversions.worker, privacy: resources.privacy.privacy, textErasure: resources.privacy.textErasure, organicSchedules, budgetPause, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule, jobSpan: timing.job });
+        resources.workers = createFormWorkers({ conversions: conversions.worker, privacy: resources.privacy.privacy, textErasure: resources.privacy.textErasure, collectMediaBlobs: media.collectMediaBlobs, organicSchedules, budgetPause, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule, jobSpan: timing.job });
         phase = phases.enter({ name: 'alert seeding' });
         await alerts.seed({ context });
         const authorize: Parameters<typeof createOmTools>[0]['authorize'] = input => input.context.principal.kind === 'owner'

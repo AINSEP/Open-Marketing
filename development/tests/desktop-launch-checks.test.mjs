@@ -119,9 +119,17 @@ describe('logs', () => {
  });
 
  it('requires the data folder and app log inside the temporary home', () => {
-  expect(() => assertIsolated({ home: temporaryHome() })).toThrow('No data folder');
-  expect(() => assertIsolated({ home: temporaryHome({ files: { '.open-marketing/om.sqlite': '' } }) })).toThrow('No app.log');
-  expect(() => assertIsolated({ home: temporaryHome({ files: { '.open-marketing/om.sqlite': '', 'user-data/logs/app.log': '' } }) })).not.toThrow();
+  const check = ({ files }) => () => assertIsolated({ home: temporaryHome({ files }) }, { platform: 'darwin' });
+  expect(check({ files: {} })).toThrow('No data folder under the temporary HOME');
+  expect(check({ files: { '.open-marketing/om.sqlite': '' } })).toThrow('No app.log');
+  expect(check({ files: { '.open-marketing/om.sqlite': '', 'user-data/logs/app.log': '' } })).not.toThrow();
+ });
+
+ it("looks for the data folder in the account's home on Windows, and for the log in the temporary home", () => {
+  const home = temporaryHome({ files: { 'user-data/logs/app.log': '' } });
+  const check = ({ accountHome }) => () => assertIsolated({ home }, { platform: 'win32', accountHome: () => accountHome });
+  expect(check({ accountHome: temporaryHome() })).toThrow("No data folder under the account's home");
+  expect(check({ accountHome: temporaryHome({ files: { '.open-marketing/om.sqlite': '' } }) })).not.toThrow();
  });
 });
 

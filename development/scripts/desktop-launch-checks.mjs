@@ -4,6 +4,7 @@
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -101,9 +102,13 @@ export function assertHealthy({ app, home, output }) {
  if (app.exitCode != null || app.signalCode != null) throw fatal({ message: `The app quit by itself (exit code ${app.exitCode}, signal ${app.signalCode})` });
 }
 
-/** Without these the launch used the real home, and the log checks above read nothing. */
-export function assertIsolated({ home }) {
- if (!existsSync(join(home, '.open-marketing'))) throw fatal({ message: 'No data folder under the temporary HOME: the app did not use it' });
+/** Without these the launch used the wrong folders, and the log checks above read nothing.
+ * Windows takes Electron's home folder from the account and ignores USERPROFILE, so there the data folder is
+ * in the account's home. The logs follow --user-data-dir into the temporary home on every platform.
+ */
+export function assertIsolated({ home }, { platform = process.platform, accountHome = () => userInfo().homedir } = {}) {
+ const [dataHome, where] = platform === 'win32' ? [accountHome(), "the account's home"] : [home, 'the temporary HOME'];
+ if (!existsSync(join(dataHome, '.open-marketing'))) throw fatal({ message: `No data folder under ${where}: the app did not use it` });
  if (!readLogs({ home }).some(({ path }) => path.endsWith('app.log'))) throw fatal({ message: 'No app.log under the temporary HOME, so the app logs cannot be checked' });
 }
 

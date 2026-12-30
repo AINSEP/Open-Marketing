@@ -1,3 +1,4 @@
+import { databaseUses } from './media-use.js';
 import { deletedSchedules } from '../storage/deleted-schedule-store.js';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
@@ -87,6 +88,9 @@ export async function openRoutines(required: RoutinesInput) {
         tools: tools.ok ? tools : localFailure<readonly OmToolDefinition[]>({ message: tools.error.message }),
         service,
         isScheduledRun: agentRuns.isScheduledRun,
+        /** Routine instructions can name a Library file, and this database is separate from the app's. */
+        mentions: databaseUses({ query: async ({ text, values = [] }) => ({
+            rows: db.prepare(text).all(...values.length ? [Object.fromEntries(values.map((value, index) => [index + 1, value]))] : []) }) }).mentions,
         erase: ((input) => eraseFromSchedules({ matcher: input.matcher,
             scheduler: { store, persistence, service, deleted: () => deletedSchedules({ scope, query: ({ text, values }) => db.prepare(text).all(...values) }) } })) satisfies ScheduleErasurePort,
         start() { service.start(); },

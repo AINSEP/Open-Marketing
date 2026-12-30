@@ -109,7 +109,7 @@ async function applyBatch({ media, context, signal, review, remove }: MediaCall 
     for (const [index, assetId] of review.ids.entries()) {
         const current = await recheckMediaRemoval({ media, context, assetId, signal, version: review.versions[index] });
         const result = current.ok
-            ? await media[remove]({ context, assetId }, { signal }).catch(() => localFailure({ code: 'unavailable', message: 'Item outcome could not be verified' }))
+            ? await media[remove]({ context, assetId, ifVersion: current.value }, { signal }).catch(() => localFailure({ code: 'unavailable', message: 'Item outcome could not be verified' }))
             : current;
         if (result.ok) succeeded.push(assetId);
         else failed.push({ id: assetId, name: review.names[index], error: { code: result.error.code, message: result.error.message.slice(0, 160) } });
