@@ -276,6 +276,9 @@ importers:
       '@jini-ai/ui':
         specifier: 0.7.64
         version: 0.7.64(@mcp-ui/client@7.1.1(@cfworker/json-schema@4.1.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
+      '@jini-ai/voice':
+        specifier: 0.7.64
+        version: 0.7.64(electron@45.8.2)(react@19.3.1)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2
         version: 1.32.2(@cfworker/json-schema@4.1.6)(zod@4.6.7)

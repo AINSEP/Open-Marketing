@@ -50,6 +50,7 @@
     "@jini-ai/sidecar": "0.7.64",
     "@jini-ai/theming": "0.7.64",
     "@jini-ai/ui": "0.7.64",
+    "@jini-ai/voice": "0.7.64",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@open-marketing/audit": "workspace:*",
     "@open-marketing/brand": "workspace:*",

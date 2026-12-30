@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { approvalChoiceSchema, studioNavigationTargetSchema } from '../api/index.js';
 import { appErrorSchema, epochSchema, idSchema } from '../values/index.js';
+import { voiceFailureKindSchema } from '../voice/index.js';
 
 const identifier = idSchema.regex(/^[A-Za-z0-9._:-]+$/);
 const envelope = { at: epochSchema };
@@ -14,7 +15,7 @@ const errorName = z.string().regex(/^[A-Za-z]{0,48}(?:Error|Exception)$/);
 const errorMessage = z.string().max(512).optional();
 const location = z.string().regex(/^[A-Za-z0-9._-]{1,80}\.(?:m?js|[jt]sx?):\d{1,7}:\d{1,7}$/).optional();
 
-/** Eight browser signals and one server completion. Time/duration are integer milliseconds.
+/** Nine browser signals and one server completion. Time/duration are integer milliseconds.
  * @example captureEventSchema.safeParse({ kind: 'product', name: 'screen.viewed', at: 1000, screen: 'settings' });
  */
 export const captureEventSchema = z.discriminatedUnion('name', [
@@ -26,6 +27,7 @@ export const captureEventSchema = z.discriminatedUnion('name', [
     z.strictObject({ ...envelope, ...card, ...trace, kind: z.literal('error'), name: z.literal('approval.submit_failed'), errorCode: z.enum([...appErrorSchema.shape.code.options, 'timeout']) }),
     z.strictObject({ ...envelope, kind: z.literal('error'), name: z.literal('studio.render_crash'), screen: studioNavigationTargetSchema, errorCode: z.literal('render_crash'), errorName: errorName.optional(), location, errorMessage }),
     z.strictObject({ ...envelope, kind: z.literal('error'), name: z.literal('studio.uncaught_error'), screen: studioNavigationTargetSchema, errorCode: z.enum(['uncaught_error', 'unhandled_rejection']), errorName, location, errorMessage }),
+    z.strictObject({ ...envelope, kind: z.literal('error'), name: z.literal('studio.voice_failed'), errorCode: voiceFailureKindSchema }),
     z.strictObject({ ...envelope, ...trace, kind: z.literal('trace'), name: z.literal('approval.submit'), outcome: z.enum(['recorded', 'error']) }),
 ]).refine(event => new TextEncoder().encode(JSON.stringify(event)).byteLength <= 2048, 'Event exceeds 2 KiB');
 export type CaptureEvent = z.infer<typeof captureEventSchema>;

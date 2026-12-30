@@ -9,7 +9,7 @@ import type { createNodeListener, NodeListener } from '@jini-ai/http-kit/node-li
 import { REQUEST_ID_HEADER, resolveTraceIds, type ResolvedTraceIds } from '@jini-ai/http-kit/request-id';
 import { z } from 'zod';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { appErrorSchema, addonFolderJsonMaxBytes, uploadRequestMaxMs, addonPackageMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, fileToolOutputMaxBytes, modelBrokerMaxBytes } from '@open-marketing/contracts';
+import { appErrorSchema, voiceMaxBodyBytes, voiceTranscribePath, addonFolderJsonMaxBytes, uploadRequestMaxMs, addonPackageMaxBytes, chatDocumentMaxBytes, chatImageMaxBytes, chatUploadKind, fileToolOutputMaxBytes, modelBrokerMaxBytes } from '@open-marketing/contracts';
 import type { AppError, IdPort, ObserverEvent, ObserverPort, Outcome } from '@open-marketing/contracts';
 import type { HttpListenerPort, HttpRequest, HttpResponse, LocalRequestGuard } from '../ports.js';
 import { localFailure, readLocalFile, type LocalFilesystem } from '../composition/local-auth.js';
@@ -73,6 +73,7 @@ const ordinaryJsonMaxBytes = 128 * 1024;
 function bodyLimit(required: { path: string; query: Record<string, string> }): number {
     if (required.path === '/api/attachments' && required.query.name !== undefined) return attachmentLimit({ name: required.query.name, kind: required.query.kind });
     if (required.path === '/api/media/upload') return libraryUploadBodyLimit;
+    if (required.path === voiceTranscribePath) return voiceMaxBodyBytes;
     if (required.path === '/api/dev/events') return 2048;
     if (required.path === observabilityBrowserSpansPath) return browserSpanBatchMaxBytes;
     if (required.path === '/api/addons/v1/install') return addonFolderJsonMaxBytes;

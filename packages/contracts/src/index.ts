@@ -1,6 +1,8 @@
 export { canonicalJson } from "@jini-ai/core/records";
 /** Pure OM protocol/value public API. */
 export { studioContributionsSchema, type StudioContribution } from './studio-contributions.js';
+export { voiceAvailabilityPath, voiceTranscribePath, voiceMaxSeconds, voiceMaxSamplesBase64, voiceMaxBodyBytes, voiceFailureKindSchema, voiceAvailabilityQuerySchema, voiceAvailabilitySchema, voiceTranscribeSchema, voiceTranscriptSchema } from './voice/index.js';
+export type { VoiceFailureKind, VoiceAvailability, VoiceTranscript } from './voice/index.js';
 export { memoryPath, memoryMetricSchema, memoryMetricsSchema, memoryProcessSchema, memoryGroupSchema, memorySnapshotSchema } from './diagnostics/index.js';
 export type { MemoryMetrics, MemoryProcess, MemoryGroup, MemorySnapshot } from './diagnostics/index.js';
 export { captureEventSchema, recentEventsSchema } from './telemetry/index.js';

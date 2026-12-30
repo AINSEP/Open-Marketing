@@ -110,6 +110,8 @@ const exempt = [
     ['human-act', 'Authenticated owner answers an exact approval card', ['POST /api/safety/approvals/:id/answer']],
     ['inbound-callback', 'Plugin verifies the signed messaging callback', ['POST /hooks/agent-plugins/:pluginId/:connectionId/:accountId']],
     ['inbound-callback', 'Authenticated Studio diagnostics enter the bounded boot-local Developer buffer', ['POST /api/dev/events']],
+    ['binary-ingress', 'The owner\'s microphone recording is turned into text on this computer', ['POST /api/voice/transcribe']],
+    ['owner-private-read', 'Studio asks whether this computer can turn speech into text before offering the mic', ['GET /api/voice/availability']],
     ['inbound-callback', 'Studio reports how long its own pages and requests took', ['POST /api/observability/browser-spans']],
     ['public-page', 'Public form, cookie/consent collection, or sandbox frame asset', ['GET /f/:slug', 'POST /f/:slug', 'GET /web-events.js',
         'POST /c', 'DELETE /c', 'POST /consent', 'GET /consent/client.min.js', 'GET /sandbox-proxy']],
