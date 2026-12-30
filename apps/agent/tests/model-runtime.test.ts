@@ -32,11 +32,12 @@ function frame(required: { data: Record<string, unknown> }): string {
 }
 
 /** Real Anthropic wire frames parsed by the published Jini adapter, never a mocked model loop. */
-function responseText(required: { tool: boolean; reply?: string; call?: { name: string; input: Record<string, unknown> } }): string {
+function responseText(required: { tool: boolean; reply?: string | string[]; call?: { name: string; input: Record<string, unknown> } }): string {
     const frames: Record<string, unknown>[] = [
         { type: 'message_start', message: { id: 'message', role: 'assistant', content: [], usage: { input_tokens: 1 } } },
         { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: required.tool ? 'Checking. ' : required.reply ?? 'Campaign is paused.' } },
+        ...[required.tool ? 'Checking. ' : required.reply ?? 'Campaign is paused.'].flat().map(text =>
+            ({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } })),
         { type: 'content_block_stop', index: 0 },
     ];
     if (required.tool) frames.push(
@@ -78,7 +79,7 @@ async function gatewayRequest(required: { incoming: IncomingMessage; outgoing: S
 }
 
 /** Jini -> OM-shaped gateway fixture, with actual tool-result feedback and abort propagation. */
-async function fixture(required: { transport: 'memory' | 'http'; blocked?: boolean; pending?: boolean; locale?: Locale; reply?: string; calls?: { name: string; input: Record<string, unknown> }[] }) {
+async function fixture(required: { transport: 'memory' | 'http'; blocked?: boolean; pending?: boolean; locale?: Locale; reply?: string | string[]; calls?: { name: string; input: Record<string, unknown> }[] }) {
     const controller = new AbortController();
     const upstreamRequests: { url: string; headers: Readonly<Record<string, string>>; body: string; signal: AbortSignal }[] = [];
     const agentRequests: { url: string; apiKey: string; body: string }[] = [];
@@ -124,6 +125,20 @@ async function fixture(required: { transport: 'memory' | 'http'; blocked?: boole
             if (server.listening) await new Promise<void>(resolveClosed => server.close(() => resolveClosed()));
         } };
 }
+
+const afterTool = '\r\n \nCampaign is paused.';
+it.each(Array.from({ length: afterTool.length + 1 }, (_, split) => split))(
+    'keeps exactly one paragraph break when the follow-up is split at %i', async split => {
+        const f = await fixture({ transport: 'memory', reply: [afterTool.slice(0, split), afterTool.slice(split)] });
+        try {
+            await f.runtime.startRun(run({}));
+            await vi.waitFor(async () => expect((await f.events()).at(-1)?.kind).toBe('ended'));
+            const reply = (await f.events()).filter(event => event.kind === 'delta')
+                .map(event => (event.payload as { text: string }).text).join('');
+            expect(reply).toBe('Checking. \n\nCampaign is paused.');
+        } finally { await f.dispose(); }
+    },
+);
 
 it('masks credentials in published and retained tool inputs without changing the execution input', async () => {
     const key = 'sk-proj-' + 'a1B2c3D4'.repeat(10);

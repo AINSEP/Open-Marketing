@@ -226,8 +226,10 @@ function flushStoppedReply(required: { state: ModelRun; deps: ModelDependencies 
 
 /** Only tool/turn boundaries can break prose. Ordinary streamed chunks concatenate as-is. */
 function separateReplyText({ reply, text }: { reply: ModelRun['reply']; text: string }): string {
-    if (!text.trim()) return text;
-    const separated = reply.breakBeforeText ? '\n\n' + text.replace(/^(?:[ \t]*\r?\n)+/, '') : text;
+    // The separator owns leading whitespace at a tool boundary, even across deltas.
+    const content = reply.breakBeforeText ? text.trimStart() : text;
+    if (!content.trim()) return content;
+    const separated = reply.breakBeforeText ? '\n\n' + content : content;
     reply.started = true;
     reply.breakBeforeText = false;
     return separated;
