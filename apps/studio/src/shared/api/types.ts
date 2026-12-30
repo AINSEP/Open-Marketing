@@ -85,6 +85,11 @@ export interface StudioApiPort {
   /** Direct authenticated owner change; conflicts require rereading the inbox. */
   setLeadStage?(required: { request: LeadStageRequest; signal?: AbortSignal; trace?: StudioTrace }): Promise<Outcome<LeadDisplay>>;
   captureEvent?(required: { event: BrowserEvent; signal?: AbortSignal }): Promise<Outcome<{ status: 'recorded' }>>;
+  /** Hold-to-talk recognition on the local server. A failure's message starts with its fixed word. */
+  voice?: {
+    availability(required: { language?: string }): Promise<Outcome<import('@open-marketing/contracts').VoiceAvailability>>;
+    transcribe(required: { language?: string; sampleRate: number; samples: string }): Promise<Outcome<import('@open-marketing/contracts').VoiceTranscript>>;
+  };
   /** Browser page (owner routes). Commands reply loosely; the page re-reads state after each one. */
   browserState?(required: { signal?: AbortSignal }): Promise<Outcome<BrowserOwnerState>>;
   /** The Calendar agent plugin's trusted fragment; a failure means it is not installed, not switched on, or unreachable. */

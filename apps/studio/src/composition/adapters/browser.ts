@@ -3,7 +3,6 @@ import type { Outcome, StudioNavigationTarget, ObserverPort } from "@open-market
 import { studioNavigationTargetSchema } from "@open-marketing/contracts";
 import type { BrowserRoutePort } from "../../features/navigate/index.js";
 import type { StudioRuntime, TimerPort } from "../../shared/api/index.js";
-import { serverVoiceInput } from "./server-voice.js";
 import { timeoutReason } from "../../shared/api/index.js";
 import { currentRoute, goToRoute, recordPath } from "../../shared/ui/route-location.js";
 
@@ -13,14 +12,11 @@ export function browserStorage(required: { host: Window }): Storage | null {
   catch { return null; }
 }
 
-/** Host adapter receives browser objects explicitly. No module import touches them.
- * Voice input needs a server to transcribe, so sample mode has none. */
-export function browserRuntime(required: { host: Window; now: () => number; nextId: () => string }, optional: { serverUrl?: string } = {}): StudioRuntime {
+/** Host adapter receives browser objects explicitly. No module import touches them. */
+export function browserRuntime(required: { host: Window; now: () => number; nextId: () => string }): StudioRuntime {
   const timers = browserTimers({ host: required.host });
   const clock = { now: required.now };
-  const abort = () => new AbortController();
-  const voiceInput = optional.serverUrl === undefined ? undefined : serverVoiceInput({ host: required.host, serverUrl: optional.serverUrl, timers, abort });
-  return { clock, voiceInput, ids: { next: required.nextId }, timers, abort, draftStorage: browserDraftStorage(required) };
+  return { clock, ids: { next: required.nextId }, timers, abort: () => new AbortController(), draftStorage: browserDraftStorage(required) };
 }
 function browserDraftStorage({ host }: { host: Window }): StudioRuntime['draftStorage'] {
   try { return host.localStorage; }

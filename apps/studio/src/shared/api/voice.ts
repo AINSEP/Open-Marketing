@@ -3,9 +3,11 @@ import type { PushToTalkCapture, VoiceInputSource } from '@jini-ai/voice';
 import { voiceFailureKindSchema, type VoiceFailureKind } from '@open-marketing/contracts';
 
 export class VoiceInputError extends Error {
-  constructor(readonly kind: VoiceFailureKind) {
+  readonly kind: VoiceFailureKind;
+  constructor({ kind }: { kind: VoiceFailureKind }) {
     super(kind);
     this.name = 'VoiceInputError';
+    this.kind = kind;
   }
 }
 

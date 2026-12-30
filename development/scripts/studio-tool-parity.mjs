@@ -12,6 +12,8 @@ const ingress = new Map([
   ['POST /api/safety/approvals/:id/answer', ['approve']],
   ['POST /api/connectors/grants', ['revoke']],
   ['POST /api/addons/v1/integrations/token', ['connect']], ['POST /api/addons/v1/integrations/token-paste', ['tokenPaste']],
+  // Binary ingress: the owner's microphone recording, turned into text on this computer. It changes nothing.
+  ['POST /api/voice/transcribe', ['transcribe']],
   // The owner types a private notification link; the server lists this route as secret-once too.
   ['POST /api/addons/v1/budget-alerts/link', ['setLink']],
   // The owner types a write-only export credential, classified as secret-once at ingress.
@@ -164,7 +166,7 @@ export function studioWriteOccurrences({ file, source }) {
   const constants = new Map([['workspaceLanguagePath', ['/api/workspace/language']], ['localAccessPath', ['/api/settings/local-access']],
     ['usageSharingPath', ['/api/workspace/usage-sharing']], ['connectorGrantsPath', ['/api/connectors/grants']],
     ['diagnosticExportPath', ['/api/observability/export-settings']], ['diagnosticExportCredentialPath', ['/api/observability/export-credential']],
-    ['diagnosticRetentionPath', ['/api/storage/diagnostic-retention']], ['databaseBackupPath', ['/api/storage/database-backup']]]);
+    ['diagnosticRetentionPath', ['/api/storage/diagnostic-retention']], ['databaseBackupPath', ['/api/storage/database-backup']], ['voiceTranscribePath', ['/api/voice/transcribe']]]);
   const occurrences = [];
   const fetchAliases = new Set();
   const requestAliases = new Map();

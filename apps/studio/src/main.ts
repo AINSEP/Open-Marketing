@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { REMIXICON_STYLESHEET_MARKER } from "@jini-ai/ui";
 import remixiconCss from "@jini-ai/ui/remixicon.css?inline";
 import { createStudioApp } from "./index.js";
+import { serverVoiceInput } from "./composition/adapters/server-voice.js";
 import { browserFrontendRequest, browserRuntime, browserRoutes, browserStorage } from "./composition/adapters/browser.js";
 import { createBrowserChartHost } from './features/chart-providers/index.js';
 import { createBrowserCalendarHost } from './pages/calendar/index.js';
@@ -34,11 +35,11 @@ document.head.appendChild(icon);
 const element = document.getElementById("root");
 if (element) {
   installCleanRoutes();
+  const runtime = browserRuntime({ host: window, now: () => Date.now(), nextId: () => crypto.randomUUID() });
   const configured = document.querySelector<HTMLMetaElement>('meta[name="om-server-url"]')?.content;
   const rawFetch = window.fetch.bind(window);
   const observer = { observe: (event: Parameters<import('@open-marketing/contracts').ObserverPort['observe']>[0]) => console.info(event) };
   const baseUrl = configured === '/' ? window.location.origin : configured;
-  const runtime = browserRuntime({ host: window, now: () => Date.now(), nextId: () => crypto.randomUUID() }, { serverUrl: baseUrl });
   // Spans are sent with the untraced fetch, so sending them is never traced itself.
   const observability = baseUrl === undefined ? undefined : createStudioObservability({ host: window, send: rawFetch,
     url: new URL(observabilityBrowserSpansPath, baseUrl).href });
@@ -48,7 +49,9 @@ if (element) {
   const api = baseUrl === undefined ? undefined : createHttpStudioApi({
     baseUrl, fetch: browserFetch, runtime, observer, toolOperations: createStudioToolOperations(),
   });
-  createStudioApp({ root: createRoot(element), browser: browserRoutes({ host: window }), runtime, api, observer, observability,
+  // Voice input needs the server to transcribe, so sample mode has none.
+  const voiceInput = api?.voice && serverVoiceInput({ host: window, voice: api.voice });
+  createStudioApp({ root: createRoot(element), browser: browserRoutes({ host: window }), runtime: { ...runtime, voiceInput }, api, observer, observability,
     charts: api ? createBrowserChartHost({ document, api, runtime,
       importModule: ({ url }) => import(/* @vite-ignore */ url) }) : undefined,
     calendar: api && baseUrl ? createBrowserCalendarHost({ document, runtime, baseUrl,

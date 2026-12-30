@@ -30,11 +30,11 @@ function failureKind({ reason }: { reason: string }): VoiceFailureKind {
     return 'transcription_failed';
 }
 
-const fixed = (kind: VoiceFailureKind) => (): string => kind;
+const fixed = ({ kind }: { kind: VoiceFailureKind }) => (): string => kind;
 /** Jini takes the error wording from its host. OM's wording is the fixed failure word. */
 function speechHost({ stateRoot }: { stateRoot: string }): MacSpeechHost {
     return {
-        transcriptionMessages: { unsupportedPlatform: fixed('unsupported_platform'), unavailable: ({ reason }) => reason },
+        transcriptionMessages: { unsupportedPlatform: fixed({ kind: 'unsupported_platform' }), unavailable: ({ reason }) => reason },
         mac: {
             // Jini adds a folder named by the helper source hash, so this grows by one small binary per changed helper.
             binaryPath: join(stateRoot, 'voice', 'speech-helper'), tempFilePrefix: 'om-voice-',
@@ -42,7 +42,7 @@ function speechHost({ stateRoot }: { stateRoot: string }): MacSpeechHost {
                 compilerMissing: 'compiler_missing',
                 // Without the Command Line Tools, /usr/bin/swiftc is a stub that fails instead of being absent.
                 compilerFailed: ({ stderr }) => /xcode-select|developer tools/i.test(stderr) ? 'compiler_missing' : 'compiler_failed',
-                invalidOutput: fixed('transcription_failed'),
+                invalidOutput: fixed({ kind: 'transcription_failed' }),
                 cannotTranscribe: ({ reason }) => reason,
                 recognitionFailed: ({ reason }) => silence.test(reason) ? 'no_speech' : reason,
             },

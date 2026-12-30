@@ -4,7 +4,8 @@ import { VoiceCaptureError } from '@jini-ai/voice/browser';
 import type { PushToTalkCapture, VoiceInputSource } from '@jini-ai/voice';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { serverVoiceInput } from '../src/composition/adapters/server-voice.js';
-import { instrumentStudioApi, VoiceInputError, type StudioApiPort } from '../src/shared/api/index.js';
+import { createHttpStudioApi, instrumentStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
+import { VoiceInputError } from '../src/shared/api/index.js';
 import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { testStudio } from './support/studio.js';
 
@@ -12,42 +13,43 @@ afterEach(() => vi.unstubAllGlobals());
 
 /** Web Audio stand-ins at the browser boundary, so Jini's real capture runs. */
 function stubMicrophone({ frames }: { frames: Float32Array[] }) {
-  let process: ((event: { inputBuffer: { getChannelData(): Float32Array } }) => void) | null = null;
+  type Frame = { inputBuffer: { getChannelData(): Float32Array } };
+  const processor = { connect() {}, disconnect() {}, onaudioprocess: null as ((event: Frame) => void) | null };
   const track = { stop: vi.fn() };
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn(async () => ({ getTracks: () => [track] })) } });
   vi.stubGlobal('AudioContext', class {
     sampleRate = 16000; state = 'running'; destination = {};
     createMediaStreamSource() { return { connect() {} }; }
-    createScriptProcessor() {
-      return { connect() {}, disconnect() {}, set onaudioprocess(listener: typeof process) { process = listener; } };
-    }
+    createScriptProcessor() { return processor; }
     async close() {}
   });
-  return { speak() { for (const frame of frames) process?.({ inputBuffer: { getChannelData: () => frame } }); }, track };
+  return { speak() { for (const frame of frames) processor.onaudioprocess?.({ inputBuffer: { getChannelData: () => frame } }); }, track };
 }
 
-function server({ reply }: { reply: (url: URL, body: unknown) => unknown }) {
+/** The real HTTP adapter and voice adapter, over a fake server. */
+function server({ reply }: { reply: (required: { url: URL; body: unknown }) => { status?: number; body: unknown } }) {
   const host = testStudio();
-  const fetch = vi.fn(async (url: string, init: RequestInit) =>
-    new Response(JSON.stringify(reply(new URL(url), init.body ? JSON.parse(init.body as string) : undefined))));
-  window.fetch = fetch as typeof window.fetch;
+  const fetch = vi.fn<typeof window.fetch>(async (input, init) => {
+    const { status = 200, body } = reply({ url: new URL(String(input)), body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return new Response(JSON.stringify(body), { status });
+  });
   document.documentElement.lang = 'es';
-  const source = serverVoiceInput({ host: window, serverUrl: 'http://127.0.0.1:4100', timers: host.props.runtime.timers, abort: host.props.runtime.abort });
-  return { host, fetch, source };
+  const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:4100', fetch, runtime: host.props.runtime, observer: { observe() {} } });
+  return { host, fetch, source: serverVoiceInput({ host: window, voice: api.voice! }) };
 }
 
 describe('server voice input', () => {
   it('posts the captured samples to the local server and returns its words', async () => {
     const microphone = stubMicrophone({ frames: [Float32Array.of(0.5, -0.5), Float32Array.of(0.25)] });
     let posted: { sampleRate: number; language: string; samples: string } | undefined;
-    const { host, fetch, source } = server({ reply: (url, body) => {
-      if (url.pathname === '/api/voice/availability') return { ok: true, value: { available: true } };
+    const { host, fetch, source } = server({ reply: ({ url, body }) => {
+      if (url.pathname === '/api/voice/availability') return { body: { ok: true, value: { available: true } } };
       posted = body as typeof posted;
-      return { ok: true, value: { text: 'spoken words', elapsedMs: 5 } };
+      return { body: { ok: true, value: { text: 'spoken words', elapsedMs: 5 } } };
     } });
     try {
       await expect(source.isAvailable()).resolves.toEqual({ available: true });
-      expect(fetch.mock.calls[0]![0]).toBe('http://127.0.0.1:4100/api/voice/availability?language=es');
+      expect(String(fetch.mock.calls[0]![0])).toBe('http://127.0.0.1:4100/api/voice/availability?language=es');
       const capture = source.createCapture();
       await capture.start();
       microphone.speak();
@@ -60,11 +62,12 @@ describe('server voice input', () => {
   });
 
   it.each([
-    { reply: { ok: false, error: { code: 'unavailable', message: 'speech_not_authorized', retryable: false } }, kind: 'speech_not_authorized' },
-    { reply: { ok: false, error: { code: 'forbidden', message: 'Request origin is not allowed', retryable: false } }, kind: 'request_failed' },
-  ])('rejects a refusal as $kind', async ({ reply, kind }) => {
+    { status: 503, code: 'unavailable', message: 'speech_not_authorized', kind: 'speech_not_authorized' },
+    { status: 429, code: 'limit_exceeded', message: 'busy', kind: 'busy' },
+    { status: 403, code: 'forbidden', message: 'Request origin is not allowed', kind: 'request_failed' },
+  ])('rejects a $status refusal as $kind', async ({ status, code, message, kind }) => {
     const microphone = stubMicrophone({ frames: [Float32Array.of(0.5)] });
-    const { host, source } = server({ reply: () => reply });
+    const { host, source } = server({ reply: () => ({ status, body: { ok: false, error: { code, message, retryable: false } } }) });
     try {
       const capture = source.createCapture();
       await capture.start();
@@ -75,7 +78,7 @@ describe('server voice input', () => {
 
   it('posts nothing for an empty recording', async () => {
     stubMicrophone({ frames: [] });
-    const { host, fetch, source } = server({ reply: () => ({}) });
+    const { host, fetch, source } = server({ reply: () => ({ body: {} }) });
     try {
       const capture = source.createCapture();
       await capture.start();
@@ -114,7 +117,7 @@ describe('voice failures reach the diagnostics events', () => {
   });
 
   it('records a transcription failure, and nothing for words or a cancelled hold', async () => {
-    const refused = new VoiceInputError('speech_assets_missing');
+    const refused = new VoiceInputError({ kind: 'speech_assets_missing' });
     const good = recorded({ source: failing({}) });
     const bad = recorded({ source: failing({ stopAndTranscribe: async () => { throw refused; } }) });
     const cancelled = recorded({ source: failing({ start: async () => { throw new VoiceCaptureError('capture-cancelled'); } }) });
