@@ -127,3 +127,14 @@ it('shows no mic button where the browser has no speech recognition', async () =
     expect(dock.view.container.querySelector('.jini-push-to-talk')).toBeNull();
   } finally { dock.dispose(); }
 });
+
+it('tells the user why the browser recognizer failed', async () => {
+  const dock = browserDock({ recognizer: true });
+  try {
+    const mic = await screen.findByRole('button', { name: 'Hold to talk' });
+    await press(mic);
+    await act(async () => { dock.recognition().onerror?.({ error: 'not-allowed' }); });
+    await release(mic);
+    expect(mic.getAttribute('aria-label')).toBe('Microphone access was denied. Allow microphone access and try again.');
+  } finally { dock.dispose(); }
+});
