@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { CallOptions, Outcome, Page } from "@open-marketing/contracts";
-import type { appendSchema, changeTagSchema, undoTagSchema, captureSchema, cohortSchema, getSchema, historySchema, listSchema, purgeSchema, renameSchema, repoCaptureSchema, stageSchema, Lead, LeadCohortCounts, LeadStageEvent } from "./schemas.js";
+import type { appendSchema, changeTagSchema, undoTagSchema, captureSchema, cohortSchema, getSchema, historySchema, listSchema, purgeSchema, renameSchema, repoCaptureSchema, stageSchema, Lead, LeadCohortCounts, LeadStageEvent, LeadStageResult } from "./schemas.js";
 
 /** Atomic projection + ledger repository; failures leave both unchanged.
  * Reads are scope-bound; the inbox list leaves out erased leads and its order is ascending lead ID, history ascending revision.
@@ -28,7 +28,7 @@ export interface LeadsRepoPort {
  * @example service.setStage({ context, leadId: "lead-1", to: "won", expectedRevision: 1, changeId: "change-1" }) */
 export interface LeadsService extends Omit<LeadsRepoPort, "capture" | "appendStage"> {
   capture(required: z.infer<typeof captureSchema>, optional?: CallOptions): Promise<Outcome<Lead>>;
-  setStage(required: z.infer<typeof stageSchema>, optional?: CallOptions): Promise<Outcome<Lead>>;
+  setStage(required: z.infer<typeof stageSchema>, optional?: CallOptions): Promise<Outcome<LeadStageResult>>;
 }
 
 export type TagReceipt = { changeId: string; tag: string; changed: number };

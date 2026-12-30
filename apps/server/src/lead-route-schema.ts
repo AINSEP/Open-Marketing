@@ -1,1 +1,1 @@
-export { leadSchema } from '@open-marketing/leads';
+export { leadStageResultSchema } from '@open-marketing/leads';

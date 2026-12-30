@@ -36,7 +36,9 @@ async function qualifyVerified(input: { leads: LeadsService; context: CallContex
     const lead = result.value;
     if (!lead || !qualifies({ lead, value })) return localFailure<never>({ code: 'forbidden', message: 'No matching verified new lead. Nothing was changed.' });
     const changed = await leads.setStage({ context, leadId: value.leadId, expectedRevision: value.expectedRevision, changeId: input.changeId, to: 'qualified' }, options);
-    return changed.ok ? { ok: true as const, value: leadMatch({ lead: changed.value }) } : changed;
+    if (!changed.ok) return changed;
+    const { conversionSharing } = changed.value;
+    return { ok: true as const, value: { ...leadMatch({ lead: changed.value }), ...(conversionSharing ? { conversionSharing } : {}) } };
 }
 function qualifies({ lead, value }: { lead: Lead; value: z.infer<typeof qualify> }) {
     const range = value.createdAt;
@@ -59,7 +61,7 @@ Fails when: The requested evidence requires individual ad attribution (unavailab
 Use when: You have the matching campaign evidence and want to qualify the verified prospect.
 Don't use when: You only need to find leads with matching evidence — use om_leads_verified_list instead.
 Arguments: Use leadId, revision and campaign evidence from the verified list. Individual ad attribution is unsupported.
-Returns: The changed lead summary with stage, revision, evidence and inbox href.
+Returns: The changed lead summary with stage, revision, evidence and inbox href. conversionSharing says queued or not_shared. Queued means recorded for delivery.
 Side effects: Changes one verified new lead to qualified. It does not assign new attribution or modify other leads.
 Fails when: The lead is missing, outside the cohort, already qualified or unmatched (forbidden), or only ad-level evidence was supplied (unavailable)`,
             schema: qualify, policy: 'write', sideEffects: 'local-record', invoke: ({ context, value, operationId, signal }) => operationId
