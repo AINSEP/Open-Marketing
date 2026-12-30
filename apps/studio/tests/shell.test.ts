@@ -20,7 +20,7 @@ import { createNavigationController } from "../src/features/navigate/index.js";
 import { createSampleStudioApi } from "../src/shared/api/index.js";
 import { testRuntime } from "./support/runtime.js";
 import { THEMES, ACCENTS } from "../src/themes/registry.js";
-import { currentRoute } from '../src/shared/ui/route-location.js';
+import { currentRoute, goToRoute } from '../src/shared/ui/route-location.js';
 
 // jsdom 27.2.0 has no CSS.escape; user-event radio arrow-key navigation needs it. Test-env shim only.
 if (!(window as unknown as { CSS?: { escape?: unknown } }).CSS?.escape) {
@@ -468,7 +468,7 @@ it("offers one Appearance picker with live theme previews and keyboard-operated 
     await user.selectOptions(screen.getByRole("combobox", { name: "Appearance" }), "dark");
     expect(view.container.querySelector('[data-theme-preview="glass"]')?.getAttribute("data-scheme")).toBe("dark");
     expect(root.getAttribute("data-color-scheme")).toBe("dark");
-    await user.click(screen.getByRole("radio", { name: "Mono" })); expect(root.hasAttribute("data-accent")).toBe(false);
+    await user.click(screen.getByRole("radio", { name: "Modern" })); expect(root.hasAttribute("data-accent")).toBe(false);
     await user.click(screen.getByRole("radio", { name: "Glass" })); expect(root.getAttribute("data-accent")).toBe("violet");
     await user.click(screen.getByRole("radio", { name: "Theme default" })); expect(root.hasAttribute("data-accent")).toBe(false);
     expect(view.container.querySelectorAll('[data-theme-preview]')).toHaveLength(THEMES.length);
@@ -506,16 +506,19 @@ async function composedAppearanceFixture() {
   function frame(required: { input: unknown }) { source.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(required.input) })); }
   window.history.replaceState(null, '', '#appearance');
   await act(async () => { app.start(); frame({ input: { type: "attached", sessionId: "appearance-frontend", bindToken: "fixture-token" } }); });
-  return { container, root: appearanceRoot, values, storage, now, responses, tool, mediaWrite, scroll,
+  const actions = { container, root: appearanceRoot, values, storage, now, responses, tool, mediaWrite, scroll,
     async startRun() {
-      const user = userEvent.setup();
       await screen.findByText("Local sandbox · preview");
-      await user.click(screen.getByRole("button", { name: "Open assistant" }));
+      fireEvent.click(screen.getByRole("button", { name: "Open assistant" }));
       const dock = within(screen.getByRole("complementary", { name: "Assistant" }));
-      await user.type(await dock.findByPlaceholderText("Ask the assistant to do something…"), "Fixture appearance request");
-      await user.click(dock.getByRole("button", { name: "Send" }));
+      // This fixture needs an active run to bind page calls; typing is covered by the chat tests.
+      fireEvent.change(await dock.findByPlaceholderText("Ask the assistant to do something…"), { target: { value: "Fixture appearance request" } });
+      fireEvent.click(dock.getByRole("button", { name: "Send" }));
       await waitFor(() => expect(events).toHaveBeenCalledWith(expect.objectContaining({ runId: "appearance-run" })));
-      await user.click(screen.getByRole("button", { name: "Close assistant" }));
+      fireEvent.click(screen.getByRole("button", { name: "Close assistant" }));
+    },
+    async call({ handle = '', capabilityId, input }: { handle?: string; capabilityId?: string; input?: object }) {
+      return actions.response({ invocationId: await actions.invoke({ handle, capabilityId, input }) });
     },
     async invoke(required: { handle: string; option?: string; capabilityId?: string; input?: object }) {
       const invocationId = "appearance-" + ++invocation;
@@ -529,6 +532,7 @@ async function composedAppearanceFixture() {
     },
     async dispose() { await act(async () => { app.stop(); }); container.remove(); window.history.replaceState(null, '', '/'); expect(source.close).toHaveBeenCalledOnce(); },
   };
+  return actions;
 }
 
 it('lists Studio destinations and acknowledges the rendered campaign selected by navigation', async () => {
@@ -573,49 +577,79 @@ it('scrolls the actual Studio canvas when it is the desktop viewport', async () 
   } finally { await f.dispose(); }
 }, 20000);
 
-it('uses frontend page calls to switch mounted tabs and operate the sidebar', async () => {
+async function openComposedRoute({ route, container }: { route: string; container: HTMLElement }) {
+  await act(async () => { goToRoute({ route: '#' + route }); });
+  await waitFor(() => expect(container.querySelector('main')?.dataset.agentPage).toBe(route.split('?')[0]));
+}
+
+function composedElement({ handle, container }: { handle: string; container: HTMLElement }) {
+  return container.querySelector<HTMLElement>(`[data-agent-element="${handle}"]`)!;
+}
+
+it('uses frontend page calls to operate the sidebar', async () => {
   const f = await composedAppearanceFixture();
-  const call = async ({ handle = '', capabilityId, input }: { handle?: string; capabilityId?: string; input?: object }) => f.response({ invocationId: await f.invoke({ handle, capabilityId, input }) });
-  const go = async ({ route }: { route: string }) => { window.location.hash = route; await waitFor(() => expect(f.container.querySelector('main')?.dataset.agentPage).toBe(route.split('?')[0])); };
-  const el = ({ handle }: { handle: string }) => f.container.querySelector<HTMLElement>(`[data-agent-element="${handle}"]`)!;
+  const el = ({ handle }: { handle: string }) => composedElement({ handle, container: f.container });
   // jsdom ignores media queries. Apply the production desktop rail rule in this fixture.
   const css = document.createElement('style'); css.textContent = '[data-rail=true] .group-toggle { display:none }'; document.head.append(css);
   try {
     await f.startRun();
-    expect(await call({ handle: 'sidebar-rail-toggle' })).toMatchObject({ ok: true });
+    expect(await f.call({ handle: 'sidebar-rail-toggle' })).toMatchObject({ ok: true });
     expect(f.scroll).toHaveBeenCalledWith(expect.objectContaining({ element: el({ handle: 'sidebar-rail-toggle' }) }));
     expect(f.container.querySelector('.shell')?.getAttribute('data-rail')).toBe('true'); expect(f.values.get('om.sidebar-rail.v1')).toBe('true');
-    expect(await call({ handle: 'nav-system-toggle' })).toMatchObject({ ok: false });
-    expect(await call({ handle: 'sidebar-rail-toggle' })).toMatchObject({ ok: true }); expect(f.values.get('om.sidebar-rail.v1')).toBe('false');
+    expect(await f.call({ handle: 'nav-system-toggle' })).toMatchObject({ ok: false });
+    expect(await f.call({ handle: 'sidebar-rail-toggle' })).toMatchObject({ ok: true }); expect(f.values.get('om.sidebar-rail.v1')).toBe('false');
     for (const group of ['create', 'audience', 'insights', 'automate', 'marketplace', 'add-ons', 'system']) {
       const toggle = `nav-${group}-toggle`; const links = f.container.querySelector<HTMLElement>(`#nav-${group}`)!;
       expect(el({ handle: toggle }).dataset.agentRole).toBe('button');
-      expect(await call({ handle: toggle })).toMatchObject({ ok: true }); expect(el({ handle: toggle }).getAttribute('aria-expanded')).toBe('false'); expect(links.hidden).toBe(true);
-      expect(await call({ handle: toggle })).toMatchObject({ ok: true }); expect(links.hidden).toBe(false);
+      expect(await f.call({ handle: toggle })).toMatchObject({ ok: true }); expect(el({ handle: toggle }).getAttribute('aria-expanded')).toBe('false'); expect(links.hidden).toBe(true);
+      expect(await f.call({ handle: toggle })).toMatchObject({ ok: true }); expect(links.hidden).toBe(false);
     }
-    await go({ route: 'media-library?tab=library' });
+    expect(f.tool).not.toHaveBeenCalled(); expect(f.mediaWrite).not.toHaveBeenCalled();
+  } finally { css.remove(); sessionStorage.clear(); await f.dispose(); }
+}, 20000);
+
+it('uses frontend page calls to switch mounted tabs', async () => {
+  const f = await composedAppearanceFixture();
+  const el = ({ handle }: { handle: string }) => composedElement({ handle, container: f.container });
+  try {
+    await f.startRun();
+    await openComposedRoute({ route: 'media-library?tab=library', container: f.container });
+    await screen.findByRole('tab', { name: 'Trash' });
     for (const [tab, label] of [['trash', 'Trash'], ['library', 'Library']]) {
       const handle = `media-library-tab-${tab}`;
       const button = el({ handle });
       const panel = el({ handle: `media-library-panel-${tab}` });
       expect([button.dataset.agentRole, button.dataset.agentLabel]).toEqual(['button', label]);
       expect([panel.dataset.agentRole, panel.dataset.agentLabel, panel.getAttribute('aria-labelledby')]).toEqual(['region', label, button.id]);
-      expect(await call({ handle })).toMatchObject({ ok: true });
+      expect(await f.call({ handle })).toMatchObject({ ok: true });
       expect(el({ handle }).getAttribute('aria-selected')).toBe('true'); expect(currentRoute()).toBe(`#media-library?tab=${tab}`);
     }
-    await go({ route: 'settings?tab=allowance' });
+    await openComposedRoute({ route: 'settings?tab=allowance', container: f.container });
+    await screen.findByRole('tab', { name: 'Developer' });
     f.scroll.mockClear();
-    expect(await call({ capabilityId: 'page.find_elements', input: { query: 'settings-developer' } })).toMatchObject({ ok: true, output: { elements: [] } });
-    for (const capabilityId of ['page.highlight', 'page.scroll_to']) expect(await call({ handle: 'events-refresh', capabilityId })).toMatchObject({ ok: false });
+    expect(await f.call({ capabilityId: 'page.find_elements', input: { query: 'settings-developer' } })).toMatchObject({ ok: true, output: { elements: [] } });
+    for (const capabilityId of ['page.highlight', 'page.scroll_to']) expect(await f.call({ handle: 'events-refresh', capabilityId })).toMatchObject({ ok: false });
     expect(f.scroll).not.toHaveBeenCalled(); expect(el({ handle: 'events-refresh' }).classList.contains('agent-highlight')).toBe(false);
-    expect(await call({ handle: 'settings-tab-developer' })).toMatchObject({ ok: true });
-    expect(await call({ capabilityId: 'page.find_elements', input: { query: 'events-refresh' } })).toMatchObject({ ok: true, output: { elements: [expect.objectContaining({ handle: 'events-refresh' })] } });
-    expect(await call({ handle: 'events-refresh', capabilityId: 'page.highlight' })).toMatchObject({ ok: true });
-    expect(await call({ handle: 'settings-tab-allowance' })).toMatchObject({ ok: true });
-    for (const handle of ['settings-panel-allowance', 'unknown-tab', 'addons-agent-plugins-tab-advanced']) expect(await call({ handle })).toMatchObject({ ok: false });
+    expect(await f.call({ handle: 'settings-tab-developer' })).toMatchObject({ ok: true });
+    expect(await f.call({ capabilityId: 'page.find_elements', input: { query: 'events-refresh' } })).toMatchObject({ ok: true, output: { elements: [expect.objectContaining({ handle: 'events-refresh' })] } });
+    expect(await f.call({ handle: 'events-refresh', capabilityId: 'page.highlight' })).toMatchObject({ ok: true });
+    expect(await f.call({ handle: 'settings-tab-allowance' })).toMatchObject({ ok: true });
+    for (const handle of ['settings-panel-allowance', 'unknown-tab', 'addons-agent-plugins-tab-advanced']) expect(await f.call({ handle })).toMatchObject({ ok: false });
     expect(f.tool).not.toHaveBeenCalled(); expect(f.mediaWrite).not.toHaveBeenCalled();
+    await openComposedRoute({ route: '/addons/agent-plugins?tab=installed', container: f.container });
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Search add-ons' }), { target: { value: 'preserved' } });
+    await screen.findByRole('tab', { name: 'Advanced' });
+    expect(await f.call({ handle: 'addons-agent-plugins-tab-advanced' })).toMatchObject({ ok: true }); expect(currentRoute()).toBe('#/addons/agent-plugins?tab=advanced');
+    expect(await f.call({ handle: 'addons-agent-plugins-tab-installed' })).toMatchObject({ ok: true });
+    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search add-ons' }).value).toBe('preserved');
+  } finally { await f.dispose(); }
+}, 20000);
+
+it('publishes the complete mounted tab inventory for each Studio page', async () => {
+  const f = await composedAppearanceFixture();
+  try {
     for (const route of ['creative', 'media-library', 'measure', 'settings', 'activity', '/addons/plugins', '/addons/skills', '/addons/agent-plugins', '/marketplace/plugins', '/marketplace/creators', '/marketplace/sponsorships', '/marketplace/freelancers']) {
-      await go({ route });
+      await openComposedRoute({ route, container: f.container });
       const prefix = route.replace(/^\//, '').replaceAll('/', '-') + '-tab-';
       const handles = pageTabWriteHandles.filter(handle => handle.startsWith(prefix));
       // This host has no chart renderer or budget alerts, so Settings leaves both tabs out.
@@ -623,13 +657,7 @@ it('uses frontend page calls to switch mounted tabs and operate the sidebar', as
       const shown = handles.filter(handle => !absent.includes(handle));
       await waitFor(() => expect(screen.getAllByRole('tab').map(tab => tab.getAttribute('data-agent-element')).sort()).toEqual(shown.sort()));
     }
-    await go({ route: '/addons/agent-plugins?tab=installed' });
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search add-ons' }), { target: { value: 'preserved' } });
-    await screen.findByRole('tab', { name: 'Advanced' });
-    expect(await call({ handle: 'addons-agent-plugins-tab-advanced' })).toMatchObject({ ok: true }); expect(currentRoute()).toBe('#/addons/agent-plugins?tab=advanced');
-    expect(await call({ handle: 'addons-agent-plugins-tab-installed' })).toMatchObject({ ok: true });
-    expect(screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search add-ons' }).value).toBe('preserved');
-  } finally { css.remove(); sessionStorage.clear(); await f.dispose(); }
+  } finally { await f.dispose(); }
 }, 20000);
 
 /** Assert rendered backdrop, panel, text and swatch values, normalizing colours via CSSOM.
@@ -651,7 +679,7 @@ it("executes every composed theme/accent page handle and renders its actual prev
   try {
     await f.startRun();
     // Begin away from Modern so each theme click changes the native checked state.
-    const initial = await f.invoke({ handle: "appearance-theme-mono" });
+    const initial = await f.invoke({ handle: "appearance-theme-glass" });
     expect(await f.response({ invocationId: initial })).toMatchObject({ ok: true });
     for (const theme of THEMES) {
       const themeAction = await f.invoke({ handle: "appearance-theme-" + theme.id });
@@ -679,7 +707,7 @@ it("executes every composed theme/accent page handle and renders its actual prev
       const denied = await f.invoke({ handle });
       expect(await f.response({ invocationId: denied })).toMatchObject({ ok: false, message: expect.stringContaining("No live run") });
     }
-    expect(f.root.getAttribute("data-admin-theme")).toBe("om-ink"); expect(f.root.getAttribute("data-accent")).toBe("violet");
+    expect(f.root.getAttribute("data-admin-theme")).toBe("glass"); expect(f.root.getAttribute("data-accent")).toBe("violet");
     expect([...f.values]).toEqual(saved); expect(f.storage.setItem).toHaveBeenCalledTimes(writes);
     for (const theme of THEMES) expectThemePreview({ container: f.container, theme, scheme: "dark", accent: "violet" });
   } finally { await f.dispose(); }
@@ -893,6 +921,18 @@ it("opens the full-page assistant from the collapsed sidebar and hides the dock"
     expect(view.container.firstElementChild?.getAttribute("data-chat-open")).toBe("false");
     expect(screen.queryByRole("button", { name: /^(Open|Close) assistant$/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeDefined();
+  } finally { host.dispose(); }
+});
+
+// B12: opening Playground reopened an assistant the person had closed, and it stayed open on every later page.
+it('leaves a closed assistant closed when Playground opens', async () => {
+  const host = testStudio();
+  try {
+    const user = userEvent.setup();
+    const view = render(createElement(Shell, host.props));
+    await user.click(screen.getByRole('link', { name: 'Playground' }));
+    expect(host.route()).toBe('playground');
+    expect(view.container.firstElementChild?.getAttribute('data-chat-open')).toBe('false');
   } finally { host.dispose(); }
 });
 

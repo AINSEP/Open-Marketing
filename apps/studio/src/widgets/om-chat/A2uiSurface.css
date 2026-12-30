@@ -32,7 +32,6 @@
   font-weight: 600;
   color: var(--jini-muted);
 }
-.om-report .jini-ui-data-table { font-variant-numeric: tabular-nums }
 .om-report [data-numeric=true] { text-align: end }
 .om-report .jini-ui-data-table th { background: var(--om-chart-surface-2); border-block: 1px solid var(--jini-border) }
 .om-report .jini-ui-data-table tbody tr { background: var(--jini-panel-bg) }

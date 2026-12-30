@@ -4,11 +4,13 @@ import type { PieceScope } from './office-piece.js';
 
 const noop = () => undefined;
 const emptyAttributes = () => ({});
+/** Jini's drop area is shown as this page's upload button, so it is named like one. */
+const copy: Record<string, string> = { 'Drop PDFs here': 'Upload PDFs' };
 
 export function pdfUiBindings({ root, t }: PieceScope) {
     const locale = root.ownerDocument.documentElement.lang || 'en';
     const translate = z.function({ input: [z.string(), z.record(z.string(), z.union([z.string(), z.number()])).optional()] })
-        .implement((key, values) => t(key).replace(/\{([^}]+)\}/gu, (match, name: string) => String(values?.[name] ?? match)));
+        .implement((key, values) => t(copy[key] ?? key).replace(/\{([^}]+)\}/gu, (match, name: string) => String(values?.[name] ?? match)));
     return {
         useT: () => translate, useFormats: () => ({
             t: translate, locale, number: z.function({ input: [z.number(), z.custom<Intl.NumberFormatOptions>().optional()] })

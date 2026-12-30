@@ -58,6 +58,11 @@ architecture (macOS arm64/x64, Windows x64) from an already built snapshot; add 
 signed build with the credentials in your environment. The electron-builder configuration is
 `apps/desktop/electron-builder.config.mjs`; the staging script is `development/scripts/package-desktop.mjs`.
 Run `node development/scripts/desktop-smoke.mjs --installer apps/desktop/release/<asset>` after packaging to install and launch it.
+The release workflow runs the same check. It imports the server and agent with the packaged Node, starts the app
+with a throwaway home, and fails unless health answers, Studio mounts without an uncaught exception, both processes
+stay up (macOS and Linux; Windows has no process check) and no log names a missing module or a crash. A package
+loaded only on demand (an `import()` or a worker) is not covered until something loads it. An unpacked Linux build
+(`release/linux-unpacked`) can be checked under `xvfb-run -a`.
 
 ---
 

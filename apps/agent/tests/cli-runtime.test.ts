@@ -81,7 +81,20 @@ for (const adapter of ['structural', 'jini'] as const) describe('CLI run contrac
     .toBe('Checking read-only.\n\nYour LinkedIn report is ready.');
   } finally { await f.close(); }
  });
- for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' streams ordered OM text, ignores native receipts and ends once', async () => {
+ // Claude counts cached input apart from input; Codex counts it inside. One meaning is recorded: all input.
+for (const [runtimeId, inputTokens] of [['claude', 112], ['codex', 3]] as const) it(runtimeId + ' reports input tokens that include cached input', async () => {
+ const f = await cliFixture({ adapter: 'jini', runtimeId });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  await f.emitText({ text: 'Done.' });
+  await f.emitNative({ event: 'agent', data: { type: 'usage', usage: { input_tokens: 3, output_tokens: 2,
+   cache_read_input_tokens: 100, cache_creation_input_tokens: 9 } } });
+  await f.finish();
+  await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+  expect(f.publications.at(-1)?.payload).toMatchObject({ usage: { inputTokens, cacheReadTokens: 100, cacheWriteTokens: 9 } });
+ } finally { await f.close(); }
+});
+for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' streams ordered OM text, ignores native receipts and ends once', async () => {
   const f = await cliFixture({ adapter, runtimeId });
   try {
    expect(await f.runtime.startRun(f.request)).toMatchObject({ ok: true, value: { status: 'pending' } }); await f.entered;

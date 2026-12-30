@@ -300,6 +300,9 @@ export const audienceEmailsSchema = z.discriminatedUnion('enabled', [
 ]);
 export type AudienceEmails = z.infer<typeof audienceEmailsSchema>;
 /** Server-configured model choices; optional for compatibility with existing settings responses. */
+export const assistantHelperStatusSchema = z.strictObject({ state: z.enum(['running', 'restarting', 'stopped']) });
+export type AssistantHelperStatus = z.infer<typeof assistantHelperStatusSchema>;
+
 export const assistantSettingsStatusSchema = z.strictObject({ settings: assistantSettingsSchema, ready: z.boolean(), status: z.enum(["sandbox", "ready", "reconnect_required", "disconnected", "unavailable"]), models: z.array(assistantModelSchema).max(64).optional(), runtimes: z.array(assistantRuntimeSchema).max(32).optional() });
 export type AssistantSettingsStatus = z.infer<typeof assistantSettingsStatusSchema>;
 /** Durable media references only; bytes are delivered through the grant-scoped run context. */

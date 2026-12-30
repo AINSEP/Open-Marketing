@@ -1,55 +1,78 @@
 import { ObservabilityPage as DiagnosticsModule } from '@jini-ai/observability/react';
 import '@jini-ai/observability/react/styles.css';
 import { createContext, use } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
-import { IconButton, Notice, Select, Spinner } from '@jini-ai/ui-kit/react';
+import type { CSSProperties, MouseEvent, ReactNode } from 'react';
+import { Button, IconButton, Notice, Select, Spinner } from '@jini-ai/ui-kit/react';
 import { RemixIcon, useI18n, useT } from '@jini-ai/ui';
 import { InfoTip } from '@jini-ai/ui/admin-widgets';
-import type { ObservabilityAddedTab } from '@jini-ai/core/contracts/observability-module';
+import type { ObservabilityAddedTab, ObservabilityScope } from '@jini-ai/core/contracts/observability-module';
 import type { ObservabilityGroup, ObservabilitySummary, TraceDetail } from '@open-marketing/contracts';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { PageTabs } from '../../../shared/ui/PageTabs.js';
-import { useDiagnosticHost, useObservability, type ObservabilityHost, type ObservabilityModel } from '../model/observability.hooks.js';
-import { duration, groupKey, kindName, megabytes, spanTitle, tableRows, visibleGroups, waterfall, type SortKey, type TableRow, type View, type WaterfallRow } from '../model/observability.rules.js';
+import { ListFilter } from '../../../shared/ui/ListFilter.js';
+import { useListFilter } from '../../../shared/ui/list-filter.hooks.js';
+import { useDiagnosticHost, useNamedDiagnosticPages, useObservability, usePageAddress, useShownRows, type ObservabilityHost, type ObservabilityModel } from '../model/observability.hooks.js';
+import { detailsAddress, duration, groupKey, keyedExamples, kindNote, megabytes, namedRows, rowsAtOnce, spanTitle, visibleGroups, waterfall,
+  type NamedRow, type SortKey, type TableRow, type View, type WaterfallRow } from '../model/observability.rules.js';
 import './observability.css';
 
 const ModelContext = createContext<ObservabilityModel | null>(null);
 type Column = { readonly key: SortKey; readonly name: string; readonly label?: string };
 /** Percentile names are the same in every language; only the other two columns are translated. */
 const columns: readonly Column[] = [
-  { key: 'p50Ms', name: 'P50' }, { key: 'p90Ms', name: 'P90' }, { key: 'p95Ms', name: 'P95' }, { key: 'p99Ms', name: 'P99' },
-  { key: 'count', name: 'count', label: 'Count' }, { key: 'failures', name: 'failures', label: 'Failures' }];
+  { key: 'p50Ms', name: 'P50' }, { key: 'p95Ms', name: 'P95' },
+  { key: 'count', name: 'count', label: 'Count' }, { key: 'failures', name: 'failures', label: 'Failed' }];
 
 /** How long pages and actions take on this computer, down to one request's waterfall. */
 const DiagnosticHost = createContext<ObservabilityHost | null>(null);
 
-function HostRecordingStatus() {
-  return <RecordingStatus {...use(DiagnosticHost)!} />;
+type Header = { readonly scope?: ObservabilityScope | undefined };
+
+function HostRecordingStatus({ scope }: Header) {
+  return <RecordingStatus {...use(DiagnosticHost)!} scope={scope} />;
 }
 
-function HostTimingDetails() {
-  return <TimingDetails {...use(DiagnosticHost)!} />;
+function HostTimingDetails({ scope }: Header) {
+  return <TimingDetails {...use(DiagnosticHost)!} scope={scope} />;
 }
 
-const recordingPanels = [{ tab: 'overview', id: 'recording-status', Panel: HostRecordingStatus }];
+/** The shared tab says whether events are recorded; this says where they are kept and where they go. */
+function UsageNote() {
+  const t = useT();
+  return <p className="observability-help">
+    {t('Usage events are saved on this computer for up to 60 days. If you connect an analytics service, they are also sent there.')}
+    {' '}<a href="#settings?tab=usage-sharing">{t('Usage data settings')}</a>
+  </p>;
+}
+
+const addedPanels = [{ tab: 'overview', id: 'recording-status', Panel: HostRecordingStatus },
+  { tab: 'product-usage', id: 'usage-note', Panel: UsageNote }];
+
+/** A pointer click leaves no focus on a tab, so a later key press (Shift for a screenshot) cannot box it.
+ * Keyboard activation reports detail 0 and keeps its ring. TEMPORARY until the shared Jini tab row does this. */
+function releasePointerFocus(event: MouseEvent<HTMLElement>) {
+  if (event.detail > 0) (event.target as Element).closest<HTMLElement>('[role="tab"]')?.blur();
+}
 
 export function ObservabilityPage(props: ObservabilityHost) {
   const { locale, t } = useI18n();
-  const data = props.api.diagnostics;
+  const data = useNamedDiagnosticPages({ data: props.api.diagnostics, t });
   const host = useDiagnosticHost(props);
+  const page = usePageAddress();
   const addedTabs: readonly ObservabilityAddedTab<ReactNode>[] = [
-    { id: 'recorded-timings', label: t('Details'), panels: [{ id: 'recorded-timings', Panel: HostTimingDetails }] },
+    { id: detailsAddress, label: t('Details'), panels: [{ id: detailsAddress, Panel: HostTimingDetails }] },
   ];
   if (!data) return <TimingDetails {...host} />;
   return <DiagnosticHost value={host}>
-    <section aria-label={t('Diagnostics')}>
-      <DiagnosticsModule data={data} locale={locale} slots={{ translate: t }} addedPanels={recordingPanels} addedTabs={addedTabs} />
+    <section className="observability-module" aria-label={t('Observability')} onClickCapture={releasePointerFocus}>
+      <DiagnosticsModule data={data} locale={locale} slots={{ translate: t }} addedPanels={addedPanels} addedTabs={addedTabs}
+        activeTab={page.address} onTabChange={page.openAddress} />
     </section>
   </DiagnosticHost>;
 }
 
-function RecordingStatus(props: ObservabilityHost) {
-  const model = useObservability(props);
+function RecordingStatus(props: ObservabilityHost & Header) {
+  const model = useObservability(props, { header: props.scope });
   const { summary } = model;
   return <ModelContext value={model}>
     <LoadState />
@@ -57,18 +80,20 @@ function RecordingStatus(props: ObservabilityHost) {
   </ModelContext>;
 }
 
-function TimingDetails(props: ObservabilityHost) {
+function TimingDetails(props: ObservabilityHost & Header) {
   const t = useT();
-  const model = useObservability(props);
+  const model = useObservability(props, { header: props.scope });
   const { summary } = model;
   return <ModelContext value={model}>
-    <section className="observability-page" aria-label={t('Diagnostics')} aria-busy={summary.loading}>
+    <section className="observability-page" aria-label={t('Observability')} aria-busy={summary.loading}>
       {summary.value && <Alerts summary={summary.value} />}
-      <PageTabs page="observability" toolbar={<Controls />} tabs={[
+      {/* Inside the shared page its header already holds the time range and Refresh. */}
+      <PageTabs page="observability" toolbar={props.scope ? undefined : <Controls />} tabs={[
         { id: 'pages', label: t('Pages'), content: <ViewTable view="pages" /> },
         { id: 'requests', label: t('Requests'), content: <ViewTable view="requests" /> },
         { id: 'database', label: t('Database'), content: <ViewTable view="database" /> },
         { id: 'jobs', label: t('Jobs'), content: <ViewTable view="jobs" /> },
+        { id: 'startup', label: t('Startup'), content: <ViewTable view="startup" /> },
         { id: 'assistant-runs', label: t('Assistant runs'), content: <ViewTable view="assistant-runs" /> },
       ]} />
       <LoadState />
@@ -85,9 +110,11 @@ function ColumnHeader({ column }: { column: Column }) {
 }
 const columnByKey = new Map(columns.map(column => [column.key, column] as const));
 const columnHeader = (column: Column) => <ColumnHeader key={column.key} column={column} />;
-const groupRows = (row: TableRow) => <GroupRows key={groupKey(row)} {...row} />;
+const groupRows = (row: NamedRow) => <GroupRows key={groupKey(row)} {...row} />;
+const rowFields = ({ item }: { item: NamedRow }) => ({ status: '', text: [item.title, ...item.notes, item.group.label] });
 const valueCell = (cell: TableRow['cells'][number]) => <ValueCell key={cell.key} cell={cell} />;
-const slowestEntry = (entry: ObservabilityGroup['slowest'][number]) => <SlowestEntry key={entry.traceId + entry.startedAt} entry={entry} />;
+type Example = { readonly id: string; readonly entry: ObservabilityGroup['slowest'][number] };
+const slowestEntry = ({ id, entry }: Example) => <SlowestEntry key={id} id={id} entry={entry} />;
 const waterfallStep = (row: WaterfallRow) => <Step key={row.span.spanId} row={row} />;
 
 /** Shared by every view: the time range and Refresh, at the right end of the tab row. */
@@ -127,7 +154,7 @@ function StatusLine({ summary }: { summary: ObservabilitySummary }) {
   const { status, recording } = summary;
   const times = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
   return <p className="observability-status">
-    {recording && !status.saveFailed && <span>{t('Recording on')}</span>}
+    {recording && !status.saveFailed && <span>{t('Timing recording on')}</span>}
     {status.lastRecordAt !== null && <span>{t('Last record')} {times.format(status.lastRecordAt)}</span>}
     {recording && <span>{t('Records kept')} {status.records.toLocaleString(locale)}</span>}
     {status.fileBytes !== null && <span>{megabytes({ bytes: status.fileBytes, locale })}</span>}
@@ -141,34 +168,40 @@ function ViewTable({ view }: { view: View }) {
   const summary = model.summary.value;
   if (!summary) return null;
   const groups = visibleGroups({ groups: summary.groups, view, sort: model.sort });
-  if (groups.length > 0) return <GroupTable view={view} groups={groups} />;
-  return <p className="observability-empty">
-    {summary.recording && <span>{t('Nothing has been timed in this range yet.')}</span>}
-    <Notes view={view} />
-  </p>;
+  return <>
+    {view === 'database' && <p className="observability-help">{t('Only database queries that take 50 ms or longer are recorded.')}</p>}
+    {groups.length > 0 ? <GroupTable view={view} groups={groups} /> : <p className="observability-empty">
+      {summary.recording && <span>{t('Nothing has been timed in this range yet.')}</span>}
+      <Notes view={view} />
+    </p>}
+  </>;
 }
 
 /** What to know when reading the numbers, behind small icons: hover, focus or tap. */
 function Notes({ view }: { view: View }) {
   const t = useT();
   return <span className="observability-notes">
-    <InfoTip label={t('P95: 95 of 100 loads were this fast or faster. P50, P90 and P99 work the same way.')}
+    <InfoTip label={t('P95: 95 of 100 loads were this fast or faster. P50 is the middle one.')}
       icon={<RemixIcon name="information-line" size={16} />} agentHandle={'observability-percentiles-' + view} />
-    {view === 'database' && <InfoTip label={t('Only database queries that take 50 ms or longer are recorded.')}
-      icon={<span className="observability-warning"><RemixIcon name="alert-fill" size={16} /></span>} agentHandle="observability-slow-queries" />}
   </span>;
 }
 
 function GroupTable({ view, groups }: { view: View; groups: readonly ObservabilityGroup[] }) {
   const { t, locale } = useI18n();
-  return <div className="observability-scroll"><table className="observability-table">
-    <thead><tr>
-      {/* The header is named by its word alone, not by the notes beside it. */}
-      <th scope="col" aria-label={t('Name')}>{t('Name')}<Notes view={view} /></th>
-      {columns.map(columnHeader)}
-    </tr></thead>
-    <tbody>{tableRows({ groups, columns, locale }).map(groupRows)}</tbody>
-  </table></div>;
+  const { visible, filter } = useListFilter({ items: namedRows({ groups, columns, locale, t }), fieldsOf: rowFields, element: 'observability-search-' + view });
+  const { shown, showMore } = useShownRows();
+  return <>
+    {groups.length > rowsAtOnce && <ListFilter filter={filter} />}
+    <div className="observability-scroll"><table className="observability-table">
+      <thead><tr>
+        {/* The header is named by its word alone, not by the notes beside it. */}
+        <th scope="col" aria-label={t('Name')}>{t('Name')}<Notes view={view} /></th>
+        {columns.map(columnHeader)}
+      </tr></thead>
+      <tbody>{visible.slice(0, shown).map(groupRows)}</tbody>
+    </table></div>
+    {visible.length > shown && <Button variant="secondary" onPress={showMore}>{t('Show more')}</Button>}
+  </>;
 }
 
 /** Carries its column name for the narrow layout, where each value stands on its own. */
@@ -178,16 +211,15 @@ function ValueCell({ cell }: { cell: TableRow['cells'][number] }) {
   return <td data-label={column.label ? t(column.label) : column.name}>{cell.text}</td>;
 }
 
-function GroupRows({ group, cells }: TableRow) {
-  const t = useT();
+function GroupRows({ group, cells, title, notes }: NamedRow) {
   const model = use(ModelContext)!;
   const key = groupKey({ group });
   const open = model.group === key;
   return <>
     <tr>
       <th scope="row"><button type="button" data-value={key} aria-expanded={open} onClick={model.chooseGroup}>
-        <RemixIcon name={open ? 'arrow-down-s-line' : 'arrow-right-s-line'} size={16} />{spanTitle({ name: group.name, label: group.label, t })}
-      </button>{group.name !== 'page.open' && <span className="observability-kind">{t(kindName(group))}</span>}</th>
+        <RemixIcon name={open ? 'arrow-down-s-line' : 'arrow-right-s-line'} size={16} />{title}
+      </button>{notes.length > 0 && <span className="observability-kind">{notes.join(' · ')}</span>}</th>
       {cells.map(valueCell)}
     </tr>
     {open && <tr><td colSpan={columns.length + 1}><Slowest group={group} /></td></tr>}
@@ -199,21 +231,21 @@ function Slowest({ group }: { group: ObservabilityGroup }) {
   const model = use(ModelContext)!;
   return <div className="observability-detail">
     <h4>{t('Slowest')}</h4>
-    <ul className="observability-slowest">{group.slowest.map(slowestEntry)}</ul>
+    <ul className="observability-slowest">{keyedExamples({ entries: group.slowest }).map(slowestEntry)}</ul>
     {model.traceId && <Trace />}
   </div>;
 }
 
-function SlowestEntry({ entry }: { entry: ObservabilityGroup['slowest'][number] }) {
+function SlowestEntry({ id, entry }: Example) {
   const { t, locale } = useI18n();
   const model = use(ModelContext)!;
   const times = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' });
   return <li>
-    <button type="button" data-value={entry.traceId} aria-expanded={model.traceId === entry.traceId} onClick={model.chooseTrace}>
+    <button type="button" data-value={id} aria-expanded={model.example === id} onClick={model.chooseExample}>
       <span>{times.format(entry.startedAt)}</span>
       <span className="observability-failed">{entry.failed && t('Failed')}</span>
       <span className="observability-slowest-duration">{duration({ ms: entry.durationMs, locale })}</span>
-      <RemixIcon name={model.traceId === entry.traceId ? 'arrow-down-s-line' : 'arrow-right-s-line'} size={16} />
+      <RemixIcon name={model.example === id ? 'arrow-down-s-line' : 'arrow-right-s-line'} size={16} />
     </button></li>;
 }
 
@@ -234,9 +266,12 @@ function Trace() {
 
 function Waterfall({ detail }: { detail: TraceDetail }) {
   const t = useT();
+  const { steps, showMoreSteps } = use(ModelContext)!;
+  const rows = waterfall(detail);
   return <>
     {detail.truncated && <p className="observability-help">{t('Only the first steps are shown.')}</p>}
-    <ol className="observability-waterfall">{waterfall(detail).map(waterfallStep)}</ol>
+    <ol className="observability-waterfall">{rows.slice(0, steps).map(waterfallStep)}</ol>
+    {rows.length > steps && <Button variant="secondary" onPress={showMoreSteps}>{t('Show more')}</Button>}
   </>;
 }
 
@@ -246,7 +281,7 @@ function Step({ row }: { row: WaterfallRow }) {
   const bar = { '--observability-left': row.left + '%', '--observability-width': row.width + '%', '--observability-depth': row.depth } as CSSProperties;
   return <li style={bar} data-failed={span.failed}>
     <span className="observability-step-name">{spanTitle({ name: span.name, label: span.label, t })}
-      <span className="observability-kind">{t(kindName(span))}</span></span>
+      <span className="observability-kind">{kindNote({ name: span.name, label: span.label, t })}</span></span>
     <span className="observability-track" aria-hidden="true"><span /></span>
     <span className="observability-step-time">{span.durationMs === null ? t('Unfinished') : duration({ ms: span.durationMs, locale })}
       {span.failed && <span className="observability-failed">{t('Failed')}</span>}</span>

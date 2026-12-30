@@ -4,7 +4,7 @@ import type { StudioApiPort, StudioRow } from "../../../shared/api/index.js";
 import type { NavigationTarget } from "@open-marketing/contracts";
 import type { ReactElement, ReactNode } from "react";
 import { CreativeMediaCanvas } from "./CreativeMediaCanvas.js";
-import { CampaignSafetyActions, CampaignSafetyCanvas, CampaignLaunchReview, CampaignStatus, GenerationAllowanceCard } from "./CampaignSafetyCanvas.js";
+import { CampaignSafetyActions, CampaignSafetyCanvas, CampaignLaunchReview, CampaignStatus, GenerationAllowanceCard, campaignStatusLabel } from "./CampaignSafetyCanvas.js";
 import { OperationsCanvas } from "./OperationsCanvas.js";
 import { CanvasEmptyState } from "./CanvasEmptyState.js";
 import { GenerationAllowanceLink } from "./GenerationLimit.js";
@@ -34,7 +34,7 @@ export function WorkspaceCanvas(props: WorkspaceCanvasProps): ReactElement {
   const campaign = useCampaignSelection({ ...props, rows: canvas.rows });
   return <section className="workspace-canvas" data-view={props.target}>
     {props.snapshot.mode === "sample" && <div className="preview-notice"><span aria-hidden="true">◈</span><p>{t("Preview workspace. All content and approvals are samples; no external call or spend will run.")}</p></div>}
-    {campaign.hasSelection && <article className="canvas-card" ref={campaign.ref} tabIndex={-1} data-selected-campaign="true" data-agent-selection="row" data-agent-selection-id={campaign.selected?.id}>
+    {campaign.hasSelection && <article className="canvas-card" data-shell-surface="card" ref={campaign.ref} tabIndex={-1} data-selected-campaign="true" data-agent-selection="row" data-agent-selection-id={campaign.selected?.id}>
       {campaign.selected ? <CampaignDetail key={campaign.selected.id} row={campaign.selected} api={props.api} runtime={props.runtime} refresh={campaign.refresh} startEditing={campaign.edit} />
         : <div className="canvas-card-body"><a href={campaignsHref}>{t('Back to campaigns')}</a><p role="status">{t(campaign.loading ? 'Loading campaign…' : 'Campaign not available')}</p></div>}
     </article>}
@@ -79,7 +79,7 @@ function recordedLabel({ target, mode, hasRows }: { target: NavigationTarget; mo
 
 function SnapshotRows(props: { readonly rows: readonly StudioRow[]; readonly label?: string; readonly campaign?: boolean; readonly media?: StudioApiPort["media"] }) {
   const t = useT();
-  const { visible, filter } = useListFilter({ items: props.rows, fieldsOf: snapshotRowFields, element: props.campaign ? 'campaigns-search' : 'activity-search' });
+  const { visible, filter } = useListFilter({ items: props.rows, fieldsOf: snapshotRowFields, labelOf: campaignStatusLabel, element: props.campaign ? 'campaigns-search' : 'activity-search' });
   return props.rows.length === 0 ? null : <>
     {props.label && <div className="section-heading"><h2>{props.label}</h2></div>}
     <ListFilter filter={filter} />
@@ -141,7 +141,7 @@ function activityFields({ item }: { item: OperationsModel['activity'][number] })
 function renderRows({ rows, campaign, media, t }: { rows: readonly StudioRow[]; campaign?: boolean; media?: StudioApiPort["media"]; t: ReturnType<typeof useT> }) {
   const cards: ReactElement[] = [];
   for (const row of rows) {
-    cards.push(campaign ? <CampaignListCard key={row.id} row={row} media={media} /> : <article key={row.id} className="canvas-card" data-agent-selection="row" data-agent-selection-id={row.id}>
+    cards.push(campaign ? <CampaignListCard key={row.id} row={row} media={media} /> : <article key={row.id} className="canvas-card" data-shell-surface="card" data-agent-selection="row" data-agent-selection-id={row.id}>
       <div className="canvas-card-body"><span className="row-status">{t(row.status)}</span><h3>{t(row.title)}</h3><p>{row.detail}</p></div></article>);
   }
   return cards;
@@ -156,7 +156,7 @@ function CampaignListCard({ row, media }: { row: StudioRow; media?: StudioApiPor
   const objective = row.objective ? t(objectives[row.objective]) : summary;
   const budget = row.dailySpendCap ? t('{amount} per day', { amount: dailyAmount({ cap: row.dailySpendCap, locale }) }) : t('No daily budget');
   const dates = row.schedule ? campaignDates({ schedule: row.schedule, locale }) : t('No dates');
-  return <article aria-label={row.title} className="canvas-card campaign-card" data-agent-selection="row" data-agent-selection-id={row.id}>
+  return <article aria-label={row.title} className="canvas-card campaign-card" data-shell-surface="card" data-agent-selection="row" data-agent-selection-id={row.id}>
     {row.thumbnailId && media && <img className="campaign-card-thumb" src={media.contentUrl({ id: row.thumbnailId })} alt="" />}
     <div className="campaign-card-tools">
       <IconButton variant="ghost" className="om-icon-button" label={t('View {title}', { title: row.title })} attrs={{ 'data-tooltip': t('View') }} onPress={actions.view}><RemixIcon name="eye-line" size={16} /></IconButton>

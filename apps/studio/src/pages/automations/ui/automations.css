@@ -12,11 +12,15 @@
 .om-automations__plugin .jini-scheduler details { display: none }
 .om-automations__plugin .jini-scheduler li { border-color: var(--jini-panel-border) }
 .om-automations__plugin .jini-scheduler :is(form, aside) {
-  background: var(--jini-bg); border: var(--jini-border-width, 1px) solid var(--jini-panel-border); border-radius: var(--jini-radius-sm);
+  background: var(--jini-card-bg, var(--jini-bg)); border: var(--jini-border-width, 1px) solid var(--jini-card-border, var(--jini-panel-border)); border-radius: var(--jini-radius-sm); box-shadow: var(--jini-card-shadow, var(--jini-panel-shadow));
 }
 .om-automations__plugin .jini-scheduler :is(button, input, textarea, select) {
   background: var(--jini-control-bg, var(--jini-bg)); color: var(--jini-text);
   border: var(--jini-border-width, 1px) solid var(--jini-panel-border); border-radius: var(--jini-radius-sm);
 }
 /* One main action: the rule above paints every button alike. */
-.om-automations__plugin .jini-scheduler button[data-new] { background: var(--jini-accent); color: var(--jini-accent-ink); border-color: transparent; font-weight: var(--jini-font-weight-semibold) }
+.om-automations__plugin .jini-scheduler button[data-new],
+.om-automations__plugin .jini-scheduler form button[type="submit"] { background: var(--om-action-fill); color: var(--om-action-ink); border-color: transparent; font-weight: var(--jini-font-weight-semibold) }
+/* A form card stays readable, and the job input shows its few lines without scrolling. */
+.om-automations__plugin .jini-scheduler form { max-width: 40rem }
+.om-automations__plugin .jini-scheduler textarea { min-height: 6.5rem }

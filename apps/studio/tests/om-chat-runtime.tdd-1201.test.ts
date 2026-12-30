@@ -245,7 +245,7 @@ it('R14 exposes local agents and subagent capability in local mode', async () =>
   const { result } = host.renderRuntime();
   expect(result.current.agents.map(agent => agent.name)).toEqual(['Codex CLI']);
   expect(result.current.subagents).toBe(true);
-  expect(result.current.byokRuntime.providerLabel).toBe('Server models');
+  expect(result.current.byokRuntime.providerLabel).toBe('API');
 });
 
 it('R15 keeps discovery visible after daemon availability changes', async () => {

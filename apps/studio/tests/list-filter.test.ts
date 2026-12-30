@@ -63,6 +63,15 @@ it('searches and filters saved campaign drafts by review status', async () => {
   expect(screen.queryByRole('article', { name: 'Weekend ritual' })).toBeNull();
 });
 
+it('lists campaign statuses in the words the cards use, not the stored codes', async () => {
+  const f = await host();
+  const snapshot: StudioSnapshot = { ...f.snapshot, mode: 'connected', pages: undefined, cards: [], rows: { campaigns: ['draft', 'partial', 'unknown', 'paused']
+    .map(state => ({ id: state, title: 'Trail Mug ' + state, status: state, detail: 'traffic' })) } };
+  await show({ target: 'campaigns', snapshot });
+  for (const name of ['Draft', 'Not finished', 'Needs a check', 'Paused']) expect(screen.getByRole('option', { name })).toBeDefined();
+  expect(screen.queryByRole('option', { name: 'partial' })).toBeNull();
+});
+
 it('searches and filters the connected campaign list by its own status', async () => {
   const f = await host();
   const snapshot: StudioSnapshot = { ...f.snapshot, mode: 'connected', pages: undefined, cards: [], rows: { campaigns: [

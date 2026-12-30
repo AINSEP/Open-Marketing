@@ -32,11 +32,12 @@ function frame(required: { data: Record<string, unknown> }): string {
 }
 
 /** Real Anthropic wire frames parsed by the published Jini adapter, never a mocked model loop. */
-function responseText(required: { tool: boolean; reply?: string; call?: { name: string; input: Record<string, unknown> } }): string {
+function responseText(required: { tool: boolean; reply?: string | string[]; call?: { name: string; input: Record<string, unknown> } }): string {
     const frames: Record<string, unknown>[] = [
         { type: 'message_start', message: { id: 'message', role: 'assistant', content: [], usage: { input_tokens: 1 } } },
         { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: required.tool ? 'Checking. ' : required.reply ?? 'Campaign is paused.' } },
+        ...[required.tool ? 'Checking. ' : required.reply ?? 'Campaign is paused.'].flat().map(text =>
+            ({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } })),
         { type: 'content_block_stop', index: 0 },
     ];
     if (required.tool) frames.push(
@@ -78,7 +79,7 @@ async function gatewayRequest(required: { incoming: IncomingMessage; outgoing: S
 }
 
 /** Jini -> OM-shaped gateway fixture, with actual tool-result feedback and abort propagation. */
-async function fixture(required: { transport: 'memory' | 'http'; blocked?: boolean; pending?: boolean; locale?: Locale; reply?: string; calls?: { name: string; input: Record<string, unknown> }[] }) {
+async function fixture(required: { transport: 'memory' | 'http'; blocked?: boolean; pending?: boolean; locale?: Locale; reply?: string | string[]; calls?: { name: string; input: Record<string, unknown> }[] }) {
     const controller = new AbortController();
     const upstreamRequests: { url: string; headers: Readonly<Record<string, string>>; body: string; signal: AbortSignal }[] = [];
     const agentRequests: { url: string; apiKey: string; body: string }[] = [];
@@ -124,6 +125,20 @@ async function fixture(required: { transport: 'memory' | 'http'; blocked?: boole
             if (server.listening) await new Promise<void>(resolveClosed => server.close(() => resolveClosed()));
         } };
 }
+
+const afterTool = '\r\n \n  Campaign is paused.';
+it.each(Array.from({ length: afterTool.length + 1 }, (_, split) => split))(
+    'keeps exactly one paragraph break when the follow-up is split at %i', async split => {
+        const f = await fixture({ transport: 'memory', reply: [afterTool.slice(0, split), afterTool.slice(split)] });
+        try {
+            await f.runtime.startRun(run({}));
+            await vi.waitFor(async () => expect((await f.events()).at(-1)?.kind).toBe('ended'));
+            const reply = (await f.events()).filter(event => event.kind === 'delta')
+                .map(event => (event.payload as { text: string }).text).join('');
+            expect(reply).toBe('Checking. \n\n  Campaign is paused.');
+        } finally { await f.dispose(); }
+    },
+);
 
 it('masks credentials in published and retained tool inputs without changing the execution input', async () => {
     const key = 'sk-proj-' + 'a1B2c3D4'.repeat(10);
@@ -365,6 +380,28 @@ it.each([
         expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content).toEqual([
             { type: 'tool_result', tool_use_id: 'provider-call', content: JSON.stringify({ code, message }), is_error: true },
         ]);
+    } finally { await f.dispose(); }
+});
+
+it('gives the model and transcript the reason a visible control cannot be clicked', async () => {
+    const tool = { name: 'page.click', input: { handle: 'start-sign-in' } };
+    const message = 'This control cannot be clicked by the assistant. Use the tool catalog for business actions.';
+    const name = 'execute_delegated_tool';
+    const f = await fixture({ transport: 'memory', calls: [{ name, input: { toolId: tool.name, input: tool.input } }] });
+    f.client.loadTools = async () => ({ ok: true, value: [{ name, description: 'Execute an OM tool',
+        effects: ['write'], inputSchema: { type: 'object' } }] });
+    f.client.executeTool = async () => ({ ok: false, error: { code: 'invalid_input', message, retryable: false } });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        const events = await f.events();
+        expect(events.find(event => event.kind === 'tool_requested')?.payload).toMatchObject({ call: tool });
+        expect(events.find(event => event.kind === 'tool_result')?.payload).toMatchObject({
+            result: { status: 'failed', error: { code: 'invalid_input', message } },
+        });
+        const next = JSON.parse(f.upstreamRequests[1].body).messages.at(-1);
+        expect(next.content).toEqual([{ type: 'tool_result', tool_use_id: 'provider-call',
+            content: JSON.stringify({ code: 'invalid_input', message }), is_error: true }]);
     } finally { await f.dispose(); }
 });
 
@@ -932,4 +969,9 @@ it.each([
 
 it('words the chart warning in the chosen language', async () => {
     expect(await chartTurn({ reply: 'Here is the chart.', locale: 'es' })).toContain('En esta respuesta no se dibujó ningún gráfico.');
+});
+
+it('leaves a claim about a nonexistent table unchanged', async () => {
+    const reply = 'Here is the table of your spend.';
+    expect(await chartTurn({ reply })).toBe(reply);
 });

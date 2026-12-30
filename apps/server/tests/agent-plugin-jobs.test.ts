@@ -1002,13 +1002,43 @@ it('acquires the safety barrier before entering the conversion egress lane', asy
     } finally { f.close(); }
 });
 
+/** Sharing is off and the first intent was denied, so winning the lead again has nothing queued to report. */
+async function expectNothingQueuedAfterSharingOff({ sharingOff, leads, stages, change }: { sharingOff: boolean; leads: ReturnType<typeof createLeadsService>;
+    stages: ReturnType<typeof bindLeadConversions>['leads']; change: Parameters<ReturnType<typeof createLeadsService>['setStage']>[0] }) {
+    if (!sharingOff) return;
+    const current = value({ result: await leads.get({ context, leadId: change.leadId }) })!;
+    const lost = value({ result: await stages.setStage({ ...change, to: 'disqualified', expectedRevision: current.revision, changeId: 'lost' }) });
+    expect(value({ result: await stages.setStage({ ...change, expectedRevision: lost.revision, changeId: 'won-after-off' }) }))
+        .toMatchObject({ conversionSharing: 'not_shared' });
+}
+
+function leadGrantAttribution({ pluginId, attributed }: { pluginId: string; attributed: boolean }) {
+    return attributed ? { campaign: { pluginId, accountId: grant.accountId, vendorCampaignId: 'campaign' }, touchId: 'touch', touchedAt: 1000 }
+        : { campaign: null, touchId: null, touchedAt: null };
+}
+
+async function addCompetingLeadGrants({ f }: { f: Awaited<ReturnType<typeof fixture>> }) {
+    const db = f.database.workspace;
+    const grants = bindMeasurementGrants({ ...f, database: db, observer });
+    // Sort before the matching grant, with one shared account ID and one shared plugin ID.
+    for (const { pluginId, accountId } of [{ pluginId: 'meta-ads', accountId: grant.accountId }, { pluginId: f.pluginId, accountId: '789' }]) {
+        const id = 'alternative-' + pluginId;
+        value({ result: await createSqlWorkspaceRepo({ db }).bind({ context, binding: { id, scope: context.scope,
+            pluginId, connectionId: grant.connectionId, externalAccountId: accountId } }) });
+        value({ result: await grants.grant({ context, grant: { grantId: id, connectionId: grant.connectionId, accountId,
+            definitionIds: ['qualified', 'won'], destination: pluginId, purpose: grant.purpose, expiresAt: grant.expiresAt } }) });
+    }
+}
+
 it.each([
-    { sharing: false, consent: true, stage: 'qualified', queued: 0, disableBeforeDispatch: false },
-    { sharing: true, consent: false, stage: 'qualified', queued: 0, disableBeforeDispatch: false },
-    { sharing: true, consent: true, stage: 'qualified', queued: 1, disableBeforeDispatch: false },
-    { sharing: true, consent: true, stage: 'won', queued: 1, disableBeforeDispatch: false },
-    { sharing: true, consent: true, stage: 'won', queued: 1, disableBeforeDispatch: true },
-])('processes $stage with sharing=$sharing, consent=$consent and disableBeforeDispatch=$disableBeforeDispatch', async ({ sharing, consent, stage, queued, disableBeforeDispatch }) => {
+    { sharing: false, consent: true, stage: 'qualified', queued: 0, disableBeforeDispatch: false, grantSelection: 'single' },
+    { sharing: true, consent: false, stage: 'qualified', queued: 0, disableBeforeDispatch: false, grantSelection: 'single' },
+    { sharing: true, consent: true, stage: 'qualified', queued: 1, disableBeforeDispatch: false, grantSelection: 'single' },
+    { sharing: true, consent: true, stage: 'won', queued: 1, disableBeforeDispatch: false, grantSelection: 'single' },
+    { sharing: true, consent: true, stage: 'won', queued: 1, disableBeforeDispatch: true, grantSelection: 'single' },
+    { sharing: true, consent: true, stage: 'qualified', queued: 0, disableBeforeDispatch: false, grantSelection: 'unattributed' },
+    { sharing: true, consent: true, stage: 'won', queued: 1, disableBeforeDispatch: false, grantSelection: 'attributed' },
+])('processes $stage with sharing=$sharing, consent=$consent, disableBeforeDispatch=$disableBeforeDispatch and grants=$grantSelection', async ({ sharing, consent, stage, queued, disableBeforeDispatch, grantSelection }) => {
     const f = await fixture({ leadSwitch: true });
     const db = f.database.workspace;
     const leads = createLeadsService({ ...f, repo: createSqlLeadsRepo({ unitOfWork: f.database.unit }) });
@@ -1025,23 +1055,28 @@ it.each([
             grantId: grant.grantId, connectionId: grant.connectionId, accountId: grant.accountId, definitionIds: ['qualified', 'won'],
             destination: f.pluginId, purpose: grant.purpose, expiresAt: grant.expiresAt,
         } }) });
+        if (grantSelection !== 'single') await addCompetingLeadGrants({ f });
         if (sharing) expect(value({ result: await binding.settings({ context, enabled: true }) })).toEqual({ enabled: true, hasAccountAccess: true });
         if (consent) value({ result: await f.identity.policy.appendEvidence({ context, evidence: {
             id: 'lead-consent', scope: context.scope, subjectId: event.subjectId, kind: 'consent', recordedAt: 1000, sourceId: 'fixture',
             consent: { scope: 'destination', target: f.pluginId, purpose: grant.purpose, status: 'granted', start: 1000, end: 100000 },
         } }) });
         const lead = value({ result: await leads.capture({ context, subjectId: event.subjectId, source: { kind: 'form', ref: 'submission' },
-            occurredAt: 1000, attribution: { campaign: null, touchId: null, touchedAt: null, modelVersion: 'last_paid_touch_30d.v1' } }) });
+            occurredAt: 1000, attribution: { modelVersion: 'last_paid_touch_30d.v1', ...leadGrantAttribution({ pluginId: f.pluginId, attributed: grantSelection === 'attributed' }) } }) });
         const change = { context, leadId: lead.leadId, to: stage === 'won' ? 'won' as const : 'qualified' as const, expectedRevision: lead.revision, changeId: 'first-stage' };
         const qualified = value({ result: await binding.leads.setStage(change) });
+        expect(qualified).toMatchObject({ stage, conversionSharing: queued ? 'queued' : 'not_shared' });
         expect(value({ result: await binding.leads.setStage(change) })).toEqual(qualified);
         const disqualified = value({ result: await binding.leads.setStage({ ...change, to: 'disqualified', expectedRevision: qualified.revision, changeId: 'disqualified' }) });
         value({ result: await binding.leads.setStage({ ...change, expectedRevision: disqualified.revision, changeId: 'same-stage-again' }) });
         expect(f.native.prepare('SELECT count(*) AS count FROM measure_conversion_event').get()).toEqual({ count: queued });
+        const grantsUsed = f.native.prepare("SELECT json_extract(payload, '$.payload.grantId') AS grantId FROM job WHERE operation='measure.conversion'").all();
+        expect(grantsUsed).toEqual(queued ? [{ grantId: grant.grantId }] : []);
         if (disableBeforeDispatch) value({ result: await binding.settings({ context, enabled: false }) });
         const state = disableBeforeDispatch ? 'denied' : 'succeeded';
         expect(await workers.processOne()).toMatchObject(queued ? { kind: 'completed', state } : { kind: 'idle' });
         expect(await workers.processOne()).toEqual({ kind: 'idle' });
         expect(f.calls.filter(call => call.options?.method === 'POST')).toHaveLength(disableBeforeDispatch ? 0 : queued);
+        await expectNothingQueuedAfterSharingOff({ sharingOff: disableBeforeDispatch, leads, stages: binding.leads, change });
     } finally { await workers.stop({}); f.close(); }
 });

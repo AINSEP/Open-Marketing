@@ -43,6 +43,7 @@
         "name": "Playground"
       }
     },
+    {"do": "click", "target": {"handle": "chat-dock-toggle"}},
     {
       "do": "visible",
       "target": {

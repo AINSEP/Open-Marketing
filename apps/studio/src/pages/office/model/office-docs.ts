@@ -1,8 +1,12 @@
 import { z } from 'zod';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 import { withDocsIcons } from './docs-icons.js';
-import { downloadOfficeFile, importOfficePage, lastingSignal, officeAction, officeField, officeImport, officeLibraryPicker, listOfficeFiles, officeListNavigation, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool } from './office-piece.js';
+import { downloadOfficeFile, importOfficePage, lastingSignal, officeImport, officeLibraryPicker, listOfficeFiles, officeListNavigation, openOfficeRecord, pieceInvoke, readOfficePiece, runOfficeTool } from './office-piece.js';
 import type { PieceAdapter, PieceConnection, PieceScope } from './office-piece.js';
+import type { OfficeHeader, PublishHeader } from './office-header.js';
+import { mirrorPageButtons, savedUndoButton } from './office-header.js';
+import type { OfficeProblem } from './office-problem.hooks.js';
+import { forgetOpenFile } from './office-tabs.hooks.js';
 
 const listenerSchema = z.function({ input: [z.unknown()] });
 const id = z.object({ id: z.string() });
@@ -33,8 +37,9 @@ export async function connectDocs(connection: PieceConnection) {
                 publish = listener;
                 return () => { publish = undefined; };
             });
-            const controls = await documentControls({ scope, tools, connection, changed: ({ value }) => { publish?.(value); } });
             const ref = scope.route.params?.ref;
+            const header = ref ? await documentHeader({ scope, tools, ref, publish: state => connection.onHeader?.(state), changed: ({ value }) => { publish?.(value); } }) : undefined;
+            const controls = ref ? undefined : await importControls({ scope, tools, connection });
             const page = createDocsPage({
                 docs: { ...tools.docPort, edit },
                 tools: ['doc_create', 'doc_rename', 'doc_duplicate', 'doc_trash'],
@@ -46,18 +51,19 @@ export async function connectDocs(connection: PieceConnection) {
                 delivery: { download: z.function({ input: [z.unknown()] }).implement(file => downloadOfficeFile({ file, root: scope.root })) },
             });
             const release = await page.mount({ ...scope, ...navigation });
-            scope.root.prepend(controls);
+            if (controls) scope.root.prepend(controls);
             if (!ref) return release;
             // Jini's page keeps unsaved typing and offers the newer revision instead of replacing it.
-            const unwatch = watchChatWrites({ session: connection.session, changes: docWrites, refresh: () => {
+            const follow = () => {
                 void tools.open({ ref }).then(value => {
                     if (scope.signal.aborted) return;
-                    showTitle({ controls, title: documentSnapshot.parse(value).title });
+                    header?.retitle({ next: documentSnapshot.parse(value).title });
                     publish?.(value);
                 })
-                    .catch((error: unknown) => { if (!scope.signal.aborted) officeStatus({ controls, error }); });
-            } });
-            return () => { unwatch(); if (typeof release === 'function') release(); };
+                    .catch(() => header?.fail({ message: "Couldn't load the latest version of this document.", actionLabel: 'Try again', run: follow }));
+            };
+            const unwatch = watchChatWrites({ session: connection.session, changes: docWrites, refresh: follow });
+            return () => { unwatch(); header?.release(); if (typeof release === 'function') release(); };
         },
     };
 }
@@ -95,64 +101,94 @@ function docsTools(connection: Pick<PieceConnection, 'api' | 'runtime' | 'signal
     } };
 }
 
-/** Follow a rename made in chat, but keep a title that the owner is typing. */
-function showTitle({ controls, title }: { controls: HTMLElement; title: string }) {
-    const input = controls.querySelector<HTMLInputElement>('input[name="title"]')!;
-    if (input.value === input.defaultValue) input.value = title;
-    input.defaultValue = title;
+type DocsTools = ReturnType<typeof docsTools>;
+type EditorInput = { scope: PieceScope; tools: DocsTools; publish: PublishHeader; ref: string; changed(input: { value: unknown }): void };
+
+/** The open document's name and file commands, shown in the tab row above its editor. */
+async function documentHeader({ scope, tools, publish, ref, changed }: EditorInput) {
+    const { signal, t } = scope;
+    let title = documentSnapshot.parse(await tools.open({ ref })).title;
+    let opening = false;
+    let message: string | undefined;
+    let problem: OfficeProblem | undefined;
+    let saved: OfficeHeader['menu'] = [];
+    const show = () => {
+        if (signal.aborted) return;
+        publish({ title, message, problem, rename: ({ title: name }) => { void rename({ name }); }, icons: [], menu: [
+            ...saved,
+            { id: 'duplicate', label: t('Duplicate'), icon: 'copy', run: duplicate },
+            { id: 'trash', label: t('Move to Trash'), icon: 'trash', run: trash },
+        ] });
+    };
+    const fail = (next: OfficeProblem) => {
+        message = undefined;
+        problem = next;
+        show();
+    };
+    const current = async () => documentSnapshot.parse(await tools.open({ ref }));
+    const rename = async ({ name }: { name: string }) => {
+        problem = undefined;
+        try {
+            const { revision } = await current();
+            await tools.run({ name: 'rename', input: { id: ref, revision, title: name } });
+            const value = await tools.open({ ref });
+            title = documentSnapshot.parse(value).title;
+            message = t('Document renamed.');
+            show();
+            changed({ value });
+        } catch { fail({ message: "Couldn't rename this document.", actionLabel: 'Try again', run: () => { void rename({ name }); } }); }
+    };
+    const duplicate = () => {
+        if (opening || signal.aborted) return;
+        opening = true;
+        problem = undefined;
+        void tools.run({ name: 'duplicate', input: { id: ref, title } })
+            .then(value => { if (!signal.aborted) openOfficeRecord({ piece: 'docs', ref: id.parse(value).id }); })
+            .catch(() => { opening = false; fail({ message: "Couldn't copy this document.", actionLabel: 'Try again', run: duplicate }); });
+    };
+    const trash = () => {
+        problem = undefined;
+        void current().then(({ revision }) => tools.run({ name: 'trash', input: { id: ref, revision } }))
+            .then(() => {
+                forgetOpenFile({ piece: 'docs', ref });
+                if (!signal.aborted) openOfficeRecord({ piece: 'docs' });
+            })
+            .catch(() => fail({ message: "Couldn't move this document to Trash.", actionLabel: 'Try again', run: trash }));
+    };
+    show();
+    const unmirror = mirrorPageButtons({ root: scope.root, signal, title: () => '', buttons: [savedUndoButton],
+        publish: ({ menu }) => { saved = menu; show(); } });
+    return {
+        release: unmirror,
+        /** Follows a rename made in chat. */
+        retitle: ({ next }: { next: string }) => {
+            title = next;
+            show();
+        },
+        fail,
+    };
 }
 
-function officeStatus({ controls, error }: { controls: HTMLElement; error: unknown }) {
-    controls.querySelector('[role="status"]')!.textContent = error instanceof Error ? error.message : String(error);
-}
-
-async function documentControls({ scope, tools, connection, changed }: {
-    scope: PieceScope; tools: ReturnType<typeof docsTools>; connection: PieceConnection; changed(input: { value: unknown }): void;
-}) {
-    const { root, route, signal, t } = scope;
+/** Above the document list: bring in a Word file from the Library. */
+async function importControls({ scope, tools, connection }: { scope: PieceScope; tools: DocsTools; connection: PieceConnection }) {
+    const { root, signal, t } = scope;
     const toolbar = root.ownerDocument.createElement('div');
     toolbar.className = 'om-office__controls';
     const status = root.ownerDocument.createElement('p');
     status.setAttribute('role', 'status');
-    const title = officeField({ root, label: t('Document title'), name: 'title' });
-    const ref = route.params?.ref;
-    const snapshot = ref ? documentSnapshot.parse(await tools.open({ ref })) : undefined;
-    title.input.defaultValue = snapshot?.title ?? '';
-    const open = ({ value }: { value: unknown }) => openOfficeRecord({ piece: 'docs', ref: id.parse(value).id });
-    if (ref) toolbar.append(officeAction({ root, label: t('All documents'), run: () => openOfficeRecord({ piece: 'docs' }) }));
+    const source = await officeLibraryPicker({ root, label: t('Word file from Library'), connection, kind: 'word' });
     let opening = false;
-    const submit = ({ name, input }: { name: DocCommand; input(): unknown }) => () => {
+    const importing = officeImport({ root, source, label: t('Import Word file'), run: () => {
         if (opening || signal.aborted) return;
         opening = true;
         status.textContent = '';
-        void tools.run({ name, input: input() }).then(value => { if (!signal.aborted) open({ value }); })
+        void tools.run({ name: 'import_files', input: { reference: source.select.value } })
+            .then(value => { if (!signal.aborted) openOfficeRecord({ piece: 'docs', ref: id.parse(value).id }); })
             .catch((error: unknown) => {
                 opening = false;
                 if (!signal.aborted) status.textContent = error instanceof Error ? error.message : String(error);
             });
-    };
-    if (ref && snapshot) {
-        const current = async () => documentSnapshot.parse(await tools.open({ ref }));
-        const rename = async () => {
-            try {
-                const { revision } = await current();
-                await tools.run({ name: 'rename', input: { id: ref, revision, title: title.input.value } });
-                status.textContent = t('Document renamed.');
-                changed({ value: await tools.open({ ref }) });
-            } catch (error) { status.textContent = error instanceof Error ? error.message : String(error); }
-        };
-        toolbar.append(title.wrapper, officeAction({ root, label: t('Rename'), run: () => { void rename(); } }),
-            officeAction({ root, label: t('Duplicate'), run: submit({ name: 'duplicate', input: () => ({ id: ref, title: title.input.value }) }) }),
-            officeAction({ root, label: t('Move to Trash'), run: () => {
-                void current().then(({ revision }) => tools.run({ name: 'trash', input: { id: ref, revision } }))
-                    .then(() => { if (!signal.aborted) openOfficeRecord({ piece: 'docs' }); })
-                    .catch((error: unknown) => { if (!signal.aborted) status.textContent = error instanceof Error ? error.message : String(error); });
-            } }));
-    } else {
-        const source = await officeLibraryPicker({ root, label: t('Word file from Library'), connection, kind: 'word' });
-        const importing = officeImport({ root, source, label: t('Import Word file'), run: submit({ name: 'import_files', input: () => ({ reference: source.select.value }) }) });
-        toolbar.append(...importing);
-    }
-    toolbar.append(status);
+    } });
+    toolbar.append(...importing, status);
     return toolbar;
 }

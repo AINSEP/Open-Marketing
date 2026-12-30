@@ -1,4 +1,5 @@
 import { federatedToolPrefix } from '../connector-tool-name.js';
+import { readName } from './mcp-read-hint.js';
 import { observeFailureCause } from '../failure-detail.js';
 /** External-MCP lifecycle binding; tool authority remains with the server federation host. */
 import { z } from 'zod';
@@ -10,7 +11,7 @@ import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv
 import { createHash } from 'node:crypto';
 import { listJiniHttpMcpTools, createJiniHttpMcpTransport, createJiniStdioMcpTransport, digestArguments,
   type ExternalToolResult, type JiniHttpTransportDependencies, type JiniStdioTransportDependencies, type McpTransportPort } from '@open-marketing/federation';
-import { addonToolEffectsSchema, boundedJsonSchema, callContextSchema, chatDocumentMaxBytes, idSchema, parseBoundary, toolDescriptorSchema, toolDisplayNameSchema,
+import { addonToolEffectsSchema, boundedJsonSchema, callContextSchema, chatDocumentMaxBytes, idSchema, parseBoundary, toolDescriptorSchema, toolDisplayNameSchema, toolResultOutputSchema,
   type AppError, type CallContext, type CallOptions, type ObserverPort, type Outcome } from '@open-marketing/contracts';
 import { toolNeedsExactApproval, toolPolicy, type OmToolDefinition } from '../om-tool-types.js';
 import type { AgentPluginState, bindAgentPluginJobs } from './agent-plugin-backends.js';
@@ -324,9 +325,10 @@ async function discoveredDefinitions(required: Parameters<typeof bindingDefiniti
   const sourcePackage = pluginId ? { id: pluginId, name: displayName || pluginId } : undefined;
   const packageLabel = pluginId && (displayName && displayName !== pluginId ? displayName + ' (' + pluginId + ')' : pluginId);
   const definitions = required.tools.flatMap(tool => {
-    const effects = addonToolEffectsSchema.parse(mcpEffects({ tool, hosted, declared: server?.riskHints?.[tool.name] ?? (tool.annotations?.readOnlyHint ? undefined : state?.effects) }));
+    const { readOnly, declared } = toolDeclaration({ tool, hinted: server?.riskHints?.[tool.name], state });
+    const effects = addonToolEffectsSchema.parse(mcpEffects({ tool, hosted, readOnly, declared }));
     return compilableDefinition({ ...required, binding, tool, packageLabel, sourcePackage, effects,
-      reviewHostedWrite: hosted && !tool.annotations?.readOnlyHint && !isDraftTool({ name: tool.name }),
+      reviewHostedWrite: hosted && !isDraftTool({ name: tool.name }),
       unavailable: server?.unavailableTools?.[tool.name], constraint: server?.argumentConstraints?.[tool.name], generation: server?.generations?.[tool.name] });
   });
   if (required.tools.length && !definitions.length) throw new Error('No usable remote MCP definitions');
@@ -344,13 +346,27 @@ function compilableDefinition(required: Parameters<typeof mcpDefinition>[0]): Om
   }
 }
 
-/** Use tool annotations for discoveries without explicit effect hints. Generation without
+/** The server's read hint is one input. It never overrides a per-tool declaration or a name that says it
+ * changes something. A package-wide declaration covers every tool except an ordinary read.
+ */
+function toolDeclaration({ tool, hinted, state }: { tool: RemoteTool; hinted?: string[]; state?: AgentPluginState | null }): { readOnly: boolean; declared?: string[] } {
+  const name = readName({ name: tool.name });
+  const readOnly = tool.annotations?.readOnlyHint === true && !name.changes;
+  if (hinted) return { readOnly, declared: hinted };
+  // `effects` falls back to a plain write when the package declares nothing; `declaredEffects` does not.
+  const listed = state?.declaredEffects ?? state?.effects;
+  const packaged = listed?.length ? listed : undefined;
+  if (!readOnly) return { readOnly, declared: packaged ?? state?.effects };
+  return { readOnly, declared: name.ordinaryRead ? undefined : packaged };
+}
+
+/** Use the read hint for discoveries without declared effects. Generation without
  * a verified quote is unavailable. No second confirmation is delegated to the federation transport.
  */
-function mcpEffects({ tool, hosted, declared }: { tool: RemoteTool; hosted: boolean; declared?: string[] }): string[] {
+function mcpEffects({ tool, hosted, readOnly, declared }: { tool: RemoteTool; hosted: boolean; readOnly: boolean; declared?: string[] }): string[] {
   const effects = declared?.map(effect => effect === 'spend' ? 'ad_spend' : effect);
   if (tool.annotations?.destructiveHint) return [...new Set([...(effects ?? []), 'destructive'])];
-  if (tool.annotations?.readOnlyHint) return effects ?? ['read'];
+  if (readOnly) return effects ?? ['read'];
   // A hosted send such as send_draft_email is still an external message.
   if (hosted && hostedPublishes(tool)) return [...new Set([...(effects ?? []), 'send'])];
   return effects ?? ['write'];
@@ -543,12 +559,24 @@ async function dispatchDiscovered(required: DiscoveredCall): Promise<Outcome<Ext
       content: [{ type: 'text', text: JSON.stringify({ error }) }] };
     return { ok: true, value };
   }
-  return invokeBound({ ...required, input, attachmentMetadata: attachment.value }, { signal: required.signal });
+  const outcome = await invokeBound({ ...required, input, attachmentMetadata: attachment.value }, { signal: required.signal });
+  return withWorkspaceAttachmentHelp({ call: required, outcome });
+}
+
+const workspaceAttachmentGuidance = 'For an attached workspace file, pass "attachment:<file ID>" as arguments.jiniAttachmentId.';
+
+/** Keep a plugin's original refusal and add the host's attachment syntax when the call named nothing to work on.
+ * A call that named something (a table, a file) was refused for that name, and the hint would only mislead. */
+function withWorkspaceAttachmentHelp({ call, outcome }: { call: DiscoveredCall; outcome: Outcome<ExternalToolResult> }): Outcome<ExternalToolResult> {
+  if (!outcome.ok || outcome.value.status !== 'failed' || Object.values(call.input.arguments).some(value => typeof value === 'string')) return outcome;
+  if (call.binding.connection.server.type !== 'stdio' || !attachmentAware(call.tool)) return outcome;
+  const value = { ...outcome.value, content: [...outcome.value.content, { type: 'text', text: workspaceAttachmentGuidance }] };
+  return toolResultOutputSchema.safeParse(value).success ? { ok: true, value } : outcome;
 }
 
 /** Keep the shared attachment syntax alongside the tool's own arguments. */
 function workspaceAttachmentDescription({ label }: { label: string }): string {
-  const guidance = 'For an attached workspace file, pass "attachment:<file ID>" as arguments.jiniAttachmentId.';
+  const guidance = workspaceAttachmentGuidance;
   // Preserve the tool's own result and failure instructions at the end.
   return label.includes('\nArguments:') ? label.replace('\nArguments:', '\nArguments: ' + guidance) : guidance + '\n' + label;
 }
@@ -563,9 +591,10 @@ async function resolveAttachmentMetadata(required: DiscoveredCall): Promise<Outc
   if (required.binding.connection.server.type !== 'stdio' || !attachmentAware(required.tool) || id === undefined)
     return { ok: true, value: undefined };
   const opaque = idSchema.safeParse(typeof id === 'string' ? id.replace(/^attachment:/, '') : id);
-  if (!opaque.success) return denied();
+  if (!opaque.success) return { ok: false, error: { code: 'invalid_input', message: workspaceAttachmentGuidance, retryable: false } };
   const file = await required.dependencies.readWorkspaceDocument?.({ context: required.context, id: opaque.data, maxBytes: chatDocumentMaxBytes }, { signal: required.signal });
-  if (!file) return { ok: false, error: { code: 'unavailable', message: 'Workspace attachment is unavailable or exceeds the document limit', retryable: false } };
+  if (!file) return { ok: false, error: { code: 'unavailable',
+    message: 'Workspace attachment is unavailable or exceeds the document limit. ' + workspaceAttachmentGuidance, retryable: false } };
   // Jini's published attachment metadata contract expects a host-issued ID and base64 bytes.
   return { ok: true, value: { 'jini.ai/chatAttachment': { id, name: file.name, mediaType: file.mime ?? 'application/octet-stream',
     base64: Buffer.from(file.bytes).toString('base64') } } };

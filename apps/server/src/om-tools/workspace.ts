@@ -1,5 +1,6 @@
+import { diagnosticClearDefinitions } from './diagnostic-clear.js';
 import { productUsageSettingsSchema } from '@open-marketing/contracts';
-import { observabilitySummarySchema, observabilityWindowSchema, traceDetailSchema, traceIdSchema } from '@open-marketing/contracts';
+import { observabilityAppVersionSchema, observabilitySummarySchema, observabilityWindowSchema, traceDetailSchema, traceIdSchema } from '@open-marketing/contracts';
 import { createHash } from 'node:crypto';
 import { chartProviderCursorSchema, chartProviderPageSchema, idSchema, pageQuerySchema, memorySnapshotSchema, parseBoundary, recentEventsSchema, workspaceLanguageSchema, type Locale, type Outcome, type CallContext, type ChartProviderList } from '@open-marketing/contracts';
 import { z } from 'zod';
@@ -27,7 +28,7 @@ Fails when: Unexpected arguments are supplied to this zero-input lookup (invalid
     ];
 }
 
-const observabilityToolInput = z.strictObject({ window: observabilityWindowSchema.optional().describe('How far back to summarize: 1h, 24h (default) or 7d.'),
+const observabilityToolInput = z.strictObject({ appVersion: observabilityAppVersionSchema.optional().describe('Only the records of one app release, for example 0.1.6; all releases when omitted.'), window: observabilityWindowSchema.optional().describe('How far back to summarize: 1h, 24h (default), 7d, 30d or all kept records.'),
     traceId: traceIdSchema.optional().describe('Trace ID of one slow example, to see that request step by step.') });
 
 /** The owner routes and tools share the same scoped language binding and boot-local buffer. */
@@ -59,6 +60,7 @@ Fails when: The locale is unsupported (invalid_input) or the language preference
                 queries: ['Can you switch this workspace to French?', 'Set my workspace language to English.'] } },
         ...usageSharingDefinitions({ services }),
         ...diagnosticExportDefinitions({ settings: services.observability?.exportSettings }),
+        ...diagnosticClearDefinitions({ clear: services.observability?.clear }),
         { ...serviceDefinition({ name: 'om_diagnostics_memory_get', capability: `Show the app's local memory and CPU use.
 Use when: The app seems slow or you want to inspect resource use by the app, server or agent.
 Don't use when: You are looking for recent errors or developer events — use om_dev_events_list instead.
@@ -72,21 +74,21 @@ Fails when: The local memory diagnostics view is unavailable (unavailable) or it
             } }),
             search: { keywords: ['slow', 'RAM', 'CPU', 'memory usage'],
                 queries: ['Why is this app using so much memory?', 'How much CPU is the assistant using?'] } },
-        { ...serviceDefinition({ name: 'om_observability_summary', capability: `Show how long pages, requests, database queries and jobs took: the speed and errors on the Diagnostics page.
+        { ...serviceDefinition({ name: 'om_observability_summary', capability: `Show how long pages, requests, database queries and jobs took: the speed and errors on the Observability page.
 Use when: Someone says a page or action is slow, or asks for response times, percentiles or failures.
 Don't use when: You need current memory or CPU readings — use om_diagnostics_memory_get instead.
-Arguments: window is 1h, 24h (default) or 7d. Pass traceId from a slow example to see that one request step by step.
+Arguments: window is 1h, 24h (default), 7d, 30d or all. Pass appVersion to select one release. Pass traceId from a slow example to see that one request step by step.
 Returns: Groups with count, failures, p50Ms, p90Ms, p95Ms, p99Ms and slowest trace ids, slowest p95 first; or one trace's spans.
 Side effects: None; read-only.
 Fails when: The timing records are not available (unavailable)`, policy: 'read', schema: observabilityToolInput,
             invoke: async ({ value }) => {
                 if (!services.observability) return localFailure({ message: 'Timing records unavailable' });
                 if (value.traceId) return parseBoundary({ schema: traceDetailSchema, input: services.observability.trace({ traceId: value.traceId }) });
-                const summary = await services.observability.summary({ window: value.window ?? '24h' });
+                const summary = await services.observability.summary({ window: value.window ?? '24h', appVersion: value.appVersion });
                 // The tool answer stays small enough to read; the screen shows every group.
                 return parseBoundary({ schema: observabilitySummarySchema, input: { ...summary, groups: summary.groups.slice(0, 50) } });
             } }),
-            search: { keywords: ['diagnostics', 'speed', 'errors', 'slow', 'performance', 'response time', 'latency', 'p95', 'trace'],
+            search: { keywords: ['observability', 'diagnostics', 'speed', 'errors', 'slow', 'performance', 'response time', 'latency', 'p95', 'trace'],
                 queries: ['Why is this page so slow?', 'How long do my pages take to load?'] } },
         { ...serviceDefinition({ name: 'om_dev_events_list', capability: `Show recent local developer events.
 Use when: You want to see what just happened in the app or check recent diagnostic events.

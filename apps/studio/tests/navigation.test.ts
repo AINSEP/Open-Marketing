@@ -134,18 +134,28 @@ it('writes the browser pathname so an assistant navigation survives reload', asy
   } finally { route.dispose(); host.history.replaceState(null, '', '/'); }
 });
 
-it('shows Diagnostics at its new address and forwards the old one, keeping the route name', () => {
+it('shows Observability at its address and forwards the former Diagnostics one', () => {
   const read = ({ pathname, search = '' }: { pathname: string; search?: string }) => currentRoute({ host: { location: { hash: '', pathname, search } as Location } });
-  expect(read({ pathname: '/diagnostics' })).toBe('#observability');
   expect(read({ pathname: '/observability' })).toBe('#observability');
-  expect(routeUrl({ route: '#observability' })).toBe('/diagnostics');
-  window.history.replaceState(null, '', '/observability?view=jobs');
+  expect(read({ pathname: '/diagnostics' })).toBe('#observability');
+  expect(routeUrl({ route: '#observability' })).toBe('/observability');
+  window.history.replaceState(null, '', '/diagnostics?view=jobs');
   const stop = installCleanRoutes();
-  expect(window.location.pathname + window.location.search).toBe('/diagnostics?view=jobs');
+  expect(window.location.pathname + window.location.search).toBe('/observability?view=jobs');
   expect(currentRoute()).toBe('#observability?view=jobs');
   stop();
   window.history.replaceState(null, '', '/');
   const shell = navigationGroups({ contributions: [] }).find(group => group.label === 'SYSTEM');
   expect(shell?.targets).toContain('observability');
-  expect(ROUTES.observability.label).toBe('Diagnostics');
+  expect(ROUTES.observability.label).toBe('Observability');
+});
+
+it('opens Forms from the short /forms address', () => {
+  const location = { hash: '', pathname: '/forms', search: '' } as Location;
+  expect(currentRoute({ host: { location } })).toBe('#/settings/forms');
+  window.history.replaceState(null, '', '/forms');
+  const stop = installCleanRoutes();
+  expect(window.location.pathname).toBe('/settings/forms');
+  stop();
+  window.history.replaceState(null, '', '/');
 });

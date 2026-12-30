@@ -95,7 +95,9 @@ describe('calendar tools', () => {
         const update = tool({ tools, name: 'om_calendar_update_event' });
         await update.invoke({ context, input: { eventId: 'evt-1' } });
         const cases = [['NOT_FOUND', 'invalid_input'], ['CHANGED', 'conflict'], ['ABORTED', 'cancelled'],
-            ['CALENDAR_UNAVAILABLE', 'unavailable'], ['INVALID_RANGE', 'invalid_input']] as const;
+            ['CALENDAR_UNAVAILABLE', 'unavailable'], ['INVALID_RANGE', 'invalid_input'],
+            ['CALENDAR_PAGE_UNAVAILABLE', 'unavailable'], ['SOURCE_PREFERENCES_UNAVAILABLE', 'unavailable'],
+            ['KIND_PREFERENCES_UNAVAILABLE', 'unavailable']] as const;
         for (const [code, expected] of cases) {
             stores[0]!.reply = { error: code };
             const result = await update.invoke({ context, input: { eventId: 'evt-1' } });

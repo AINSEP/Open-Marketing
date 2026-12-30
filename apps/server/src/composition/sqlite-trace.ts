@@ -9,6 +9,7 @@ import { z } from 'zod';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import { createFanOutAiTraceSink, type AiTraceSink } from '@jini-ai/core/contracts/ai-trace';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import type { ObservabilitySignalSink } from '@jini-ai/core/contracts/observability-module';
 import type { PluginSdk } from '@jini-ai/core/contracts/plugin-sdk';
 import { createErrorCatalog } from '@jini-ai/core/errors/catalog';
 import { mintToolErrorId } from '@jini-ai/core/errors/error-id';
@@ -16,7 +17,8 @@ import { createErrorReporter } from '@jini-ai/core/errors/reporter';
 import { createConsoleLogger } from '@jini-ai/core/primitives';
 import { combineObservabilityPorts } from '@jini-ai/observability';
 import { createTracker } from '@jini-ai/observability/node';
-import { maskedErrors } from '../observability/error-text.js';
+import { maskedErrors, savedAppRoot } from '../observability/error-text.js';
+import { machineLoad1 } from '../observability/process-samples.js';
 import { forLocalStore } from '../observability/local-store.js';
 import { createSpanOverrides, type SpanOverrides } from '../observability/span-overrides.js';
 import { runStageRecorder } from '../observability/timing.js';
@@ -24,6 +26,8 @@ import { createPluginContributionCapture, createPluginContributionRegistry, crea
 import type { PluginProviderLease } from '@jini-ai/plugins/host';
 import type { ClockPort } from '@open-marketing/contracts';
 import { localFailure } from './local-auth.js';
+import { appVersionFrom } from './app-version.js';
+import { bindTraceClear, type ClearTrace } from './trace-clear.js';
 import { serverFailureSecrets } from '../failure-detail.js';
 import { createAssistantTrace, type AssistantTraceHost } from './assistant-trace.js';
 
@@ -44,8 +48,11 @@ export function traceRetentionLimits({ capture, traceMaxAgeMs }: { capture: 'met
     return maxAgeMs == null ? {} : { maxAgeMs, maxBytes: traceSizeLimit };
 }
 
-/** This process's memory on a fixed beat, kept by the AI trace store beside its spans. */
-export const memorySampling = { role: 'daemon', activeIntervalMs: 30_000, idleIntervalMs: 30_000 } as const;
+// The longest delay a timer takes. `startProcessSamples` reads the idle server; the provider's sampler is kept for
+// the readings it takes while an assistant run is active.
+const never = 2_147_483_647;
+/** This process's memory and the machine's load during runs, kept by the AI trace store beside its spans. */
+export const memorySampling = { role: 'daemon', activeIntervalMs: 30_000, idleIntervalMs: never, readMachineLoad1: machineLoad1 } as const;
 
 export function traceConfiguration({ env, appDb }: { env: Readonly<Record<string, string | undefined>>; appDb: string }) {
     if (env.OM_TRACE === 'off') return { ok: true as const, value: undefined };
@@ -58,15 +65,16 @@ export function traceConfiguration({ env, appDb }: { env: Readonly<Record<string
     if (sameDatabaseFile({ path, appDb }))
         return localFailure<never>({ code: 'invalid_input', message: 'OM_TRACE_PATH must be separate from the application database' });
     const { OM_TRACE_SCENARIO: scenario, OM_TRACE_CAPTURE: capture } = parsed.data;
-    // One fixed commit tag keeps age pruning covering rows written by earlier releases.
-    const commit = parsed.data.OM_TRACE_COMMIT ?? (capture === 'metadata' ? 'release' : undefined);
+    const commit = parsed.data.OM_TRACE_COMMIT ?? (capture === 'metadata' ? appVersionFrom({ env }) : undefined);
     return { ok: true as const, value: { path, scenario, commit, capture } };
 }
 
 /** Timing is recorded on every launch, beside the app database. Test runs record only where they ask to. */
 function defaultTrace({ env, appDb }: { env: Readonly<Record<string, string | undefined>>; appDb: string }) {
     if (env.NODE_ENV === 'test' || env.VITEST !== undefined) return undefined;
-    return { path: join(dirname(appDb), 'observability.sqlite'), scenario: 'default', commit: 'release', capture: 'metadata' as const };
+    // Age pruning must cover earlier releases too. Jini's retention pass covers every tag in this file.
+    const commit = tag.safeParse(env.OM_TRACE_COMMIT).data ?? appVersionFrom({ env });
+    return { path: join(dirname(appDb), 'observability.sqlite'), scenario: 'default', commit, capture: 'metadata' as const };
 }
 
 /** Supplied by serve.ts, the only server file allowed to import code by computed URL. */
@@ -125,7 +133,7 @@ type TraceInput = NonNullable<Extract<ReturnType<typeof traceConfiguration>, { o
 interface SqliteTrace {
     tracker: Tracker; assistant: AssistantTraceHost; dispose(): Promise<void>;
     /** The local store itself, for spans recorded with their own ids and times. */
-    local: { port: ObservabilityPort; overrides: SpanOverrides; path: string; failedAt(): number | null };
+    local: { port: ObservabilityPort; overrides: SpanOverrides; signals?: ObservabilitySignalSink; path: string; failedAt(): number | null; clear: ClearTrace };
 }
 
 type TraceBinding = {
@@ -167,6 +175,12 @@ export function incidentLog({ logger }: { logger: IncidentLogger }): IncidentLog
         error: (line, optional) => { logger.error(line, textless(optional)); } };
 }
 
+/** The server is a background process of the app. Windows may be installed outside its usual folder. */
+function launchOf({ env }: { env: Readonly<Record<string, string | undefined>> }) {
+    const windowsRoot = /^[a-z]:[\\/]/i.test(env.SystemRoot ?? '') ? env.SystemRoot : undefined;
+    return { appVersion: appVersionFrom({ env }), role: 'daemon', ...(windowsRoot && { windowsRoot }) };
+}
+
 async function openSqliteTrace(required: TraceBinding & { config: TraceInput }): Promise<SqliteTrace> {
     assertTraceDestination(required.config);
     const exactSecrets = serverFailureSecrets(required);
@@ -186,10 +200,15 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
     const { path, scenario, commit = gitCommit(required), capture } = required.config;
     // `maskedErrors` below has already masked the text, so the store is asked to keep it.
     const input = { path, app: 'open-marketing', scenario, commit, errorText: 'redacted', capture, ...traceRetentionLimits({ capture, traceMaxAgeMs: required.traceMaxAgeMs }) };
-    const factoryOptions = { open, exactSecrets, onFailure };
+    // With `launch`, the provider records this process start and marks it stopped when it is disposed.
+    // Thrown errors are grouped by where they were thrown, which needs the app's folder as saved stacks show it.
+    const factoryOptions = { open, exactSecrets, onFailure, launch: launchOf(required), appRoot: savedAppRoot };
     const overrides = createSpanOverrides({ now: () => required.clock.now({}) });
     let ai: PluginProviderLease | undefined;
     let obs: PluginProviderLease | undefined;
+    // The Jobs, Start-up and Pages tables are written only through this sink.
+    let signals: ObservabilitySignalSink | undefined;
+    const onSignalSink = (sink: ObservabilitySignalSink) => { signals = sink; };
     async function dispose() {
         await Promise.allSettled([ai?.dispose({}), obs?.dispose({})]);
         await providerHost.dispose({});
@@ -198,12 +217,12 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
         ai = await providerHost.initialize({ contract: 'ai_trace', id: providerId, input },
             { factoryOptions: { ...factoryOptions, resourceSampling: memorySampling } });
         obs = await providerHost.initialize({ contract: 'observability', id: providerId, input },
-            { factoryOptions: { ...factoryOptions, ...overrides.factoryOptions } });
+            { factoryOptions: { ...factoryOptions, ...overrides.factoryOptions, onSignalSink } });
         if (!ai || !obs) throw new Error('SQLite trace provider leases unavailable');
         const sink = required.aiSink ? createFanOutAiTraceSink({ sinks: [ai.port as AiTraceSink, required.aiSink] },
             { onSinkError: error => onFailure({ error }) }) : ai.port as AiTraceSink;
         const provider = obs.port as ObservabilityPort;
-        const local = maskedErrors({ port: forLocalStore({ port: provider }) }, { exactSecrets });
+        const local = maskedErrors({ port: forLocalStore({ port: provider }) }, { exactSecrets, appRoot: required.projectRoot });
         const observability = fanOut({ local, others: required.fanOut });
         const reporter = createErrorReporter({
             ids: { newId: () => mintToolErrorId({ randomHex: ({ bytes }) => randomBytes(bytes).toString('hex') }) },
@@ -213,7 +232,9 @@ async function openSqliteTrace(required: TraceBinding & { config: TraceInput }):
         const tracker = createTracker({ observability });
         const assistant = createAssistantTrace({ ...required, exactSecrets, sink, observability, reporter, onFailure,
             recordStage: runStageRecorder({ port: local, overrides }) });
-        return { tracker, assistant, dispose, local: { port: local, overrides, path: resolve(path), failedAt: () => failedAt } };
+        const flush = async () => { await (ai!.port as AiTraceSink).flush?.(); };
+        return { tracker, assistant, dispose, local: { port: local, overrides, path: resolve(path), failedAt: () => failedAt,
+            clear: bindTraceClear({ path: resolve(path), scenario, commit, open, flush, onFailure }), ...(signals ? { signals } : {}) } };
     } catch (error) {
         await dispose();
         throw error;

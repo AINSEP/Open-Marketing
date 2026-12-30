@@ -1,4 +1,4 @@
-import type { Dialog, Page } from "playwright-core";
+import type { Dialog, Locator, Page } from "playwright-core";
 import { browserRefusal } from "@open-marketing/contracts";
 import type { BrowserActReceipt, BrowserAction, Outcome } from "@open-marketing/contracts";
 import type { Live, TabState } from "./connection.js";
@@ -18,6 +18,19 @@ async function target(required: { tab: TabState; ref: string }) {
   return found.ok ? ok({ value: found.value.locator }) : found;
 }
 
+const activationKeys = new Set(["Enter", "NumpadEnter", "Space"]);
+
+/** An activation key is sent only while the referenced control holds focus. */
+async function pressAction({ locator, key }: { locator: Locator; key: string }): Promise<Outcome<Dispatch>> {
+  const options = { timeout: actionTimeoutMs };
+  if (key.split("+").some(part => activationKeys.has(part))) {
+    await locator.focus(options);
+    const held = await locator.evaluate(element => (element.getRootNode() as Document | ShadowRoot).activeElement === element, undefined, options);
+    if (!held) return browserRefusal({ reason: "unsupported", detail: "that element cannot take keyboard focus; click it or name a focusable control" });
+  }
+  return ok({ value: { run: () => locator.press(key, options) } });
+}
+
 /** A dispatch for actions on one element. */
 async function elementAction(required: { tab: TabState; action: BrowserAction }): Promise<Outcome<Dispatch> | undefined> {
   const { action, tab } = required;
@@ -31,7 +44,7 @@ async function elementAction(required: { tab: TabState; action: BrowserAction })
     case "type": return ok({ value: { run: () => locator.fill(action.text, options) } });
     case "select": return ok({ value: { run: () => locator.selectOption({ label: action.label }, options) } });
     case "check": return ok({ value: { run: () => locator.setChecked(action.checked, options) } });
-    case "press": return ok({ value: { run: () => locator.press(action.key, options) } });
+    case "press": return pressAction({ locator, key: action.key });
     case "hover": return ok({ value: { run: () => locator.hover(options) } });
     case "download": return ok({ value: { run: () => locator.click(options), download: true,
       downloadUrl: await locator.evaluate(element => element instanceof HTMLAnchorElement ? element.href : undefined, undefined, options).catch(() => { /* Only anchors expose a source URL. The download intent can continue without this hint. */ return undefined; }) } });

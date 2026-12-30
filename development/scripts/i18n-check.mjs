@@ -46,7 +46,6 @@ const commonSpellings = {
   "Message": ["fr"],
   "Messages": ["fr"],
   "Modern": ["de", "hu", "id", "tr"],
-  "Modern Premium": ["de", "id", "tr"],
   "Name": ["de"],
   "Original": ["de", "es", "fr", "pt-BR"],
   "Original: {reference}": ["de", "es", "pt-BR"],
@@ -79,6 +78,7 @@ const commonSpellings = {
 };
 // New labels that use the English placeholder in every language until they are translated.
 const englishPlaceholders = [
+  'Observability',
   'Stop the AI when I close the chat',
   'Share qualified and won lead conversions',
   'Connect an ad account and grant conversion access before leads can be shared.',

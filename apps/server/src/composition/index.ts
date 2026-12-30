@@ -1,5 +1,7 @@
 import { connectorGrantsPath } from '@open-marketing/contracts';
-import { createAgentCrashRecorder } from './crash-channel.js';
+import { crashFilesIn, createAgentCrashRecorder, recordStopBy, type ProcessCrashes } from './crash-channel.js';
+import { bindAgentUsage } from './agent-usage.js';
+import type { AgentUsage } from '../observability/process-samples.js';
 import { databaseBackupPath, diagnosticRetentionPath } from '@open-marketing/contracts';
 import { newerDatabaseMessage } from './database-startup.js';
 import { isNewerDatabase } from '../platform/jini-compat/db/src/index.js';
@@ -235,10 +237,11 @@ export interface BootedServer { readonly studioUrl: string;
     readonly observability: ObservabilityPort;
     /** Crash details stay in the local sink, even when timing is exported. */
     readonly localCrashPort?: ObservabilityPort;
+    readonly crashes?: ProcessCrashes;
     /** For the process that started the server only. Never log or store the returned link. */
     renewSignInLink(required: Record<string, never>): string;
     stop(required: Record<string, never>): Promise<Outcome<void>> }
-interface BootResources { stopFailureNotices?: () => Promise<void>; diagnosticRetention?: Awaited<ReturnType<typeof createDiagnosticRetention>>; databaseBackup?: ReturnType<typeof createDatabaseBackup>; stopHistoryCompaction?: () => Promise<void>; usage?: ProductUsageHost; services?: DiagnosticServices; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>> }
+interface BootResources { stopFailureNotices?: () => Promise<void>; diagnosticRetention?: Awaited<ReturnType<typeof createDiagnosticRetention>>; databaseBackup?: ReturnType<typeof createDatabaseBackup>; stopHistoryCompaction?: () => Promise<void>; usage?: ProductUsageHost; services?: DiagnosticServices; routines?: Awaited<ReturnType<typeof openRoutines>>; trace?: Observability; recentEvents?: ReturnType<typeof createRecentEvents>; frontend?: FrontendSessions; tools?: OmTools; addons?: ReturnType<typeof bindBootAddons>; native?: Database.Database; app?: LifecyclePort; confirmations?: ConfirmationExchangePort; workers?: ReturnType<typeof createFormWorkers>; privacy?: ReturnType<typeof bindPrivacy>; agent?: ReturnType<typeof createLocalAgent>; browser?: ReturnType<typeof bindBrowser>; stopped?: Promise<Outcome<void>>; agentUsage?: AgentUsage }
 
 /** Best-effort low-cardinality lifecycle diagnostics; no credential/token or raw exception details. */
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string; cause?: { error: unknown } }): void {
@@ -289,12 +292,13 @@ async function disposeService(required: { service?: Pick<OmTools, 'dispose'>; me
 
 /** Close admission, revoke/reap the agent, stop workers, and close SQLite last. */
 async function closeResources(required: { resources: BootResources }): Promise<Outcome<void>> {
-    // Stop first so no new scheduled work starts while the rest shuts down.
+    const stoppingAgent = stopService({ service: required.resources.agent, message: 'Sandbox agent cleanup failed' });
+    // Stop scheduled work before closing the transport.
     const routines = await stopService({ service: required.resources.routines, message: 'Scheduler cleanup failed' });
     const tools = disposeService({ service: required.resources.tools, message: 'Tool cleanup failed' });
     const frontend = await disposeService({ service: required.resources.frontend, message: 'Frontend cleanup failed' });
     let result = await stopService({ service: required.resources.app, message: 'Server transport cleanup failed' });
-    const agent = await stopService({ service: required.resources.agent, message: 'Sandbox agent cleanup failed' });
+    const agent = await stoppingAgent;
     const toolResult = await tools;
     if (!toolResult.ok) result = toolResult;
     if (!routines.ok) result = routines;
@@ -322,7 +326,7 @@ async function closeResources(required: { resources: BootResources }): Promise<O
 }
 
 function stopResources(required: { resources: BootResources }): Promise<Outcome<void>> {
-    return required.resources.stopped ??= closeResources(required);
+    return required.resources.stopped ??= recordStopBy({ trace: required.resources.trace, work: () => closeResources(required) });
 }
 
 type BootRequestInput = {
@@ -548,7 +552,7 @@ export async function bootServer(required: {
             records: { context, unit: database.unit, confirmations: resources.confirmations } });
         let exportCredentials: Pick<Integrations, 'hostSecret' | 'setHostSecret'> | undefined;
         resources.trace = await bindObservability({ config: trace, traceMaxAgeMs: resources.diagnosticRetention?.traceMaxAgeMs, outbound: required.io.outbound, appDb, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken],
-            openSqlite: required.io.openSqlite, readProductUsage: usage.read, loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env,
+            openSqlite: required.io.openSqlite, readProductUsage: usage.read, clearProductUsage: usage.clear, agentUsage: () => resources.agentUsage?.() ?? Promise.resolve(undefined), crashFiles: crashFilesIn({ stateRoot: config.value.stateRoot }), loadModule: required.io.loadPluginModule, projectRoot: required.io.projectRoot, clock: required.clock, env: required.env,
             exportSettings: { context, db: database.workspace, stateRoot: config.value.stateRoot, integrations: () => exportCredentials },
             connected: resources.services = bindDiagnosticServices({ context, loadModule: required.io.loadPluginModule, env: required.env, ownerToken: credentials.value.token,
                 sessionTokens: [bootstrapToken, studioToken, mcpToken], sources: () => providerSources({ addons: resources.addons, integrations }) }) }, { tracker: optional.tracker });
@@ -572,6 +576,7 @@ export async function bootServer(required: {
             redirectUri: () => { const origin = listener.origin({}); return origin ? origin + oauthCallbackPath : null; } }) });
         exportCredentials = integrations;
         const { tracker, timing } = resources.trace;
+        resources.agentUsage = bindAgentUsage({ agentPid: () => resources.agent?.pid({}) ?? null, appPid: desktopPid({ env: required.env }) });
         const services: OwnerServices & OmFeatureServices = {
             contributions: composeStudioContributions(),
             usage,
@@ -639,7 +644,7 @@ export async function bootServer(required: {
         // The assistant migrations supply these table types on the existing kernel; this assertion opens no second kernel.
         const chatKernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
         const eventReads = bindAssistantEventReads({ kernel: chatKernel });
-        const conversations = createConversations({ historyBytes: readByteLimit({ value: required.env.OM_CHAT_HISTORY_MAX_BYTES }), eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ ...input, agent: resources.agent }),
+        const conversations = createConversations({ historyBytes: readByteLimit({ value: required.env.OM_CHAT_HISTORY_MAX_BYTES }), eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ ...input, agent: resources.agent }), helperState: () => resources.agent?.state({}),
             closeLiveChat: input => resources.agent?.closeLiveChat(input) ?? Promise.resolve({ ok: true, value: undefined }),
             stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope, clock: { nowMs: () => required.clock.now({}) } }) });
         const exactSecrets = serverFailureSecrets({ env: required.env, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken] });
@@ -676,11 +681,13 @@ export async function bootServer(required: {
         services.ui = { runtime: { clock: required.clock, ids: required.ids }, frontend: resources.frontend.frontend, sessions: resources.frontend };
         resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ projectRoot: required.io.projectRoot,
             stateRoot: config.value.stateRoot, ids: required.ids, hostEnvironment: required.env,
-            recordCrash: createAgentCrashRecorder({ stateRoot: config.value.stateRoot, clock: required.clock, local: resources.trace.localPort }) }),
+            recordCrash: createAgentCrashRecorder({ stateRoot: config.value.stateRoot, clock: required.clock, local: resources.trace.localPort, crashes: resources.trace.crashes }) }),
             clock: required.clock, ids: required.ids, observer: required.observer, randomToken: required.io.randomToken, persistence,
+            scheduleRestart: ({ delayMs, run }) => required.io.schedule({ delayMs, callback: () => { void run(); } }),
             frontend: resources.frontend, trace: resources.trace?.assistant, exactSecrets, onRevoked: async input => { await resources.frontend?.endRun(input); await resources.tools?.cancel(input); } });
         const traceWork = createWorkTrace({ tracker, scope: resources.agent.traceScope });
         services.runs = resources.agent.owner;
+        services.assistantHelper = resources.agent;
         services.isAuthenticatedOwnerRun = resources.agent.isAuthenticatedOwnerRun;
         const accountLocks = createMemoryAccountDispatchLock({ ids: required.ids });
         const pluginBackends = bindBootPluginBackends({ readOnly: required.env.OM_VENDOR_READ_ONLY === '1', desktop: optional.desktop, trace: traceWork, io: required.io, addons: resources.addons, services, integrations, accountLocks, confirmations: resources.confirmations, subjectLane,
@@ -833,7 +840,7 @@ export async function bootServer(required: {
         resources.databaseBackup?.start();
         timing.boot({ phases: phases.finish(), steps: phases.steps() });
         observeBoot({ ...required, context, operation: 'server.boot', outcome: 'ready' });
-        return { ok: true, value: { studioUrl, observability: resources.trace.port, localCrashPort: resources.trace.localPort, renewSignInLink: () => auth.renewLink({ origin, token: required.io.randomToken({}) }),
+        return { ok: true, value: { studioUrl, observability: resources.trace.port, localCrashPort: resources.trace.localPort, crashes: resources.trace.crashes, renewSignInLink: () => auth.renewLink({ origin, token: required.io.randomToken({}) }),
             stop: () => stopResources({ resources }) } };
     } catch (error) {
         return failedBoot({ resources, context, observer: required.observer, phase, cause: error });

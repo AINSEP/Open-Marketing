@@ -31,4 +31,10 @@ const files = sourceFiles({ root, includeOutput: true }).filter(file => file.sta
 if (files.length === 0 || process.versions.node !== '24.2.0') throw new Error('Build output or pinned Node provenance missing');
 const outputs = Object.fromEntries(files.map(file => [file,createHash('sha256').update(readFileSync(resolve(root,file))).digest('hex')]));
 for (const folder of new Set(files.map(file => dirname(resolve(root,file))))) writeFileSync(resolve(folder,'.om-generated.json'),JSON.stringify({ owner: owner.name, sourceDigest: digest, toolchain: 'Node24.2.0-pnpm10.24.0', compiler: command, compilerVersion: reported.stdout.trim(), outputs },null,2)+'\n');
+// Keep the identity with the built server, so a cached build keeps its own revision.
+if (owner.name === '@open-marketing/server') {
+  const { version } = JSON.parse(readFileSync(resolve(root, 'apps/desktop/package.json'), 'utf8'));
+  const commit = /^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA ?? '') ? process.env.GITHUB_SHA : undefined;
+  writeFileSync(resolve('dist/composition/build-identity.json'), JSON.stringify({ version, commit }) + '\n');
+}
 console.log(`${owner.name}: ${files.length} freshly emitted executable/declaration outputs attested`);

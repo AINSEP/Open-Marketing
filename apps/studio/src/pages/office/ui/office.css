@@ -7,6 +7,9 @@
 /* A title of one very long word widened Jini's grids past the screen and pushed the editor out of sight. */
 .om-office__plugin :is(.jini-office, .jini-office-docs) { grid-template-columns: minmax(0, 1fr) }
 .om-office__plugin .jini-office-docs-title { overflow-wrap: anywhere }
+/* The search box is the field: the input inside it is neither narrower nor a second colour. */
+.om-office__plugin .jini-office-search { max-inline-size: 26.25rem; background: var(--jini-bg) }
+.om-office__plugin .jini-office-search .jini-office-input { max-inline-size: none; background: transparent }
 /* The host's button shadow drew a box behind every file name and row icon on themes with a visible shadow. */
 .om-office__plugin :is(.jini-office-file-title, .jini-office-icon-button) { box-shadow: none }
 /* No gray Office pages. Jini paints its editors from --jini-surface, which is gray here; give them the page colour.
@@ -24,6 +27,11 @@
 :root :is(.jini-office-spreadsheets__surface, [data-office-spreadsheets-portal])[data-color-scheme="dark"] {
   --univer-gray-100: var(--jini-text); --univer-gray-200: var(--jini-text);
 }
+/* The sheet and document engine colours its toolbar labels and icons blue-grey. Greys 4 to 9 are ordinary text there;
+   3 and disabled controls stay light. */
+:root:root :is([class*="univer-text-gray-4"], [class*="univer-text-gray-5"], [class*="univer-text-gray-6"],
+  [class*="univer-text-gray-7"], [class*="univer-text-gray-8"], [class*="univer-text-gray-9"]):not(:disabled,
+  :disabled *, [class*="not-allowed"], [class*="disabled"]) { color: var(--jini-text) !important }
 /* A white PDF page on a white viewer needs its own edge. */
 .om-office__plugin .jini-office-pdf-paper { outline: var(--jini-border-width, 1px) solid var(--jini-border) }
 
@@ -47,3 +55,154 @@ header.om-office__controls { margin-block-end: 0 }
   .om-office__controls label, .om-office__import { flex-basis: 100%; max-inline-size: 100% }
   .om-office__import label { flex-basis: 0 }
 }
+
+/* An open file gets the whole canvas. Its name is on a tab, so the page title above is for screen readers only. */
+.workspace-main:has(.om-office[data-view='editor'], .jini-office-slides-editor) { display: flex; flex-direction: column; overflow: hidden }
+.workspace-main:has(.om-office[data-view='editor'], .jini-office-slides-editor) .page-heading { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%) }
+.workspace-main:has(.om-office[data-view='editor'], .jini-office-slides-editor) .topbar { min-block-size: 0; padding-block: var(--jini-space-2, 8px) }
+.workspace-main:has(.om-office[data-view='editor'], .jini-office-slides-editor) .topbar-actions { margin-inline-start: auto }
+.workspace-main:has(.om-office[data-view='editor'], .jini-office-slides-editor) > .canvas-content { display: flex; flex-direction: column; flex: 1; inline-size: 100%; min-inline-size: 0; min-block-size: 0; max-inline-size: none; margin: 0; padding: 0; overflow: auto }
+.om-office:is([data-view='editor'], :has(.jini-office-slides-editor)) { display: flex; flex-direction: column; flex: 1; min-inline-size: 0; min-block-size: 20rem; gap: 0 }
+/* Each box between the canvas and the editor passes the remaining height down, so the editor's bottom bar stays on screen. */
+.om-office:is([data-view='editor'], :has(.jini-office-slides-editor)) :is(.om-office__plugin, .om-office__plugin > div, .jini-office, .jini-office-content, .jini-office-page, .jini-office-docs, .jini-office-docs-editor, .jini-office-spreadsheets, .jini-office-slides-editor):not([hidden]) {
+  display: flex; flex-direction: column; flex: 1; min-inline-size: 0; min-block-size: 0; margin: 0;
+}
+.om-office:is([data-view='editor'], :has(.jini-office-slides-editor)) :is(.jini-office, .jini-office-docs, .jini-office-spreadsheets) { gap: 0; padding: 0; border: 0; border-radius: 0; max-inline-size: none }
+.om-office[data-view='editor'] .jini-office-docs-title,
+.om-office[data-view='editor'] .jini-office-pdfs-open-head,
+.om-office[data-view='editor'] .jini-office-spreadsheets__header { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%) }
+.om-office[data-view='editor'] .jini-office-docs-actions:not(:has(> :not([hidden], .is-in-menu-row))) { display: none }
+.om-office[data-view='editor'] .jini-office-spreadsheets > :is([role='status'], [role='note']):empty { display: none }
+/* Undo saved edit is in the "..." menu, so this row is only for suggestions waiting to be accepted. */
+.om-office[data-view='editor'] .jini-office-spreadsheets[data-suggested='false'] [data-review],
+.om-office[data-view='editor'] .jini-office-spreadsheets [data-review] [data-action='undo'] { display: none }
+/* Saved-edit undo is named in the "..." menu: as an icon it looked like a second copy of undo typing. */
+.om-office[data-view='editor'] .jini-office-chrome-menu-row > [aria-label='Undo saved edit'] { display: none }
+/* The menu row has undo and redo for the same edit history, so the grid toolbar's own pair is hidden. */
+.om-office header :is(span:has(> span > [data-u-command='univer.command.undo']), span:has(> span > [data-u-command='univer.command.redo'])) { display: none }
+.om-office[data-view='editor'] .jini-office-spreadsheets__grid:not([hidden]) { flex: 1; block-size: auto; min-block-size: 16rem }
+
+/* One header row: File, Edit and Insert at the start and the tools at the end. Jini draws them as two rows. The tools
+   take the width that is left, so Jini moves those that do not fit into "More tools". */
+.om-office[data-view='editor'] .jini-office-spreadsheets [data-menu]:not(:empty) { display: flex; flex-wrap: wrap; align-items: center; min-inline-size: 0 }
+.om-office[data-view='editor'] .jini-office-spreadsheets [data-menu] > .jini-office-chrome-menu-row { flex: none }
+/* A see-through page colour, as in Glass, would paint the menus as a second box inside the row. */
+.om-office[data-view='editor'] :is(.jini-office-spreadsheets [data-menu], .jini-office-docs-word-processor) > .jini-office-chrome-menu-row { background: transparent }
+.om-office[data-view='editor'] .jini-office-spreadsheets [data-menu] > [role='alert'] { flex-basis: 100% }
+.om-office[data-view='editor'] :is(.jini-office-spreadsheets [data-menu], .jini-office-docs-word-processor) > .jini-office-chrome-toolbar {
+  flex: 1 1 10rem; min-inline-size: 0; block-size: 2.5rem; padding-inline-end: var(--jini-space-3, 12px); background: transparent;
+}
+.om-office[data-view='editor'] .jini-office-spreadsheets [data-menu] > .jini-office-chrome-toolbar { border: 0 }
+.om-office[data-view='editor'] :is(.jini-office-spreadsheets [data-menu], .jini-office-docs-word-processor) > .jini-office-chrome-toolbar > * { margin-inline-start: 0 }
+.om-office[data-view='editor'] :is(.jini-office-spreadsheets [data-menu], .jini-office-docs-word-processor) > .jini-office-chrome-toolbar > :first-child { margin-inline-start: auto }
+/* The document editor has no box around its two rows, so a grid puts them side by side. Viewing mode has no tools. */
+.om-office[data-view='editor'] .om-office__plugin .jini-office-docs-word-processor:has(> .jini-office-chrome-toolbar):not([hidden]) {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.om-office[data-view='editor'] .jini-office-docs-word-processor > * { grid-column: 1 / -1 }
+.om-office[data-view='editor'] .jini-office-docs-word-processor > [role='alert'] { grid-row: 2 }
+.om-office[data-view='editor'] .jini-office-docs-word-processor > .jini-office-docs-word-body { grid-row: 3 }
+.om-office[data-view='editor'] .jini-office-docs-word-processor > .jini-office-docs-word-status { grid-row: 4 }
+.om-office[data-view='editor'] .jini-office-docs-word-processor > .jini-office-chrome-menu-row { grid-area: 1 / 1; block-size: 2.5rem; border-block-end: 1px solid var(--jini-border) }
+.om-office[data-view='editor'] .jini-office-docs-word-processor > .jini-office-chrome-toolbar { grid-area: 1 / 2 }
+/* Suggestion and viewing mode stay beside the menus, with or without the tools next to them. */
+.om-office[data-view='editor'] .jini-office-docs-word-processor > .jini-office-chrome-menu-row > .jini-office-chrome-spacer { flex: 0 0 var(--jini-space-2, 8px) }
+
+.om-office__bar { display: flex; align-items: center; gap: var(--jini-space-2, 8px); min-block-size: 2.5rem; padding-inline: var(--jini-space-3, 12px); border-block-end: 1px solid var(--jini-border) }
+.om-office__tabs { display: flex; flex: 1; align-self: stretch; min-inline-size: 0; overflow-x: auto; scrollbar-width: none }
+/* One line at any width: the app-wide tab rule wraps, so narrow windows stacked the file names. */
+.om-office__bar > .om-office__tabs { flex-wrap: nowrap }
+.om-office__tabs > * { flex: none }
+.om-office__tabs .jini-tab-strip-item { display: flex; align-items: center; gap: var(--jini-space-1, 4px); padding-inline: var(--jini-space-3, 12px); border-block-end: 2px solid transparent; color: var(--jini-text-muted); cursor: pointer; white-space: nowrap }
+/* Page background and an underline: the app-wide selected tab is filled, which in Glass put dark text on a dark fill. */
+.om-office__tabs .jini-tab-strip-item[aria-selected='true'] { border-block-end-color: var(--jini-accent); background: transparent; color: var(--jini-text) }
+.om-office__tabs .jini-tab-strip-item__content { display: flex; align-items: center; gap: 0.375rem }
+.om-office__tabs .jini-tab-strip-item__content span { max-inline-size: 12rem; overflow: hidden; text-overflow: ellipsis }
+.om-office__actions { display: flex; align-items: center; gap: 2px }
+/* The shell's history, assistant and settings buttons sit at the end of the tab row, so the editor has no bar of its own.
+   The bar keeps their width free: four 2rem buttons, three gaps and the gap before them. */
+.om-office > .om-office__bar { padding-inline-end: calc(var(--jini-space-3, 12px) + 8rem + 8px) }
+.workspace-main:has(.om-office > .om-office__bar, .om-office .jini-office-slides-editor .jini-office-slide-toolbar) { position: relative }
+.workspace-main:has(.om-office > .om-office__bar, .om-office .jini-office-slides-editor .jini-office-slide-toolbar) > .topbar {
+  position: absolute; inset-block-start: 0; inset-inline: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center;
+  gap: 2px; padding-block: 4px 0; padding-inline: var(--jini-space-3, 12px); background: transparent; pointer-events: none;
+}
+.workspace-main:has(.om-office > .om-office__bar, .om-office .jini-office-slides-editor .jini-office-slide-toolbar) > .topbar > :is(.history-nav, .topbar-actions) { gap: 2px; margin-inline-start: 0; pointer-events: auto }
+/* A connection or save notice takes its own line under the buttons. */
+.workspace-main:has(.om-office > .om-office__bar, .om-office .jini-office-slides-editor .jini-office-slide-toolbar) > .topbar > .connection-toast-row { flex: 0 0 100% }
+.workspace-main:has(.om-office > .om-office__bar, .om-office .jini-office-slides-editor .jini-office-slide-toolbar) > .topbar .connection-toast { pointer-events: auto }
+.om-office__bar :is(.om-office__action, .jini-tab-strip-item__close, .jini-header-actions-menu-trigger) {
+  display: inline-flex; align-items: center; justify-content: center; inline-size: 2rem; block-size: 2rem; padding: 0;
+  border: 0; border-radius: var(--jini-radius-sm, 0.375rem); background: transparent; color: inherit; cursor: pointer;
+}
+.om-office__bar .jini-tab-strip-item__close { inline-size: 1.25rem; block-size: 1.25rem }
+.om-office__bar :is(.om-office__action, .jini-tab-strip-item__close, .jini-header-actions-menu-trigger):hover:not(:disabled) { background: color-mix(in srgb, currentColor 8%, transparent) }
+.om-office__bar .om-office__action:disabled { opacity: 0.4; cursor: default }
+.om-office__rename { inline-size: 16rem; max-inline-size: 40vw }
+.om-office__message { color: var(--jini-text-muted); font-size: 0.8125rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 16rem }
+.om-office__bar .jini-header-actions-menu-item-label { white-space: nowrap }
+
+/* Jini's deck editor: one header row, which the shell's buttons share as on the tab row above, and the filmstrip, slide and
+   details share the rest of the height. */
+.om-office .jini-office-slides-editor :is(.jini-office-slide-session, .jini-office-slide-session-content) { flex: 1; min-block-size: 0; min-inline-size: 0 }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--jini-space-2, 8px); padding-inline: var(--jini-space-3, 12px) calc(var(--jini-space-3, 12px) + 8rem + 8px); border-block-end: 1px solid var(--jini-border) }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar :is(.jini-office-slide-menubar, .jini-office-slide-menus, .jini-office-chrome-menu-row) { display: contents }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-spacer { display: none }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-status { margin-inline-start: auto }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar-title { flex: 1 1 10rem; min-inline-size: 0; max-inline-size: 30rem }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-toolbar { border: 0; background: transparent; padding-inline: 0; min-inline-size: 0 }
+/* The tools' width comes from the row, never from the tools showing: Jini moves tools that don't fit into its overflow
+   menu, and a row sized to its contents would then never be wide enough to bring them back. The name takes spare room first. */
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-slide-actions { order: 1; flex: 1 1 23rem; min-inline-size: 0; justify-content: flex-end }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar-title { flex-grow: 999 }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-menu-row > button:last-child { order: 2 }
+.om-office .jini-office-slides-editor .jini-office-slide-workspace { flex: 1; block-size: auto; min-block-size: 0; grid-template-rows: minmax(0, 1fr) }
+.om-office .jini-office-slides-editor .jini-office-slide-workspace > * { min-block-size: 0; max-block-size: none }
+.om-office .jini-office-slides-editor .jini-office-slide-stage { align-self: stretch; block-size: auto; justify-content: safe center }
+/* The slide details never lie over the slide (Jini floats them there below 720px). They go under it while the chat
+   sidebar is open or the editor is too narrow for a side column that leaves the slide readable; otherwise they keep the
+   right column. Under the slide they are always there, so the button that shows and hides the column goes. */
+.shell[data-chat-open='true'] .om-office .jini-office-slides-editor:not([data-fullscreen='true']) { --om-slide-details: under }
+@container jini-office-slides-content (max-width: 899.98px) {
+  .om-office .jini-office-slides-editor:not([data-fullscreen='true']) { --om-slide-details: under }
+}
+@container style(--om-slide-details: under) {
+  .om-office .jini-office-slides-editor .jini-office-slide-menus button.jini-office-chrome-icon[aria-pressed] { display: none }
+  .om-office .jini-office-slides-editor .jini-office-slide-workspace { grid-template-rows: none; grid-auto-rows: auto; overflow: auto }
+  .om-office .jini-office-slides-editor .jini-office-slide-workspace > .jini-office-slide-properties { display: block; position: static; inline-size: auto; max-block-size: none; overflow: auto; border-inline: 0; border-block-start: 1px solid var(--jini-border); box-shadow: none }
+  /* The Save and Discard bar takes one line there, so the fields keep their room. */
+  .om-office .jini-office-slides-editor .jini-office-slide-properties > .jini-office-slide-unsaved { display: flex; flex-wrap: wrap; align-items: center }
+  .om-office .jini-office-slides-editor .jini-office-slide-unsaved > p { flex: 1 1 14rem; margin: 0 }
+  .om-office .jini-office-slides-editor .jini-office-slide-unsaved > .jini-office-slide-actions { margin: 0 }
+  @container jini-office-slides-content (min-width: 480px) {
+    /* The slide takes what it needs, up to all but the details' minimum; the details scroll under it, so both stay in view. */
+    .om-office .jini-office-slides-editor .jini-office-slide-workspace { grid-template-columns: 136px minmax(0, 1fr); grid-template-rows: minmax(0, auto) minmax(260px, 1fr) }
+    .om-office .jini-office-slides-editor .jini-office-slide-workspace > .jini-office-slide-filmstrip { grid-area: 1 / 1 / 3 / 2 }
+    .om-office .jini-office-slides-editor .jini-office-slide-workspace > .jini-office-slide-stage { grid-area: 1 / 2; position: static; justify-content: flex-start }
+    .om-office .jini-office-slides-editor .jini-office-slide-workspace > .jini-office-slide-properties { grid-area: 2 / 2 }
+    .om-office .jini-office-slides-editor .jini-office-slide-workspace > .jini-office-slide-stage > .jini-office-slide-preview { inline-size: var(--jini-office-slide-zoom-width, min(100%, 880px, calc(max(240px, 100dvh - 420px) * 16 / 9))); flex: none }
+    .om-office .jini-office-slides-editor[data-filmstrip-hidden] .jini-office-slide-workspace { grid-template-columns: minmax(0, 1fr) }
+    .om-office .jini-office-slides-editor[data-filmstrip-hidden] .jini-office-slide-workspace > :is(.jini-office-slide-stage, .jini-office-slide-properties) { grid-column: 1 }
+  }
+}
+/* Too narrow for the deck's name and menus together: the name gets the first row, beside the shell's buttons, and the
+   menus and tools share the second, the menus on one line. Tools that don't fit go to Jini's overflow menu. */
+@container jini-office-slides-content (max-width: 739.98px) {
+  .om-office .jini-office-slides-editor .jini-office-slide-toolbar { column-gap: 0; padding-inline-end: var(--jini-space-3, 12px) }
+  .om-office .jini-office-slides-editor .jini-office-slide-toolbar-title { flex: 0 0 100%; box-sizing: border-box; max-inline-size: none; padding-inline-end: calc(8rem + 8px) }
+  .om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-slide-actions { flex: 1 1 0; min-inline-size: 12rem; justify-content: flex-end }
+}
+/* An open PDF: the viewer takes the rest of the screen and scrolls inside it. */
+.om-office[data-view='editor'] :is(.jini-office-pdfs, .jini-office-pdfs-open, .jini-office-pdf-document, .jini-office-pdf-workspace, .jini-office-sign-workspace, .jini-office-sign-workspace > div) { display: flex; flex-direction: column; flex: 1; min-inline-size: 0; min-block-size: 0 }
+.om-office[data-view='editor'] .om-office__pdf-sheet { flex: 1; min-block-size: 0; overflow: auto }
+.om-office[data-view='editor'] .jini-office-pdf-document { padding-inline: var(--jini-space-3, 12px) }
+
+/* A failed save shows as a toast over the editor, above its bottom bar, in place of the plugin's error row and retry bar. */
+.om-office { position: relative }
+.om-office [data-om-toasted],
+.om-office .jini-office-spreadsheets__message[data-om-toasted] ~ :is([data-action='retry'], [data-action='latest']) { display: none }
+.om-office__toast { position: absolute; z-index: 20; inset-inline: var(--jini-space-4, 16px); inset-block-end: 3.5rem; display: flex; justify-content: center; pointer-events: none }
+.om-office__toast > .connection-toast { pointer-events: auto }
+/* The error tone's cross reads as a second close button, so the red edge alone marks the failure. */
+.om-office__toast .jini-toast-icon { display: none }
+.om-office__toast .jini-toast-action { flex: none; block-size: 1.75rem; min-block-size: 0; padding: 0 var(--jini-space-3, 12px); border: var(--jini-border-width, 1px) solid var(--jini-control-border); border-radius: var(--jini-radius-sm); background: var(--jini-control-bg); color: var(--jini-text); font-size: inherit; white-space: nowrap; cursor: pointer }

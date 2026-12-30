@@ -84,7 +84,8 @@ it("distinguishes local pause, platform pause and active campaigns from snapshot
   expect(screen.getByRole("heading", { name: "Trail Mug draft" })).toBeDefined();
   expect(screen.getByText("Paused · saved here only")).toBeDefined();
   expect(screen.getByText("Paused · at ad platform")).toBeDefined();
-  expect(screen.getByText("Active")).toBeDefined();
+  // The status filter offers "Active" too, so the row's own badge is read inside its row.
+  expect(within(screen.getByRole("article", { name: "Trail Mug active" })).getByText("Active")).toBeDefined();
   expect(screen.queryByRole("button", { name: "Review launch" })).toBeNull();
   expect(screen.getByRole("link", { name: /Trail Mug local/ }).getAttribute("href")).toBe("#campaigns?campaign=local");
   expect(screen.queryByText(/References:/)).toBeNull();

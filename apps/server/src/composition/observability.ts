@@ -1,4 +1,5 @@
 /** One assembly of where timing goes: the local store (on by default), an optional export, or neither. */
+import { randomUUID } from 'node:crypto';
 import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { createConsoleLogger } from '@jini-ai/core/primitives';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
@@ -16,11 +17,20 @@ import { serverFailureSecrets } from '../failure-detail.js';
 import type { DiagnosticServices } from './diagnostic-services.js';
 import { bindOtelTrace } from './otel-trace.js';
 import { bindSqliteTrace, fanOut } from './sqlite-trace.js';
+import { bindRecordClear, type ClearTrace } from './trace-clear.js';
+import { appVersionFrom } from './app-version.js';
+import { bindProcessCrashes } from './crash-channel.js';
+import { namedSteps } from '../observability/named-reads.js';
+import { startProcessSamples, type AgentUsage } from '../observability/process-samples.js';
 
 type ExportInput = Omit<Parameters<typeof bindDiagnosticExport>[0], 'exactSecrets' | 'environmentConfigured' | 'stopEnvironmentExport'>;
 type Input = Omit<Parameters<typeof bindSqliteTrace>[0], 'fanOut' | 'aiSink'> & { outbound?: OutboundTiming; exportSettings?: ExportInput;
     /** Saved usage events, read from their own store. */
     readProductUsage?: ObservabilityReader['readProductUsage'];
+    /** The agent's memory and processor use while it runs. */
+    agentUsage?: AgentUsage;
+    /** Clears saved usage events, and the crash notes a full clear removes with them. */
+    clearProductUsage?: ClearTrace; crashFiles?: readonly string[];
     /** Services the owner connects while the app runs. */
     connected?: Pick<DiagnosticServices, 'port' | 'aiSink' | 'exporting'> };
 
@@ -50,17 +60,25 @@ export async function bindObservability(required: Input, optional: { tracker?: T
         failedAt: trace.local.failedAt,
         exporting,
     }) : undefined;
-    const readDiagnostics = trace && bindDiagnosticReads({ reader: { ...createTraceObservabilityReader({
-        path: trace.local.path, now: () => required.clock.now({}), open: openDiagnosticFile,
-    }), ...(required.readProductUsage && { readProductUsage: required.readProductUsage }) } });
-    const service = createObservabilityService({ timing, now: () => required.clock.now({}) }, { reader, exporting, readDiagnostics, exportSettings: managed });
-    return { tracker, timing, service, failureCounts: reader?.failureCounts, assistant: trace?.assistant, port, localPort: trace?.local.port,
-        async dispose(): Promise<void> {
-            reader?.close();
-            await trace?.dispose();
-            await managed?.close();
-            await stopEnvironmentExport();
-        } };
+    const clear = trace && bindRecordClear({ stores: [trace.local.clear, required.clearProductUsage], crashFiles: required.crashFiles ?? [] });
+    const stored = trace && createTraceObservabilityReader({ path: trace.local.path, now: () => required.clock.now({}), open: openDiagnosticFile });
+    const readDiagnostics = stored && bindDiagnosticReads({ reader: { ...stored, readPagePaintTotals: reader!.pageTotals,
+        ...(stored.readTraceSpans && { readTraceSpans: namedSteps({ read: stored.readTraceSpans, trace: reader!.trace }) }),
+        ...(required.readProductUsage && { readProductUsage: required.readProductUsage }) } }, { clear });
+    const signals = trace?.local.signals;
+    const crashes = signals && bindProcessCrashes({ sink: signals, appVersion: appVersionFrom(required), now: () => required.clock.now({}), id: randomUUID });
+    const stopSamples = signals && startProcessSamples({ sink: signals, agentUsage: required.agentUsage });
+    const service = createObservabilityService({ timing, now: () => required.clock.now({}) }, { reader, exporting, readDiagnostics, exportSettings: managed, clear });
+    let closed: Promise<void> | undefined;
+    async function close(): Promise<void> {
+        stopSamples?.();
+        reader?.close();
+        await trace?.dispose();
+        await managed?.close();
+        await stopEnvironmentExport();
+    }
+    return { tracker, timing, service, failureCounts: reader?.failureCounts, assistant: trace?.assistant, port, localPort: trace?.local.port, crashes,
+        dispose: (): Promise<void> => closed ??= close() };
 }
 /** A saved choice supersedes the launch environment, keeping one active exporter. */
 async function bindExportPorts(required: Input) {

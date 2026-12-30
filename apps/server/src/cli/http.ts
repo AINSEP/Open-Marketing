@@ -4,11 +4,11 @@ import { readFetchResponseText, ResponseLimitExceededError } from '@jini-ai/plat
 import { z } from "zod";
 import { oauthStartResultSchema, oauthStatusSchema } from '../integration-oauth-contracts.js';
 import {
-  cliLaunchAuditSchema, assistantUsageSchema, assistantSettingsStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, chatAttachmentSchema, chatMessageSchema, confirmationCardSchema, epochSchema, idSchema, localeSchema, moneySchema, navigationTargetSchema, parseBoundary, runEventSchema,
+  cliLaunchAuditSchema, assistantUsageSchema, assistantSettingsStatusSchema, assistantHelperStatusSchema, conversationListSchema, conversationSchema, appErrorSchema, chatAttachmentSchema, chatMessageSchema, confirmationCardSchema, epochSchema, idSchema, localeSchema, moneySchema, navigationTargetSchema, parseBoundary, runEventSchema,
   toolDescriptorSchema, toolOperationSchema, toolPageSchema, toolResultSchema, studioContributionsSchema,
 } from "@open-marketing/contracts";
 import type { AppError, Locale, Outcome } from "@open-marketing/contracts";
-import { leadSchema } from '../lead-route-schema.js';
+import { leadStageResultSchema } from '../lead-route-schema.js';
 
 import { campaignDetailSchema, campaignSummarySchema } from '@open-marketing/campaign-wire';
 
@@ -53,7 +53,7 @@ export const routes = {
   status: { method: "GET", path: "/api/status", schema: z.strictObject({ ready: z.boolean(), mode: z.enum(["production", "local", "unavailable"]) }) },
   snapshot: { method: "GET", path: "/api/studio/snapshot", schema: studioSnapshot },
   campaigns: { method: "GET", path: "/api/campaigns", schema: campaignsPage },
-  setLeadStage: { method: 'POST', path: '/api/leads/stage', schema: leadSchema },
+  setLeadStage: { method: 'POST', path: '/api/leads/stage', schema: leadStageResultSchema },
   campaign: { method: "GET", path: "/api/campaigns/:id", schema: campaignDetailSchema },
   approvals: { method: "GET", path: "/api/safety/approvals", schema: approvalsPage },
   approval: { method: "GET", path: "/api/safety/approvals/:id", schema: confirmationCardSchema },
@@ -73,6 +73,7 @@ export const routes = {
   moveConversation: { method: 'POST', path: '/api/conversations/:id/move', schema: z.strictObject({ moved: z.literal(true) }) },
   deleteConversation: { method: 'DELETE', path: '/api/conversations/:id', schema: z.strictObject({ deleted: z.literal(true) }) },
   createConversation: { method: "POST", path: "/api/conversations", schema: conversationSchema.shape.conversation },
+  assistantHelper: { method: "GET", path: "/api/assistant/helper", schema: assistantHelperStatusSchema },
   assistantSettings: { method: "GET", path: "/api/assistant/settings", schema: assistantSettingsStatusSchema },
   setAssistantSettings: { method: "POST", path: "/api/assistant/settings", schema: assistantSettingsStatusSchema },
   runEvents: { method: "GET", path: "/api/runs/:id/events", schema: z.strictObject({ runId: idSchema, status: z.enum(['running', 'completed', 'cancelled', 'interrupted']), events: z.array(runEventSchema).max(128), usage: assistantUsageSchema.optional() }) },

@@ -1071,6 +1071,18 @@ for (const adapter of ['memory', 'sqlite'] as const) describe('CLI frozen conver
   } finally { f.close(); }
  });
 });
+it.each([
+ { state: 'restarting' as const, message: 'The assistant helper is restarting.', retryable: true },
+ { state: 'stopped' as const, message: 'The assistant helper stopped.', retryable: false },
+])('shows that the assistant helper is $state in CLI diagnostics and run admission', async ({ state, message, retryable }) => {
+ const inventory = cliInventoryFixture();
+ const runtimeId = inventory.runtimes[0].runtimeId;
+ const catalog = await readCliRuntimes({ context, addons: cliAddons(), helperState: () => state, inventory: async () => ({ ok: true, value: inventory }) });
+ expect(catalog.runtimes.find(runtime => runtime.runtimeId === runtimeId)).toMatchObject({ available: false, diagnostic: message });
+ const settings: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId, model: inventory.runtimes[0].models[0].id, connectionId: null };
+ expect(selectedCli({ catalog, settings, requireReady: true })).toEqual({ ok: false, error: { code: 'unavailable', message, retryable } });
+});
+
 it('names a selected provider key that is not set and keeps the runtime selectable', async () => {
  const inventory = cliInventoryFixture();
  inventory.runtimes[0].missingProviderEnv = ['SUBQ_API_KEY'];

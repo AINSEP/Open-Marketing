@@ -12,7 +12,7 @@ import { NeedsYou } from './NeedsYou.js';
 export function AlertsFeed(props: AlertsFeedProps): ReactElement {
   const t = useT();
   const feed = useAlertsFeed(props);
-  return <section className="canvas-card alerts-feed" aria-label={t("Alerts")}>
+  return <section className="canvas-card alerts-feed" data-shell-surface="card" aria-label={t("Alerts")}>
     <div className="canvas-card-body">
       <div className="section-heading"><button type="button" onClick={feed.refresh} disabled={feed.busy}>{t("Refresh alerts")}</button></div>
       <NeedsYou api={props.api} runtime={props.runtime} revision={feed.revision} onQueueFailure={feed.reportQueueFailure} />
@@ -34,7 +34,7 @@ function AlertCard({ row }: { row: AlertRowProps }): ReactElement {
   const id = agentHandleSegment({ value: row.noticeId });
   return <article aria-label={row.title} tabIndex={0} data-agent-selection="row" data-agent-selection-id={row.noticeId} {...agentHandle({ handle: 'alert-row-' + id }, { label: row.title, role: 'region' })}>
     <h3>{row.title}</h3><p>{row.createdAt}</p>
-    {row.diagnostics && <p><a href="/diagnostics">{t("Open local diagnostics")}</a></p>}
+    {row.diagnostics && <p><a href="/observability">{t("Open Observability")}</a></p>}
     {row.lead && <LeadNotice lead={row.lead} id={id} />}
     {row.pause && <div><p>{row.pause.campaign}</p><p>{row.pause.text}</p></div>}
     {row.reminder && <div><p>{row.reminder.title}</p>{row.reminder.body !== row.reminder.title && <p>{row.reminder.body}</p>}</div>}

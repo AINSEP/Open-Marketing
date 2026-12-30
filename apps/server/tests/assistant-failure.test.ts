@@ -78,7 +78,7 @@ it.each([{ traceEnabled: true }, { traceEnabled: false }])('persists the first m
   const detail = 'CSV too large (HTTP 413)';
   expect(event.payload).toEqual({ code: 'unavailable', detail, usage: { inputTokens: 2 } });
   expect(event.incidentId).toBe(traceEnabled ? incidentId : undefined);
-  expect(f.incidents).toEqual(traceEnabled ? [new Error(detail)] : []);
+  expect(f.incidents).toEqual(traceEnabled ? [Object.assign(new Error(detail), { code: 'unavailable' })] : []);
  } finally { await f.agent.stop({}); }
 });
 
@@ -89,7 +89,7 @@ it('persists CLI error details with the run bearer redacted and the category int
   const detail = 'Usage limit reached for [REDACTED:exact_secret]';
   expect(event.payload).toEqual({ code: 'unavailable', category: 'cli_failed', detail });
   expect(event.incidentId).toBe(incidentId);
-  expect(f.incidents).toEqual([new Error(detail)]);
+  expect(f.incidents).toEqual([Object.assign(new Error(detail), { code: 'unavailable' })]);
  } finally { await f.agent.stop({}); }
 });
 
@@ -105,16 +105,22 @@ it.each([{ mode: 'model' }, { mode: 'cli' }] as const)('masks contact data befor
  } finally { await f.agent.stop({}); }
 });
 
-it('records why a tool call failed in the errors store', () => {
+it('records why a tool call failed once, in the AI trace that keeps its error row', () => {
  const errors: unknown[] = [];
- const trace = createAssistantTrace({ clock: { now: () => 1000 }, exactSecrets: [], onFailure() {}, sink: { record() {} },
+ const kept: unknown[] = [];
+ const trace = createAssistantTrace({ clock: { now: () => 1000 }, exactSecrets: [], onFailure() {}, sink: { keepsErrorText: true, record(event) { kept.push(event); } },
   observability: createNoopObservabilityPort({}), reporter: {
    describe() { throw new Error('Unexpected refusal display'); },
    record({ error }) { errors.push(error); return { errorId: incidentId }; },
   } });
  const run = trace.start({ runId: 'run', context, conversationId: 'chat', prompt: 'fixture', bearer: 'fixture-bearer' });
- run.observe({ protocolVersion: 1, eventId: 'result', sequence: 1, kind: 'tool_result', runId: 'run', correlationId: context.correlationId,
-  traceId: context.traceId, payload: { type: 'tool_result', operationId: 'operation', result: { status: 'failed',
-   error: { code: 'unavailable', message: 'OM tool call failed.' } } } });
- expect(errors).toEqual([new Error('unavailable: OM tool call failed.')]);
+ const event = { protocolVersion: 1 as const, sequence: 1, runId: 'run', correlationId: context.correlationId, traceId: context.traceId };
+ run.observe({ ...event, eventId: 'call', kind: 'tool_requested',
+  payload: { type: 'tool_requested', call: { operationId: 'operation', name: 'om_status', input: {} } } });
+ run.observe({ ...event, eventId: 'result', sequence: 2, kind: 'tool_result', payload: { type: 'tool_result', operationId: 'operation',
+  result: { status: 'failed', error: { code: 'unavailable', message: 'OM tool call failed.' } } } });
+ expect(errors).toEqual([]);
+ expect(kept).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'tool_call', isError: true, errorClass: 'om_status:unavailable',
+  errorText: 'om_status failed (unavailable): OM tool call failed.' })]));
 });
+

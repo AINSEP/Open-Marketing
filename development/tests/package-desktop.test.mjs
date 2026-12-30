@@ -1,12 +1,12 @@
 import { it, expect } from 'vitest';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join, relative } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { releaseAssets } from '../../apps/desktop/electron-builder.config.mjs';
 import { parse } from 'yaml';
-import { desktopBuildOptions, nodeProvenance, stageTransitiveDependencies, stampMacUpdateMinimum } from '../scripts/package-desktop.mjs';
+import { desktopBuildOptions, nodeProvenance, stageStudio, stageTransitiveDependencies, stampMacUpdateMinimum, stripShipped } from '../scripts/package-desktop.mjs';
 import { mergeLatestMac } from '../scripts/merge-latest-mac.mjs';
 
 it('disables builder dependency collection and explicitly includes staged shell dependencies', async () => {
@@ -85,9 +85,9 @@ it('accepts the three release hosts for the official Node runtime', () => {
  expect(() => nodeProvenance({ platform: 'win32', arch: 'arm64' })).toThrow('Windows');
 });
 
-function fixturePackage({ directory, name, version = '1.0.0', dependencies = {}, peerDependencies = {}, peerDependenciesMeta = {}, code = 'module.exports = "fixture";' }) {
+function fixturePackage({ directory, name, version = '1.0.0', dependencies = {}, optionalDependencies = {}, peerDependencies = {}, peerDependenciesMeta = {}, code = 'module.exports = "fixture";' }) {
  mkdirSync(directory, { recursive: true });
- writeFileSync(join(directory, 'package.json'), JSON.stringify({ name, version, main: 'index.js', dependencies, peerDependencies, peerDependenciesMeta }));
+ writeFileSync(join(directory, 'package.json'), JSON.stringify({ name, version, main: 'index.js', dependencies, optionalDependencies, peerDependencies, peerDependenciesMeta }));
  writeFileSync(join(directory, 'index.js'), code);
 }
 
@@ -96,7 +96,7 @@ it.each([true, false])('stages an installed Electron peer only when required (op
  try {
   const source = join(root, 'source');
   const outDir = join(root, 'staged');
-  fixturePackage({ directory: source, name: 'server', dependencies: { office: '1.0.0' } });
+  fixturePackage({ directory: source, name: 'server', dependencies: { office: '1.0.0', zod: '1.0.0' } });
   fixturePackage({ directory: join(source, 'node_modules/office'), name: 'office',
    peerDependencies: { electron: '1.0.0', zod: '1.0.0' }, peerDependenciesMeta: { electron: { optional }, zod: { optional: true } } });
   fixturePackage({ directory: join(source, 'node_modules/electron'), name: 'electron' });
@@ -107,6 +107,89 @@ it.each([true, false])('stages an installed Electron peer only when required (op
   expect(existsSync(join(outDir, 'node_modules/office/package.json'))).toBe(true);
   expect(existsSync(join(outDir, 'node_modules/zod/package.json'))).toBe(true);
   expect(existsSync(join(outDir, 'node_modules/electron/package.json'))).toBe(!optional);
+ } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+/** Stage `source` after writing fixture packages under its node_modules, then report which names shipped. */
+function stagedNames({ app, packages }) {
+ const root = mkdtempSync(join(tmpdir(), 'om-packaging-'));
+ try {
+  const source = join(root, 'source');
+  fixturePackage({ directory: source, name: 'server', ...app });
+  for (const pkg of packages) fixturePackage({ directory: join(source, 'node_modules', pkg.name), ...pkg });
+  stageTransitiveDependencies({ source, outDir: join(root, 'staged') });
+  return packages.filter(({ name }) => existsSync(join(root, 'staged/node_modules', name))).map(({ name }) => name);
+ } finally { rmSync(root, { recursive: true, force: true }); }
+}
+
+const optionalPeer = ({ name }) => ({ peerDependencies: { [name]: '1.0.0' }, peerDependenciesMeta: { [name]: { optional: true } } });
+
+it('does not copy an installed optional peer that nothing on the runtime path declares', () => {
+ expect(stagedNames({ app: { dependencies: { editor: '1.0.0' } }, packages: [{ name: 'editor', ...optionalPeer({ name: 'spreadsheet' }) }, { name: 'spreadsheet' }] }))
+  .toEqual(['editor']);
+});
+
+it('copies an optional peer the app declares, or that a package on its runtime path declares', () => {
+ const editor = { name: 'editor', ...optionalPeer({ name: 'spreadsheet' }) };
+ expect(stagedNames({ app: { dependencies: { editor: '1.0.0', spreadsheet: '1.0.0' } }, packages: [editor, { name: 'spreadsheet' }] }))
+  .toEqual(['editor', 'spreadsheet']);
+ expect(stagedNames({ app: { dependencies: { editor: '1.0.0', reader: '1.0.0' } }, packages: [editor, { name: 'reader', dependencies: { spreadsheet: '1.0.0' } }, { name: 'spreadsheet' }] }))
+  .toEqual(['editor', 'reader', 'spreadsheet']);
+});
+
+it('counts a declaration made by a package that is only reached through a declared optional peer', () => {
+ expect(stagedNames({ app: { dependencies: { first: '1.0.0', second: '1.0.0' } }, packages: [
+  { name: 'first', ...optionalPeer({ name: 'late' }) }, { name: 'second', ...optionalPeer({ name: 'middle' }) },
+  { name: 'middle', dependencies: { late: '1.0.0' } }, { name: 'late' },
+ ] })).toEqual(['first', 'second']);
+ expect(stagedNames({ app: { dependencies: { first: '1.0.0', second: '1.0.0', middle: '1.0.0' } }, packages: [
+  { name: 'first', ...optionalPeer({ name: 'late' }) }, { name: 'second', ...optionalPeer({ name: 'middle' }) },
+  { name: 'middle', dependencies: { late: '1.0.0' } }, { name: 'late' },
+ ] })).toEqual(['first', 'second', 'middle', 'late']);
+});
+
+it('copies an installed optionalDependency, which its own package declares, and skips an absent one', () => {
+ expect(stagedNames({ app: { dependencies: { image: '1.0.0' } }, packages: [
+  { name: 'image', optionalDependencies: { 'image-host': '1.0.0', 'image-other-host': '1.0.0' } }, { name: 'image-host' },
+ ] })).toEqual(['image', 'image-host']);
+});
+
+function writeFiles({ root, files }) {
+ for (const [path, text] of Object.entries(files)) {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text);
+ }
+}
+const listFiles = ({ root }) => readdirSync(root, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
+ .map(entry => relative(root, join(entry.parentPath, entry.name)).replaceAll('\\', '/')).sort();
+
+it('ships no source maps, type declarations or other platforms\' prebuilds', () => {
+ const root = mkdtempSync(join(tmpdir(), 'om-packaging-'));
+ try {
+  writeFiles({ root, files: {
+   'dist/a.js': '', 'dist/a.js.map': '', 'dist/a.css.map.br': '', 'dist/data.map': '',
+   'node_modules/native/package.json': '{"name":"native"}', 'node_modules/native/index.d.ts': '', 'node_modules/native/index.js.map': '',
+   'node_modules/native/binding.gyp': '', 'node_modules/native/prebuilds/darwin-arm64.node': '', 'node_modules/native/prebuilds/win32-x64.node': '',
+  } });
+  stripShipped({ outDir: root, platform: 'darwin', arch: 'arm64' });
+  expect(listFiles({ root })).toEqual(['dist/a.js', 'dist/data.map', 'node_modules/native/package.json', 'node_modules/native/prebuilds/darwin-arm64.node']);
+ } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+it('ships only the Studio files index.html reaches, not leftovers from earlier builds', () => {
+ const root = mkdtempSync(join(tmpdir(), 'om-packaging-'));
+ try {
+  const source = join(root, 'dist');
+  writeFiles({ root: source, files: {
+   'index.html': '<script src="/assets/index-aaaaaaaa.js"></script><link href="/assets/index-bbbbbbbb.css">',
+   'assets/index-aaaaaaaa.js': 'import("./page-cccccccc.js")', 'assets/index-aaaaaaaa.js.br': '', 'assets/index-aaaaaaaa.js.map': '',
+   'assets/index-bbbbbbbb.css': 'src:url(/assets/font-dddddddd.woff2)', 'assets/page-cccccccc.js': '', 'assets/font-dddddddd.woff2': '',
+   'assets/index-old00000.js': 'import("./page-old00000.js")', 'assets/index-old00000.js.br': '', 'assets/page-old00000.js': '',
+   'assets/.om-generated.json': '{}',
+  } });
+  stageStudio({ source, target: join(root, 'staged') });
+  expect(listFiles({ root: join(root, 'staged') })).toEqual(['assets/font-dddddddd.woff2', 'assets/index-aaaaaaaa.js', 'assets/index-aaaaaaaa.js.br',
+   'assets/index-bbbbbbbb.css', 'assets/page-cccccccc.js', 'index.html']);
  } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

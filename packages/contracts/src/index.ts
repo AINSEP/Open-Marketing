@@ -128,3 +128,5 @@ export { databaseBackupPath, databaseBackupSettingsSchema, databaseBackupViewSch
 export type { DatabaseBackupSettings, DatabaseBackupView } from './api/database-backup.js';
 export { diagnosticRetentionPath, diagnosticRetentionSettingsSchema, diagnosticRetentionViewSchema, retentionTableSchema, storageTableSchema, recordStorageViewSchema, defaultRecordTableLimitMb, defaultRecordTotalLimitMb } from './api/diagnostic-retention.js';
 export type { DiagnosticRetentionSettings, DiagnosticRetentionView, RecordStorageView, RetentionTable } from './api/diagnostic-retention.js';
+
+export { assistantHelperStatusSchema, type AssistantHelperStatus } from "./api/index.js";

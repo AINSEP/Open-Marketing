@@ -2,12 +2,14 @@
  * Labels are fixed templates and ids. Nothing here awaits on a request's behalf; the store batches writes. */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
+import type { ObservabilitySignalSink } from '@jini-ai/core/contracts/observability-module';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import type { BrowserSpan } from '@open-marketing/contracts';
 import { withEnqueueTraceparent } from '@open-marketing/jobs';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import { keepFailure, keepThrown, raiseThrown, type Settled } from './errors.js';
 import { routeLabel } from './route-label.js';
+import { jobSignals, paintSignal, startupSignal } from './signals.js';
 import type { SpanOverrides } from './span-overrides.js';
 
 /** A query at least this slow gets its own span; faster ones are only counted on their request. */
@@ -24,6 +26,8 @@ export interface BootPhase {
     readonly name: string; readonly startedAt: number; readonly endedAt: number;
     /** Sizes of what the step worked through, to tell a slow step from a large one. */
     readonly counts?: Readonly<Record<string, number>>;
+    /** Set on a step whose work threw. */
+    readonly failed?: boolean;
 }
 /** Times one part of a boot phase. Names are fixed text and bundled add-on ids, never owner data. */
 export type TimeBootStep = <T>(required: { name: string; run: () => Promise<T> },
@@ -35,12 +39,12 @@ export function spanLabel({ label }: { label: string }): { 'om.label': string; '
 }
 type Stats = { dbCount: number; dbMs: number; slow: number };
 /** How long a claimed job had been due, and which try this is, counting from one. */
-export type JobClaim = { waitMs: number; attempt: number; traceparent?: string };
+export type JobClaim = { waitMs: number; attempt: number; traceparent?: string; jobId?: string };
 type Sinks = {
     /** Every sink. */
     tracker: Tracker; port: ObservabilityPort;
     /** The local store alone, for spans that carry their own ids and times. */
-    local?: { port: ObservabilityPort; overrides: SpanOverrides };
+    local?: { port: ObservabilityPort; overrides: SpanOverrides; signals?: ObservabilitySignalSink };
 };
 
 function httpAttributes({ request, label }: { request: HttpRequest; label: string }) {
@@ -105,8 +109,9 @@ export function createTiming(required: Sinks) {
         if (input.durationMs < slowQueryMs || (stats && ++stats.slow > slowQueriesPerRequest)) return;
         const { operation, table } = input.describe();
         const label = table ? operation + ' ' + table : operation;
-        record({ port: required.port, name: 'db.query', attributes: { ...spanLabel({ label }), 'om.duration_ms': Math.round(input.durationMs) },
-            failed: input.failed }, { overrides: required.local?.overrides, times: endingNow(input) });
+        record({ port: required.port, name: 'db.query', attributes: { ...spanLabel({ label }), 'om.duration_ms': Math.round(input.durationMs),
+            'db.operation': operation, ...(table ? { 'db.table': table } : {}) }, failed: input.failed },
+        { overrides: required.local?.overrides, times: endingNow(input) });
     }
 
     function browser(input: { spans: readonly BrowserSpan[] }): number {
@@ -119,6 +124,7 @@ export function createTiming(required: Sinks) {
                 ...(span.name === 'page.open' ? vitalAttributes(span.vitals) : {}) };
             outside(() => record({ port: local.port, name: span.name, attributes, failed: span.outcome === 'error' || span.outcome === 'timeout' },
                 { overrides: local.overrides, times: [span.startedAt, span.startedAt + Math.round(span.durationMs)], ...ids, outcome: span.outcome }));
+            paintSignal({ sink: local.signals, span });
         }
         return input.spans.length;
     }
@@ -130,6 +136,7 @@ export function createTiming(required: Sinks) {
         const first = input.phases[0];
         const last = input.phases.at(-1);
         if (!local || !first || !last) return;
+        for (const step of [...input.phases, ...input.steps ?? []]) startupSignal({ sink: local.signals, step });
         try {
             const root = local.overrides.with({ work: () => local.port.trackOperation({ name: 'server.boot', attributes: {} }) }, { times: [first.startedAt] });
             const children = [...input.phases, ...input.steps ?? []];
@@ -143,12 +150,15 @@ export function createTiming(required: Sinks) {
     async function job<T>(input: { kind: string; run: () => Promise<T>; failed: (required: { result: T }) => boolean },
         optional: { claim?: JobClaim } = {}): Promise<T> {
         const { parent, options } = jobTrace({ kind: input.kind, claim: optional.claim });
+        const row = jobSignals({ sink: required.local?.signals, run: { kind: input.kind, ...optional.claim } });
         const traced = () => required.tracker.trace({ name: 'job.run', run: async (span): Promise<Settled<T>> => {
+            row.started({ traceId: required.port.activeTraceIds?.()?.traceId });
             const settled = await keepThrown({ port: required.port, operation: 'job.run', run: input.run }, { label: input.kind });
             const failed = settled.threw || input.failed({ result: settled.value });
             if (!settled.threw && failed) keepFailure({ port: required.port, operation: 'job.run', errorName: 'JobError', result: settled.value },
                 { label: input.kind });
             span.setOutcome({ outcome: failed ? 'error' : 'ok', failed });
+            row.ended({ failed }, { result: settled.threw ? undefined : settled.value });
             return settled;
         } }, options);
         const work = () => withEnqueueTraceparent({ read: activeParent({ port: required.port }), work: traced });
@@ -206,11 +216,15 @@ export function createBootPhases(optional: { now?: () => number } = {}) {
     const step: TimeBootStep = async (required, optional) => {
         const startedAt = now();
         let counts: Record<string, number> | undefined;
+        let failed = true;
         try {
             const result = await required.run();
+            failed = false;
             counts = optional?.counts?.({ result });
             return result;
-        } finally { steps.push({ name: required.name, startedAt, endedAt: now(), ...(counts ? { counts } : {}) }); }
+        } finally {
+            steps.push({ name: required.name, startedAt, endedAt: now(), ...(counts ? { counts } : {}), ...(failed ? { failed } : {}) });
+        }
     };
     return {
         step,

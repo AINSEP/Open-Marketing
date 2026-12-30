@@ -1,7 +1,7 @@
 {
   "id": "18",
-  "why": "Playground is discoverable beside Dashboard and opens with its canvas and assistant ready.",
-  "guards": "The empty state and the dock are visible before the user takes any chat action.",
+  "why": "Playground is discoverable beside Dashboard and opens with its canvas; a closed assistant stays closed until opened.",
+  "guards": "Playground leaves a closed assistant closed; once opened, the composer and the empty state are visible before any message.",
   "surfaces": ["web", "desktop"],
   "live": false,
   "seed": [],
@@ -9,6 +9,8 @@
     { "do": "visible", "target": { "role": "link", "name": "Dashboard" } },
     { "do": "click", "target": { "role": "link", "name": "Playground", "within": ".nav-top" } },
     { "do": "visible", "target": { "role": "heading", "name": "Playground" } },
+    { "do": "visible", "target": { "css": ".shell[data-chat-open=false]" } },
+    { "do": "click", "target": { "handle": "chat-dock-toggle" } },
     { "do": "visible", "target": { "css": "[data-agent-label='Message draft']" } },
     { "do": "visible", "target": { "role": "button", "name": "Ask for a chart" } },
     { "do": "visible", "target": { "css": ".playground-render-target:empty ~ .playground-empty-state" } }

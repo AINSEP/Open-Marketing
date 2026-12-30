@@ -35,9 +35,10 @@ import { createWebReader } from './web-reader.js';
 import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
 import { installServerCrashRecorder, keepDesktopCrashes, nodeCrashMonitor, recordStartupWindow } from './crash-channel.js';
 import { processChannel } from './desktop-bridge.js';
-import { serveSignInLinks, stopWithLauncher } from './sign-in-channel.js';
+import { serveSignInLinks, stopOnDesktopRequest, stopWithLauncher } from './sign-in-channel.js';
 import { localFailure, localStateRoot, parseLocalEnvironment, readLocalFile, type LocalFilesystem } from './local-auth.js';
 import { createStudioDevProxy, studioDevUrl } from './studio-dev.js';
+import { appVersionTag } from './app-version.js';
 /** The bundled Jini Calendar, loaded through this file's URL import; absent unless OM declares it. */
 export function bundledCalendar(required: { projectRoot: string }) {
     const require = createRequire(import.meta.url);
@@ -210,9 +211,33 @@ function desktopDiagnosticPaths({ env }: { env: NodeJS.ProcessEnv }) {
     return { logs: absoluteDesktopPath({ path: env.OM_DESKTOP_LOGS }), crashDumps: absoluteDesktopPath({ path: env.OM_DESKTOP_CRASH_DUMPS }), cacheRoots };
 }
 
+/** SIGHUP arrives when a terminal closes. Unhandled, it ends the process with no clean stop. */
+function listenForStopSignals({ process, stop }: { process: NodeJS.Process; stop: () => void }): () => void {
+    const signals = ['SIGTERM', 'SIGINT', 'SIGHUP'] as const;
+    for (const signal of signals) process.on(signal, stop);
+    return () => { for (const signal of signals) process.off(signal, stop); };
+}
+
 /** Own process lifetime, installing signals before boot so shutdown during startup still cleans up.
  * Time/randomness/stdout/process access is limited to this executable composition boundary.
  */
+const buildIdentity = z.object({ version: appVersionTag, commit: z.string().regex(/^[a-f0-9]{40}$/).optional() });
+
+async function readBuildIdentity({ path }: { path: URL }) {
+    try {
+        const bytes = await readLocalFile({ fs, path: fileURLToPath(path), maxBytes: 16_384 });
+        return buildIdentity.safeParse(JSON.parse(bytes.toString('utf8'))).data;
+    } catch { return undefined; }
+}
+
+/** Electron supplies its installed version. Browser launches use the same release manifest, including from source. */
+async function appBuildEnvironment({ env }: { env: NodeJS.ProcessEnv }): Promise<NodeJS.ProcessEnv> {
+    const build = await readBuildIdentity({ path: new URL('./build-identity.json', import.meta.url) });
+    const version = env.OM_APP_VERSION ?? build?.version
+        ?? (await readBuildIdentity({ path: new URL('../../../desktop/package.json', import.meta.url) }))?.version;
+    return { ...env, OM_APP_VERSION: version, OM_TRACE_COMMIT: env.OM_TRACE_COMMIT ?? build?.commit };
+}
+
 async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.ProcessEnv; startedAt: number }): Promise<void> {
     const ids = { next: () => randomUUID() };
     const outbound = createOutboundTiming();
@@ -231,12 +256,15 @@ async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.P
         stopStartupWindow();
         const result = await owned.stop({});
         if (!result.ok) { process.stderr.write(result.error.message + '\n'); process.exitCode = 1; }
-        process.off('SIGTERM', onSignal);
-        process.off('SIGINT', onSignal);
+        stopListening();
     }
     function onSignal() { void stop(); }
-    process.on('SIGTERM', onSignal);
-    process.on('SIGINT', onSignal);
+    const stopSignals = listenForStopSignals({ process, stop: onSignal });
+    let stopDesktopRequests: (() => void) | undefined;
+    function stopListening() {
+        stopSignals();
+        stopDesktopRequests?.();
+    }
     const launcher = process.env.OM_SIGNIN_CHANNEL === 'launcher';
     const devUrl = studioDevUrl({ env: process.env });
     if (!devUrl.ok) { process.stderr.write(devUrl.error.message + '\n'); process.exitCode = 1; return; }
@@ -248,14 +276,14 @@ async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.P
     const channel = processChannel({ process });
     // The browser launcher uses the channel for sign-in links only; it has no in-app browser to drive.
     const desktop = launcher ? undefined : channel;
-    const result = await bootServer({ env, io: { ...io, databaseBackup: createDatabaseBackup,
+    stopDesktopRequests = stopOnDesktopRequest({ channel: desktop, stop: onSignal });
+    const result = await bootServer({ env: await appBuildEnvironment({ env }), io: { ...io, databaseBackup: createDatabaseBackup,
         diagnosticRetention: input => createDiagnosticRetention({ ...input, desktop: desktopDiagnosticPaths({ env }),
             reportError: ({ policyId }) => { logs.write('Local storage cleanup could not complete (' + (policyId ?? 'pass') + ')\n'); } }),
         calendar: await bundledCalendar({ projectRoot: io.projectRoot }), routines: await bundledScheduler({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
         { desktop });
     if (!result.ok) {
-        process.off('SIGTERM', onSignal);
-        process.off('SIGINT', onSignal);
+        stopListening();
         process.stderr.write(result.error.message + '\n');
         process.exitCode = result.error.message === newerDatabaseMessage ? newerDatabaseExitCode : 1;
         return;
@@ -270,7 +298,7 @@ async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.P
     if (channel) {
         const stopLinks = serveSignInLinks({ channel, renew: () => result.value.renewSignInLink({}) });
         const stopWatching = stopWithLauncher({ events: process, launcher, stop: onSignal });
-        const stopCrashes = result.value.localCrashPort && keepDesktopCrashes({ channel, port: result.value.localCrashPort });
+        const stopCrashes = result.value.localCrashPort && keepDesktopCrashes({ channel, port: result.value.localCrashPort, crashes: result.value.crashes });
         stopSignInLinks = () => { stopLinks(); stopWatching(); stopCrashes?.(); };
     }
     // A launcher that died during startup closed the channel before anything was listening.

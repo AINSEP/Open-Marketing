@@ -1,5 +1,6 @@
 import { useT } from '@jini-ai/ui';
 import { useLocalStorageSettings } from './local-storage-settings.hooks.js';
+import { SaveFailure } from './SaveFailure.js';
 import { useBackupForm, type BackupApi } from './DatabaseBackupSettings.hooks.js';
 import type { DatabaseBackupView } from '@open-marketing/contracts';
 import type { StudioRuntime } from '../../shared/api/index.js';
@@ -8,12 +9,12 @@ export function DatabaseBackupSettings(props: { api: BackupApi; runtime: StudioR
   const t = useT();
   const settings = useLocalStorageSettings(props);
   const { view } = settings;
-  return <section className="settings-card" aria-labelledby="database-backup-title">
+  return <section className="settings-card" data-shell-surface="card" aria-labelledby="database-backup-title">
     <h2 id="database-backup-title">{t('Database backups')}</h2>
     {view && <BackupForm key={String(view.enabled) + view.keep} view={view} busy={settings.busy} save={settings.save} />}
     {view && <BackupStatus view={view} />}
     {settings.loadFailed && <p role="alert">{t('Backup settings could not be loaded.')}</p>}
-    {settings.saveFailed && <p role="alert">{t('Not saved. Try again.')}</p>}
+    {settings.saveFailure && <SaveFailure reason={settings.saveFailure} />}
     <button type="button" disabled={settings.busy} onClick={settings.refresh}>{t('Refresh status')}</button>
     <p>{t('Backup folder')} <code>database-backups</code></p>
   </section>;

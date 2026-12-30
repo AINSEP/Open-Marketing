@@ -66,7 +66,7 @@ function AllowanceSettings(props: { readonly model: CampaignSafetyModel; readonl
 function DraftCard(props: { readonly item: DraftView }): ReactElement {
   const t = useT();
   const outcome = useCampaignOutcome({ operationId: props.item.operationId, api: props.item.api, runtime: props.item.runtime });
-  return <article className="canvas-card" aria-label={props.item.title} {...agentHandle({ handle: 'campaign-draft-' + agentHandleSegment({ value: props.item.id }) }, { label: props.item.title, role: 'region' })}><div className="canvas-card-body">
+  return <article className="canvas-card" data-shell-surface="card" aria-label={props.item.title} {...agentHandle({ handle: 'campaign-draft-' + agentHandleSegment({ value: props.item.id }) }, { label: props.item.title, role: 'region' })}><div className="canvas-card-body">
     <span className="row-status" data-review={props.item.review}>{t('{status} · Review: {review}', { status: t(draftStatuses[props.item.status]), review: t(reviewStatuses[props.item.review]) })}</span><h3>{props.item.title}</h3>
     <ul className="domain-evidence">{renderReasons({ reasons: props.item.reasons })}</ul>
     {props.item.approval ? <ApprovalCard key={props.item.approval.card.cardId} {...props.item.approval} /> : <p className="campaign-refusal">{t("Launch approval unavailable · request a ready review and fresh exact card from the server.")}</p>}
@@ -77,14 +77,14 @@ function DraftCard(props: { readonly item: DraftView }): ReactElement {
 }
 function HaltCard(props: { readonly item: CampaignSafetyModel["halts"][number] }): ReactElement {
   const t = useT();
-  return <article className="canvas-card" aria-label={props.item.account}><div className="canvas-card-body measure-panel"><h3>{props.item.account}</h3>
+  return <article className="canvas-card" data-shell-surface="card" aria-label={props.item.account}><div className="canvas-card-body measure-panel"><h3>{props.item.account}</h3>
     <dl className="domain-facts"><div><dt>{t("New actions in Open Marketing")}</dt><dd>{t(barrierStatuses[props.item.localBarrier])}</dd></div><div><dt>{t("Remote stop")}</dt><dd data-remote-stop={props.item.remoteStop}>{t(stopStatuses[props.item.remoteStop])}</dd></div></dl><p className="measure-notice">{props.item.detail}</p>
     <details><summary>{t("Operation and audit evidence")}</summary><code>{t('Operation: {id}', { id: props.item.operationId })}</code><code>{t('Audit: {id}', { id: props.item.auditId })}</code><a href="#activity">{t("Inspect correlated activity")}</a></details>
   </div></article>;
 }
 function AllowanceCard(props: { readonly item: AllowanceView; readonly action?: ReactNode }): ReactElement {
   const t = useT();
-  return <section className="settings-card allowance-card" aria-label={t(props.item.title)} {...agentHandle({ handle: 'allowance-' + agentHandleSegment({ value: props.item.id }) }, { label: t(props.item.title), role: 'region' })}><h2>{t(props.item.title)}</h2>
+  return <section className="settings-card allowance-card" data-shell-surface="card" aria-label={t(props.item.title)} {...agentHandle({ handle: 'allowance-' + agentHandleSegment({ value: props.item.id }) }, { label: t(props.item.title), role: 'region' })}><h2>{t(props.item.title)}</h2>
     <dl><div><dt>{t('Daily allowance')}</dt><dd>{t('{amount}/day', { amount: props.item.dailyText })}</dd></div><div><dt>{t('Used')}</dt><dd>{props.item.usedText}</dd></div><div><dt>{t('Reservations')}</dt><dd>{props.item.reservedText}</dd></div><div><dt>{t('Remaining')}</dt><dd>{props.item.remainingText}</dd></div><div><dt>{t('Owner timezone')}</dt><dd>{props.item.timezone}</dd></div></dl>
     <p>{t(props.item.reset)}</p><p>{t('Revision outcome: {outcome}', { outcome: t(props.item.revision) })}</p>
     {props.action}
@@ -93,7 +93,7 @@ function AllowanceCard(props: { readonly item: AllowanceView; readonly action?: 
 /** The connected snapshot supplies these three values even without the optional allowance ledger. */
 export function GenerationAllowanceCard(props: { readonly allowance: GenerationAllowanceView; readonly action?: ReactNode }): ReactElement {
   const t = useT();
-  return <section className="settings-card allowance-card" aria-label={t("Generation allowance")} {...agentHandle({ handle: 'allowance-image-generation' }, { label: t('Generation allowance'), role: 'region' })}>
+  return <section className="settings-card allowance-card" data-shell-surface="card" aria-label={t("Generation allowance")} {...agentHandle({ handle: 'allowance-image-generation' }, { label: t('Generation allowance'), role: 'region' })}>
     <h2>{t("Generation allowance")}</h2>
     <dl><div><dt>{t("Daily allowance")}</dt><dd>{t("{amount}/day", { amount: props.allowance.dailyText })}</dd></div>
       <div><dt>{t("Remaining")}</dt><dd>{props.allowance.remainingText}</dd></div>
@@ -121,7 +121,7 @@ function LaunchOutcome({ row }: { row: LaunchOutcomeRow }): ReactElement {
 export function CampaignLaunchReview(props: CampaignLaunchReviewProps): ReactElement {
   const t = useT();
   const outcome = useCampaignOutcome({ operationId: props.operationId, api: props.api, runtime: props.runtime, readOnResolution: !props.approval });
-  return <section className="settings-card" aria-label={t("Campaign launch review")}>{props.approval && <ApprovalCard key={props.approval.card.cardId} {...props.approval} />}
+  return <section className="settings-card" data-shell-surface="card" aria-label={t("Campaign launch review")}>{props.approval && <ApprovalCard key={props.approval.card.cardId} {...props.approval} />}
     <section className="launch-outcomes measure-panel" aria-label={t("Launch outcomes")}><h3>{t("Per-vendor launch outcomes")}</h3><p role="status" className="measure-notice">{outcome.status}</p>
       <ul>{outcome.rows.map(renderOutcome)}</ul>{!outcome.cancelled && <div className="integration-actions measure-actions"><button type="button" onClick={outcome.refresh} disabled={outcome.busy}>{t("Refresh launch outcome")}</button><button type="button" onClick={outcome.reconcile} disabled={outcome.busy}>{t("Reconcile deployment (read only)")}</button></div>}
     </section>
@@ -146,12 +146,19 @@ export function CampaignLaunchAction(props: CampaignActivationProps) {
 
 const statusTones: Readonly<Record<string, string>> = { active: "accent", partial: "warning", unknown: "warning", pending: "warning", denied: "danger", disapproved: "danger" };
 
+const campaignStatusLabels: Readonly<Record<string, string>> = {
+  paused: "Paused", active: "Active", draft: "Draft", partial: "Not finished", unknown: "Needs a check", pending: "Sending",
+  denied: "Not sent", ended: "Ended", disapproved: "Rejected by the platform",
+};
+
+/** The words people read for a stored campaign status, also in the list's Status filter. */
+export function campaignStatusLabel({ status }: { status: string }): string {
+  return campaignStatusLabels[status] ?? status;
+}
+
 export function CampaignStatus({ status, deployed }: { status: string; deployed: boolean }) {
   const t = useT();
   const paused = deployed ? "Paused · at ad platform" : "Paused · saved here only";
-  const labels: Readonly<Record<string, string>> = {
-    paused, active: "Active", draft: "Draft", partial: "Not finished", unknown: "Needs a check", pending: "Sending",
-    denied: "Not sent", ended: "Ended", disapproved: "Rejected by the platform",
-  };
-  return <span className="row-status" data-tone={statusTones[status] ?? "neutral"}>{t(labels[status] ?? status)}</span>;
+  const label = status === "paused" ? paused : campaignStatusLabel({ status });
+  return <span className="row-status" data-tone={statusTones[status] ?? "neutral"}>{t(label)}</span>;
 }

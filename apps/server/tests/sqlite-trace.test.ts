@@ -196,7 +196,7 @@ it('ignores the trace destination in production', async () => {
         expect(response.ok).toBe(true);
         expect(await server.stop({})).toEqual({ ok: true, value: undefined });
         // The app's own database and the always-on timing records; never the requested trace destination.
-        expect(f.openSqlite.mock.calls.map(([input]) => basename(input.path))).toEqual(['om.sqlite', 'observability.sqlite']);
+        expect(f.openSqlite.mock.calls.map(([input]) => basename(input.path))).toEqual(['om.sqlite', 'observability.sqlite', 'observability.sqlite']);
         await expect(fs.stat(path)).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
         if (boot.ok) await boot.value.stop({});
@@ -284,14 +284,14 @@ async function runApprovedPluginTurn({ studioUrl, stateRoot }: { studioUrl: stri
     return { runId: String(runId), ownerToken };
 }
 
-type SpanRow = { name: string; trace_id: string; span_id: string; parent_span_id: string | null; outcome: string; attributes: string };
+type SpanRow = { kind: string; name: string; trace_id: string; span_id: string; parent_span_id: string | null; outcome: string; attributes: string };
 
 function assertCorrelatedSpans({ path, runId, ownerToken }: { path: string; runId: string; ownerToken: string }) {
     const db = new Database(path, { readonly: true, fileMustExist: true });
     try {
-        const rows = db.prepare('SELECT name, trace_id, span_id, parent_span_id, outcome, attributes FROM spans ORDER BY rowid').all() as SpanRow[];
+        const rows = db.prepare('SELECT kind, name, trace_id, span_id, parent_span_id, outcome, attributes FROM spans ORDER BY rowid').all() as SpanRow[];
         const run = db.prepare('SELECT trace_id FROM runs WHERE run_id=?').get(runId) as { trace_id: string };
-        const spans = rows.filter(row => row.trace_id === run.trace_id && !row.name.startsWith('http ') && !row.name.startsWith('server.boot') && row.name !== 'db.query' && row.name !== 'server.tool.step');
+        const spans = rows.filter(row => row.trace_id === run.trace_id && row.kind !== 'http.request' && !row.name.startsWith('server.boot') && row.kind !== 'db.query' && row.name !== 'server.tool.step');
         expect(spans.map(row => [row.name, row.outcome])).toEqual([
             ['server.assistant.run', 'succeeded'], ['server.tool.approval', 'completed'], ['server.tool.call', 'completed'],
             ['server.tool.call', 'completed'], ['server.plugin.call', 'completed'],
@@ -304,7 +304,7 @@ function assertCorrelatedSpans({ path, runId, ownerToken }: { path: string; runI
             .map(label => ({ ...own, 'om.label': label, 'http.route': label }));
         expect(steps).toEqual([own, ...labelled]);
         const ingress = rows.find(row => row.span_id === spans[0].parent_span_id);
-        expect(ingress).toMatchObject({ name: expect.stringMatching(/^http POST /), trace_id: run.trace_id });
+        expect(ingress).toMatchObject({ kind: 'http.request', name: expect.stringMatching(/^POST \//), trace_id: run.trace_id });
         expect(spans.map(row => row.parent_span_id)).toEqual([ingress?.span_id, spans[0].span_id, spans[0].span_id, spans[0].span_id, spans[3].span_id]);
         const attributes = JSON.stringify(rows.map(row => JSON.parse(row.attributes)));
         for (const value of [personal, secret, rawVendor, pluginToken, ownerToken]) expect(attributes).not.toContain(value);

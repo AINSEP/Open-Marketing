@@ -31,6 +31,56 @@ export async function copyToolCatalog({ ctx }) {
     const refused = refusedInputs.find(({ names }) => names.test(name));
     if (available && refused) await checkRefusedInput({ ctx, name, input: refused.input });
   }
+  await exerciseHelperRecovery({ ctx });
+}
+
+/** Read the helper owned by this isolated scenario's server from its own diagnostics. */
+async function fixtureHelperPid({ ctx }) {
+  const { groups } = await ctx.api({ path: '/api/diagnostics/memory' });
+  const agent = groups.find(({ id }) => id === 'agent');
+  return agent?.processes.find(({ role }) => role === 'agent')?.pid;
+}
+
+function stopFixtureHelper({ pid }) {
+  assert(Number.isSafeInteger(pid) && pid > 1 && pid !== process.pid, 'Expected the fixture helper PID');
+  process.kill(pid, 'SIGTERM');
+}
+
+async function replacementHelper({ ctx, previousPid }) {
+  return until({ label: 'replacement fixture helper', timeout: 25_000, check: async () => {
+    const pid = await fixtureHelperPid({ ctx });
+    return pid && pid !== previousPid && pid;
+  } });
+}
+
+/** Exhaust the real helper's retry budget, then recover through the signed-in owner's tool call. */
+async function exerciseHelperRecovery({ ctx }) {
+  assert(!ctx.live && ctx.scenario.id === '60', 'Helper coverage requires the isolated catalog fixture');
+  const { origin, page } = ctx.session;
+  const status = 'om_assistant_helper_status';
+  const restart = 'om_assistant_helper_restart';
+  const call = async ({ name }) => {
+    const response = await page.request.post(origin + '/api/tools/call', {
+      headers: { origin }, data: { name, operationId: randomUUID(), input: {} },
+    });
+    const result = await response.json();
+    assert(result.ok, name + ' failed: ' + JSON.stringify(result.error));
+    return result.value;
+  };
+  assert.deepEqual(await call({ name: status }), { status: 'completed', output: { state: 'running' } });
+  let pid = await fixtureHelperPid({ ctx });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    stopFixtureHelper({ pid });
+    pid = await replacementHelper({ ctx, previousPid: pid });
+  }
+  stopFixtureHelper({ pid });
+  await until({ label: 'helper stopped after retry limit', check: async () =>
+    (await ctx.api({ path: '/api/assistant/helper' })).state === 'stopped' });
+  assert.deepEqual(await call({ name: status }), { status: 'completed', output: { state: 'stopped' } });
+  assert.deepEqual(await call({ name: restart }), { status: 'completed', output: { state: 'running' } });
+  await replacementHelper({ ctx, previousPid: pid });
+  assert.deepEqual(await call({ name: status }), { status: 'completed', output: { state: 'running' } });
+  ctx.coveredTools.push(status, restart);
 }
 
 /** Turn export on for a receiver on this computer, then off again so later steps send nothing. */

@@ -93,6 +93,16 @@ describe('reader', () => {
         expect(percentile({ sorted: [], rank: 99 })).toBe(0);
     });
 
+    it('still counts page opens when more newer spans of other work exist than one read holds', async () => {
+        const db = spans();
+        db.prepare("INSERT INTO spans VALUES (?,?,NULL,'operation','page.open',100,110,'ok',0,?)").run(traceId, 'b'.repeat(16), JSON.stringify({ 'om.label': 'docs' }));
+        db.exec(`WITH RECURSIVE later(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM later WHERE n < 200000)
+            INSERT INTO spans SELECT '${traceId}', printf('%016d', n), NULL, 'db.query', 'db.query', 1000, 1001, 'ok', 0, '{}' FROM later`);
+        const reader = createTraceReader({ open: () => db, now: () => 2000 });
+        expect(await reader.pageTotals({ since: 0 })).toEqual({ rows: [expect.objectContaining({ page: 'docs', views: 1 })], truncated: false });
+        reader.close();
+    }, 30000);
+
     it('groups stored spans with counts, failures and the slowest traces', async () => {
         const db = spans();
         const reader = createTraceReader({ open: () => db, now: () => 2000 });
@@ -159,6 +169,27 @@ describe('reader', () => {
             expect.objectContaining({ label: 'slides', count: 1, failures: 0, p50Ms: 50 }),
         ]);
         expect(reader.trace({ traceId }).spans.find(span => span.spanId === 'b'.repeat(16))).toMatchObject({ outcome: 'aborted', failed: false });
+        reader.close();
+    });
+
+    it('gives the add-on copy steps one summary row, and names each one in its trace', async () => {
+        const db = spans();
+        const add = db.prepare("INSERT INTO spans VALUES (?,?,NULL,'operation','server.boot.phase',1000,?,'ok',0,?)");
+        for (const [index, label] of ['add-on copy: alpha', 'add-on copy: beta'].entries())
+            add.run(traceId, String(index).padStart(16, 'a'), 1010, JSON.stringify({ 'om.label': label }));
+        const reader = createTraceReader({ open: () => db, now: () => 2000 });
+        const groups = (await reader.summary({ window: '1h' })).groups.filter(group => group.name === 'server.boot.phase');
+        expect(groups).toEqual([expect.objectContaining({ label: 'add-on copies', count: 2 })]);
+        expect(reader.trace({ traceId }).spans.map(span => span.label)).toEqual(expect.arrayContaining(['add-on copy: alpha', 'add-on copy: beta']));
+        reader.close();
+    });
+
+    it('reads as far back as the shared page header asks', async () => {
+        const db = spans();
+        const reader = createTraceReader({ open: () => db, now: () => 40 * 86_400_000 });
+        expect((await reader.summary({ window: '30d' })).groups).toEqual([]);
+        expect(observabilitySummarySchema.parse(await reader.summary({ window: 'all' }))).toMatchObject({ window: 'all', from: 0,
+            groups: [expect.objectContaining({ label: 'GET /api/status', count: 100 })] });
         reader.close();
     });
 
@@ -233,6 +264,20 @@ describe('owner endpoints', () => {
         expect((await call({ method: 'GET', path: '/api/observability/traces/' + traceId })).status).toBe(200);
     });
 
+    it('uses the requested release when summarizing stored timings over HTTP', async () => {
+        const db = spans();
+        db.exec("ALTER TABLE spans ADD COLUMN launch_id TEXT; CREATE TABLE launches (launch_id TEXT, app_version TEXT)");
+        db.exec("INSERT INTO launches VALUES ('first', '1.0.0'), ('second', '2.0.0')");
+        db.exec("UPDATE spans SET launch_id = CASE WHEN ended_at <= 1010 THEN 'first' ELSE 'second' END");
+        const reader = createTraceReader({ open: () => db, now: () => 2000 });
+        const scoped = createObservabilityService({ timing: createTiming({ tracker: createNoopTracker({}),
+            port: createNoopObservabilityPort({}) }), now: () => 2000 }, { reader });
+        const response = await handleObservabilityRequest({ services: { observability: scoped },
+            request: { method: 'GET', path: '/api/observability/summary', query: { appVersion: '1.0.0' } } });
+        expect(response?.body).toMatchObject({ ok: true, value: { groups: [{ count: 10, p95Ms: 10 }] } });
+        reader.close();
+    });
+
     it('refuses unknown windows and malformed browser spans', async () => {
         expect((await call({ method: 'GET', path: '/api/observability/summary', query: { window: '1y' } })).status).toBe(400);
         expect((await call({ method: 'POST', path: '/api/observability/browser-spans', body: { spans: [{ name: 'other' }] } })).status).toBe(400);
@@ -247,7 +292,7 @@ describe('boot steps', () => {
         await expect(phases.step({ name: 'add-on copy: fixture', run: async () => { throw new Error('no'); } })).rejects.toThrow('no');
         expect(phases.steps()).toEqual([
             { name: 'add-ons: charts', startedAt: 1, endedAt: 2, counts: { 'om.addons.revisions': 2 } },
-            { name: 'add-on copy: fixture', startedAt: 3, endedAt: 4 },
+            { name: 'add-on copy: fixture', startedAt: 3, endedAt: 4, failed: true },
         ]);
     });
 });

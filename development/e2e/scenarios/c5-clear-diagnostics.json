@@ -1,0 +1,24 @@
+{
+  "id": "99-clear",
+  "why": "Clear the recorded local diagnostics from chat through the exact owner card.",
+  "guards": "Deletes only this run's scratch trace. No vendor reads or spend.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Clear the recorded local diagnostics.",
+      "decisions": [{"choice": "allow", "card": {"classification": "destructive", "arguments": {"tool": "om_observability_clear_trace", "input": {}}}}]
+    }
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_observability_clear_trace", "input": {}}}]},
+    {"after": "om_observability_clear_trace", "text": ["Cleared the recorded diagnostics."]}
+  ],
+  "expect": {
+    "calls": [{"name": "om_observability_clear_trace", "result": {"status": "completed"}, "receipt": {"status": "completed"}}],
+    "cards": 1,
+    "noPost": true
+  }
+}

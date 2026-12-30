@@ -4,6 +4,7 @@
 @import "@jini-ai/ui-kit/react/native/styles.css";
 @import "./themes/index.css";
 @import "./themes/charts.css";
+@import "./themes/ink.css";
 @import "@jini-ai/ui-kit/react/native/dialog.css" layer(jini-plugin.vendor);
 @import "@jini-ai/admin/react/data-table.css" layer(jini-plugin.vendor);
 @import "@jini-ai/admin/media/react/media.css" layer(jini-plugin.vendor);
@@ -54,11 +55,11 @@
   button,select {
     border:1px solid var(--jini-control-border);
     border-radius:var(--jini-radius-sm);
-    background:var(--jini-control-bg);
+    background:var(--jini-app-bg);
     color:var(--jini-text);
     padding:0 12px;
     min-height:var(--jini-control-height,35px);
-    font-size:13.5px;
+    font-size:var(--jini-font-size-sm);
     font-weight:600;
     box-shadow:var(--jini-control-shadow);
     transition:background-color var(--jini-duration-fast) var(--jini-ease-out)
@@ -68,7 +69,9 @@
   input,textarea,select { box-shadow:var(--jini-control-shadow-inset) }
   input[type=file]::file-selector-button { font:inherit; color:var(--jini-panel-text); background:var(--jini-surface); border:0; border-right:var(--jini-border-width) solid var(--jini-control-border); padding:var(--jini-space-2) var(--jini-space-3); margin:calc(-1 * var(--jini-space-2)) var(--jini-space-3) calc(-1 * var(--jini-space-2)) calc(-1 * var(--jini-space-3)); cursor:pointer }
   input[type=date] { background:var(--jini-control-bg); color:var(--jini-text); border:var(--jini-border-width) solid var(--jini-control-border); border-radius:var(--jini-radius-sm); padding:var(--jini-space-2) var(--jini-space-3) }
-  [role=tablist] { display:flex; flex-wrap:wrap; gap:4px; padding:4px; background:var(--jini-tab-bg); border-radius:var(--jini-tab-radius) }
+  /* No grey track: tabs sit on the page. A tab is flat, so its underline never curves. */
+  [role=tablist] { display:flex; flex-wrap:wrap; gap:4px }
+  [role=tab] { border-radius:0; box-shadow:none }
   [role=tab][aria-selected=true] { background:var(--jini-tab-active-bg); color:var(--jini-tab-active-text) }
   @media(max-width:650px) {
     button,select { min-height:44px }
@@ -145,6 +148,7 @@
 .nav-groups { flex:1; min-height:0; overflow-y:auto; margin-top:var(--jini-space-2); padding-block:var(--jini-space-3) 24px; scrollbar-width:none;
   mask-image:linear-gradient(to bottom, transparent, var(--jini-text) var(--jini-space-3), var(--jini-text) calc(100% - 24px), transparent) }
 .nav-groups::-webkit-scrollbar { display:none }
+/* Sidebar text is 13px with 10px section names and badges, outside the four page sizes (owner, 2026-12-28). */
 .group-toggle {
   display:flex; align-items:center; justify-content:space-between; gap:8px;
   width:100%; min-height:0; border:0; border-radius:0; box-shadow:none;
@@ -153,7 +157,7 @@
   padding:14px 10px 6px; text-align:left
 }
 .group-toggle:hover:enabled { background:transparent; box-shadow:var(--jini-shadow-xs) }
-.group-toggle .nav-icon { width:14px; height:14px; opacity:.7 }
+.group-toggle .nav-icon { width:14px; height:14px }
 .group-toggle[aria-expanded=false] .nav-icon { transform:rotate(-90deg) }
 .nav-links { display:flex; flex-direction:column; gap:2px }
 .nav-links[hidden] { display:none }
@@ -174,7 +178,7 @@
 .nav-link[data-soon] { opacity:.55 }
 .nav-link[data-soon]:hover,.nav-link[data-soon][aria-current=page] { opacity:.8 }
 .nav-soon { margin-inline-start:auto; padding:0 6px; border:1px solid currentColor; border-radius:var(--jini-radius-pill); font-size:10px; font-weight:600; line-height:16px; text-transform:uppercase; letter-spacing:.04em }
-.sidebar-footer { display:flex; flex-shrink:0; align-items:center; justify-content:space-between; gap:8px; margin-top:auto; padding-top:12px; border-top:var(--jini-border-width) solid var(--jini-rail-border); font-size:11px; color:var(--jini-rail-muted) }
+.sidebar-footer { display:flex; flex-shrink:0; align-items:center; justify-content:space-between; gap:8px; margin-top:auto; padding-top:12px; border-top:var(--jini-border-width) solid var(--jini-rail-border); font-size:var(--jini-font-size-xs); color:var(--jini-rail-muted) }
 .topbar-menu { position:relative }
 .topbar-menu-list { position:absolute; inset-block-start:calc(100% + var(--jini-space-1)); inset-inline-end:0; z-index:5; display:grid; min-width:200px; padding:var(--jini-space-1); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-md); background:var(--jini-surface); box-shadow:var(--jini-control-shadow-hover) }
 .topbar-menu-list[hidden] { display:none }
@@ -213,7 +217,9 @@
 .connection-toast-row:has(> .tone-loading) { position:absolute; inset-block-start:100%; inset-inline:0; pointer-events:none }
 .connection-toast-row > .tone-loading { pointer-events:none }
 .connection-toast-row > .tone-loading button { pointer-events:auto }
-.connection-toast { position:static; margin:0; display:flex; align-items:center; gap:var(--jini-space-3); max-width:min(32rem, 100%); padding:var(--jini-space-2) var(--jini-space-2) var(--jini-space-2) var(--jini-space-4); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-md); background:var(--jini-surface); box-shadow:var(--jini-control-shadow-hover); color:var(--jini-text); font-size:var(--jini-font-size-sm); transform:none }
+/* White, not the grey surface; dark mode keeps the raised surface. */
+.connection-toast { position:static; margin:0; display:flex; align-items:center; gap:var(--jini-space-3); max-width:min(32rem, 100%); padding:var(--jini-space-2) var(--jini-space-2) var(--jini-space-2) var(--jini-space-4); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-md); background:var(--jini-bg); box-shadow:var(--jini-control-shadow-hover); color:var(--jini-text); font-size:var(--jini-font-size-sm); transform:none }
+:root[data-color-scheme="dark"] .connection-toast { background:var(--jini-surface) }
 .connection-toast .jini-toast-body { display:flex; flex:1; align-items:center; gap:var(--jini-space-2); min-width:0 }
 .connection-toast.tone-loading .jini-toast-icon { color:var(--jini-warning) }
 .connection-toast.tone-error { border-color:var(--jini-danger) }
@@ -224,12 +230,12 @@
 /* Arrows, title and icons always share the first row: the title takes what is left and the subtitle wraps under it.
  * The title line is as tall as the buttons, so all three line up. */
 .page-heading { display:grid; gap:2px; min-width:0; margin:0; margin-inline-start:var(--jini-space-2) }
-.eyebrow { font-size:11px; letter-spacing:var(--jini-tracking-eyebrow); color:var(--jini-muted); font-weight:600; text-transform:uppercase }
+.eyebrow { font-size:var(--jini-font-size-xs); letter-spacing:var(--jini-tracking-eyebrow); color:var(--jini-muted); font-weight:600; text-transform:uppercase }
 .page-heading h1 { overflow:hidden; margin:0; font-size:var(--jini-font-size-lg); font-weight:var(--jini-font-weight-heading); line-height:32px; letter-spacing:var(--jini-tracking-heading); white-space:nowrap; text-overflow:ellipsis }
 .page-heading p { display:-webkit-box; overflow:hidden; max-width:60ch; margin:0; font-size:var(--jini-font-size-sm); color:var(--jini-muted); line-height:1.35; -webkit-box-orient:vertical; -webkit-line-clamp:2 }
 .settings-card.appearance-card h2 { margin-top:var(--jini-space-2); font-size:var(--jini-font-size-lg); font-weight:var(--jini-font-weight-heading) }
 .appearance-control { display:flex; align-items:center; flex-wrap:wrap; gap:var(--jini-space-4); margin-top:var(--jini-space-5); font-size:var(--jini-font-size-sm) }
-.appearance-control > .jini-field { display:flex; align-items:center; flex-wrap:wrap; gap:inherit }
+.appearance-control > .jini-field { display:flex; flex-direction:row; align-items:center; flex-wrap:wrap; gap:inherit }
 .appearance-control > .jini-field > .jini-field-label { font:inherit; color:inherit }
 .settings-card .appearance-control select { width:auto; min-width:160px }
 /* Admin-widget wrappers reset the input box; a native kit select is itself the control. */
@@ -344,7 +350,6 @@ select.jini-select.jini-input {
   margin-bottom:var(--jini-space-5);
   overflow-wrap:anywhere
 }
-.settings-card.allowance-card { max-width:45rem }
 .allowance-action { margin-top:var(--jini-space-4) }
 .settings-card h2 {
   font-size:var(--jini-font-size-lg);
@@ -363,7 +368,7 @@ select.jini-select.jini-input {
   border-bottom:1px solid var(--jini-border)
 }
 .settings-card dt { color:var(--jini-muted) }
-.settings-card dd { margin:0; min-width:0; font-variant-numeric:tabular-nums }
+.settings-card dd { margin:0; min-width:0 }
 .settings-card p {
   font-size:var(--jini-font-size-sm);
   line-height:var(--jini-line-normal);
@@ -520,7 +525,7 @@ select.jini-select.jini-input {
   padding:var(--jini-space-2) 0
 }
 .domain-facts dt { color:var(--jini-muted) }
-.domain-facts dd { margin:0; min-width:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+.domain-facts dd { margin:0; min-width:0; overflow-wrap:anywhere }
 .domain-evidence {
   padding-left:var(--jini-space-5);
   font-size:var(--jini-font-size-sm);
@@ -584,7 +589,7 @@ select.jini-select.jini-input {
 .appearance-card fieldset { margin:var(--jini-space-5) 0 0 }
 .appearance-theme-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:var(--jini-space-3); border:0; padding:0; min-width:0 }
 .appearance-theme-choice { display:grid; gap:var(--jini-space-2); padding:var(--jini-space-3); border:var(--jini-border-width) solid var(--jini-control-border); border-radius:var(--jini-radius-sm); cursor:pointer }
-.appearance-theme-choice:has(input:checked) { outline:var(--jini-border-width) solid var(--jini-accent-strong) }
+.appearance-theme-choice:has(input:checked) { outline:var(--jini-border-width) solid var(--jini-card-emphasis) }
 .appearance-theme-choice:has(input:focus-visible) { outline:2px solid var(--jini-accent-strong); outline-offset:2px }
 #appearance-pack-file::file-selector-button { background:var(--jini-surface); color:var(--jini-text); border:var(--jini-border-width) solid var(--jini-control-border); padding:var(--jini-space-2); border-radius:var(--jini-radius-sm) }
 .appearance-card legend { padding-bottom:var(--jini-space-3); font-size:var(--jini-font-size-sm); font-weight:var(--jini-font-weight-semibold) }
@@ -599,6 +604,8 @@ select.jini-select.jini-input {
 .settings-card[data-page=addons-packages] { background:transparent; border:0; padding:0; box-shadow:none }
 .settings-card .package-list { container-type:inline-size; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--jini-space-2); width:100%; min-width:0; border:0; margin:var(--jini-space-4) 0; padding:0 }
 .settings-card .package-list:empty { display:none }
+/* A row brought into view stops below the sticky page header. */
+.settings-card .package-row { scroll-margin-block-start:6rem }
 .settings-card .package-row {
   display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; grid-template-areas:"glyph detail connect actions" "expanded expanded expanded expanded"; align-items:center; gap:var(--jini-space-3);
   width:100%; min-width:0; max-width:100%;
@@ -697,13 +704,18 @@ select.jini-select.jini-input {
 .settings-card li { padding:16px 0; border-top:1px solid var(--jini-panel-border); overflow-wrap:anywhere }
 .settings-card li h2 { font-size:var(--jini-font-size-base) }
 .settings-card li button { margin-top:8px }
+.plugin-skills li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--jini-space-3); align-items:start }
+.plugin-skills li .package-icon { margin:0 }
 @media(max-width:650px) {
   .integration-item > .package-row { flex-wrap:wrap }
   .integration-item > .package-row .package-actions { flex-shrink:1; flex-wrap:wrap }
 }
 .integration-status { display:inline-flex; align-self:flex-start; border:1px solid var(--jini-panel-border); border-radius:var(--jini-radius-pill); padding:3px 8px; font-size:var(--jini-font-size-xs); color:var(--jini-panel-muted) }
 .email-drafts > button { margin-block:var(--jini-space-2) }
-.email-drafts li > button { width:100%; justify-content:flex-start; text-align:start }
+/* Drafts are a list to open, so a row reads as a link and not as a text field. */
+.settings-card.email-drafts li { padding-block:var(--jini-space-2) }
+.settings-card.email-drafts li > button { width:100%; margin:0; padding-inline:0; justify-content:flex-start; text-align:start; border-color:transparent; background:transparent; color:var(--jini-link); font-weight:var(--jini-font-weight-normal); text-decoration:underline }
+.settings-card.email-drafts li > button[aria-pressed=true] { font-weight:var(--jini-font-weight-semibold) }
 .email-drafts > a { display:inline-block; margin-block:var(--jini-space-2); color:var(--jini-link); text-decoration:underline }
 .mail-provider-fields { display:grid; justify-items:start; gap:var(--jini-space-3) }
 .mail-provider-fields > :not(p, button) { justify-self:stretch }
@@ -911,9 +923,9 @@ select.jini-select.jini-input {
   min-width:calc(var(--jini-space-8) * 22);
   border-collapse:collapse;
   text-align:right;
-  font-variant-numeric:tabular-nums;
   font-size:var(--jini-font-size-sm)
 }
+.measure-panel .measure-table td { font-variant-numeric:tabular-nums }
 .measure-panel .measure-table th,.measure-panel .measure-table td {
   padding:var(--jini-space-4) var(--jini-space-3);
   border-bottom:var(--jini-border-width) solid var(--jini-panel-border);
@@ -1014,11 +1026,12 @@ select.jini-select.jini-input {
 .package-file-browser pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:var(--jini-font-size-sm); line-height:var(--jini-line-normal) }
 
 /* Match the quieter hierarchy of settings and instruction pages. */
-.workspace-main[data-agent-page="settings"],.workspace-main[data-agent-page="/addons/skills"] { --jini-font-size-xl:1.625rem; --jini-font-weight-heading:600 }
+.workspace-main[data-agent-page="settings"],.workspace-main[data-agent-page="/addons/skills"] { --jini-font-weight-heading:600 }
 .workspace-main[data-agent-page="settings"] .page-heading p,.workspace-main[data-agent-page="/addons/skills"] .page-heading p { font-size:var(--jini-font-size-sm) }
 .settings-card .package-expand { display:block; text-align:left; padding:0; border:0; box-shadow:none; background:transparent; height:auto; margin:0 }
 .package-name { display:block; font-size:var(--jini-font-size-base); font-weight:var(--jini-font-weight-semibold) }
 .installed-agent-addons .package-actions .row-status { margin:0 }
+.installed-agent-addons .package-actions a { color:var(--jini-link); text-decoration:underline }
 .installed-agent-addons .package-name small { font-family:inherit; color:var(--jini-text-muted) }
 .package-name small { margin-left:var(--jini-space-2); font:var(--jini-font-size-xs) var(--jini-font-mono); color:var(--jini-muted) }
 .package-description { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--jini-font-size-sm); font-weight:var(--jini-font-weight-normal); color:var(--jini-muted); margin-top:var(--jini-space-1) }
@@ -1029,7 +1042,7 @@ select.jini-select.jini-input {
 
 .workspace-main[data-agent-page="settings"] .om-tabpanel,.workspace-main[data-agent-page^="/addons/"] .om-tabpanel { padding:var(--jini-space-5) 0 0; border:0; border-radius:0; background:none }
 
-.package-dropzone { border:var(--jini-border-width) dashed var(--jini-control-border); border-radius:var(--jini-radius-sm); padding:var(--jini-space-5) }
+.package-dropzone { border:var(--jini-border-width) dashed var(--jini-control-border); border-radius:var(--jini-radius-sm); padding:var(--jini-space-5); max-inline-size:40rem }
 .package-dropzone[data-drag-over=true] { border-color:var(--jini-accent-strong); background:var(--jini-accent-soft) }
 .package-dropzone>p { margin-bottom:var(--jini-space-4) }
 .package-empty { gap:var(--jini-space-3); padding:var(--jini-space-6); max-width:60ch; margin-inline:auto }
@@ -1056,12 +1069,12 @@ select.jini-select.jini-input {
 /* Lead inbox: one compact row per lead (name, chips, stage, date). */
 .lead-row { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(8rem, 2fr) auto auto; gap: 0.5rem 1rem; align-items: center; padding: 0.4rem 0; border-bottom: 1px solid var(--jini-border); list-style: none; }
 .lead-chips { display: flex; flex-wrap: wrap; gap: 0.25rem; }
-.lead-chip { display: inline-block; padding: 0.05rem 0.55rem; border-radius: 999px; background: color-mix(in srgb, currentColor 10%, transparent); font-size: 0.8rem; text-decoration: none; color: inherit; }
+.lead-chip { display: inline-block; padding: 0.05rem 0.55rem; border-radius: 999px; background: color-mix(in srgb, currentColor 10%, transparent); font-size: var(--jini-font-size-xs); text-decoration: none; color: inherit; }
 .lead-chip-campaign { background: color-mix(in srgb, var(--jini-accent) 18%, transparent); }
 .lead-stage > .jini-field { display: inline-flex; align-items: center; gap: 0.4rem; }
 .lead-stage .jini-field-label { font-size: 0; }
-.lead-stage select { font-size: 0.85rem; }
-.lead-date { font-size: 0.8rem; opacity: 0.75; white-space: nowrap; }
+.lead-stage select { font-size: var(--jini-font-size-sm); }
+.lead-date { font-size: var(--jini-font-size-xs); white-space: nowrap; }
 /* One drawn chevron for every single-choice select, with room so it never touches the text or the edge. */
 select:not([multiple]):not([size]) {
   appearance:none;
@@ -1078,7 +1091,7 @@ select:not([multiple]):not([size]):dir(rtl) { background-position:13px 50%, 18px
 .account-controls { align-items:flex-end; gap:var(--jini-space-3); margin-block-end:var(--jini-space-6); padding-block-end:var(--jini-space-5); border-block-end:var(--jini-border-width) solid var(--jini-panel-border) }
 .account-controls > form { display:flex; flex-wrap:wrap; flex:0 1 auto; align-items:flex-end; gap:var(--jini-space-3) }
 .account-controls > form > .jini-field { inline-size:16rem; max-inline-size:100%; margin:0 }
-.account-controls :is(.jini-input, .jini-btn) { box-sizing:border-box; block-size:var(--jini-space-8); min-height:0; margin:0 }
-.account-controls > form > :is(div, p) { flex-basis:100%; order:1 }
+.account-controls :is(.jini-input, .jini-btn) { box-sizing:border-box; block-size:var(--om-control-height); min-height:0; margin:0 }
+.account-controls > form > :is(div, p) { flex-basis:100%; order:-1 }
 .account-controls .allowance-action { margin-top:0 }
 @media (max-width:650px) { .account-controls { flex-direction:column; align-items:stretch } .account-controls .jini-btn, .account-controls > form > .jini-field { inline-size:100% } }

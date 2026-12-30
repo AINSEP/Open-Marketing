@@ -48,6 +48,9 @@ const refusals: Readonly<Record<string, { code: AppError['code']; message: strin
     ABORTED: { code: 'cancelled', message: 'The calendar request was cancelled (ABORTED).' },
     EVENT_MISMATCH: { code: 'invalid_input', message: 'currentTitle or currentStart does not match that calendar event (EVENT_MISMATCH). Get the event again and pass its title and start.' },
     CALENDAR_UNAVAILABLE: { code: 'unavailable', message: 'Calendar storage is unavailable for this workspace (CALENDAR_UNAVAILABLE).' },
+    CALENDAR_PAGE_UNAVAILABLE: { code: 'unavailable', message: 'Open Marketing cannot control the calendar page yet (CALENDAR_PAGE_UNAVAILABLE).' },
+    SOURCE_PREFERENCES_UNAVAILABLE: { code: 'unavailable', message: 'Open Marketing does not save which calendar sources are shown yet (SOURCE_PREFERENCES_UNAVAILABLE).' },
+    KIND_PREFERENCES_UNAVAILABLE: { code: 'unavailable', message: 'Open Marketing does not save which calendar item kinds are shown yet (KIND_PREFERENCES_UNAVAILABLE).' },
 };
 
 /** One plugin store per authenticated owner/workspace, keyed like add-on state roots. */
@@ -77,7 +80,7 @@ export const calendarPluginId = 'calendar';
  * and its open transaction, so no other caller's transaction can interleave with calendar statements.
  * The store creates its own `agent_plugin_calendar_*` tables on first use, inside that transaction.
  * @example bindCalendarTools({ plugin, db: native, unit: database.unit, timeZone: config.timezone });
- * @returns Five om_calendar_* definitions, or a failure naming the invalid plugin manifest.
+ * @returns One om_calendar_* definition per manifest tool, or a failure naming the invalid plugin manifest.
  * @complexity O(tools) construction, no I/O; each call is one leased transaction plus the plugin's own query cost.
  */
 export function bindCalendarTools(required: { plugin: CalendarPlugin; db: CalendarSqlite; unit: UnitOfWork; timeZone: string }): Outcome<readonly OmToolDefinition[]> {

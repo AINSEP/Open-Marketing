@@ -17,7 +17,8 @@ export function createRecentEvents(_required: Record<string, never>,
         try {
             const parsed = parseBoundary({ schema: captureEventSchema, input: input.event });
             if (!parsed.ok) return parsed;
-            items.push(parsed.value);
+            const { errorMessage: _said, ...listed } = parsed.value as CaptureEvent & { errorMessage?: string };
+            items.push(listed as CaptureEvent);
             if (items.length > 100) items.shift();
             try { optional.captured?.({ event: parsed.value }); }
             catch { /* A sink failure must not change the result after recording the event. */ }
