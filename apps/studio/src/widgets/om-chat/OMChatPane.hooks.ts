@@ -33,7 +33,7 @@ import { useDrawnScreens } from './screens.hooks.js';
 import { screenMessage, screenTransport, type ScreenAppConfig } from '../../features/screen-engines/index.js';
 
 export { savedMessages, slotIdentity } from './dock-transcript.hooks.js';
-export interface OMChatPaneProps { readonly workspace?: string; readonly fullPage?: boolean; readonly addonRevision?: number; readonly installedAddons?: InstalledAddons; readonly inventory?: ReturnType<typeof useStudioRuntimeInventory>; readonly deferDefault?: boolean; readonly sampleSelection?: ChatPaneAgentSelection; readonly onSampleSelection?: (selection: ChatPaneAgentSelection) => void; readonly focusRequest?: number; readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly siteProvider?: string; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void; readonly prefill?: { text: string }; readonly setupRequest?: number; readonly toggleSlot?: HTMLElement | null; readonly screens?: ScreenAppConfig }
+export interface OMChatPaneProps { readonly workspace?: string; readonly fullPage?: boolean; readonly canvasPage?: boolean; readonly addonRevision?: number; readonly installedAddons?: InstalledAddons; readonly inventory?: ReturnType<typeof useStudioRuntimeInventory>; readonly deferDefault?: boolean; readonly sampleSelection?: ChatPaneAgentSelection; readonly onSampleSelection?: (selection: ChatPaneAgentSelection) => void; readonly focusRequest?: number; readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly siteProvider?: string; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void; readonly prefill?: { text: string }; readonly setupRequest?: number; readonly toggleSlot?: HTMLElement | null; readonly screens?: ScreenAppConfig }
 
 export interface OMChatPaneModel {
   readonly hasOpened: boolean;
@@ -79,7 +79,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const panelRef = useRef<HTMLElement>(null), wasOpen = useRef(false);
   const [opened, setOpened] = useState(required.open);
   const draft = useDockDraft({ ...required, state, panelRef });
-  const screens = useDrawnScreens({ fullPage: required.fullPage, storage: required.storage, config: required.screens,
+  const screens = useDrawnScreens({ fullPage: required.fullPage, canvasPage: required.canvasPage, storage: required.storage, config: required.screens,
     insert: ({ text }) => draft.handle.current?.insertText(text) });
   const fab = useDockFab({ panelRef, open: required.open, storage: required.storage, onToggle: draft.toggle });
   const tokenPaste = useTokenPaste({ session: required.session, panelRef });

@@ -4,7 +4,7 @@ import type { ScreenAction, ScreenHost } from './contract.js';
 import type { ScreenEngineRegistry } from './registry.js';
 
 export interface ScreenSurface {
-  /** True only on the full chat page with drawn screens switched on. */
+  /** True when the person has switched drawn screens on. */
   readonly enabled: boolean;
   readonly engines: ScreenEngineRegistry;
   readonly host: ScreenHost;

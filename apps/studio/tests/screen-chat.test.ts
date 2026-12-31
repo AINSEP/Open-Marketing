@@ -15,17 +15,17 @@ beforeAll(async () => {
 }, 60_000);
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
 
-function renderPane({ host, fullPage }: { host: ReturnType<typeof testStudio>; fullPage: boolean }) {
+function renderPane({ host, fullPage, canvasPage }: { host: ReturnType<typeof testStudio>; fullPage: boolean; canvasPage?: boolean }) {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  return render(createElement(OMChatPane, { ...host.props, fullPage, sample: true, available: true, open: true, toggle() {}, storage: localStorage }));
+  return render(createElement(OMChatPane, { ...host.props, fullPage, canvasPage, sample: true, available: true, open: true, toggle() {}, storage: localStorage }));
 }
 
-async function sendAndRead({ fullPage, on }: { fullPage: boolean; on: boolean }) {
+async function sendAndRead({ fullPage, canvasPage, on }: { fullPage: boolean; canvasPage?: boolean; on: boolean }) {
   if (on) localStorage.setItem(drawnScreensKey, 'on');
   const host = testStudio();
   const start = vi.spyOn(host.props.api, 'start');
   try {
-    renderPane({ host, fullPage });
+    renderPane({ host, fullPage, canvasPage });
     fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Show my results.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(start).toHaveBeenCalled(), { timeout: 5000 });
@@ -33,15 +33,18 @@ async function sendAndRead({ fullPage, on }: { fullPage: boolean; on: boolean })
   } finally { cleanup(); host.dispose(); }
 }
 
-it('sends the engine instructions from the full chat page when the choice is on', async () => {
-  const sent = await sendAndRead({ fullPage: true, on: true });
+it.each([
+  ['the full chat page', { fullPage: true, on: true }],
+  ['the chat docked at the side', { fullPage: false, on: true }],
+])('sends the engine instructions from %s when the choice is on', async (_name, state) => {
+  const sent = await sendAndRead(state);
   expect(sent.screenEngine).toEqual({ id: 'openui', version: '1', instructions: expect.stringContaining('```om-screen openui@1') });
   expect(sent.message.text).toBe('Show my results.');
 });
 
 it.each([
   ['the choice is off', { fullPage: true, on: false }],
-  ['the chat is docked at the side', { fullPage: false, on: true }],
+  ['the page has its own chart canvas', { fullPage: false, canvasPage: true, on: true }],
 ])('sends no instructions when %s', async (_name, state) => {
   expect((await sendAndRead(state)).screenEngine).toBeUndefined();
 });
@@ -67,15 +70,18 @@ const saved = 'Your results:\n' + screenFence({ id: 'openui', version: '1' }) + 
 
 it.each([
   ['draws it on the full page', { fullPage: true, on: true }],
+  ['draws it in the chat docked at the side', { fullPage: false, on: true }],
+  ['draws it beside a chart canvas', { fullPage: false, canvasPage: true, on: true }],
   ['says how to see it when switched off', { fullPage: true, on: false }],
-])('reopens a saved chat with a screen and %s', async (_name, { fullPage, on }) => {
+])('reopens a saved chat with a screen and %s', async (_name, state) => {
+  const { fullPage, canvasPage, on } = { canvasPage: false, ...state };
   if (on) localStorage.setItem(drawnScreensKey, 'on');
   const host = testStudio();
   const snapshot = host.props.session.getSnapshot.bind(host.props.session);
-  const state = { ...snapshot(), messages: [{ id: 'reply', role: 'assistant' as const, text: saved }] };
-  vi.spyOn(host.props.session, 'getSnapshot').mockReturnValue(state);
+  const history = { ...snapshot(), messages: [{ id: 'reply', role: 'assistant' as const, text: saved }] };
+  vi.spyOn(host.props.session, 'getSnapshot').mockReturnValue(history);
   try {
-    renderPane({ host, fullPage });
+    renderPane({ host, fullPage, canvasPage });
     expect(await screen.findByText('Your results:')).toBeTruthy();
     if (on) expect(await screen.findByText('Spring results', undefined, { timeout: 5000 })).toBeTruthy();
     else expect(screen.getByText(screenWords.off)).toBeTruthy();
