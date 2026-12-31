@@ -16,7 +16,7 @@
     "test": "vitest run io.github.ainsep.openmarketing/tests"
   },
   "dependencies": {
-    "@jini-ai/platform": "0.7.64",
+    "@jini-ai/platform": "0.7.66",
     "@open-marketing/contracts": "workspace:*",
     "zod": "4.6.7"
   },

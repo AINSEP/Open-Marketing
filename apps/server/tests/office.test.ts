@@ -135,6 +135,18 @@ describe('slide tools for the assistant', () => {
         expect(office.definitions.map(({ name }) => name)).not.toContain('om_deck_restore');
     } }));
 
+    it('marks slide text for typing only in the editor’s preview', async () => withOffice({ work: async ({ call, office }) => {
+        const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });
+        const preview = async (input: { editable?: true }) => {
+            const result = await office.run({ id: 'deck.preview', actor: 'user', context, value: { id: deck.id, revision: 1, slideId: deck.slides[0]!.id, ...input } });
+            if (!result.ok) throw new Error(result.error.message);
+            return result.value as string;
+        };
+        // Jini takes `editable` as the renderer's fourth argument. Dropping it leaves HTML slides read-only.
+        expect(await preview({ editable: true })).toContain('data-jini-text');
+        expect(await preview({})).not.toContain('data-jini-text');
+    } }));
+
     it('refuses an edit made from an old revision and keeps the newer one', async () => withOffice({ work: async ({ call }) => {
         const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });
         await call({ name: 'om_deck_rename', input: { id: deck.id, revision: 1, title: 'December report' } });
