@@ -1,4 +1,5 @@
 // JINI gap: providerWire cannot merge a plugin's declared effort fragment with validated request fields taking precedence.
+import { providerSafeToolSchema, withSchemaNote } from '@jini-ai/core/provider-tool-schema';
 import { z } from 'zod';
 import type { AssistantSettings, ModelProtocol, ModelProvider, Outcome } from '@open-marketing/contracts';
 
@@ -71,42 +72,40 @@ function plainObject(required: { value: unknown }): Record<string, unknown> | un
 }
 
 type Json = Record<string, unknown>;
-const combinators = ['oneOf', 'anyOf', 'allOf'] as const;
 const protocolTools: Record<SupportedProtocol, (required: { tool: Json }) => Json> = {
- anthropic: ({ tool }) => ({ ...tool, input_schema: flatSchema({ schema: tool.input_schema as Json }) }),
+ anthropic: ({ tool }) => flatDeclaration({ declaration: tool, key: 'input_schema' }),
  openai: ({ tool }) => ({ ...tool, function: flatDeclaration({ declaration: tool.function as Json }) }),
  google: ({ tool }) => ({ ...tool, functionDeclarations: (tool.functionDeclarations as Json[]).map(declaration => flatDeclaration({ declaration })) }),
 };
-function flatDeclaration({ declaration }: { declaration: Json }): Json {
- return { ...declaration, parameters: flatSchema({ schema: declaration.parameters as Json }) };
-}
-/** Anthropic and OpenAI answer 400 to a top-level combinator in a tool schema. Jini makes schemas safe
- * inside its own provider adapters, which run in the agent. This server broker does not call them, so it
- * keeps its own flattening. Branch arguments stay visible; tool execution still validates against the
- * original schema. O(schema), no input mutation.
+/** Anthropic and OpenAI answer 400 to a top-level combinator in a tool schema. This server broker
+ * does not call Jini's provider adapters, so apply their shared projection here. Branch arguments
+ * stay visible and tool execution still validates against the original schema. No input mutation.
  */
-function flatSchema({ schema }: { schema: Json }): Json {
- if (!combinators.some(key => key in schema)) return schema;
- const { oneOf: _oneOf, anyOf: _anyOf, allOf: _allOf, ...rest } = schema;
- const declared = plainObject({ value: schema.properties }) ?? {};
- const properties = { ...branchProperties({ schema }), ...declared };
- return { ...rest, type: 'object', ...(Object.keys(properties).length ? { properties } : {}) };
-}
-/** An argument that branches define differently keeps every definition, as a nested anyOf. */
-function branchProperties({ schema }: { schema: Json }): Json {
- const found = new Map<string, Map<string, unknown>>();
- for (const [name, definition] of branchEntries({ schema })) {
-  const definitions = found.get(name) ?? new Map<string, unknown>();
-  found.set(name, definitions.set(JSON.stringify(definition), definition));
+function flatDeclaration({ declaration, key = 'parameters' }: { declaration: Json; key?: string }): Json {
+ const original = declaration[key] as Json;
+ const { schema, note } = providerSafeToolSchema({ schema: original });
+ if (schema === original) return declaration;
+ const description = withSchemaNote(declaration.description as string | undefined, note);
+ const properties = { ...plainObject({ value: schema.properties }) };
+ const declared = plainObject({ value: original.properties });
+ for (const [name, value] of Object.entries(properties)) {
+  properties[name] = wireProperty({ value, declared: declared?.[name], alternatives: original.oneOf });
  }
- return Object.fromEntries([...found].map(([name, definitions]) => {
-  const options = [...definitions.values()];
-  return [name, options.length === 1 ? options[0] : { anyOf: options }];
- }));
+ return { ...declaration, description, [key]: { ...schema, properties } };
 }
-function branchEntries({ schema }: { schema: Json }): [string, unknown][] {
- const branches = combinators.flatMap(key => (schema[key] ?? []) as Json[]);
- return branches.flatMap(branch => [...Object.entries(plainObject({ value: branch.properties }) ?? {}), ...branchEntries({ schema: branch })]);
+/** Preserve the broker's nested literal choices and root precedence for conflicting branch types. */
+function wireProperty({ value, declared, alternatives }: { value: unknown; declared: unknown; alternatives: unknown }): unknown {
+ const definition = plainObject({ value });
+ if (!definition) return value;
+ const rootType = plainObject({ value: declared })?.type;
+ if (rootType && Array.isArray(definition.allOf) && definition.allOf.some(item => {
+  const type = plainObject({ value: item })?.type;
+  return type && type !== rootType;
+ })) return declared;
+ if (!declared && Array.isArray(alternatives) && Array.isArray(definition.enum) && Object.keys(definition).length === 1) {
+  return { anyOf: definition.enum.map(choice => ({ const: choice })) };
+ }
+ return value;
 }
 /** Flatten every tool schema of an already validated native request. */
 function upstreamBody({ protocol, body }: { protocol: SupportedProtocol; body: Json }): Json {
