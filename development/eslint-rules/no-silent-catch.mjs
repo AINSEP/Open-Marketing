@@ -1,72 +1,3 @@
-import { relative } from 'node:path';
-
-// Remove entries as the owners finish their concurrent edits.
-const temporarySilentCatchExceptions = new Set([
-  'apps/agent/src/runtime/cli-approvals.ts',
-  'apps/agent/src/runtime/cli.ts',
-  'apps/agent/src/runtime/model.ts',
-  'apps/server/src/composition/diagnostic-retention.ts',
-  'apps/server/src/composition/index.ts',
-  'apps/server/src/composition/serve.ts',
-  'apps/server/src/composition/sqlite-trace.ts',
-  'apps/server/src/composition/workers.ts',
-  'apps/server/src/observability/export-settings.ts',
-  'apps/server/src/observability/reader.ts',
-  'apps/studio/src/app/shell/DiagnosticServices.hooks.ts',
-  'apps/studio/src/app/shell/Shell.hooks.ts',
-  'apps/studio/src/app/shell/dock-open.hooks.ts',
-  'apps/studio/src/app/shell/i18n/workspace-language.hooks.ts',
-  'apps/studio/src/entities/integrations/account-link.hooks.ts',
-  'apps/studio/src/entities/integrations/ad-choices.hooks.ts',
-  'apps/studio/src/features/approve/ui/ApprovalCard.hooks.ts',
-  'apps/studio/src/features/chart-providers/use-chart-providers.ts',
-  'apps/studio/src/features/saved-text/saved-text.hooks.ts',
-  'apps/studio/src/pages/addons/model/integrations.hooks.ts',
-  'apps/studio/src/pages/addons/model/reviews.hooks.ts',
-  'apps/studio/src/pages/ai-agents/model-providers.hooks.ts',
-  'apps/studio/src/pages/audience/model/audience-emails.hooks.ts',
-  'apps/studio/src/pages/leads/model/inbox-filters.ts',
-  'apps/studio/src/pages/measure/model/measure.hooks.ts',
-  'apps/studio/src/pages/measure/model/results-overview.hooks.ts',
-  'apps/studio/src/pages/measure/model/sync-problems.hooks.ts',
-  'apps/studio/src/pages/observability/model/observability.hooks.ts',
-  'apps/studio/src/pages/office/model/office-sheet-charts.ts',
-  'apps/studio/src/pages/workspace-settings/ad-spend-cap.hooks.ts',
-  'apps/studio/src/shared/api/installed-addons.hooks.ts',
-  'apps/studio/src/shared/api/plugin-oauth.hooks.ts',
-  'apps/studio/src/shared/ui/PageTabs.hooks.ts',
-  'apps/studio/src/shared/ui/allowance-owner-handoff.ts',
-  'apps/studio/src/shared/ui/appearance-storage.ts',
-  'apps/studio/src/shared/ui/appearance.hooks.ts',
-  'apps/studio/src/shared/ui/chat-display.ts',
-  'apps/studio/src/widgets/om-chat/A2uiSurface.hooks.ts',
-  'apps/studio/src/widgets/om-chat/ApiKeysDialog.hooks.ts',
-  'apps/studio/src/widgets/om-chat/OMChatPane.hooks.ts',
-  'apps/studio/src/widgets/om-chat/dock-draft.hooks.ts',
-  'apps/studio/src/widgets/om-chat/dock-transcript.hooks.ts',
-  'apps/studio/src/widgets/om-chat/token-paste.hooks.ts',
-  'apps/studio/src/widgets/workspace-canvas/ui/CampaignActivation.hooks.ts',
-  'apps/studio/src/widgets/workspace-canvas/ui/CampaignDetail.hooks.ts',
-  'apps/studio/src/widgets/workspace-canvas/ui/CampaignDetail.rules.ts',
-  'apps/studio/src/widgets/workspace-canvas/ui/Overview.hooks.ts',
-  'apps/studio/src/widgets/workspace-canvas/ui/PauseAllAds.hooks.ts',
-  'apps/studio/src/widgets/workspace-canvas/ui/ad-preview.rules.ts',
-  'apps/studio/src/widgets/workspace-canvas/ui/canvas-selection.hooks.ts',
-  'apps/studio/src/widgets/workspace-canvas/ui/launch-setup.hooks.ts',
-  'content/agent-plugins/browser-playwright/io.github.ainsep.openmarketing/src/actions.ts',
-  'content/agent-plugins/browser-playwright/io.github.ainsep.openmarketing/src/driver.ts',
-  'content/agent-plugins/browser-playwright/io.github.ainsep.openmarketing/src/profile-sites.ts',
-  'content/agent-plugins/browser-playwright/io.github.ainsep.openmarketing/src/snapshot.ts',
-  'content/agent-plugins/google-ads/io.github.ainsep.openmarketing/src/conversions.ts',
-  'content/agent-plugins/google-ads/io.github.ainsep.openmarketing/src/plugin.ts',
-  'content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/adapter.ts',
-  'content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/campaign-deployment.ts',
-  'content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/capi.ts',
-  'content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/instagram-fetch.ts',
-  'content/agent-plugins/meta-ads/io.github.ainsep.openmarketing/src/instagram-post.ts',
-  'features/measure/src/delivery/dispatcher.ts',
-  'features/media-library/src/validation.ts',
-]);
 
 function documented({ node, sourceCode }) {
   const comments = sourceCode.getCommentsInside(node);
@@ -143,8 +74,7 @@ function rejectionHandler({ argument, sourceCode }) {
 
 export default {
   meta: { type: 'problem', schema: [] },
-  create({ sourceCode, report, filename, cwd }) {
-    if (temporarySilentCatchExceptions.has(relative(cwd, filename).replaceAll('\\', '/'))) return {};
+  create({ sourceCode, report }) {
     function check({ node }) {
       if (usesCause({ node, sourceCode }) || handlesFailure({ body: node.body }) || documented({ node, sourceCode })) return;
       report({ node, message: 'Report the cause, propagate failure or explain why ignoring it is safe here.' });
