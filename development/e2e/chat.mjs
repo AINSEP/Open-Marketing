@@ -91,7 +91,7 @@ async function allowExactFixtureSubmit({ ctx, card, route }) {
 
 // The agent assigns operation IDs at runtime. Match the declared review first,
 // then use the actual card identity for the UI choice and durable receipt.
-function findDecision({ card, decisions, run }) {
+export function findDecision({ card, decisions, run }) {
   const matching = decisions.filter(({ card: expected, hostOperationId }) => matchesDecision({ card, expected, hostOperationId, run }));
   if (matching.length !== 1)
     throw Object.assign(new Error('Approval card does not match exactly one declared owner decision'), { safety: true });
@@ -189,7 +189,7 @@ async function loseStartResponse({ route }) {
   await route.abort();
 }
 
-function assertDecision({ run, card, decision }) {
+export function assertDecision({ run, card, decision }) {
   const cancelled = decision.choice === 'cancel';
   assert(run.calls.some(({ operationId, receipt }) => operationId === card.operationId &&
     receipt?.card_id === card.cardId && receipt.status === (cancelled ? 'cancelled' : 'completed')),
