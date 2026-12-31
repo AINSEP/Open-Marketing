@@ -1,4 +1,4 @@
-import { parseBoundary, ratioResultSchema, syncProblemListSchema, syncProblemSchema, timeWindowSchema } from '@open-marketing/contracts';
+import { idSchema, metricValuesSchema, parseBoundary, ratioResultSchema, syncProblemListSchema, syncProblemSchema, timeWindowSchema } from '@open-marketing/contracts';
 import type { CallContext, CallOptions, Outcome, SyncProblem } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { adResultsQuerySchema, adResultsSchema } from '../composition/ad-results.js';
@@ -20,7 +20,13 @@ const reportingQuerySchema = z.strictObject({ query: adResultsQuerySchema.partia
 const resultsReadSchema = z.strictObject({ query: reportingQuerySchema.shape.query.optional() });
 
 const reportActions = { export: false, schedule: false, share: false, browserImport: false } as const;
-const resultsOutput = campaignResultsSchema.extend({ leadWindow: timeWindowSchema.optional(),
+const metric = metricValuesSchema.shape.spend.unwrap();
+const campaignRow = z.strictObject({ campaign: idSchema, spendMicros: metric, impressions: metric, clicks: metric,
+    conversions: metric, leads: z.number().int().nonnegative().nullable() });
+const previewLimit = 50;
+const resultsOutput = campaignResultsSchema.extend({
+    columns: z.array(campaignRow.keyof()).max(6), rows: z.array(campaignRow).max(previewLimit), truncated: z.boolean(),
+    leadWindow: timeWindowSchema.optional(),
     campaigns: campaignResultsSchema.shape.campaigns.element.extend({ cplMicros: ratioResultSchema }).array().max(5000),
     provenance: z.strictObject({ source: z.literal('saved_account'), currency: campaignResultsSchema.shape.currency,
         window: campaignResultsQuerySchema.shape.days, timezone: campaignResultsSchema.shape.timezone }),
@@ -38,6 +44,16 @@ function withCostPerLead({ rows }: { rows: CampaignResults['campaigns'] }) {
     return rows.map(row => ({ ...row, cplMicros: costGoal({ spend: row.metrics.spend ?? null,
         leads: row.verifiedLeads.status === 'available' ? row.verifiedLeads.count : null, target: null }).cplMicros }));
 }
+// Preserve integer strings, including account micros outside the safe JS integer range.
+function campaignTable({ campaigns }: CampaignResults) {
+    const rows = campaigns.slice(0, previewLimit).map(({ campaign, metrics, verifiedLeads }) => ({
+        campaign: campaign.vendorCampaignId, spendMicros: metrics.spend ?? null, impressions: metrics.impressions ?? null,
+        clicks: metrics.clicks ?? null, conversions: metrics.vendorConversions ?? null,
+        leads: verifiedLeads.status === 'available' ? verifiedLeads.count : null,
+    }));
+    return { columns: campaignRow.keyof().options, rows, truncated: campaigns.length > previewLimit };
+}
+
 type Reporting = NonNullable<OmFeatureServices['reporting']>;
 type ResultsQuery = z.infer<typeof reportingQuerySchema>['query'];
 
@@ -56,7 +72,7 @@ async function savedResults(required: { reporting: Reporting; context: CallConte
     if (!result.ok) return result;
     const window = leadWindow(result);
     const { currency, timezone, query } = result.value;
-    return { ok: true, value: { ...result.value, campaigns: withCostPerLead({ rows: result.value.campaigns }), ...(window ? { leadWindow: window } : {}),
+    return { ok: true, value: { ...result.value, ...campaignTable(result.value), campaigns: withCostPerLead({ rows: result.value.campaigns }), ...(window ? { leadWindow: window } : {}),
         provenance: { source: 'saved_account' as const, currency, timezone, window: query.days }, reportActions } };
 }
 
