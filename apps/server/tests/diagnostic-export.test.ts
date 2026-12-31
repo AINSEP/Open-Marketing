@@ -69,6 +69,13 @@ it('sends selected diagnostic records to a local receiver after using a saved cr
         const commands = diagnosticExportDefinitions({ settings });
         const write = commands.find(command => command.name === 'om_diagnostic_export_set')!;
         expect(write.exactApproval).toBe(true);
+        const allowed = write.ownerAssistantWrite;
+        if (typeof allowed !== 'function') throw new Error('Missing export decision');
+        expect(await allowed({ context, input: enabled })).toBe(false);
+        expect(await allowed({ context, input: { enabled: false } })).toBe(true);
+        expect(await write.preflight?.({ context, input: {} })).toMatchObject({ error: { code: 'invalid_input' } });
+        expect(await write.preflight?.({ context, input: enabled })).toMatchObject({ ok: true });
+        expect(await commands[0].invoke({ context, input: {} })).toMatchObject({ value: { settings: { enabled: false } } });
         expect(await write.invoke({ context, input: enabled })).toMatchObject({ ok: false, error: { code: 'conflict' } });
         expect(await settings.set({ context, settings: enabled })).toMatchObject({ ok: true, value: { settings: enabled } });
         expect(await write.invoke({ context, input: enabled })).toMatchObject({ ok: true, value: { settings: enabled } });

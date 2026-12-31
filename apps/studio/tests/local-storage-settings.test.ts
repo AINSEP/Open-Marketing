@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Outcome } from '@open-marketing/contracts';
 import { createElement } from 'react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { DatabaseBackupSettings } from '../src/app/shell/DatabaseBackupSettings.js';
 import { DiagnosticRetentionSettings } from '../src/app/shell/DiagnosticRetentionSettings.js';
 import { renderWithStudioUi as render } from './support/render.js';
@@ -48,4 +48,20 @@ it.each(screens)('$name keeps the plain retry line for any other failed save, wi
 
   await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Not saved. Try again.'));
   expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull();
+});
+
+it('shows protected storage overages with the matching table and refreshes unavailable estimates', async () => {
+  const recordStorage = { databaseBytes: 2000000, reusableBytes: 2000, recordsBytes: 1500000,
+    tables: [{ name: 'job', bytes: 1500000 }], protectedTablesOverLimit: ['job'], protectedTotalOverLimit: true };
+  const read = vi.fn().mockResolvedValueOnce({ ok: true, value: { ...cleanup30, recordStorage, recordsApproval: 'pending' } })
+    .mockResolvedValue({ ok: true, value: { ...cleanup30, recordStorage: { ...recordStorage, tables: null, recordsBytes: null } } });
+  render(createElement(DiagnosticRetentionSettings, { api: { read, write: vi.fn() }, runtime: testRuntime().runtime }));
+  const row = await screen.findByRole('row', { name: /Jobs/ });
+  expect(row.textContent).toMatch(/1.5 MB.*Protected records exceed this limit/);
+  expect(screen.getByText(/Protected records keep/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Activity' }).getAttribute('href')).toBe('#activity?tab=alerts');
+  fireEvent.click(screen.getByText('Refresh status'));
+  await screen.findByText(/Table sizes are unavailable/);
+  expect(screen.queryByRole('table')).toBeNull();
+  expect(screen.queryByText('Internal tables combined')).toBeNull();
 });

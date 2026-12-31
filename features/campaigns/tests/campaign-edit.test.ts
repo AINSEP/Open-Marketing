@@ -1,3 +1,4 @@
+import { checkMissingItems, editReceipt } from "../src/campaign-edit.rules.js";
 import { expect, it } from "vitest";
 import { createCampaignService, type NeutralCampaignLaunch } from "../index.js";
 import { context, fixture, otherContext, value } from "./fixtures.js";
@@ -88,4 +89,12 @@ it("keeps the offer and cost target until they are cleared with null", async () 
   expect(await service.updateLocal({ ...edit, expectedRevision: 2, patch: { offer: null, targetCostPerLead: null } })).toMatchObject({ ok: true });
   expect((await read())?.offer).toBeUndefined();
   expect((await read())?.targetCostPerLead).toBeUndefined();
+});
+
+it("reports every missing launch field before a local draft can be published", () => {
+  expect(editReceipt({ campaignId: "local" })).toEqual({ campaignId: "local", revision: 0, localState: "draft" });
+  expect(checkMissingItems({ campaign: { ...campaign, ads: [] } })).toMatchObject({
+    error: { code: "invalid_input", message: "Missing: image, link, ad account" },
+  });
+  expect(checkMissingItems({ campaign: { ...campaign, targets } })).toEqual({ ok: true, value: undefined });
 });
