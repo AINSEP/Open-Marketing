@@ -163,7 +163,7 @@ export const modelProviderSchema = z.object({
    cachedInputUsdPerMTok: modelPrice.optional(), cacheWriteUsdPerMTok: z.record(idSchema, modelPrice).optional(),
    source: httpsUrl, observedOn: z.iso.date(),
   }).optional(),
- })).min(1).max(64),
+ })).max(64).default([]),
 });
 export type ModelProvider = z.infer<typeof modelProviderSchema>;
 
