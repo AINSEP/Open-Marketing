@@ -30,6 +30,7 @@ export interface StudioChatBinding {
   sample: boolean;
   setFolderLimit: Dispatch<SetStateAction<boolean>>;
   renderedMessages: { current: readonly JiniMessage[] };
+  reserveDraftFiles?(input: { attachments: ChatAttachment[] }): void;
   releaseQueuedAttachments(input: { attachments: readonly ChatAttachment[] | undefined }): void;
 }
 
@@ -44,7 +45,8 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
   const state = usePortSnapshot(session);
   const composer = useBoundedFolderComposer({ composer: pane.composer, onLimit: binding.setFolderLimit });
   const { draft, setDraft } = composer;
-  useConversationDraft({ storage: sample ? undefined : draftStorage, workspace: binding.workspace, conversationId: state.conversationId, draft, setDraft });
+  useConversationDraft({ storage: sample ? undefined : draftStorage, workspace: binding.workspace, conversationId: state.conversationId, draft, setDraft,
+    files: binding.reserveDraftFiles && { attachments: composer.attachments, addAttachment: composer.addAttachment, reserve: binding.reserveDraftFiles } });
   const { messages, setMessages, isStreaming } = pane.conversation;
   const retained = isStreaming ? undefined : state.unconfirmedMessage;
   const visible = retainUnconfirmedMessage({ messages, retained });

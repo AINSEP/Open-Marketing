@@ -130,3 +130,26 @@ it('passes the list search on and moves files to Trash and back', async () => {
         expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'om_doc_duplicate', input: { id: 'brief', title: 'Brief copy' } }));
     } finally { toolOperations.dispose(); }
 });
+
+it('returns focus to Rename after keyboard dismissal and respects blur', () => {
+    const rename = vi.fn();
+    const button = () => screen.getByRole('button', { name: 'Rename' });
+    const edit = () => {
+        fireEvent.click(button());
+        const title = screen.getByRole('textbox', { name: 'Document title' });
+        fireEvent.change(title, { target: { value: 'New title' } });
+        return title;
+    };
+    try {
+        render(createElement(OfficeFileBar, { piece: 'docs', file: 'brief', header: { title: 'Brief', icons: [], menu: [], rename } }));
+        fireEvent.keyDown(edit(), { key: 'Escape' });
+        expect(rename).not.toHaveBeenCalled();
+        expect(document.activeElement === button()).toBe(true);
+        expect(fireEvent.keyDown(edit(), { key: 'Enter' })).toBe(false);
+        expect(rename).toHaveBeenCalledWith({ title: 'New title' });
+        expect(document.activeElement === button()).toBe(true);
+        fireEvent.blur(edit());
+        expect(document.activeElement === button()).toBe(false);
+        expect(rename).toHaveBeenCalledTimes(1);
+    } finally { cleanup(); window.sessionStorage.clear(); }
+});
