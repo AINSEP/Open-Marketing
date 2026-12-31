@@ -91,7 +91,7 @@ export async function list(input: Query & { cursor?: string; limit?: number }): 
     const records = result.rows.map(value => readRow({ value }));
     const columnsForTable = ['name', 'revision', 'updatedAt'];
     const project = ({ name, revision, updatedAt }: SavedReport) => ({ name, revision, updatedAt });
-    const page = toolPage({ rows: records, limit, cursorOf: item => item.updatedAt + ':' + item.reportId, table: { columns: columnsForTable, project } });
+    const page = toolPage({ rows: records, limit, cursorOf: ({ row }) => row.updatedAt + ':' + row.reportId, table: { columns: columnsForTable, project: ({ row }) => project(row) } });
     return { ok: true, value: { ...page, columns: columnsForTable, rows: page.items.map(project) } };
 }
 

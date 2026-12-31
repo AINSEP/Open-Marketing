@@ -53,7 +53,7 @@ export async function list(input: Query & { cursor?: string; limit?: number }) {
     const result = await input.session.query({ text: 'SELECT ' + columns + ' FROM server_audience_segment WHERE owner_id=$1 AND workspace_id=$2 AND segment_id>$3 ORDER BY segment_id LIMIT $4',
         values: [...scopeValues(input), input.cursor ?? '', limit + 1] });
     const records = result.rows.map(value => readRow({ value }));
-    return { ok: true as const, value: toolPage({ rows: records, limit, cursorOf: item => item.segmentId }) };
+    return { ok: true as const, value: toolPage({ rows: records, limit, cursorOf: ({ row }) => row.segmentId }) };
 }
 
 export async function remove(input: Query & { value: z.infer<typeof segmentKey> }) {

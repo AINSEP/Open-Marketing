@@ -18,7 +18,7 @@ export async function audienceMember({ ctx }) {
   await ownerTool({ ctx, step: { name: 'om_audience_segment_save', input: { name: '展示会', rules: { tags: [tag] } }, save: 'segment' } });
   const { segmentId } = ctx.values.segment;
   await ownerTool({ ctx, step: { name: 'om_audience_segment_members', input: { segmentId }, save: 'members' } });
-  assert.deepEqual(ctx.values.members.items.map(item => item.leadId), [lead.leadId]);
+  assert.deepEqual(ctx.values.members.items.map(({ leadId }) => leadId), [lead.leadId]);
   const { page } = ctx.session;
   await page.goto(new URL('#/audience', page.url()).href);
   await page.reload();

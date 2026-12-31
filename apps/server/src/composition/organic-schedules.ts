@@ -293,7 +293,7 @@ export function bindOrganicSchedules(deps: Dependencies) {
         const page = await deps.unit.transaction({ work: ({ session }) =>
             listSchedules({ ...input, session, limit: input.limit ?? 20, cursor: input.cursor ?? '' }) });
         const items = await Promise.all(page.items.map(row => withReviewStatus({ row, context: input.context, deps })));
-        return { ok: true as const, value: toolPage({ rows: items, limit: input.limit ?? 20, more: page.cursor !== null, cursorOf: item => item.scheduleId }) };
+        return { ok: true as const, value: toolPage({ rows: items, limit: input.limit ?? 20, more: page.cursor !== null, cursorOf: ({ row }) => row.scheduleId }) };
     }
     /** Publish an approved post on time, or put up today's card for one that is over an hour late or
      * has no matching approval. An

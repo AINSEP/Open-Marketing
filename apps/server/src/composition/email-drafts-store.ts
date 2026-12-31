@@ -74,5 +74,5 @@ export async function list(input: Query & { cursor?: string; limit?: number; now
     const result = await input.session.query({ text: 'SELECT ' + columns + ' FROM server_email_draft WHERE owner_id=$1 AND workspace_id=$2 AND draft_id>$3 ORDER BY draft_id LIMIT $4',
         values: [...scopeValues(input), input.cursor ?? '', limit + 1] });
     const records = result.rows.map(row => view({ ...input, draft: readRow({ row }) }));
-    return success({ value: toolPage({ rows: records, limit, cursorOf: item => item.draftId }) });
+    return success({ value: toolPage({ rows: records, limit, cursorOf: ({ row }) => row.draftId }) });
 }

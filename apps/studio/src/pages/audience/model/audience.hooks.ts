@@ -48,7 +48,7 @@ async function readLeads(required: AudienceRead) {
   if (segmentId && !members) return null;
   const ids = members ? new Set(members.items.map(item => item.leadId)) : null;
   return readToolRows<AudienceLead>({ count: Math.min(100, ids?.size ?? 100), signal: required.signal,
-    matches: lead => !ids || ids.has(lead.leadId),
+    matches: ({ row }) => !ids || ids.has(row.leadId),
     read: cursor => call({ ...required, name: 'om_leads_list', schema: leadPage,
       input: { query: { page: { limit: 100, ...cursor }, ...(query ? { query } : {}) } } }) });
 }
