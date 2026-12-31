@@ -32,3 +32,11 @@ it('keeps only static database names on prepare and execution errors', () => {
   'prepare: no such column: value_json', 'prepare: message withheld', 'run: UNIQUE constraint failed: om_owner_settings.key',
  ]);
 });
+
+it('keeps fixed failure codes and rejects invented database codes', () => {
+ const reportError = vi.fn();
+ const reporter = evidence({ port: { ...createNoopObservabilityPort({}), reportError } });
+ reporter.record({ operation: 'media.cleanup', step: 'unlink', error: Object.assign(Error('private'), { code: 'EACCES' }) });
+ reporter.record({ operation: 'db.query', step: 'run', error: Object.assign(Error('private'), { code: 'SQLITE_PRIVATE' }) });
+ expect(reportError.mock.calls.map(([row]) => row.error.code)).toEqual(['EACCES', undefined]);
+});
