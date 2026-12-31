@@ -231,6 +231,7 @@ it('retries a refused write on a new review, preserving the page across a rate l
     f.faults.patch = 429;
     const plan = await f.host.review();
     expect(await f.host.commit(plan)).toMatchObject({ ok: false });
+    expect(await f.host.commit(plan)).toMatchObject({ ok: false, error: { code: 'conflict' } });
     expect(f.faults.attempts).toBe(1);
     expect(cursor(f.host)).toMatchObject({ phase: 'remote', position: null });
     f.faults.patch = 0;

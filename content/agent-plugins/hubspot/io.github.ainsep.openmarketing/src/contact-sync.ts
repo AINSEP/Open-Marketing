@@ -194,15 +194,26 @@ async function existingContact(run: Run, local: Address) {
     return matches[0].id;
 }
 
-async function exportContact(run: Run, row: Row) {
+type Applying = Run & { current: Cursor };
+
+async function exportContact(run: Applying, row: Row) {
     if (!row.remoteId) {
         const existing = await existingContact(run, row.local!);
         if (existing !== undefined) return existing;
     }
     const command = { action: 'save' as const, ...row.local!, ...(row.remoteId && { remoteId: row.remoteId }) };
-    const operationId = run.digest({ value: ['contact-sync', run.key, row] });
+    const operationId = run.digest({ value: ['contact-sync', run.key, run.current.revision, row] });
     const response = await invoke(run, { command, operationId });
-    if (!response.ok) throw new Error('Reconcile CRM write');
+    if (!response.ok) {
+        // Only a refused attempt gets a new job key. Keep the same page and invalidate
+        // the old review. An unknown outcome must still reconcile against the same job.
+        if (response.error.code === 'limit_exceeded') {
+            const { current } = run;
+            await advance(run, { current, next: { ...current, revision: current.revision + 1 } });
+            throw new RateLimit();
+        }
+        throw new Error('Reconcile CRM write');
+    }
     const { records } = pageSchema.parse(response.value);
     if (records.length !== 1 || (row.remoteId && row.remoteId !== records[0].id)) throw new Error('Unexpected CRM identity');
     const confirmed = coordinates(run, records[0]);
@@ -220,7 +231,7 @@ async function checkLocal(run: Run, { subjectId, local, remote }: Row) {
     if (!current || run.digest({ value: current }) !== run.digest({ value: local })) throw new Error('Contact changed');
 }
 
-async function applyRow(run: Run, row: Row) {
+async function applyRow(run: Applying, row: Row) {
     if (row.action === 'skip' || row.action === 'conflict') return;
     let { subjectId, remoteId } = row;
     await checkLocal(run, row);
@@ -246,7 +257,7 @@ async function saveMapping(run: Run, { subjectId, remoteId, row }: { subjectId: 
     if (!result.rows.length) throw new Error('Mapping changed');
 }
 
-async function advance(run: Run, { current, next }: Page) {
+async function advance(run: Run, { current, next }: Pick<Page, 'current' | 'next'>) {
     const result = await run.unit.transaction({ work: ({ session }) => session.query({
         text: `INSERT INTO server_contact_sync_cursor (binding,phase,position,revision) VALUES ($1,$2,$3,$4)
             ON CONFLICT(binding) DO UPDATE SET phase=$2,position=$3,revision=$4 WHERE revision=$5 RETURNING revision`,
@@ -257,7 +268,7 @@ async function advance(run: Run, { current, next }: Page) {
 async function applyPage(run: Run, { page, review }: { page: Page; review: ReturnType<typeof summary> }) {
     for (const row of page.rows) {
         if (run.signal?.aborted) throw new Error('Stopped');
-        const conflict = await applyRow(run, row);
+        const conflict = await applyRow({ ...run, current: page.current }, row);
         if (!conflict) continue;
         review.conflicts.push(conflict);
         review.exports--;
@@ -265,7 +276,9 @@ async function applyPage(run: Run, { page, review }: { page: Page; review: Retur
     }
 }
 
-function failure(error: { code: 'conflict' | 'unavailable'; message: string }): Outcome<never> {
+class RateLimit extends Error {}
+
+function failure(error: { code: 'conflict' | 'unavailable' | 'limit_exceeded'; message: string }): Outcome<never> {
     return { ok: false, error: { ...error, retryable: false } };
 }
 
@@ -282,7 +295,8 @@ export const synchronizeContacts: ContactSync = async (call, host) => {
         await applyPage(run, { page, review });
         await advance(run, page);
         return { ok: true, value: review };
-    } catch {
+    } catch (error) {
+        if (error instanceof RateLimit) return failure({ code: 'limit_exceeded', message: 'CRM rate limit reached. Wait and preview this page again.' });
         return failure({ code: 'unavailable', message: 'Sync stopped. Check uncertain CRM writes and preview the saved page again.' });
     }
 };
