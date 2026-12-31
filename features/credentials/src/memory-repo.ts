@@ -33,8 +33,7 @@ export function createMemoryCredentialRepo(required: { clock?: ClockPort; maxRec
         const parsed = savedSchema.safeParse(input);
         if (!parsed.success) return failure({ code: "invalid_input" });
         const { context, connectionIds } = parsed.data;
-        const connected = (connectionId: string) => records.get(scopeKey({ scope: context.scope, connectionId }))?.summary.status === "connected";
-        return { ok: true, value: connectionIds.filter(connected) };
+        return { ok: true, value: connectionIds.filter(connectionId => records.get(scopeKey({ scope: context.scope, connectionId }))?.summary.status === "connected") };
       } }, options);
     },
     async store(input, options) {

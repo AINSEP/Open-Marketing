@@ -20,11 +20,11 @@ const envName = 'GOOGLE_GENERATIVE_AI_API_KEY';
 // Joined at run time so no scanner reads the source as a real key.
 const fake = ['made', 'up', 'provider', 'key', 'never', 'live'].join('-');
 const call = { kind: 'cli-provider-key', target: 'opencode/google' };
-const field = (name: string, label: string, secret: boolean, required: boolean) => ({ envName: name, label, secret, required });
+const field = ({ envName, secret = true }: { envName: string; secret?: boolean }) => ({ envName, label: envName, secret, required: false });
 const savableKeys = [{ providerId: 'google', envName, label: 'Fixture provider', helpUrl: 'https://fixture.example/keys' },
     { providerId: 'amazon-bedrock', envName: 'AWS_BEARER_TOKEN_BEDROCK', label: 'Fixture cloud', helpUrl: '', requiredOneOf: [['AWS_BEARER_TOKEN_BEDROCK'], ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY']],
-        fields: [field('AWS_BEARER_TOKEN_BEDROCK', 'Bedrock key', true, false), field('AWS_ACCESS_KEY_ID', 'Key ID', true, false),
-            field('AWS_SECRET_ACCESS_KEY', 'Secret', true, false), field('AWS_REGION', 'Region', false, false)] }];
+        fields: [field({ envName: 'AWS_BEARER_TOKEN_BEDROCK' }), field({ envName: 'AWS_ACCESS_KEY_ID' }),
+            field({ envName: 'AWS_SECRET_ACCESS_KEY' }), field({ envName: 'AWS_REGION', secret: false })] }];
 const runtime = ({ runtimeId }: { runtimeId: string }) => ({ runtimeId, name: runtimeId, installed: true, authStatus: 'unknown' as const, modelsSource: 'fallback' as const,
     models: [], reasoningOptions: [], supportsNativeToolAccess: true, fullAccessOnly: false, httpBridge: true, savableKeys });
 
