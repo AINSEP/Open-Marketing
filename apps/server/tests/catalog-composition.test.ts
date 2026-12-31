@@ -1,4 +1,6 @@
 import { insertSchedule } from '../src/composition/organic-schedule-store.js';
+import { bindTextErasure } from '../src/composition/text-erasure.js';
+import { createSqlOutboxStore } from '@open-marketing/jobs';
 import { createJiniMediaAdapter } from '@open-marketing/media-library';
 import { rollbackUploadedMedia } from '@jini-ai/cms/media';
 import { catalogMediaRepos } from '../src/composition/media-record-store.js';
@@ -2609,5 +2611,76 @@ it('embeds a linked Office picture in the exported document', async () => {
         const file = await bindOfficeLibrary({ media: f.media }).read({ context, reference: saved.reference });
         const entries = Object.entries(unzipSync(file.bytes));
         expect(entries.some(([path, data]) => path.startsWith('word/media/') && bytes.equals(data))).toBe(true);
+    } finally { await f.close(); }
+});
+
+it.each([
+    { late: false, expected: 'published' },
+    { late: true, expected: 'awaiting_approval' },
+])('shows the $expected operation when saving the post handoff fails', async ({ late, expected }) => {
+    const f = await organicFixture();
+    try {
+        await f.call({ name: 'om_posts_schedule', operationId: 'lost-handoff', input: f.input });
+        f.native.exec("CREATE TRIGGER stop_handoff BEFORE UPDATE ON server_organic_schedule BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+        const at = f.input.scheduledAt + (late ? 3_600_001 : 0);
+        await f.due({ at });
+        expect(await f.items()).toMatchObject([{ state: expected, ...(late ? { cardId: expect.any(String) } : {}) }]);
+        await f.due({ at: at + 86_400_000 });
+        expect(f.publish).toHaveBeenCalledTimes(late ? 0 : 1);
+        expect(await f.items()).toMatchObject([{ state: late ? 'review_unavailable' : 'published' }]);
+    } finally { await f.close(); }
+});
+
+it('reports uncertainty after a lost post lease without a receipt', async () => {
+    const f = await organicFixture();
+    try {
+        await f.call({ name: 'om_posts_schedule', operationId: 'lost-lease', input: f.input });
+        const now = f.input.scheduledAt;
+        const store = createSqlOutboxStore({ database: f.database.unit });
+        expect(await store.claim({ now, leaseToken: 'lease', leaseExpiresAt: now + 30_000, maxAttempts: 5 }))
+            .toMatchObject({ operation: 'organic.review' });
+        await f.due({ at: now + 31_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.items()).toMatchObject([{ state: 'unknown' }]);
+    } finally { await f.close(); }
+});
+
+it('resumes idle background work after the clock moves back by days', async () => {
+    const f = await fixture();
+    const unit = f.database.unit;
+    const creative = f.services.creative!;
+    const textErasure = bindTextErasure({ unit, clock: f.clock, identity: f.identity });
+    const poll = vi.spyOn(creative.service, 'pollDue');
+    const erase = vi.spyOn(textErasure, 'advance');
+    const collectMediaBlobs = vi.fn(f.media.collectMediaBlobs);
+    let callback: () => void;
+    let settled: () => void;
+    const workers = createFormWorkers({ ...f, context: f.owner, unit, creative, textErasure, collectMediaBlobs,
+        schedule(input) { callback = input.callback; settled?.(); return () => {}; } });
+    const tick = () => new Promise<void>(resolve => { settled = resolve; callback(); });
+    try {
+        const original = f.clock.now({});
+        f.clock.now = () => original + 3 * 86_400_000;
+        value({ result: workers.start({}) });
+        await tick();
+        f.clock.now = () => original;
+        await tick();
+        await tick();
+        expect([poll.mock.calls.length, erase.mock.calls.length, collectMediaBlobs.mock.calls.length]).toEqual([2, 2, 2]);
+    } finally { await workers.stop({}); await f.close(); }
+});
+
+it('releases a draft when its post receipt survived a lost handoff', async () => {
+    const f = await organicFixture();
+    try {
+        const drafts = bindPostDrafts({ unit: f.database.unit, clock: f.clock });
+        const draft = value({ result: await drafts.save({ context: f.owner, operationId: 'draft', request: { text: 'Fixtures only' } }) });
+        const input = { ...f.input, draftId: draft.draftId };
+        await f.call({ name: 'om_posts_schedule', operationId: 'first-post', input });
+        f.native.exec("CREATE TRIGGER stop_handoff BEFORE UPDATE ON server_organic_schedule BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+        await f.due({ at: input.scheduledAt });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'next-post',
+            input: { ...input, scheduledAt: input.scheduledAt + 60_000 } })).toMatchObject({ ok: true, value: { status: 'completed' } });
     } finally { await f.close(); }
 });

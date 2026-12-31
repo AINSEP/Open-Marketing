@@ -292,3 +292,14 @@ it.each([
     await routines.stop({});
     expect(notices()).toMatchObject([{ title: 'Lead watch', body: 'Two new leads' }]);
 });
+
+it.each(['2027-01-04T08:00:00Z', '2027-01-31T08:00:00Z'])('describes a monthly assistant run from %s without quoting a weekly rate', async from => {
+    vi.useFakeTimers({ now: Date.parse(from) });
+    const routines = await open();
+    try {
+        const created = await call({ routines, name: 'om_scheduler_create', input: assistantRun({ name: 'Month start',
+            schedule: { kind: 'cron', expression: '0 9 1 * *', timezone: 'Asia/Tokyo' } }) });
+        expect(created.tellOwner).not.toContain('runs a week');
+        expect(created.tellOwner).toContain('2027-02-01T00:00:00.000Z');
+    } finally { await routines.stop({}); }
+});
