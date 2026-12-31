@@ -306,7 +306,47 @@ export function createTraceReader(required: { open: () => Database.Database; now
         }
     };
 
-    return { summary, trace, failureCounts, pageTotals, close };
+    /** Compare labels on finished timings, including files from before launch tracking. */
+    function commits() {
+        const limit = 500;
+        try {
+            const rows = database()?.prepare(`SELECT "commit" FROM (
+                SELECT "commit", started_at FROM spans WHERE ended_at IS NOT NULL AND kind <> 'budget'
+                UNION ALL SELECT "commit", started_at FROM tool_calls WHERE ended_at IS NOT NULL
+                UNION ALL SELECT "commit", started_at FROM turns WHERE ended_at IS NOT NULL
+                UNION ALL SELECT "commit", started_at FROM runs WHERE ended_at IS NOT NULL
+            ) WHERE length("commit") BETWEEN 1 AND 128 AND "commit" = trim("commit")
+            GROUP BY "commit" ORDER BY max(started_at) DESC, "commit" LIMIT ?`).all(limit + 1) ?? [];
+            warned = false;
+            return { rows: rows.slice(0, limit), truncated: rows.length > limit };
+        } catch (error) {
+            unreadable({ error });
+            return { rows: [], truncated: false, recording: false };
+        }
+    }
+
+    /** Join only the launches in Jini's bounded page. A separate page of recent launches can miss older steps. */
+    function startup({ read }: { read: NonNullable<ObservabilityReader['readStartupSteps']> }): typeof read {
+        return async query => {
+            const page = await read(query);
+            const ids = new Set(page.rows.flatMap(row => row.launchId ? [row.launchId] : []));
+            if (!ids.size) return page;
+            try {
+                const launches = database()?.prepare<[string], { launchId: string; appVersion: string | null;
+                    computerModel: string | null; os: string; arch: string }>(`SELECT launch_id AS launchId,
+                    app_version AS appVersion, computer_model AS computerModel, os, arch FROM launches
+                    WHERE launch_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify([...ids]));
+                const details = new Map(launches?.map(row => [row.launchId, row]));
+                warned = false;
+                return { ...page, rows: page.rows.map(row => ({ ...row, ...details.get(row.launchId ?? '') })) };
+            } catch (error) {
+                unreadable({ error });
+                return page;
+            }
+        };
+    }
+
+    return { summary, trace, failureCounts, pageTotals, commits, startup, close };
 }
 export type TraceReader = ReturnType<typeof createTraceReader>;
 
