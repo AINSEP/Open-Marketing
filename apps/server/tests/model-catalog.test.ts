@@ -158,3 +158,19 @@ it('distinguishes a failed list from an unsupported endpoint', async () => {
  const lookup = jiniModelLookup({ now: () => 0, list: async () => { throw error; } });
  expect(await lookup({ ...input, apiKey: 'private' })).toEqual({ kind: 'failed', error });
 });
+
+it('keeps the provider refusal kind without copying its detail to the fallback step', async () => {
+ const record = vi.fn();
+ const lookup = jiniModelLookup({ now: () => 0, list: async () => ({
+  ok: false, kind: 'rate_limited', status: 429, latencyMs: 1, detail: 'private',
+ }) });
+ const directory = createModelDirectory({ reporter: { record }, lookup, now: () => 0,
+  integrations: { access: vi.fn().mockResolvedValue({ ok: true, value: { accessToken: 'fixture' } }) } });
+ expect(await directory.read(input)).toEqual([]);
+ expect(record).toHaveBeenCalledWith(expect.objectContaining({ step: 'rate_limited, empty fallback' }));
+});
+
+it('treats unsupported protocols returned by the provider as unsupported', async () => {
+ const lookup = jiniModelLookup({ now: () => 0, list: async () => ({ ok: false, kind: 'unsupported_protocol', latencyMs: 1 }) });
+ expect(await lookup({ ...input, apiKey: 'fixture' })).toEqual({ kind: 'unsupported' });
+});

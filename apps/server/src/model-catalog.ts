@@ -7,7 +7,7 @@ import { modelBrokerServiceId, type Integrations } from './integrations.js';
 type Models = ModelProvider['models'];
 type Source = { pluginId: string; declaration: ModelProvider };
 /** Replace this adapter when Jini offers a combined live catalog. Null means discovery failed. */
-type Discovery = { kind: 'fresh'; models: Models } | { kind: 'failed'; error: unknown } | { kind: 'unsupported' };
+type Discovery = { kind: 'fresh'; models: Models } | { kind: 'failed'; error: unknown; reason?: string } | { kind: 'unsupported' };
 export type ModelLookup = (input: Source & { apiKey: string }) => Promise<Discovery | Models | null>;
 type Read = Source & { context: CallContext; connectionId: string };
 export type ModelDirectory = ReturnType<typeof createModelDirectory>;
@@ -62,6 +62,8 @@ async function enrich(input: { model: z.infer<typeof row>; protocol: Protocol; m
 }
 
 type List = (input: { protocol: Protocol; apiKey: string; baseUrl: string }) => ReturnType<typeof listModels>;
+const listReason = z.enum(['auth_failed', 'forbidden', 'not_found_model', 'invalid_model_id', 'invalid_base_url',
+ 'rate_limited', 'upstream_unavailable', 'timeout', 'no_models', 'unknown']);
 const list: List = ({ protocol, apiKey, baseUrl }) => listModels(protocol, apiKey, baseUrl);
 
 function cachedRead<T>({ now, load }: { now(): number; load(): Promise<T> }) {
@@ -90,7 +92,8 @@ export function jiniModelLookup(required: { now(): number; list?: List; load?: (
   // Inference endpoints cannot list Azure deployments.
   if (protocol === 'azure') return { kind: 'unsupported' };
   const response = await (required.list ?? list)({ protocol, baseUrl: endpoint, apiKey });
-  if (!response.ok || !response.models) return { kind: 'failed', error: response };
+  if (response.kind === 'unsupported_protocol') return { kind: 'unsupported' };
+  if (!response.ok || !response.models) return { kind: 'failed', error: response, reason: listReason.catch('unknown').parse(response.kind) };
   const models = response.models.slice(0, 2048).flatMap(value => {
    const parsed = row.safeParse(value);
    if (!parsed.success) return [];
@@ -116,30 +119,30 @@ export function jiniModelLookup(required: { now(): number; list?: List; load?: (
 export function createModelDirectory(required: { reporter?: Reporter; now(): number; lookup: ModelLookup; integrations: Pick<Integrations, 'access'> }) {
  function slot({ pluginId, context, connectionId, declaration }: Read) {
   let last: Models = [];
-  function fallback(error: unknown, reason: string) {
+  function fallback({ error, reason }: { error: unknown; reason: string }) {
    report({ reporter: required.reporter, operation: 'model.catalog', error, step: reason + (last.length ? ', stale fallback' : ', empty fallback') });
    return last;
   }
-  async function refresh(apiKey: string) {
+  async function refresh({ apiKey }: { apiKey: string }) {
    try {
     const result = await required.lookup({ pluginId, declaration, apiKey });
-    if (!result) return fallback(result, 'list failed');
-    if ('kind' in result && result.kind === 'unsupported') return fallback(result, 'unsupported');
-    if ('kind' in result && result.kind === 'failed') return fallback(result.error, 'list failed');
+    if (!result) return fallback({ error: result, reason: 'list failed' });
+    if ('kind' in result && result.kind === 'unsupported') return fallback({ error: result, reason: 'unsupported' });
+    if ('kind' in result && result.kind === 'failed') return fallback({ error: result.error, reason: result.reason ?? 'list failed' });
     const models = 'kind' in result ? result.models : result;
-    if (!models.length) return fallback(undefined, 'empty list');
+    if (!models.length) return fallback({ error: undefined, reason: 'empty list' });
     last = models;
     return last;
    } catch (error) {
     /* A failed refresh keeps the last successful list for this connection. */
-    return fallback(error, 'list failed');
+    return fallback({ error, reason: 'list failed' });
    }
   }
   const cache = cachedRead({ now: required.now, async load() {
    const service = { ...context, principal: { kind: 'service' as const, serviceId: modelBrokerServiceId } };
    try {
     const result = await required.integrations.access({ context: service, pluginId, connectionId });
-    if (result.ok && result.value.accessToken) return refresh(result.value.accessToken);
+    if (result.ok && result.value.accessToken) return refresh({ apiKey: result.value.accessToken });
     report({ reporter: required.reporter, operation: 'model.catalog', error: result.ok ? undefined : result.error, step: 'access failed' });
    } catch (error) {
     report({ reporter: required.reporter, operation: 'model.catalog', error, step: 'access failed' });
