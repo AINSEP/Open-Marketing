@@ -25,7 +25,10 @@ function measure<Result>({ work, describe, sink }: Watch & { work: () => Result 
         const result = work();
         failed = false;
         return result;
-    } finally { sink({ durationMs: performance.now() - started, failed, describe }); }
+    } finally {
+        try { sink({ durationMs: performance.now() - started, failed, describe }); }
+        catch { /* Preserve the database result or exception. */ }
+    }
 }
 
 function timeStatement({ statement, ...watch }: Watch & { statement: SqliteSyncStatement }): void {
@@ -42,7 +45,14 @@ export function timeDatabase({ native, sink }: { native: Database.Database; sink
     const client = native as unknown as SqliteClient;
     const prepare = client.prepare.bind(client);
     client.prepare = source => {
-        const statement = prepare(source) as SqliteSyncStatement;
+        let statement: SqliteSyncStatement;
+        const started = performance.now();
+        try { statement = prepare(source) as SqliteSyncStatement; }
+        catch (error) {
+            try { sink({ durationMs: performance.now() - started, failed: true, describe: () => describeStatement({ sql: source }) }); }
+            catch { /* Preserve the preparation error. */ }
+            throw error;
+        }
         timeStatement({ statement, describe: () => describeStatement({ sql: source }), sink });
         return statement;
     };

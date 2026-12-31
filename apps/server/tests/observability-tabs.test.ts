@@ -138,3 +138,44 @@ it('counts the same settled page opens in Page speed and Details', async () => {
         expect(response?.body).toMatchObject({ rows: [{ page: 'marketplace-plugins', views: 3, firstContentMs: { samples: 1, p50: 90 } }] });
     } finally { await observability.dispose(); }
 }, 30000);
+
+it('saves fast constraint failures and failed boot spans without SQL values', async () => {
+    const { timeDatabase } = await import('../src/observability/database-timing.js');
+    const path = join(dataDir, 'failures.sqlite');
+    const appDb = join(dataDir, 'app.sqlite');
+    const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
+    const io = createNodeBootIo({ projectRoot, studioRoot: dataDir, ready() {} });
+    const observer = await bindObservability({ config: { path, scenario: 'default', commit: 'release', capture: 'metadata' },
+        appDb, projectRoot, ownerToken: 'fixture', sessionTokens: [], clock: { now: Date.now }, env: {},
+        openSqlite: io.openSqlite, loadModule: io.loadPluginModule });
+    const native = new Database(appDb);
+    try {
+        timeDatabase({ native, sink: observer.timing.query });
+        native.exec('CREATE TABLE item (value TEXT UNIQUE)');
+        const insert = native.prepare('INSERT INTO item VALUES (?)');
+        insert.run('private-message');
+        expect(() => insert.run('private-message')).toThrow(/UNIQUE/);
+        expect(() => native.prepare('SELECT * FROM missing')).toThrow(/no such table/);
+        const phases = createBootPhases();
+        phases.enter({ name: 'database' });
+        await expect(phases.step({ name: 'copy', run: async () => { throw Error('private-message'); } })).rejects.toThrow('private-message');
+        observer.timing.boot({ phases: phases.finish(), steps: phases.steps() });
+    } finally { native.close(); await observer.dispose(); }
+    const db = new Database(path, { readonly: true });
+    try {
+        const failures = db.prepare("SELECT CASE WHEN kind = 'db.query' THEN kind ELSE name END AS name, attributes FROM spans WHERE failed = 1").all();
+        expect(JSON.stringify(failures)).not.toContain('private-message');
+        expect(failures.filter(row => (row as { name: string }).name === 'db.query')).toHaveLength(2);
+        expect(failures).toEqual(expect.arrayContaining(['db.query', 'server.boot.phase', 'server.boot'].map(name => expect.objectContaining({ name }))));
+    } finally { db.close(); }
+});
+
+it('preserves the SQLite error when the timing sink throws', async () => {
+    const { timeDatabase } = await import('../src/observability/database-timing.js');
+    const native = new Database(join(dataDir, 'sink.sqlite'));
+    try {
+        timeDatabase({ native, sink: () => { throw Error('sink'); } });
+        expect(() => native.prepare('SELECT abs(-9223372036854775808)').get()).toThrow(/integer overflow/);
+        expect(native.prepare('SELECT 1 AS value').get()).toEqual({ value: 1 });
+    } finally { native.close(); }
+});

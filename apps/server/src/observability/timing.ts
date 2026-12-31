@@ -106,7 +106,7 @@ export function createTiming(required: Sinks) {
     function query(input: { durationMs: number; failed: boolean; describe: () => { operation: string; table?: string } }): void {
         const stats = requests.getStore();
         if (stats) { stats.dbCount += 1; stats.dbMs += input.durationMs; }
-        if (input.durationMs < slowQueryMs || (stats && ++stats.slow > slowQueriesPerRequest)) return;
+        if (!input.failed && (input.durationMs < slowQueryMs || (stats && ++stats.slow > slowQueriesPerRequest))) return;
         const { operation, table } = input.describe();
         const label = table ? operation + ' ' + table : operation;
         record({ port: required.port, name: 'db.query', attributes: { ...spanLabel({ label }), 'om.duration_ms': Math.round(input.durationMs),
@@ -140,9 +140,10 @@ export function createTiming(required: Sinks) {
         try {
             const root = local.overrides.with({ work: () => local.port.trackOperation({ name: 'server.boot', attributes: {} }) }, { times: [first.startedAt] });
             const children = [...input.phases, ...input.steps ?? []];
-            root.run(() => children.forEach(phase => record({ port: local.port, name: 'server.boot.phase', attributes: { ...phase.counts, ...spanLabel({ label: phase.name }) }, failed: false },
+            root.run(() => children.forEach(phase => record({ port: local.port, name: 'server.boot.phase', attributes: { ...phase.counts, ...spanLabel({ label: phase.name }) }, failed: phase.failed === true },
                 { overrides: local.overrides, times: [phase.startedAt, phase.endedAt] })));
-            local.overrides.with({ work: () => root.end({ outcome: 'ok', failed: false }) }, { times: [last.endedAt] });
+            const failed = children.some(child => child.failed);
+            local.overrides.with({ work: () => root.end({ outcome: failed ? 'error' : 'ok', failed }) }, { times: [last.endedAt] });
         } catch { /* A failing sink must not fail startup. */ }
     }
 
