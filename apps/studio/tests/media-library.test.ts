@@ -200,6 +200,20 @@ it('moves a picture to trash and back, and refreshes both lists after a purge re
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Actions for "a"' })).toBeNull());
 });
 
+it('keeps a deleted file off the screen and says so plainly when the list cannot be reloaded', async () => {
+  const fixture = host({ items: [item({ id: 'a', status: 'trashed' }), item({ id: 'b', status: 'trashed' })] });
+  render(createElement(MediaLibrary, fixture.props));
+  fireEvent.click(await screen.findByRole('tab', { name: 'Trash' }));
+  await mediaAction({ action: 'Delete permanently', title: 'a' });
+  const confirmation = await screen.findByRole('alertdialog', { name: 'Delete permanently?' });
+  fixture.media.list.mockImplementation(async () => ({ ok: false, error: { code: 'invalid_input', message: 'Media repository collection limit exceeded', retryable: false } }) as never);
+  fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete permanently' }));
+  expect((await screen.findAllByText('Could not load the latest list of media.')).length).toBeGreaterThan(0);
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Actions for "a"' })).toBeNull());
+  expect(screen.getByRole('button', { name: 'Actions for "b"' })).toBeTruthy();
+  expect(screen.queryByText('Media repository collection limit exceeded')).toBeNull();
+});
+
 it.each(['purge', 'edit'] as const)('renders one exact media %s review above open editors and restores focus on denial', async kind => {
   const studio = testStudio();
   const { runtime } = studio.props;
@@ -245,10 +259,18 @@ it.each(['purge', 'edit'] as const)('renders one exact media %s review above ope
     expect(review.hasAttribute('open')).toBe(true);
     expect(denied).toBe(false);
     expect(calls).toEqual([expect.objectContaining({ name: kind === 'purge' ? 'om_media_purge' : 'om_media_update_details', input: expect.objectContaining({ assetId: 'a' }) })]);
+    // The button of a permanent delete says what it does, not "Allow".
+    if (kind === 'purge') expect(within(review).getByRole('button', { name: 'Delete permanently' })).toBeTruthy();
     fireEvent.click(cancel);
     await waitFor(() => expect(denied).toBe(true));
     await act(async () => { studio.timer.advance({ ms: 1000 }); });
     await waitFor(() => expect(review.hasAttribute('open')).toBe(false));
+    if (kind === 'purge') {
+      // Backing out is not a failure: the first confirm closes too, with no error box.
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+      expect(screen.queryByText('Operation cancelled.')).toBeNull();
+    }
     if (kind === 'edit') {
       expect((control({ name: 'media-edit-title' }) as HTMLInputElement).value).toBe('Keep the draft');
       await waitFor(() => expect(document.activeElement).toBe(control({ name: 'media-edit-title' })));

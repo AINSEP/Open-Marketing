@@ -19,7 +19,8 @@ export function useApprovalCard(required: ApprovalCardProps) {
   const capEdit = useBudgetCapEdit(required);
   const shareReview = mediaShareReview({ card: required.card });
   const humanOnly = required.humanOnly || activation || Boolean(shareReview);
-  const allow = standardAllowLabel({ activation: activation && !capEdit.cap, share: Boolean(shareReview), custom: required.allowLabel, t, studioText });
+  const allow = standardAllowLabel({ activation: activation && !capEdit.cap, share: Boolean(shareReview), custom: required.allowLabel,
+    tool: required.card.arguments.tool, t, studioText });
   const labels = { allow, allow_chat: t("Allow for this chat"), always_allow: t("Always allow"), cancel: t("Cancel") };
   const parsed = useMemo(() => readApprovalCard({ input: required.card }), [required.card]);
   const [status, setStatus] = useState<CardStatus | 'signed_out'>("pending");
@@ -159,12 +160,13 @@ export function mediaShareReview({ card }: { card: ConfirmationCard }): string |
   return card.arguments.tool === 'media_share' && typeof review === 'string' ? review : undefined;
 }
 
-function standardAllowLabel({ activation, share, custom, t, studioText }: {
-  activation: boolean; share: boolean; custom?: string; t: ReturnType<typeof useApprovalText>; studioText: ReturnType<typeof useT>;
+function standardAllowLabel({ activation, share, custom, tool, t, studioText }: {
+  activation: boolean; share: boolean; custom?: string; tool: unknown; t: ReturnType<typeof useApprovalText>; studioText: ReturnType<typeof useT>;
 }) {
   if (activation) return t('Approve and launch');
   if (share) return studioText('Share');
-  return custom ?? t('Allow');
+  // A permanent delete names what the button does.
+  return custom ?? (tool === 'om_media_purge' ? studioText('Delete permanently') : t('Allow'));
 }
 
 function resolvedTitle({ parsed, shareReview, t }: { parsed: ReturnType<typeof readApprovalCard>; shareReview?: string; t: ReturnType<typeof useApprovalText> }) {

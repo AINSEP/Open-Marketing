@@ -26,6 +26,11 @@
 .media-drop-area { min-block-size:var(--jini-space-8); border-radius:var(--jini-radius-lg) }
 .media-drop-area[data-drag-over="true"] { outline:var(--jini-focus-width) dashed var(--jini-accent-strong); outline-offset:var(--jini-space-2) }
 
+/* A failed read or write is one compact line: the message, then its button beside it. */
+.media-library .jini-media-library > .jini-notice-error { display:flex; flex-wrap:wrap; align-items:center; justify-self:start; gap:var(--jini-space-3); max-width:100%; padding-block:var(--jini-space-2); border-radius:var(--jini-radius-sm) }
+.media-library .jini-notice-error > p { margin:0 }
+:root .media-library .jini-notice-error > button.jini-btn.jini-btn-primary { background:var(--jini-app-bg); border:1px solid var(--jini-control-border); color:var(--jini-text) }
+
 /* Tovu's host layout for Jini's renderer, scoped to Studio's gallery. */
 .media-library .jini-media-library { display:grid; gap:var(--jini-space-4) }
 .media-library .jini-media-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%, 13rem),1fr)); gap:var(--jini-space-4) }

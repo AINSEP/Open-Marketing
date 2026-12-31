@@ -16,7 +16,7 @@
   box-shadow:var(--jini-card-shadow, var(--jini-panel-shadow))
 }
 :root .settings-card .settings-card { background:transparent; box-shadow:none }
-:root .operation-review > .approval-card { box-shadow:none }
+:root .operation-review > .approval-card { border:0; background:transparent; box-shadow:none }
 :root .jini-agent-card.is-selected { border:2px solid var(--jini-card-emphasis); box-shadow:none }
 /* Settings and form cards stay readable; tables, reports and cards holding other cards keep the full width. */
 :root .settings-card:where(:not([data-page="addons-packages"], .reports-page):not(:has(table, [role="grid"], canvas, .settings-card))) { max-width:40rem }
