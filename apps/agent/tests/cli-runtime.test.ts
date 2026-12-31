@@ -1,5 +1,6 @@
 import { META_TOOLS } from '@jini-ai/mcp';
 /** Written for Cloud only. Synthetic process pipes are not real CLI/message acceptance. */
+import fileOperations from 'node:fs/promises';
 import * as attachmentFiles from 'node:fs/promises';
 import { join } from 'node:path';
 import { stageResolvedImages } from '../src/runtime/cli-attachments.js';
@@ -751,6 +752,18 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives a scoped 
   await vi.waitFor(async () => expect(attachmentFiles.stat(join(cwd, directory))).rejects.toMatchObject({ code: 'ENOENT' }));
  } finally { await f.close(); }
 });
+it('cleans a partially written image batch and never uses caller paths as filenames', async () => {
+ const f = await cliFixture({ adapter: 'structural' });
+ const original = fileOperations.writeFile;
+ const write = vi.spyOn(fileOperations, 'writeFile').mockImplementationOnce(original).mockRejectedValueOnce(new Error('disk unavailable'));
+ try {
+  const images = [png, png].map(image => ({ ...image, name: '../../outside' }));
+  await expect(stageResolvedImages({ stage: stageCliImages, root: f.root, images, signal: new AbortController().signal })).rejects.toThrow('disk unavailable');
+  expect(write.mock.calls.map(([path]) => String(path).slice(-5))).toEqual(['0.png', '1.png']);
+  expect(await attachmentFiles.readdir(f.root)).toEqual([]);
+ } finally { write.mockRestore(); await f.close(); }
+});
+
 it('rejects an oversized image before writing any file', async () => {
  const f = await cliFixture({ adapter: 'structural' });
  try {
