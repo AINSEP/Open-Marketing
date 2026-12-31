@@ -211,6 +211,10 @@ jobs:
             --coverage.reporter=json --coverage.reporter=json-summary --coverage.reporter=text-summary \
             --reporter=default --reporter=json --outputFile.json=test-results/ci-cases.json \
             2>&1 | tee test.log
+      # The catalog reads these files from disk, outside Vitest's import graph.
+      - name: Test shipped connector listings
+        if: ${{ !cancelled() && env.FULL != 'true' && matrix.project.name == 'server' && needs.changes.outputs.connectors == 'true' }}
+        run: pnpm --filter @open-marketing/server exec vitest run tests/connectors-catalog.test.ts
       - name: Watch the saved-results regression
         if: ${{ !cancelled() && env.FULL == 'true' && matrix.project.name == 'server' }}
         run: |
