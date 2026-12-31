@@ -2,7 +2,7 @@
   "capabilityId": "google-ads.search.v1",
   "version": 1,
   "pluginId": "google-ads",
-  "schemaFingerprint": "256cd67d1ac08c483fbd6e8ec05616fbcd7f699cfac51978796c1e7d4c5c0233",
+  "schemaFingerprint": "d5d359a22a89bec1211351501555fa0d83e477622007970c2dcc9b6ed09c5af4",
   "admitted": true,
   "effects": [
     "write",
