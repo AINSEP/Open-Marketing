@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import {
  cliDeclarationSchema, cliFailureSchema, cliLaunchSchema, cliHostEnvironmentSchema, assistantUsageSchema, cliSessionSchema, reportedUsageSchema, a2uiSurfacePayloadSchema, approvalPayloadSchema, assistantContextSchema, assistantRunRequestSchema,
- assistantSettingsSchema, assistantSettingsStatusSchema, cliProviderEnvAllowed, cliProviderEnvQuery, cliProviderEnvValue, parseCliProviderEnvQuery, cliRuntimeSchema, boundedJsonSchema, conversationListSchema,
+ assistantSettingsSchema, assistantSettingsStatusSchema, cliSavedKeyNameAllowed, savableCliKeySchema, cliProviderEnvAllowed, cliProviderEnvQuery, cliProviderEnvValue, parseCliProviderEnvQuery, cliRuntimeSchema, boundedJsonSchema, conversationListSchema,
  conversationReadSchema, conversationSchema, frontendInvocationSchema, frontendResultSchema,
  modelProviderSchema, navigationActionSchema, navigationTargetSchema, operationPollSchema, runEventSchema, startRunSchema,
  studioNavigationTargetSchema, studioScreenSchema, conversationNavigationSchema, surfaceAcknowledgementSchema, toolCallSchema, toolDescriptorSchema,
@@ -255,6 +255,19 @@ it('accepts the subq provider key declaration and rejects unsafe, duplicate or o
  expect(declare({ providerKeys: Array.from({ length: 16 }, (_, index) => ({ provider: 'p' + index, env: 'K' + index + '_API_KEY' })) }).success).toBe(true);
  expect(declare({ providerKeys: Array.from({ length: 17 }, (_, index) => ({ provider: 'p' + index, env: 'K' + index + '_API_KEY' })) }).success).toBe(false);
  expect(declare({ providerKeys: [{ ...subqKey, value: 'fake-subq-key-000' }] }).data?.providerKeys).toEqual([subqKey]);
+});
+it('accepts the names a provider card saves, including settings and names that start with a digit', () => {
+ for (const name of ['SUBQ_API_KEY', '302AI_API_KEY', 'AWS_REGION', 'DATABRICKS_HOST', 'CLARIFAI_PAT', 'GOOGLE_APPLICATION_CREDENTIALS', 'OPENCODE_API_KEY'])
+  expect(cliSavedKeyNameAllowed({ name }), name).toBe(true);
+ for (const name of ['PATH', 'NODE_OPTIONS', 'BASH_ENV', 'LD_PRELOAD', 'DATABASE_URL', 'OM_ROOT_KEY', 'FOO_ROOT_KEY', 'HTTP_PROXY', 'OM_AGENT_TOKEN', 'JINI_API_KEY', 'OPENCODE_CONFIG', 'aws_region', ''])
+  expect(cliSavedKeyNameAllowed({ name }), name).toBe(false);
+});
+it('accepts a catalog provider with a dotted id, several fields and no help page', () => {
+ const entry = { providerId: 'wafer.ai', envName: 'WAFER_API_KEY', label: 'x'.repeat(100), helpUrl: '', requiredOneOf: [['WAFER_API_KEY']],
+  fields: [{ envName: 'WAFER_API_KEY', label: 'API key', secret: true, required: true }] };
+ expect(savableCliKeySchema.safeParse(entry).success).toBe(true);
+ expect(savableCliKeySchema.safeParse({ ...entry, fields: [{ ...entry.fields[0], value: 'fake-key' }] }).success).toBe(false);
+ expect(savableCliKeySchema.safeParse({ ...entry, envName: 'PATH' }).success).toBe(false);
 });
 it('shares one credential-name predicate and a bounded value check', () => {
  expect(cliProviderEnvAllowed({ name: 'SUBQ_API_KEY' })).toBe(true);

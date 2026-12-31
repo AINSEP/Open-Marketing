@@ -164,8 +164,9 @@ async function waitForOperation(required: { signal: AbortSignal; intervalMs: num
 export function createSavedKeySource(required: { serverOrigin: string; token: string; fetch: typeof fetch }) {
  return async (input: { agentId: string; names: readonly string[] }, options: { signal: AbortSignal }): Promise<Record<string, string>> => {
   const url = new URL(savedCliKeysPath, required.serverOrigin);
-  url.search = new URLSearchParams({ agentId: input.agentId, names: input.names.join(',') }).toString();
-  const response = await required.fetch(url.href, { redirect: 'error', headers: { authorization: 'Bearer ' + required.token }, signal: options.signal });
+  const response = await required.fetch(url.href, { method: 'POST', redirect: 'error', signal: options.signal,
+   headers: { authorization: 'Bearer ' + required.token, 'content-type': 'application/json' },
+   body: JSON.stringify({ agentId: input.agentId, names: input.names }) });
   const result = await readCallbackResponse({ response, schema: savedCliKeysSchema, maxResponseBytes: 131072, envelope: 'outcome' });
   if (!result.ok) throw new Error('Saved CLI key unavailable');
   return result.value.values;

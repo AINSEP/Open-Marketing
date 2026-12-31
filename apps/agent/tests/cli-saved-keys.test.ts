@@ -1,6 +1,6 @@
 /** A key saved on the secure card reaches the OpenCode process. Offline: fake pipes, fake server, made-up key. */
 import { describe, expect, it, vi } from 'vitest';
-import { savedCliKeysPath } from '@open-marketing/contracts';
+import { savedCliKeysPath, savedCliKeysQuerySchema } from '@open-marketing/contracts';
 import { createSavedKeySource } from '../src/om-client/index.js';
 import { cliFixture } from './support/cli.js';
 
@@ -10,10 +10,11 @@ const fake = ['made', 'up', 'provider', 'key', 'never', 'live'].join('-');
 
 /** Answers like the server's saved-key route: only OpenCode has a saved key. */
 function server(required: { values: Record<string, string>; status?: number }) {
- const requests: { url: string; authorization?: string }[] = [];
+ const requests: { url: string; method?: string; authorization?: string; body: { agentId: string; names: string[] } }[] = [];
  const fetch = (async (url: string, init: RequestInit) => {
-  requests.push({ url, authorization: (init.headers as Record<string, string>).authorization });
-  const values = new URL(url).searchParams.get('agentId') === 'opencode' ? required.values : {};
+  const body = JSON.parse(String(init.body)) as { agentId: string; names: string[] };
+  requests.push({ url, method: init.method, authorization: (init.headers as Record<string, string>).authorization, body });
+  const values = body.agentId === 'opencode' ? required.values : {};
   if (required.status) return new Response(JSON.stringify({ ok: false, error: { code: 'unavailable', message: 'Saved CLI key unavailable', retryable: true } }), { status: required.status });
   return new Response(JSON.stringify({ ok: true, value: { values } }));
  }) as typeof globalThis.fetch;
@@ -45,6 +46,28 @@ describe('saved CLI provider keys', () => {
    expect(JSON.stringify(observed)).not.toContain(fake);
    expect(requests[0].url).toContain(savedCliKeysPath);
    expect(requests.every(item => item.authorization === 'Bearer helper-token' && !item.url.includes(fake))).toBe(true);
+  } finally { await f.close(); }
+ });
+ it('asks for every name of the real OpenCode table in one request the server accepts, and offers every provider', async () => {
+  const { requests, source } = server({ values: { AWS_REGION: 'fixture-region' } });
+  const { f, detect } = await launch({ savedKeys: source });
+  try {
+   const inventory = await f.cli.inventory({ providerEnv: {} });
+   if (!inventory.ok) throw new Error(inventory.error.message);
+   const offered = inventory.value.runtimes[0]!.savableKeys!;
+   const table = f.native.getAgentDef({ id: 'opencode' })!.providerKeys!;
+   expect(offered).toHaveLength(table.length);
+   expect(offered.length).toBeGreaterThan(300);
+   expect(offered.find(entry => entry.providerId === 'amazon-bedrock')?.fields?.map(field => field.envName)).toContain('AWS_REGION');
+   const asked = requests.filter(item => item.body.agentId === 'opencode');
+   expect(asked).toHaveLength(1);
+   expect(asked[0]!.method).toBe('POST');
+   expect(asked[0]!.body.names.length).toBeGreaterThan(300);
+   expect(savedCliKeysQuerySchema.safeParse(asked[0]!.body).success).toBe(true);
+   // A saved setting that is not key-shaped reaches the CLI too.
+   expect(detect).toHaveBeenCalledWith({ agentIds: ['opencode'] }, expect.objectContaining({ configuredEnvByAgent: expect.objectContaining({ opencode: { AWS_REGION: 'fixture-region' } }) }));
+   await f.runtime.startRun(f.request); await f.entered;
+   expect(f.launchEnvs[0]?.['AWS_REGION']).toBe('fixture-region');
   } finally { await f.close(); }
  });
  it('a failed read starts the run without the key', async () => {

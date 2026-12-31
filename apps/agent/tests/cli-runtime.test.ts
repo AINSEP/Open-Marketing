@@ -294,6 +294,20 @@ it.each(['codex', 'claude'])('launches %s in a scoped OM workspace cwd and keeps
  } finally { await f.close(); }
 });
 
+// Jini 0.7.68 also refuses a full-access run with no approval port when personal MCP is off but the shell or
+// file writes are on, so this run starts only because OM passes its ports.
+it.each([true, false])('starts a full-access Claude run with personal MCP servers off (kept chat process: %s)', async alwaysOn => {
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude', live: true });
+ Object.assign(f.context.cliLaunch, { nativeToolAccess: true, permissionMode: 'bypass', cliParity: true, settingSources: undefined,
+  nativeCapabilities: { ...Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])), userMcp: false } });
+ Object.assign(f.context.settings, { chatBehavior: { alwaysOn } });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  await f.ended;
+  expect(f.publications.at(-1)?.kind).toBe('ended');
+ } finally { await f.close(); }
+});
+
 it('gives a full-access run Chrome when the owner keeps the browser setting on', async () => {
  const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude', live: true });
  Object.assign(f.context.cliLaunch, { nativeBrowserExtension: true, nativeToolAccess: true, permissionMode: 'bypass', cliParity: true, settingSources: undefined,

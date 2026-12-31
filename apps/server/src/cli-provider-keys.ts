@@ -104,23 +104,29 @@ function refusal({ message }: { message: string }): Outcome<never> {
 }
 
 type ReadRequest = { request: HttpRequest; authorized(required: { authorization?: string }): boolean;
-    integrations: Pick<Integrations, 'hostSecret'>; context: CallContext };
+    integrations: Pick<Integrations, 'hostSecrets'>; context: CallContext };
 
 /** The helper's read-back. It can only name rows this card writes. Failures carry no value or error text. */
 export async function handleSavedCliKeys(required: ReadRequest): Promise<HttpResponse> {
     if (!required.authorized({ authorization: required.request.authorization }))
         return failed({ status: 401, code: 'unauthenticated' });
-    const query = savedCliKeysQuerySchema.safeParse(required.request.query ?? {});
-    if (required.request.method !== 'GET' || !query.success) return failed({ status: 400, code: 'invalid_input' });
-    const { agentId, names } = query.data;
-    const values: Record<string, string> = {};
-    for (const envName of names) {
-        const read = await required.integrations.hostSecret({ context: required.context, id: secretId({ agentId, envName }) });
-        if (!read.ok) return failed({ status: 503, code: 'unavailable' });
-        const value = cliProviderEnvValue({ value: read.value });
-        if (value !== undefined) values[envName] = value;
-    }
+    const query = await savedKeysQuery(required.request);
+    if (!query) return failed({ status: 400, code: 'invalid_input' });
+    const { agentId, names } = query;
+    const ids = new Map(names.map(envName => [envName, secretId({ agentId, envName })]));
+    const read = await required.integrations.hostSecrets({ context: required.context, ids: [...ids.values()] });
+    if (!read.ok) return failed({ status: 503, code: 'unavailable' });
+    const values = Object.fromEntries([...ids].flatMap(([envName, id]) => {
+        const value = cliProviderEnvValue({ value: read.value[id] });
+        return value === undefined ? [] : [[envName, value]];
+    }));
     return { status: 200, body: { ok: true, value: savedCliKeysSchema.parse({ values }) } };
+}
+
+async function savedKeysQuery(request: HttpRequest) {
+    if (request.method !== 'POST') return undefined;
+    const body = request.readBody ? await request.readBody({}) : { ok: true as const, value: request.body };
+    return body.ok ? savedCliKeysQuerySchema.safeParse(body.value).data : undefined;
 }
 
 function failed({ status, code }: { status: number; code: 'unauthenticated' | 'invalid_input' | 'unavailable' }): HttpResponse {
