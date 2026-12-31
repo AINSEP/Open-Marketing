@@ -16,13 +16,24 @@ it('retries a failed save and acknowledges concurrent duplicates only after savi
  const captured = vi.fn().mockImplementationOnce(() => { throw Error('offline'); }).mockReturnValue(saved.promise);
  const events = createRecentEvents({}, { captured });
  const event = { kind: 'error', name: 'studio.render_crash', at: 1, screen: 'settings', errorCode: 'render_crash', eventId: 'page-1' } as const;
- expect(await events.receive({ event })).toMatchObject({ ok: false });
+ expect(await events.capture({ event })).toMatchObject({ ok: false });
  expect(events.recent({}).items).toHaveLength(0);
- const batch = [events.receive({ event }), events.receive({ event })];
+ const batch = [events.capture({ event }), events.capture({ event })];
  expect(events.recent({}).items).toHaveLength(0);
  saved.resolve(true);
  for (const result of await Promise.all(batch)) expect(result.ok).toBe(true);
- expect((await events.receive({ event })).ok).toBe(true);
+ expect((await events.capture({ event })).ok).toBe(true);
  expect(captured).toHaveBeenCalledTimes(2);
  expect(events.recent({}).items).toHaveLength(1);
+});
+
+it('also waits for the saver on the direct capture entry point', async () => {
+ const captured = vi.fn().mockRejectedValueOnce(Error('offline')).mockResolvedValue(true);
+ const events = createRecentEvents({}, { captured });
+ const event = { kind: 'error', name: 'studio.render_crash', at: 1, screen: 'settings', errorCode: 'render_crash', eventId: 'direct' };
+ expect(await events.capture({ event })).toMatchObject({ ok: false });
+ expect(events.recent({}).items).toHaveLength(0);
+ expect(await events.capture({ event })).toMatchObject({ ok: true });
+ expect(await events.capture({ event })).toMatchObject({ ok: true });
+ expect(captured).toHaveBeenCalledTimes(2);
 });
