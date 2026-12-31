@@ -37,13 +37,15 @@ export function createDatabaseBackup(required: BackupInput) {
         schema: databaseBackupSettingsSchema, defaults });
     const state: Pick<DatabaseBackupView, 'status' | 'lastBackupDay'> = { status: 'waiting', lastBackupDay: null };
 
+    let verifiedCopy: string | undefined;
     const runner = createRetentionRunner({ clock: { now: required.now }, scheduler: intervalScheduler({ schedule: required.schedule }),
         reportError: () => { state.status = 'failed'; },
         policies: [{ id: 'database-backup', kind: 'old-copy', measure: async () => ({ bytes: null }),
             sweep: ({ now }) => preference.exclusive({ run: async () => {
                 const settings = await preference.read();
                 if (!settings.enabled) return noRemoval;
-                const result = await backUp({ ...required, opsDir, now, keep: settings.keep, verifiedDay: state.status === 'saved' ? state.lastBackupDay : null });
+                const result = await backUp({ ...required, opsDir, now, keep: settings.keep, verifiedCopy });
+                verifiedCopy = 'stamp' in result ? result.stamp : undefined;
                 Object.assign(state, result.view);
                 return result.sweep;
             } }),
@@ -71,7 +73,7 @@ export function backupRetentionDrops({ previous, next }: { previous: DatabaseBac
 
 export type DatabaseBackup = Pick<ReturnType<typeof createDatabaseBackup>, 'read' | 'set'>;
 
-async function backUp(required: Omit<BackupInput, "now"> & { opsDir: string; now: number; verifiedDay: string | null; keep: number }) {
+async function backUp(required: Omit<BackupInput, "now"> & { opsDir: string; now: number; verifiedCopy?: string; keep: number }) {
     const { opsDir, now, keep } = required;
     await fs.mkdir(opsDir, { recursive: true, mode: 0o700 });
     const directory = await fs.lstat(opsDir);
@@ -84,22 +86,27 @@ async function backUp(required: Omit<BackupInput, "now"> & { opsDir: string; now
     const path = join(opsDir, 'backup-' + day + '.sqlite');
     if (last && last.createdAt >= Date.parse(day)) {
         // Verify existing files on first use and before pruning. Avoid rereading the database every hour.
-        return retainCopies({ copies, keep, verify: copies.length > keep || required.verifiedDay !== utcDay({ now: last.createdAt }) });
+        return retainCopies({ copies, keep, verifiedCopy: required.verifiedCopy });
     }
     const status = await publishCopy({ ...required, path });
     if (status !== 'saved') return { view: { status, lastBackupDay: last ? utcDay({ now: last.createdAt }) : null }, sweep: noRemoval };
-    return retainCopies({ copies: await list(), keep, verify: false });
+    return retainCopies({ copies: await list(), keep, published: path });
 }
 
-async function retainCopies({ copies, keep, verify }: {
-    copies: Awaited<ReturnType<typeof listMigrationCopies>>; keep: number; verify: boolean;
+async function retainCopies({ copies, keep, verifiedCopy, published }: {
+    copies: Awaited<ReturnType<typeof listMigrationCopies>>; keep: number; verifiedCopy?: string; published?: string;
 }) {
     const latest = copies[0];
-    if (!latest || (verify && !await verifyCopy({ path: latest.filePath })))
-        return { view: { status: 'failed' as const, lastBackupDay: null }, sweep: noRemoval };
+    const failed = { view: { status: 'failed' as const, lastBackupDay: null }, sweep: noRemoval };
+    if (!latest) return failed;
+    const { filePath } = latest;
+    const stat = await fs.stat(filePath, { bigint: true });
+    const stamp = [filePath, stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+    const verify = published !== filePath && (copies.length > keep || verifiedCopy !== stamp);
+    if (verify && !await verifyCopy({ path: filePath })) return failed;
     const excess = selectDatabaseCopiesToPrune({ copies, verifiedNewest: latest.filePath }, { keep });
     for (const { filePath } of excess) await fs.unlink(filePath);
-    return { view: { status: 'saved' as const, lastBackupDay: utcDay({ now: latest.createdAt }) },
+    return { stamp, view: { status: 'saved' as const, lastBackupDay: utcDay({ now: latest.createdAt }) },
         sweep: { removed: excess.length, freedBytes: null } };
 }
 

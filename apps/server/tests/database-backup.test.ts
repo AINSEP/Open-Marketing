@@ -82,3 +82,22 @@ it.each(['damaged', ''])('does not report a damaged daily copy as saved after re
         await rm(directory, { recursive: true, force: true });
     }
 });
+
+it('rechecks a daily copy damaged after verification in the same process', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'backup-damage-'));
+    const appDb = join(directory, 'live.sqlite');
+    const native = new Database(appDb);
+    const backup = createDatabaseBackup({ appDb, native, now: () => Date.UTC(2026, 0, 2), schedule });
+    try {
+        native.exec('CREATE TABLE records (value TEXT)');
+        await backup.runOnce();
+        expect(await backup.read()).toMatchObject({ value: { status: 'saved' } });
+        await writeFile(join(directory, 'database-backups', 'backup-2026-01-02.sqlite'), 'damaged');
+        await backup.runOnce();
+        expect(await backup.read()).toMatchObject({ value: { status: 'failed', lastBackupDay: null } });
+    } finally {
+        await backup.stop();
+        native.close();
+        await rm(directory, { recursive: true, force: true });
+    }
+});
