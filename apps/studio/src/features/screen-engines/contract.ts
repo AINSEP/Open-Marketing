@@ -16,8 +16,8 @@ export interface ScreenError { readonly code: ScreenErrorCode; readonly detail?:
 /** Everything the app hands an engine. An engine reads no app state and loads nothing the app did not allow. */
 export interface ScreenHost {
   readonly colorScheme: 'light' | 'dark';
-  /** The URL to load for an image the model named, or null to load nothing. */
-  resolveImage(required: { url: string }): string | null;
+  /** The URL to load for a picture or video the model named, or null to load nothing. */
+  resolveMedia(required: { url: string }): string | null;
 }
 
 export interface ScreenProps {

@@ -9,6 +9,8 @@ export interface ScreenSurface {
   readonly engines: ScreenEngineRegistry;
   readonly host: ScreenHost;
   readonly onAction: (action: ScreenAction) => void;
+  /** Where screens are drawn instead of inside the reply: the Playground board while it is open. */
+  readonly board?: HTMLElement | null;
 }
 
 export const ScreenSurfaceContext = createContext<ScreenSurface | null>(null);

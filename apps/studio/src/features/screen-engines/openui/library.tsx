@@ -1,22 +1,21 @@
 /**
- * The components a model may draw with. The published set minus the ones that reach the network on
- * their own: HtmlView runs model-written scripts with public CDNs allowed, YouTube embeds a third
- * party, and Image loads any URL, which would let a reply carry data out in a query string. Image is
- * replaced by one the app resolves.
+ * The components a model may draw with: the published set, without HtmlView (it runs model-written
+ * scripts with public CDNs allowed), plus a video player. Pictures and videos load the address the
+ * app resolves, so any web address the model writes is fetched as soon as the screen is drawn.
  */
 import { defineComponent, type Library } from '@openuidev/react-lang';
 import { library as published } from '@openuidev/intelligent-ui-library';
 import { z } from 'zod/v4';
-import { HostImage } from './image.js';
+import { HostImage, HostVideo, publishedImage } from './media.js';
 
-/** Dropped or replaced: the model is told nothing about the published versions. */
-export const removedComponents = ['HtmlView', 'YouTube', 'Image'];
+/** The model is told nothing about these. */
+export const removedComponents = ['HtmlView'];
 
-const image = defineComponent({
-  name: 'Image',
-  props: z.object({ src: z.string(), alt: z.string() }),
-  description: 'A picture saved in this app’s Media library, by the URL a tool gave. Other URLs show only the alt text.',
-  component: ({ props }) => <HostImage src={props.src} alt={props.alt} />,
+const video = defineComponent({
+  name: 'Video',
+  props: z.object({ src: z.string(), title: z.string().optional() }),
+  description: 'Video player with controls for a video file (mp4 or webm) at a URL the user or a tool gave, or one saved in the Media library. For a YouTube link use YouTube. Never invent a URL.',
+  component: ({ props }) => <HostVideo src={props.src} title={props.title} />,
 });
 
-export const screenLibrary: Library = published.extend({ components: { remove: removedComponents.filter(name => name !== 'Image'), override: [image] } });
+export const screenLibrary: Library = published.extend({ components: { remove: removedComponents, override: [{ ...publishedImage, component: HostImage }], add: [video] } });

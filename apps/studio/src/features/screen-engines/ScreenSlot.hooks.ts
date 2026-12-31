@@ -33,12 +33,14 @@ export function useScreenSlot({ events, streaming }: { events: readonly unknown[
   const entry = surface?.enabled ? surface.engines.find(screen.engine) : null;
   const loaded = useEngine({ entry });
   const [error, setError] = useState<ScreenError | null>(null);
+  const [removed, setRemoved] = useState(false);
+  const remove = useCallback(() => setRemoved(true), []);
   const report = useCallback(({ error: next }: { error: ScreenError | null }) => {
     setError(previous => previous?.code === next?.code && previous?.detail === next?.detail ? previous : next);
   }, []);
   const running = streaming && !screen.closed;
   const notice = slotNotice({ enabled: !!surface?.enabled, known: !!entry, failed: loaded?.engine === null });
-  return { surface, screen, engine: loaded?.engine ?? null, streaming: running, report, notice,
+  return { surface, screen, engine: loaded?.engine ?? null, streaming: running, report, notice, removed, remove,
     errorCode: screenErrorCode({ error, running, closed: screen.closed }) };
 }
 

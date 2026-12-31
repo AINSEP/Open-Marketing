@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 /** The wiring on the chat pane: the switch, what a send carries, and how a saved screen is shown. */
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { setPlaygroundRenderTarget } from '@jini-ai/admin/shell/lib/playground-render-target-bus';
 import { createElement } from 'react';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { drawnScreensKey, openUiEntry, screenFence, screenWords } from '../src/features/screen-engines/index.js';
@@ -15,17 +16,17 @@ beforeAll(async () => {
 }, 60_000);
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
 
-function renderPane({ host, fullPage, canvasPage }: { host: ReturnType<typeof testStudio>; fullPage: boolean; canvasPage?: boolean }) {
+function renderPane({ host, fullPage }: { host: ReturnType<typeof testStudio>; fullPage: boolean }) {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  return render(createElement(OMChatPane, { ...host.props, fullPage, canvasPage, sample: true, available: true, open: true, toggle() {}, storage: localStorage }));
+  return render(createElement(OMChatPane, { ...host.props, fullPage, sample: true, available: true, open: true, toggle() {}, storage: localStorage }));
 }
 
-async function sendAndRead({ fullPage, canvasPage, on }: { fullPage: boolean; canvasPage?: boolean; on: boolean }) {
+async function sendAndRead({ fullPage, on }: { fullPage: boolean; on: boolean }) {
   if (on) localStorage.setItem(drawnScreensKey, 'on');
   const host = testStudio();
   const start = vi.spyOn(host.props.api, 'start');
   try {
-    renderPane({ host, fullPage, canvasPage });
+    renderPane({ host, fullPage });
     fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Show my results.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(start).toHaveBeenCalled(), { timeout: 5000 });
@@ -42,11 +43,8 @@ it.each([
   expect(sent.message.text).toBe('Show my results.');
 });
 
-it.each([
-  ['the choice is off', { fullPage: true, on: false }],
-  ['the page has its own chart canvas', { fullPage: false, canvasPage: true, on: true }],
-])('sends no instructions when %s', async (_name, state) => {
-  expect((await sendAndRead(state)).screenEngine).toBeUndefined();
+it('sends no instructions when the choice is off', async () => {
+  expect((await sendAndRead({ fullPage: true, on: false })).screenEngine).toBeUndefined();
 });
 
 it('offers the switch on the full chat page only, off by default, and saves it', async () => {
@@ -68,23 +66,42 @@ it('offers the switch on the full chat page only, off by default, and saves it',
 
 const saved = 'Your results:\n' + screenFence({ id: 'openui', version: '1' }) + '\nroot = Col([t])\nt = Title("Spring results")\n```';
 
-it.each([
-  ['draws it on the full page', { fullPage: true, on: true }],
-  ['draws it in the chat docked at the side', { fullPage: false, on: true }],
-  ['draws it beside a chart canvas', { fullPage: false, canvasPage: true, on: true }],
-  ['says how to see it when switched off', { fullPage: true, on: false }],
-])('reopens a saved chat with a screen and %s', async (_name, state) => {
-  const { fullPage, canvasPage, on } = { canvasPage: false, ...state };
-  if (on) localStorage.setItem(drawnScreensKey, 'on');
+/** A chat with one saved reply that holds a screen. */
+function savedChat() {
   const host = testStudio();
   const snapshot = host.props.session.getSnapshot.bind(host.props.session);
   const history = { ...snapshot(), messages: [{ id: 'reply', role: 'assistant' as const, text: saved }] };
   vi.spyOn(host.props.session, 'getSnapshot').mockReturnValue(history);
+  return host;
+}
+
+it.each([
+  ['draws it on the full page', { fullPage: true, on: true }],
+  ['draws it in the chat docked at the side', { fullPage: false, on: true }],
+  ['says how to see it when switched off', { fullPage: true, on: false }],
+])('reopens a saved chat with a screen and %s', async (_name, state) => {
+  const { fullPage, on } = state;
+  if (on) localStorage.setItem(drawnScreensKey, 'on');
+  const host = savedChat();
   try {
-    renderPane({ host, fullPage, canvasPage });
+    renderPane({ host, fullPage });
     expect(await screen.findByText('Your results:')).toBeTruthy();
     if (on) expect(await screen.findByText('Spring results', undefined, { timeout: 5000 })).toBeTruthy();
     else expect(screen.getByText(screenWords.off)).toBeTruthy();
     expect(screen.queryByText(/root = Col/)).toBeNull();
   } finally { cleanup(); host.dispose(); }
+});
+
+it('draws a screen on the Playground board while it is open, and removes it from there', async () => {
+  localStorage.setItem(drawnScreensKey, 'on');
+  const board = document.body.appendChild(document.createElement('div'));
+  setPlaygroundRenderTarget({ node: board });
+  const host = savedChat();
+  try {
+    renderPane({ host, fullPage: false });
+    await waitFor(() => expect(board.textContent).toContain('Spring results'), { timeout: 5000 });
+    expect(screen.getAllByText('Spring results')).toHaveLength(1);
+    fireEvent.click(within(board).getByRole('button', { name: 'Remove from canvas' }));
+    expect(screen.queryByText('Spring results')).toBeNull();
+  } finally { cleanup(); host.dispose(); setPlaygroundRenderTarget({ node: null }); board.remove(); }
 });
