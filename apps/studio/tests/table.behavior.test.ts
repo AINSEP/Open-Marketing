@@ -22,15 +22,16 @@ it('labels stacked data and footer cells without the sorting icon and restores n
 it('ignores height-only changes and disconnects both observers on teardown', async () => {
   const root = document.createElement('div');
   const disconnect = vi.fn();
-  const observer = vi.fn().mockImplementation(class {
+  const observer = vi.fn<typeof ResizeObserver>(class {
     observe = vi.fn();
+    unobserve = vi.fn();
     disconnect = disconnect;
   });
   vi.stubGlobal('ResizeObserver', observer);
   const frame = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(7);
   const cancel = vi.spyOn(window, 'cancelAnimationFrame');
   const stop = watchTableWidths({ root });
-  const resize = observer.mock.calls[0]![0];
+  const resize = () => observer.mock.calls[0]![0]([], observer.mock.instances[0]!);
   resize();
   resize();
   expect(frame).toHaveBeenCalledOnce();
