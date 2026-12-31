@@ -32,6 +32,12 @@ import { ALERT_EVALUATION_INTERVAL_MS, alertEvaluationJob, alertEvaluationPayloa
     appendAlerts, resolveAlertSender, weeklyReportJob, weeklyReportPayloadSchema, generateWeeklyReport, type AlertEmailDependencies } from '../alerts/index.js';
 
 const idlePollMs = 5000;
+const mediaPollMs = 60_000;
+
+/** A clock correction can put an idle deadline farther away than the whole rest period. */
+function resting({ now, until, interval }: { now: number; until: number; interval: number }): boolean {
+    return now < until && until - now <= interval;
+}
 /** Short, because a newly queued job waits up to this long after an idle look. */
 const idleOutboxTicks = 3;
 const payloadSchema = z.strictObject({ publicationId: idSchema, submissionId: idSchema });
@@ -360,7 +366,7 @@ export function createFormWorkers(required: {
     /** One due operation and one projection per tick; keep pagination across ticks, including empty outbox ticks.
      * @complexity O(1) bounded service calls; no second queue or concurrent worker. */
     async function pollCreative(): Promise<void> {
-        if (!required.creative || required.clock.now({}) < creativeIdleUntil) return;
+        if (!required.creative || resting({ now: required.clock.now({}), until: creativeIdleUntil, interval: idlePollMs })) return;
         const result = await required.creative.service.pollDue({ context: required.context,
             request: { leaseOwner: 'creative:' + required.context.traceId, leaseMs: 60000, limit: 1, ...(creativeCursor ? { cursor: creativeCursor } : {}) } });
         if (!result.ok) {
@@ -374,7 +380,7 @@ export function createFormWorkers(required: {
     }
     /** One page a turn while an erasure is due, so other work keeps moving. A failure waits like an empty poll. */
     async function pollTextErasure(): Promise<void> {
-        if (!required.textErasure || required.clock.now({}) < textErasureIdleUntil) return;
+        if (!required.textErasure || resting({ now: required.clock.now({}), until: textErasureIdleUntil, interval: idlePollMs })) return;
         try {
             if (await required.textErasure.advance({ context: required.context })) return;
         } catch (error) { observe({ ...required, outcome: 'text_erasure_unavailable', cause: { error } }); }
@@ -383,8 +389,8 @@ export function createFormWorkers(required: {
     // A periodic read advances already-approved purges even when the Library is idle.
     async function pollMediaGc(): Promise<void> {
         const now = required.clock.now({});
-        if (!required.collectMediaBlobs || now < mediaGcDueAt) return;
-        mediaGcDueAt = now + 60_000;
+        if (!required.collectMediaBlobs || resting({ now, until: mediaGcDueAt, interval: mediaPollMs })) return;
+        mediaGcDueAt = now + mediaPollMs;
         try { await required.collectMediaBlobs(); }
         catch (error) { observe({ ...required, outcome: 'media_gc_unavailable', cause: { error } }); }
     }

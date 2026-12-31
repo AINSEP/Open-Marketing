@@ -1,3 +1,4 @@
+import { bindTextErasure } from '../src/composition/text-erasure.js';
 import { createJiniMediaAdapter } from '@open-marketing/media-library';
 import { rollbackUploadedMedia } from '@jini-ai/cms/media';
 import { catalogMediaRepos } from '../src/composition/media-record-store.js';
@@ -2559,4 +2560,29 @@ it('keeps complete published image counts and pages Trash beyond 1000 rows', asy
             .toMatchObject({ ok: true, value: { cursor: null, items: [{ record: { id: 'extra-1001' } }] } });
         expect(await f.media.listPublishedImages({ context })).toHaveLength(1);
     } finally { await f.close(); }
+});
+
+it('resumes idle background work after the clock moves back by days', async () => {
+    const f = await fixture();
+    const unit = f.database.unit;
+    const creative = f.services.creative!;
+    const textErasure = bindTextErasure({ unit, clock: f.clock, identity: f.identity });
+    const poll = vi.spyOn(creative.service, 'pollDue');
+    const erase = vi.spyOn(textErasure, 'advance');
+    const collectMediaBlobs = vi.fn(f.media.collectMediaBlobs);
+    let callback: () => void;
+    let settled: () => void;
+    const workers = createFormWorkers({ ...f, context: f.owner, unit, creative, textErasure, collectMediaBlobs,
+        schedule(input) { callback = input.callback; settled?.(); return () => {}; } });
+    const tick = () => new Promise<void>(resolve => { settled = resolve; callback(); });
+    try {
+        const original = f.clock.now({});
+        f.clock.now = () => original + 3 * 86_400_000;
+        value({ result: workers.start({}) });
+        await tick();
+        f.clock.now = () => original;
+        await tick();
+        await tick();
+        expect([poll.mock.calls.length, erase.mock.calls.length, collectMediaBlobs.mock.calls.length]).toEqual([2, 2, 2]);
+    } finally { await workers.stop({}); await f.close(); }
 });
