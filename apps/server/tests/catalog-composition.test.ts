@@ -2466,3 +2466,31 @@ it('lists, searches and finds published content above 1000 rows', async () => {
             .toMatchObject({ ok: true, value: { cursor: null, items: [{ record: { id: 'extra-1001' } }] } });
     } finally { await f.close(); }
 });
+
+it('advances the deleted copy queue past a failing batch and still collects due originals', async () => {
+    const { f, blob } = await purgeAfterUse({});
+    try {
+        const { ownerId, workspaceId } = f.owner.scope;
+        const add = f.native.prepare('INSERT INTO server_media_purged_copy VALUES (?, ?, ?)');
+        for (let n = 0; n < 17; n++) add.run(ownerId, workspaceId, n.toString(16).padStart(64, '0'));
+        f.native.exec(`CREATE TRIGGER fail_copy BEFORE INSERT ON server_media_record
+            WHEN NEW.kind='blob' AND NEW.record_key < '${'1'.padStart(63, '0')}0'
+            BEGIN SELECT RAISE(ABORT, 'copy write failed'); END`);
+        const media = f.reopenMedia();
+        await expect(media.collectMediaBlobs()).rejects.toThrow();
+        await expect(f.readMediaBlob(blob)).rejects.toThrow();
+        await media.collectMediaBlobs();
+        expect(f.native.prepare('SELECT COUNT(*) FROM server_media_purged_copy').pluck().get()).toBe(16);
+    } finally { await f.close(); }
+});
+
+it('retains a pending unlink when a use appears after the delete pass', async () => {
+    const { f, blob, collect } = await purgeAfterUse({});
+    try {
+        let checks = 0;
+        await f.reopenMedia({ uses: [{ mentions: async () => ++checks > 1 }] }).collectMediaBlobs();
+        expect(Buffer.from(await f.readMediaBlob(blob))).toEqual(imageBytes);
+        await collect();
+        await expect(f.readMediaBlob(blob)).rejects.toThrow();
+    } finally { await f.close(); }
+});
