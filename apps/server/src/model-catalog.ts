@@ -16,6 +16,7 @@ const ttlMs = 5 * 60_000;
 const row = z.object({ id: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,255}$/), label: z.string().trim().min(1).max(256) });
 const output = z.object({ modalities: z.object({ output: z.array(z.string()).min(1).max(32) }) });
 const effort = z.string().regex(/^[a-z0-9_-]{1,40}$/i);
+const published = z.object({ release_date: z.string().max(32) });
 const modelSchema = modelProviderSchema.shape.models.unwrap().element;
 
 function effortRequest({ protocol, id, budget }: { protocol: ModelProvider['protocol']; id: string; budget: boolean }): Models[number]['efforts'][number]['request'] {
@@ -30,6 +31,12 @@ function effortRequest({ protocol, id, budget }: { protocol: ModelProvider['prot
 }
 
 type Metadata = { catalog: ModelCatalog; observedOn: string };
+/** Listings are alphabetical; the picker keeps 64 and preselects the first. Newest first, unpublished ids last. */
+function newestFirst(input: { models: z.infer<typeof row>[]; protocol: ModelProvider['protocol']; catalog: ModelCatalog }) {
+ const released = ({ id }: { id: string }) => published.safeParse(input.catalog[input.protocol]?.models?.[id]).data?.release_date ?? '';
+ return input.models.map(model => ({ model, date: released(model) }))
+  .sort(({ date: a }, { date: b }) => b.localeCompare(a)).map(({ model }) => model);
+}
 async function enrich(input: { model: z.infer<typeof row>; protocol: Exclude<ModelProvider['protocol'], 'azure'>; metadata: Metadata }) {
  const { protocol, model, metadata: { catalog, observedOn } } = input;
  const entry = catalog[protocol]?.models?.[model.id];
@@ -38,7 +45,8 @@ async function enrich(input: { model: z.infer<typeof row>; protocol: Exclude<Mod
  const info = await getModelInfo(protocol, model.id, { loadCatalog: async () => catalog });
  const options = entry?.reasoning_options ?? [];
  const budget = !options.some(option => option.type === 'effort') && options.some(option => option.type === 'budget_tokens');
- const efforts = (info?.effortLevels ?? []).slice(0, 8).filter(id => effort.safeParse(id).success)
+ // Only Google takes a budget here. Anthropic answers 400 to an effort setting on a budget-only model.
+ const efforts = (budget && protocol !== 'google' ? [] : info?.effortLevels ?? []).slice(0, 8).filter(id => effort.safeParse(id).success)
   .map(id => ({ id, label: id, request: effortRequest({ protocol, id, budget }) }));
  const cost = info?.cost;
  const pricing = cost && { inputUsdPerMTok: String(cost.input), outputUsdPerMTok: String(cost.output),
@@ -79,7 +87,8 @@ export function jiniModelLookup(required: { now(): number; list?: typeof list; l
   });
   // A compatible protocol alone does not establish whose prices or capabilities apply.
   const data = pluginId === protocol && protocol !== 'azure' ? await metadata() : undefined;
-  const entries = await Promise.all(models.map(async model => {
+  const ordered = data ? newestFirst({ models, protocol, catalog: data.catalog }) : models;
+  const entries = await Promise.all(ordered.map(async model => {
    const bare = { ...model, efforts: [] };
    if (!data || protocol === 'azure') return bare;
    return enrich({ model, protocol, metadata: data }).catch(() => bare);

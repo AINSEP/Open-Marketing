@@ -79,3 +79,25 @@ it('applies Jini budget levels to Google requests and keeps named levels separat
  expect(models?.[0].efforts.at(-1)?.request).toEqual({ generationConfig: { thinkingConfig: { thinkingBudget: 3072 } } });
  expect(models?.[1].efforts[0]?.request).toEqual({ generationConfig: { thinkingConfig: { thinkingLevel: 'high' } } });
 });
+
+it('lists the newest published models first so the 64 limit drops the oldest, and keeps unpublished ids last', async () => {
+ const old = [...Array(70).keys()].map(index => 'a-old-' + String(index).padStart(2, '0'));
+ const ids = [...old, 'unlisted', 'z-new', 'z-new-pro'];
+ const catalog = Object.fromEntries([...old.map(id => [id, { release_date: '2024-01-01' }]),
+  ['z-new', { release_date: '2026-09-01' }], ['z-new-pro', { release_date: '2026-09-01' }]]);
+ const lookup = jiniModelLookup({ now: () => 0, load: async () => ({ openai: { models: catalog } }),
+  list: async () => ({ ok: true, kind: 'success', latencyMs: 1, models: ids.map(id => ({ id, label: id })) }) });
+ const models = await lookup({ declaration, apiKey: 'fixture', pluginId: 'openai' });
+ expect(models?.slice(0, 3).map(({ id }) => id)).toEqual(['z-new', 'z-new-pro', 'a-old-00']);
+ expect(models).toHaveLength(64);
+ expect(models?.some(({ id }) => id === 'unlisted')).toBe(false);
+});
+
+it('offers no effort setting for an Anthropic model that only takes a thinking budget', async () => {
+ const lookup = jiniModelLookup({ now: () => 0, load: async () => ({ anthropic: { models: {
+  budget: { release_date: '2025-10-01', reasoning_options: [{ type: 'budget_tokens' }] },
+  named: { release_date: '2025-09-01', reasoning_options: [{ type: 'effort', values: ['high'] }] },
+ } } }), list: async () => ({ ok: true, kind: 'success', latencyMs: 1, models: ['budget', 'named'].map(id => ({ id, label: id })) }) });
+ const models = await lookup({ pluginId: 'anthropic', declaration: { ...declaration, protocol: 'anthropic' }, apiKey: 'fixture' });
+ expect(models?.map(({ efforts }) => efforts.map(({ request }) => request))).toEqual([[], [{ output_config: { effort: 'high' } }]]);
+});
