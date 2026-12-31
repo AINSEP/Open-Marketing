@@ -37,7 +37,7 @@ A job a worker claims also records how long it had been due, which attempt it wa
 ## On this computer (on by default)
 
 Records go to `observability.sqlite`, beside the app database in the state folder.
-They are kept for 60 days, up to 250 MB. Set `OM_TRACE=off` to stop recording. The file can be deleted while the app is stopped.
+They are kept for up to 30 days, up to 250 MB. Set `OM_TRACE=off` to stop recording. The file can be deleted while the app is stopped.
 
 Records are written in batches off the request path. If a write fails, the batch is dropped and counted in the file's
 `trace_counters` table; the request is not affected.
