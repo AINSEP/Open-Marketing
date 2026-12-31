@@ -2,6 +2,7 @@ const id = 'dropbox';
 const label = 'Dropbox';
 const api = 'https://api.dropboxapi.com/2/';
 const content = 'https://content.dropboxapi.com/2/';
+class ShareError extends Error {}
 const chunkBytes = 8 * 1024 * 1024;
 
 /** @typedef {{ accessToken: string, signal?: AbortSignal, trace: Record<string, string> }} ProviderCall */
@@ -13,7 +14,7 @@ const chunkBytes = 8 * 1024 * 1024;
 
 export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) {
   async function request({ accessToken, signal: parent, trace, route, metadata, bytes }, { consume }) {
-    if (typeof accessToken !== 'string' || !accessToken.trim()) throw new Error('Sharing credential required');
+    if (!accessToken?.trim()) throw new ShareError('Sharing access token required');
     const binary = bytes !== undefined;
     const headers = { ...trace, authorization: 'Bearer ' + accessToken, 'content-type': binary ? 'application/octet-stream' : 'application/json' };
     if (binary) headers['Dropbox-API-Arg'] = asciiJson({ value: metadata });
@@ -22,6 +23,9 @@ export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) 
       const response = await fetch((binary ? content : api) + route, { method: 'POST', headers, body: binary ? bytes : JSON.stringify(metadata),
         redirect: 'error', signal });
       return await consume({ response, signal });
+    } catch (error) {
+      if (error instanceof ShareError) throw error;
+      throw new ShareError('Sharing request failed');
     } finally { dispose(); }
   }
 
@@ -31,7 +35,7 @@ export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) 
   /** @param {Upload} input */
   async function upload(input) {
     const session = await read({ ...input, route: 'files/upload_session/start', metadata: { close: false }, bytes: new Uint8Array(0) });
-    if (typeof session?.session_id !== 'string' || session.session_id.length > 256) throw new Error('Invalid Dropbox upload session');
+    if (typeof session?.session_id !== 'string' || session.session_id.length > 256) throw new ShareError('Invalid Dropbox upload session');
     let offset = 0;
     while (offset + chunkBytes < input.bytes.byteLength) {
       await append({ ...input, request, sessionId: session.session_id, offset });
@@ -40,7 +44,7 @@ export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) 
     const path = '/' + input.operationId.replace(/[^a-zA-Z0-9_-]/g, '_') + '-' + safeName({ filename: input.filename });
     const file = await read({ ...input, route: 'files/upload_session/finish', bytes: input.bytes.subarray(offset),
       metadata: { cursor: { session_id: session.session_id, offset }, commit: { path, mode: 'add', autorename: false, mute: true, strict_conflict: true } } });
-    if (typeof file?.id !== 'string' || !/^id:[A-Za-z0-9_-]{1,256}$/.test(file.id)) throw new Error('Invalid Dropbox file identifier');
+    if (typeof file?.id !== 'string' || !/^id:[A-Za-z0-9_-]{1,256}$/.test(file.id)) throw new ShareError('Invalid Dropbox file identifier');
     return file.id;
   }
 
@@ -52,7 +56,7 @@ export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) 
     const permissions = link?.link_permissions;
     const audience = permissions?.effective_audience?.['.tag'] ?? permissions?.resolved_visibility?.['.tag'];
     if (!publicViewer({ audience, permissions }))
-      throw new Error('Dropbox did not confirm public viewer access');
+      throw new ShareError('Dropbox did not confirm public viewer access');
     return { url: linkUrl({ value: link.url }), ...(link.expires ? { expiresAt: Date.parse(link.expires) } : {}) };
   }
 
@@ -70,14 +74,14 @@ async function append(input) {
     metadata: { cursor: { session_id: input.sessionId, offset: input.offset }, close: false },
     bytes: input.bytes.subarray(input.offset, input.offset + chunkBytes) }, { async consume({ response }) {
     await response.body?.cancel();
-    if (!response.ok) throw new Error('Dropbox upload chunk refused');
+    if (!response.ok) throw new ShareError('Dropbox upload chunk refused');
   } });
 }
 
 /** @param {RemoteFile & { read: (input: ProviderCall & { route: string, metadata: object }) => Promise<object> }} input */
 async function directLinks(input) {
   const page = await input.read({ ...input, route: 'sharing/list_shared_links', metadata: { path: input.remoteRef, direct_only: true } });
-  if (!Array.isArray(page?.links) || page.has_more || page.links.length > 100) throw new Error('Dropbox share list unavailable');
+  if (!Array.isArray(page?.links) || page.has_more || page.links.length > 100) throw new ShareError('Dropbox share list unavailable');
   return page.links;
 }
 
@@ -91,7 +95,7 @@ async function revokeUrl(input) {
       await response.body?.cancel();
       if (response.ok) return;
     }
-    throw new Error('Dropbox did not confirm revocation');
+    throw new ShareError('Dropbox did not confirm revocation');
   } });
 }
 
@@ -102,8 +106,9 @@ function asciiJson({ value }) {
   return JSON.stringify(value).replace(/[^\x20-\x7e]/g, character => '\\u' + character.charCodeAt(0).toString(16).padStart(4, '0'));
 }
 function linkUrl({ value }) {
+  if (typeof value !== 'string' || !URL.canParse(value)) throw new ShareError('Invalid Dropbox link');
   const url = new URL(value);
-  if (url.origin !== 'https://www.dropbox.com' || url.username || url.password) throw new Error('Invalid Dropbox link');
+  if (url.origin !== 'https://www.dropbox.com' || url.username || url.password) throw new ShareError('Invalid Dropbox link');
   return url.href;
 }
 
