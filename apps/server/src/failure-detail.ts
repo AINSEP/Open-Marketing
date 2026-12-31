@@ -47,6 +47,18 @@ function causeFrames({ error }: { error: unknown }): string {
  return maskErrorText({ text: frames?.join(' ') ?? '' });
 }
 
+const systemMessages = new Map(getSystemErrorMap().values());
+
+/** Private exceptions may contain arbitrary user text. Use the system's own description
+ * and source coordinates only in the local log. Keep ordinary observer receipts unchanged. */
+export function privateCause({ observer, error }: { observer: ObserverPort & { includeMaskedCause?: true }; error: unknown }) {
+ const vendorMessage = failureCauseClass({ error });
+ if (!observer.includeMaskedCause) return { vendorMessage };
+ const code = vendorMessage.split(' ')[1];
+ const message = (code && systemMessages.get(code)) || '[private message]';
+ return { vendorMessage, cause: { message, stack: causeFrames({ error }) } };
+}
+
 /** Keep the cause of a degraded operation on the server, outside its reply or tool result. */
 export function observeFailureCause({ observer, context, operation, error }: {
  observer: ObserverPort; context: Pick<CallContext, 'correlationId' | 'traceId' | 'runId'>; operation: string; error: unknown;
@@ -54,7 +66,7 @@ export function observeFailureCause({ observer, context, operation, error }: {
  try {
   if (options?.classOnly) {
    observer.observe({ operation, outcome: 'unavailable', correlationId: context.correlationId, traceId: context.traceId, runId: context.runId,
-    vendorMessage: failureCauseClass({ error }) });
+    ...privateCause({ observer, error }) });
    return undefined;
   }
   const name = error instanceof Error && /^[A-Za-z]{1,48}(?:Error|Exception)$|^Error$/.test(error.name) ? error.name : 'Error';

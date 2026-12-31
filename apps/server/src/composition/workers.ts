@@ -1,5 +1,5 @@
 import { readReportingCooldown } from '../storage/reporting-job-store.js';
-import { failureCauseClass } from '../failure-detail.js';
+import { privateCause } from '../failure-detail.js';
 /** One bounded host loop over the existing jobs outbox, with acceptance registered before start. */
 import { noteClaims, timedJob, type JobReason, type JobResult, type ReasonedJobHandler } from '../observability/jobs.js';
 import type { Timing } from '../observability/timing.js';
@@ -111,7 +111,7 @@ function checkJobIdentityMatch(required: { job: JobRequest; expected: JobRequest
 function observe(required: { observer: ObserverPort; context: CallContext; outcome: string; cause?: { error: unknown } }): void {
     try { required.observer.observe({ operation: 'server.forms.worker', outcome: required.outcome,
         correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId,
-        ...(required.cause ? { vendorMessage: failureCauseClass(required.cause) } : {}) }); }
+        ...(required.cause ? privateCause({ observer: required.observer, ...required.cause }) : {}) }); }
     catch { /* Diagnostics cannot change a durable acknowledgement. */ }
 }
 const reportingCooldownEvent = 'reporting.cooldown';

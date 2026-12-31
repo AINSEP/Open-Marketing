@@ -7,7 +7,7 @@ import { newerDatabaseMessage } from './database-startup.js';
 import { isNewerDatabase } from '../platform/jini-compat/db/src/index.js';
 import type { createDiagnosticRetention } from './diagnostic-retention.js';
 import type { createDatabaseBackup } from './database-backup.js';
-import { failureCauseClass } from '../failure-detail.js';
+import { privateCause } from '../failure-detail.js';
 import { composeBootConnectors, migrateBootConnectorDatabase } from './boot-connectors.js';
 import type { RegistryFetch } from '@jini-ai/connectors/ports';
 import { bindAssistantEventReads } from '../assistant-event-reads.js';
@@ -255,7 +255,7 @@ interface BootResources { stopFailureNotices?: () => Promise<void>; diagnosticRe
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string; cause?: { error: unknown } }): void {
     try { required.observer.observe({ operation: required.operation, outcome: required.outcome,
         correlationId: required.context.correlationId, traceId: required.context.traceId,
-        ...(required.cause ? { vendorMessage: failureCauseClass(required.cause) } : {}) }); }
+        ...(required.cause ? privateCause({ observer: required.observer, ...required.cause }) : {}) }); }
     catch { /* Observer failure cannot change committed work or readiness. */ }
 }
 

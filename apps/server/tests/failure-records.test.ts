@@ -3,6 +3,7 @@ import { createNoopTracker } from '@jini-ai/observability';
 import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { createTiming } from '../src/observability/timing.js';
 import { createSpanOverrides } from '../src/observability/span-overrides.js';
+import { createLogObserver } from '../src/composition/log-observer.js';
 import { observeFailureCause } from '../src/failure-detail.js';
 
 function fixture() {
@@ -54,4 +55,14 @@ it('diagnostic regression keeps masked cause frames', () => {
     expect(message).toContain('failed for');
     expect(message).toContain('failure-records.test.ts');
     expect(message).not.toContain('person');
+});
+
+it('keeps safe cause details on private server paths without copying arbitrary text', () => {
+    const lines: string[] = [];
+    const observer = createLogObserver({ clock: { now: () => 1 }, write: ({ text }) => { lines.push(text); } });
+    const error = Object.assign(new Error('private conversation and filename'), { code: 'ENOENT' });
+    observeFailureCause({ observer, context: { traceId: 'trace', correlationId: 'request' }, operation: 'read', error }, { classOnly: true });
+    expect(lines[0]).toContain('no such file or directory');
+    expect(lines[0]).toContain('failure-records.test.ts');
+    expect(lines[0]).not.toContain('private conversation');
 });
