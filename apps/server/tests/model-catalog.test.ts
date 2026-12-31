@@ -1,0 +1,45 @@
+import { expect, it, vi } from 'vitest';
+import { listProviderModels } from '@jini-ai/agent-runtime/harness-hooks';
+import { createModelDirectory, jiniModelLookup } from '../src/model-catalog.js';
+
+const declaration = { protocol: 'openai' as const, endpoint: 'https://provider.test', label: 'Example', models: [] };
+const context = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner' as const, ownerId: 'owner' }, traceId: 'trace', correlationId: 'request' };
+const input = { context, pluginId: 'openai', connectionId: 'one', declaration };
+
+it('uses Jini discovery at the declared origin, excludes reflected credentials and enriches only vendor models', async () => {
+ const send = vi.fn(async () => Response.json({ data: ['gpt-chat', 'gpt-new', 'gpt-picture', 'gpt-fixture-secret', 'text-embedding-3-small'].map(id => ({ id })) }));
+ const load = vi.fn(async () => ({ openai: { models: {
+  'gpt-chat': { reasoning_options: [{ type: 'effort', values: ['high'] }], cost: { input: 1, output: 2 } },
+  'gpt-picture': { modalities: { input: ['text'], output: ['image'] } },
+ } } }));
+ const lookup = jiniModelLookup({ now: () => 1000, load, list: args => listProviderModels(args, {
+  dnsLookup: async () => [{ address: '93.184.216.34', family: 4 }], fetchFn: send,
+ }) });
+ const models = await lookup({ declaration, apiKey: 'fixture-secret', pluginId: 'openai' });
+ expect(send).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ redirect: 'error' }));
+ expect(String(Reflect.get(send.mock.calls[0], '0'))).toBe('https://provider.test/v1/models');
+ expect(models).toEqual([expect.objectContaining({ id: 'gpt-chat', pricing: expect.objectContaining({ inputUsdPerMTok: '1' }),
+  efforts: [{ id: 'high', label: 'high', request: { reasoning_effort: 'high' } }] }), { id: 'gpt-new', label: 'gpt-new', efforts: [] }]);
+ expect(load).toHaveBeenCalledTimes(1);
+});
+
+it('coalesces reads, keeps good data across outages and isolates changed connections and owners', async () => {
+ let now = 0;
+ const models = [{ id: 'new', label: 'New', efforts: [] }];
+ const lookup = vi.fn().mockResolvedValueOnce(models).mockRejectedValue(new Error('fixture-secret'));
+ const access = vi.fn(async () => ({ ok: true as const, value: { accessToken: 'fixture-secret' } }));
+ const directory = createModelDirectory({ now: () => now, lookup, integrations: { access } });
+ expect(await Promise.all([directory.read(input), directory.read(input)])).toEqual([models, models]);
+ expect(await directory.read(input)).toEqual(models);
+ expect(access).toHaveBeenCalledTimes(1);
+ expect(lookup).toHaveBeenCalledWith({ declaration, pluginId: input.pluginId, apiKey: 'fixture-secret' });
+ now += 600_001;
+ expect(await directory.read(input)).toEqual(models);
+ expect(lookup).toHaveBeenCalledTimes(2);
+ expect(await directory.read({ ...input, connectionId: 'two' })).toEqual([]);
+ expect(await directory.read({ ...input, context: { ...context, scope: { ...context.scope, workspaceId: 'elsewhere' } } })).toEqual([]);
+ directory.invalidate(input);
+ lookup.mockResolvedValueOnce([]);
+ expect(await directory.read(input)).toEqual([]);
+ expect(lookup).toHaveBeenCalledTimes(5);
+});
