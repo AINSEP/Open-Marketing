@@ -80,9 +80,10 @@ const protocolTools: Record<SupportedProtocol, (required: { tool: Json }) => Jso
 function flatDeclaration({ declaration }: { declaration: Json }): Json {
  return { ...declaration, parameters: flatSchema({ schema: declaration.parameters as Json }) };
 }
-/** Anthropic and OpenAI answer 400 to a top-level combinator in a tool schema. This is a measure until
- * the shared Jini packages fix it for all hosts. Branch arguments stay visible; tool execution still
- * validates against the original schema. O(schema), no input mutation.
+/** Anthropic and OpenAI answer 400 to a top-level combinator in a tool schema. Jini makes schemas safe
+ * inside its own provider adapters, which run in the agent. This server broker does not call them, so it
+ * keeps its own flattening. Branch arguments stay visible; tool execution still validates against the
+ * original schema. O(schema), no input mutation.
  */
 function flatSchema({ schema }: { schema: Json }): Json {
  if (!combinators.some(key => key in schema)) return schema;
