@@ -1751,3 +1751,17 @@ it('reports package revision lookup faults once and skips expected digest misses
         expect(reports()).toEqual([expect.objectContaining({ vendorMessage: 'Error ENOENT' })]);
     } finally { await f.dispose(); }
 });
+
+for (const engine of [undefined, 'duckdb'] as const) it('launches bundled spreadsheet SQL with ' + (engine ?? 'default SQLite'), async () => {
+    const f = await fixture({});
+    const reload = vi.spyOn(f.dependencies.sessions, 'reload');
+    const binding = bindServerAddons({ ...f.dependencies, spreadsheetSqlEngine: engine, yamlReader: { read: readAddonYaml } });
+    try {
+        const source = new URL('../../../content/agent-plugins/spreadsheets/package-source.json', import.meta.url);
+        await writeBundledFixture({ root: f.root, pluginId: 'spreadsheets', files: { 'package-source.json': await fs.readFile(source) } });
+        value({ result: await binding.start() });
+        const launch = reload.mock.calls.find(([{ connection }]) => connection.server.type === 'stdio')?.[0].connection.server;
+        expect(launch).toMatchObject({ type: 'stdio', env: { JINI_PLUGIN_MCP_MODULE: expect.stringMatching(/^file:/) } });
+        expect(launch?.type === 'stdio' && launch.env?.SPREADSHEET_SQL_ENGINE).toBe(engine);
+    } finally { await binding.dispose(); await f.dispose(); }
+});

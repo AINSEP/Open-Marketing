@@ -1260,7 +1260,7 @@ function unavailableAddonSessions(): ExternalMcpSessions {
  * Test/server shell hosts without these adapters retain explicit unavailable owner routes.
  * @complexity O(1) construction; start/dispose remain owned by bootResources.
  */
-function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: CampaignSqlPort; unit: UnitOfWork; stateRoot: string; clock: ClockPort; ids: IdPort;
+function bindBootAddons(required: { env: Readonly<Record<string, string | undefined>>; io: ServerBootIo; context: CallContext; db: CampaignSqlPort; unit: UnitOfWork; stateRoot: string; clock: ClockPort; ids: IdPort;
     observer: ObserverPort; integrations: Integrations; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider: SyncAddonOAuth;
     readWorkspaceDocument?: WorkspaceDocumentReader; generation?(): FederationGenerationHost | undefined; hosted?(): ReturnType<typeof composeBootConnectors>['federation']; changed(input: { context: CallContext; pluginId: string }): void; timeStep: TimeBootStep }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
     if (!required.io.addonEffects || !required.io.addonYaml) return undefined;
@@ -1270,7 +1270,9 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
             pluginState: input => binding.agentPluginState(input), generation: required.generation, hosted: required.hosted, hostedExchange: required.io.connectorFederationExchange, readWorkspaceDocument: required.readWorkspaceDocument,
             jobs: bindAgentPluginJobs({ unit: required.unit, clock: required.clock, ids: required.ids, observer: required.observer }) }) : undefined;
     const audit = bindCatalogAudit(required);
-    binding = bindServerAddons({ ...required, projectRoot: required.io.projectRoot,
+    binding = bindServerAddons({ ...required,
+        spreadsheetSqlEngine: required.env.SPREADSHEET_SQL_ENGINE === 'duckdb' ? 'duckdb' : undefined,
+        projectRoot: required.io.projectRoot,
         readChoices: readSqlAddonChoices(required),
         effects: required.io.addonEffects({ clock: required.clock, ids: required.ids }), yamlReader: required.io.addonYaml,
         sessions: federation ?? unavailableAddonSessions(), federationCatalogFailed: federation?.catalogFailed,
