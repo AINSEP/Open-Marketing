@@ -89,7 +89,7 @@ function applyCampaign(required: { state: FixtureState; create: Record<string, u
   state.goalConfigLevel = "CUSTOMER";
 }
 function applyKeyword(required: { state: FixtureState; create: Record<string, unknown>; update: Record<string, unknown> }): void {
-  if (Object.keys(required.create).length) { required.state.keywords.push({ ...required.create, type: "KEYWORD", criterionId: String(501 + required.state.keywords.length) }); return; }
+  if (Object.keys(required.create).length) { required.state.keywords.push({ ...required.create, type: required.create.gender ? "GENDER" : "KEYWORD", criterionId: String(501 + required.state.keywords.length) }); return; }
   const id = String(required.update.resourceName).split("~").at(-1);
   required.state.keywords = required.state.keywords.map(keyword => keyword.criterionId === id ? { ...keyword, ...required.update } : keyword);
 }

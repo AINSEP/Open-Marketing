@@ -57,7 +57,7 @@ function validGeography(required: { plan: SearchPlan }): boolean {
 }
 /** Exclusive geography and bidding guard legacy calls too; optimized bidding forbids CPC. Pure O(1). */
 function validPlanControls(required: { plan: SearchPlan }): boolean {
-  return validGeography(required) && (required.plan.objective !== undefined) === (required.plan.cpcBidMicros === undefined);
+  return Boolean(required.plan.averageDailyBudgetMicros) !== Boolean(required.plan.totalAmountMicros) && validGeography(required) && (required.plan.objective !== undefined) === (required.plan.cpcBidMicros === undefined);
 }
 /** Scope and controlled hierarchy readback, including children; PAUSED is never inferred.
  * @complexity O(n), n<=100. */
@@ -81,16 +81,23 @@ export function billingExposure(required: { hierarchy: Hierarchy; evidence: Bill
   if (!evidence.historyComplete || now - evidence.observedAt > 30000 || evidence.observedAt > now) return failure({ code: "expired", message: "Complete fresh budget history is required" });
   if (evidence.localDate !== localDate({ epoch: now, timezone: hierarchy.timezone })) return failure({ code: "expired", message: "Budget history is from a different account day" });
   const candidate = BigInt(required.candidateMicros);
-  const highest = [candidate, BigInt(hierarchy.averageDailyBudgetMicros), BigInt(evidence.highestBudgetTodayMicros)].reduce((left, right) => left > right ? left : right);
-  const daily = highest * 2n;
+
   if (now >= hierarchy.endsAt) return failure({ code: "expired", message: "Campaign flight has ended" });
   const days = BigInt(Math.ceil((hierarchy.endsAt - hierarchy.startsAt) / 86400000) + 1);
   if (days <= 0n || days > 91n) return failure({ code: "expired", message: "Campaign flight has ended or is unsupported" });
+  if (hierarchy.period === "CUSTOM_PERIOD") return totalExposure(required);
+  const highest = [candidate, BigInt(hierarchy.averageDailyBudgetMicros!), BigInt(evidence.highestBudgetTodayMicros)].reduce((left, right) => left > right ? left : right);
+  const daily = highest * 2n;
   return success({ value: {
     dailyMicros: daily.toString(), unchangedMonthlyMicros: (candidate * 304n / 10n).toString(),
     changedMonthlyMicros: (BigInt(evidence.monthToDateBilledMicros) + candidate * BigInt(evidence.remainingDaysIncludingToday)).toString(),
     flightMicros: (daily * days).toString(),
   } });
+}
+function totalExposure({ hierarchy, candidateMicros }: { hierarchy: Hierarchy; candidateMicros: string }): ReturnType<typeof billingExposure> {
+  if (candidateMicros !== hierarchy.totalAmountMicros) return failure({ code: "conflict", message: "Lifetime amount changed" });
+  return success({ value: { dailyMicros: candidateMicros, flightMicros: candidateMicros,
+    unchangedMonthlyMicros: candidateMicros, changedMonthlyMicros: candidateMicros } });
 }
 /** Currency rounding belongs to host configuration; unsupported exponents fail closed. */
 export function microsToMoney(required: { micros: string; currency: string }): Outcome<Money> {
@@ -115,7 +122,8 @@ function spendEffect(required: { binding: AccountBinding; call: ToolCall; hierar
   const { binding, call, hierarchy, evidence, now, base } = required;
   if (!hierarchy || !evidence) return failure({ code: "unavailable", message: "Spend evidence is unavailable" });
   if (now - hierarchy.observedAt > 30000 || hierarchy.observedAt > now) return failure({ code: "expired", message: "Fresh hierarchy evidence is required" });
-  const candidateMicros = "averageDailyBudgetMicros" in call.arguments ? call.arguments.averageDailyBudgetMicros : hierarchy.averageDailyBudgetMicros;
+  if (hierarchy.period === "CUSTOM_PERIOD" && call.name === "set_budget") return failure({ code: "invalid_input", message: "Cannot set a daily budget on a lifetime campaign" });
+  const candidateMicros = "averageDailyBudgetMicros" in call.arguments ? call.arguments.averageDailyBudgetMicros : (hierarchy.totalAmountMicros ?? hierarchy.averageDailyBudgetMicros)!;
   const exposure = billingExposure({ hierarchy, evidence, candidateMicros, now });
   if (!exposure.ok) return exposure;
   const daily = microsToMoney({ micros: exposure.value.dailyMicros, currency: binding.currency });

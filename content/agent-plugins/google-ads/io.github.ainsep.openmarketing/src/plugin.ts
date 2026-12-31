@@ -119,7 +119,7 @@ async function prepareSpend(required: { dependencies: GooglePluginDependencies; 
   const known = await dependencies.journal.findCampaign({ binding: dependencies.binding, campaignId: hierarchy.campaignId });
   if (!known.ok) return known;
   if (!known.value || !("plan" in known.value.arguments)) return failure({ code: "forbidden", message: "No durable controlled-plan mapping exists" });
-  const expected = planDigest({ plan: { ...known.value.arguments.plan, name: known.value.marker, averageDailyBudgetMicros: hierarchy.averageDailyBudgetMicros } });
+  const expected = planDigest({ plan: { ...known.value.arguments.plan, name: known.value.marker, ...(hierarchy.averageDailyBudgetMicros && { averageDailyBudgetMicros: hierarchy.averageDailyBudgetMicros }) } });
   if (hierarchy.planDigest !== expected) return failure({ code: "conflict", message: "Remote plan changed; exact review is required" });
   const evidence = await dependencies.authority.billing({ context: required.context, binding: dependencies.binding, hierarchy });
   if (!evidence.ok) return evidence;
