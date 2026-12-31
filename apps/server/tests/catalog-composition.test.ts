@@ -2560,3 +2560,16 @@ it('keeps complete published image counts and pages Trash beyond 1000 rows', asy
         expect(await f.media.listPublishedImages({ context })).toHaveLength(1);
     } finally { await f.close(); }
 });
+
+it.each([{ name: 'Draft.md', mimeType: 'text/markdown;charset=utf-8' }, { name: 'Budget.csv', mimeType: 'text/csv' }])(
+    'saves a blank Office export as a readable file named $name', async ({ name, mimeType }) => {
+        const f = await fixture();
+        try {
+            const library = bindOfficeLibrary({ media: f.media });
+            const context = f.owner;
+            const saved = await library.save({ context, file: { name, mimeType, bytes: new Uint8Array() } });
+            const file = await library.read({ context, reference: saved.reference });
+            expect(file.name).toBe(name);
+            expect(new TextDecoder().decode(file.bytes)).toBe('\n');
+        } finally { await f.close(); }
+    });

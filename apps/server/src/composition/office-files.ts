@@ -62,7 +62,10 @@ async function chartData({ source, file }: { source: ChartSource; file: { name: 
 }
 
 async function saveExport({ media, context, file, signal }: { media: Pick<ChatMedia, 'uploadAttachment'>; context: CallContext; file: SlideExport; signal?: AbortSignal }) {
-    const asset = libraryValue(await media.uploadAttachment({ context, bytes: file.bytes, filename: file.name, contentTypes: ['image/png'],
+    // Empty text exports need a final line break so the Library has a nonempty file to store.
+    const blankText = !file.bytes.length && /^text\/(?:csv|markdown)(?:;|$)/iu.test(file.mime);
+    const bytes = blankText ? new TextEncoder().encode('\n') : file.bytes;
+    const asset = libraryValue(await media.uploadAttachment({ context, bytes, filename: file.name, contentTypes: ['image/png'],
         kind: file.mime.startsWith('image/') ? 'media' : 'document' }, { signal }));
     const { id } = asset.record;
     return { libraryId: id, name: file.name, reference: 'LIB:' + id, path: '/api/media/' + encodeURIComponent(id) + '/content' };
