@@ -63,3 +63,42 @@ it('keeps separate cursors for drafts and image reviews across refresh', async (
   expect(result.current.hasMorePosts).toBe(false);
 });
 
+it.each(['mail', 'social'])('preserves the other list when %s fails', async failed => {
+  const { props } = fixture(name => {
+    const social = name === 'om_posts_list';
+    if (social === (failed === 'social')) return null;
+    return { items: [social ? post('visible') : draft('visible')] };
+  });
+  const { result } = renderHook(() => useDraftsAndReviews(props));
+  await waitFor(() => expect(result.current.error).toBeTruthy());
+  const rows = failed === 'mail' ? result.current.posts : result.current.drafts;
+  expect(rows).toHaveLength(1);
+  expect(result.current.mailError).toBe(failed === 'mail' ? result.current.error : '');
+  expect(result.current.socialError).toBe(failed === 'social' ? result.current.error : '');
+});
+
+it.each(['scheduled', 'awaiting_approval', 'publishing', 'processing'])('polls %s until publication is terminal', async state => {
+  let reads = 0;
+  const { props, host } = fixture(name => name === 'om_posts_list'
+    ? { items: [post('pending', ++reads === 1 ? state : 'published')] } : { items: [] });
+  const { result } = renderHook(() => useDraftsAndReviews(props));
+  await waitFor(() => expect(result.current.posts[0]?.state).toBe(state));
+  await act(async () => host.advance({ ms: 2000 }));
+  expect(result.current.posts[0]?.state).toBe('published');
+  expect(host.pending()).toBe(0);
+});
+
+it('continues polling after a temporary social read failure', async () => {
+  let reads = 0;
+  const { props, host } = fixture(name => {
+    if (name !== 'om_posts_list') return { items: [] };
+    if (++reads === 2) return null;
+    return { items: [post('pending', reads === 1 ? 'scheduled' : 'published')] };
+  });
+  const { result } = renderHook(() => useDraftsAndReviews(props));
+  await waitFor(() => expect(result.current.posts[0]?.state).toBe('scheduled'));
+  await act(async () => host.advance({ ms: 2000 }));
+  expect(result.current.error).toBeTruthy();
+  await act(async () => host.advance({ ms: 2000 }));
+  expect(result.current.posts[0]?.state).toBe('published');
+});

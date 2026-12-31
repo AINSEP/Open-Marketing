@@ -2,7 +2,7 @@ import { createElement, useId } from 'react';
 import { useI18n } from '@jini-ai/ui';
 import { ApprovalCard } from '../../../features/approve/index.js';
 import { credentialSetupHref } from '../../../shared/navigation/credential-setup.js';
-import { findReviewCard, formatReviewTime, useDraftsAndReviews, type EmailDraft, type PostReview } from '../model/reviews.hooks.js';
+import { isPendingPost, findReviewCard, formatReviewTime, useDraftsAndReviews, type EmailDraft, type PostReview } from '../model/reviews.hooks.js';
 
 type Props = Parameters<typeof useDraftsAndReviews>[0];
 type State = ReturnType<typeof useDraftsAndReviews>;
@@ -10,6 +10,7 @@ type State = ReturnType<typeof useDraftsAndReviews>;
 export function DraftsAndReviews(props: Props) {
   const { t } = useI18n();
   const state = useDraftsAndReviews(props);
+  const { emptyMail, emptySocial } = state;
   return <>
     <section className="settings-card email-drafts" data-shell-surface="card" aria-label={t('Email drafts')} data-agent-element="email-drafts">
       <h2>{t('Email drafts')}</h2>
@@ -17,7 +18,7 @@ export function DraftsAndReviews(props: Props) {
       <button type="button" onClick={state.refresh}>{t('Refresh drafts and reviews')}</button>
       {state.error && <p role="alert">{t(state.error)}</p>}
       {state.status && <p role="status">{t(state.status)}</p>}
-      {!state.drafts.length && <p>{t('No saved email drafts.')}</p>}
+      {emptyMail && <p>{t('No saved email drafts.')}</p>}
       <ul>{state.drafts.map(renderDraftButton.bind(null, state))}</ul>
       {state.draft && <EmailDraftForm key={state.draft.draftId + ':' + state.draft.revision} draft={state.draft} state={state} />}
       {!props.mail.settings?.selected && state.candidate && <a data-agent-element="email-provider-setup"
@@ -25,7 +26,7 @@ export function DraftsAndReviews(props: Props) {
     </section>
     <section className="settings-card" data-shell-surface="card" aria-label={t('Organic post reviews')} data-agent-element="organic-image-reviews">
       <h2>{t('Organic post reviews')}</h2>
-      {!state.posts.length && <p>{t('No image post reviews.')}</p>}
+      {emptySocial && <p>{t('No image post reviews.')}</p>}
       <ul>{state.posts.map(renderPost.bind(null, { ...props, state }))}</ul>
     </section>
   </>;
@@ -33,11 +34,13 @@ export function DraftsAndReviews(props: Props) {
 
 const reviewStatuses: Record<string, string> = { scheduled: 'Scheduled for review', awaiting_approval: 'Ready for review', declined: 'Post review declined.',
   reviewed: 'Reviewed. Nothing was published.', cancelled: 'Review cancelled.', review_unavailable: 'Review unavailable. Nothing was published.' };
-const publishStatuses: Record<string, string> = { ...reviewStatuses, scheduled: 'Scheduled to publish', cancelled: 'Cancelled', publishing: 'Waiting for publication…',
-  processing: 'Waiting for publication…', published: 'Published', rejected: 'Rejected by the platform', unknown: 'Needs a check' };
+const publishStatuses: Record<string, string> = { ...reviewStatuses, scheduled: 'Scheduled to publish', cancelled: 'Cancelled', published: 'Published', rejected: 'Rejected by the platform', unknown: 'Needs a check' };
 
 /** A picture that publishes is never worded as a preview review. */
 function postStatus(post: PostReview): string {
+  if (post.imageMode === 'publish' && isPendingPost(post.state)) {
+    return publishStatuses[post.state] ?? 'Waiting for publication…';
+  }
   const statuses = post.imageMode === 'publish' ? publishStatuses : reviewStatuses;
   return statuses[post.state] ?? 'Review status unavailable.';
 }
