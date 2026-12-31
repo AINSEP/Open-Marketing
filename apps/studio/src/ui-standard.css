@@ -87,6 +87,7 @@
 /* One control height on pages and in dialogs, so fields and buttons in a row line up. The spreadsheet editor sizes its
    own fields: at this height its cell-name box dropped its text below the formula bar. */
 :root { --om-control-height:2.25rem }
+.operation-review .approval-choice { min-height:var(--om-control-height); padding-block:var(--jini-space-1); border-radius:var(--jini-radius-sm) }
 :root :where(.canvas-content, dialog) select:where(:not([multiple], [size])),
 :root :where(.canvas-content, dialog) input:where(:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="hidden"], [type="submit"], [type="button"], .jini-findbar__input, .jini-office-spreadsheets__grid *)) {
   box-sizing:border-box;
