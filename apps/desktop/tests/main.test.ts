@@ -7,8 +7,10 @@ const child = Object.assign(new EventEmitter(), {
  pid: undefined, exitCode: null, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough(),
 });
 
+let serverEnv: NodeJS.ProcessEnv;
 vi.mock("node:child_process", () => ({
- spawn: () => {
+ spawn: (_file: string, _args: string[], options: { env: NodeJS.ProcessEnv }) => {
+  serverEnv = options.env;
   queueMicrotask(() => child.stdout.write('OM_READY {"studioUrl":"http://127.0.0.1:43120/"}\n'));
   return child;
  },
@@ -26,7 +28,7 @@ vi.mock("../src/lifecycle.js", async importOriginal => {
 
 const quit = vi.fn();
 const app = Object.assign(new EventEmitter(), {
- isPackaged: false, name: "Open Marketing", getPath: () => "/fixture", getVersion: () => "0.0.0", getLocale: () => "en",
+ isPackaged: false, name: "Open Marketing", getPath: () => process.cwd(), getVersion: () => "0.0.0", getLocale: () => "en",
  whenReady: async () => {}, requestSingleInstanceLock: () => true, quit,
 });
 const windows: TestWindow[] = [];
@@ -57,6 +59,7 @@ vi.mock("electron", () => ({
 }));
 
 it("keeps the failure window available after the local server crashes on Linux", async () => {
+ vi.stubEnv("OM_TRACE_PATH", undefined);
  vi.stubEnv("OM_MODE", "local-sandbox");
  vi.stubEnv("OM_STUDIO_DEV_URL", undefined);
  vi.stubEnv("OM_NODE_EXECUTABLE", process.execPath);
@@ -66,6 +69,8 @@ it("keeps the failure window available after the local server crashes on Linux",
   await import("../src/main.js");
   await vi.waitFor(() => expect(windows[0]?.show).toHaveBeenCalledOnce());
 
+  expect(serverEnv.OM_DESKTOP_LOGS).toBe(process.cwd());
+  expect(serverEnv).not.toHaveProperty("OM_TRACE_PATH");
   child.stderr.end();
   child.emit("exit", 1, null);
   await vi.waitFor(() => expect(windows[0].isDestroyed()).toBe(true));
