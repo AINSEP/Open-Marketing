@@ -38,6 +38,8 @@ describe('error rows', () => {
         expect(kept()).toEqual([
             { message: '[REDACTED:email]', operation: 'http.request', level: 'error', label: 'GET /api/status',
                 attributes: { 'om.error': 'HttpError', 'om.code': 'unavailable', 'http.status_code': 500 } },
+            { message: 'http_404', operation: 'http.refusal', level: 'error', label: 'GET /api/status',
+                attributes: { 'om.error': 'RefusalError', 'http.status_code': 404 } },
             { message: '[REDACTED:email]', operation: 'http.request', level: 'error', label: 'GET /api/status',
                 attributes: { 'om.error': 'TypeError' } },
         ]);

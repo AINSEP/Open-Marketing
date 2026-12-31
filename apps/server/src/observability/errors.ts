@@ -23,12 +23,12 @@ export function namedError({ name }: { name: string }, { message = name }: { mes
     return error;
 }
 
-export function keepError(required: { port: ObservabilityPort; operation: string; error: unknown }, optional: Kept = {}): void {
+export function keepError(required: { port: ObservabilityPort; operation: string; error: unknown }, optional: Kept = {}): Promise<boolean> {
     try {
         const kept = required.port.reportError({ error: required.error,
             context: { operation: required.operation, level: 'error', ...optional } });
-        void Promise.resolve(kept).catch(() => { /* A failed error report must not replace the original failure. */ return undefined; });
-    } catch { /* Keeping an error must not raise another. */ }
+        return Promise.resolve(kept).then(value => value !== false).catch(() => { /* A failed error report must not replace the original failure. */ return false; });
+    } catch { /* Keeping an error must not raise another. */ return Promise.resolve(false); }
 }
 
 /** A typed failure reply or job result, with its code and message. A cancelled one is not an error. */
@@ -58,14 +58,14 @@ export function raiseThrown<T>({ settled }: { settled: Settled<T> }): T {
 }
 
 /** The two page errors the browser sends: a class name, one code position and, when sent, what the error said. */
-export function keepPageError({ port, event }: { port: ObservabilityPort; event: CaptureEvent }): void {
+export function keepPageError({ port, event }: { port: ObservabilityPort; event: CaptureEvent }): Promise<boolean> | undefined {
     if (event.name !== 'studio.render_crash' && event.name !== 'studio.uncaught_error') return;
     const name = event.errorName ?? 'Error';
     const detail = event.errorMessage ?? (event.location ? `${name} at ${event.location}` : name);
     const message = `${event.screen}: ${detail}`;
     // `page` is how the reads tell a browser error from a server one. The class and code keep different
     // errors apart; a screen given as the label would replace the class, so it is only an attribute.
-    keepError({ port, operation: event.name, error: Object.assign(namedError({ name }, { message }), { code: event.errorCode }) }, { origin: 'page',
+    return keepError({ port, operation: event.name, error: Object.assign(namedError({ name }, { message }), { code: event.errorCode }) }, { origin: 'page',
         attributes: { 'om.code': event.errorCode, ...(event.screen ? { 'om.screen': event.screen } : {}),
             ...(event.location ? { 'om.location': event.location } : {}) } });
 }

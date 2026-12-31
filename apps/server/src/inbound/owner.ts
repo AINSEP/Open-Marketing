@@ -339,7 +339,7 @@ async function captureEvent(required: OwnerInput): Promise<HttpResponse> {
     const parsed = body.ok ? parseBoundary({ schema: captureEventSchema, input: body.value }) : body;
     if (!parsed.ok) return respond({ outcome: parsed, schema: routes.answer.schema });
     if (parsed.value.kind === 'trace') return respond({ outcome: localFailure({ code: 'invalid_input', message: 'Browser trace events are not accepted' }), schema: routes.answer.schema });
-    const outcome = required.services.recentEvents?.capture({ event: parsed.value }) ?? localFailure<never>({ message: 'Local events unavailable' });
+    const outcome = await required.services.recentEvents?.receive({ event: parsed.value }) ?? localFailure<never>({ message: 'Local events unavailable' });
     return respond({ outcome, schema: routes.answer.schema });
 }
 
