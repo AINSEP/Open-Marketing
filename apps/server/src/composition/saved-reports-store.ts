@@ -36,8 +36,9 @@ export const missing = () => localFailure<never>({ code: 'unavailable', message:
 
 const invalid = () => localFailure<never>({ code: 'invalid_input', message: 'The saved chart cannot be read.' });
 
-function decode(value: unknown) {
+function decode({ value }: { value: unknown }) {
     try { return readRow({ value }); }
+    // An unreadable row becomes an explicit invalid or unavailable result at each caller.
     catch { return undefined; }
 }
 
@@ -61,7 +62,7 @@ export async function current(input: Query & { reportId: string }) {
     const result = await input.session.query({ text: 'SELECT ' + columns + ' FROM server_saved_report WHERE owner_id=$1 AND workspace_id=$2 AND report_id=$3',
         values: [...scopeValues(input), input.reportId] });
     if (!result.rows[0]) return missing();
-    const report = decode(result.rows[0]);
+    const report = decode({ value: result.rows[0] });
     return report ? { ok: true as const, value: report } : invalid();
 }
 
@@ -72,7 +73,7 @@ function prepare(report: SavedReport): Outcome<string> {
     const { reportId, revision, updatedAt, ...data } = report;
     const payload = JSON.stringify(data);
     if (payload.length > 60_000) return localFailure({ code: 'invalid_input', message: 'A saved chart must fit within 60,000 characters.' });
-    if (!decode({ reportId, revision, updatedAt, payload })) return invalid();
+    if (!decode({ value: { reportId, revision, updatedAt, payload } })) return invalid();
     return { ok: true, value: payload };
 }
 
@@ -111,7 +112,7 @@ export async function list(input: Query & { cursor?: string; limit?: number }): 
     const result = await input.session.query({ text: 'SELECT ' + columns + ' FROM server_saved_report WHERE owner_id=$1 AND workspace_id=$2 AND (updated_at<$3 OR (updated_at=$3 AND report_id>$4)) ORDER BY updated_at DESC, report_id LIMIT $5',
         values: [...scopeValues(input), after.updatedAt, after.reportId, limit + 1] });
     // Keep invalid records in cursor order until the page boundary has been chosen.
-    const records = result.rows.map(value => decode(value) ?? {
+    const records = result.rows.map(value => decode({ value }) ?? {
         ...row.pick({ reportId: true, revision: true, updatedAt: true }).strip().parse(value), name: '',
     });
     const columnsForTable = ['name', 'revision', 'updatedAt'];
