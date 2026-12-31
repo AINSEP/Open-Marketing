@@ -41,6 +41,10 @@ export function prepareWireMessage(required: { message: string; state: WireCall;
   const parsed = parseJson({ schema: requestSchema, input: JSON.parse(required.message), maxBytes: 75000 });
   if (!parsed.ok) throw new WireRejection({ code: parsed.error.code });
   const frame = parsed.value;
+  // Jini cancels an already dispatched request after the call signal expires.
+  // Cleanup must not replace the original outcome with a pre-dispatch denial.
+  if (frame.method === "notifications/cancelled" && frame.id === undefined && required.state.handedOff
+    && frame.params?.requestId === required.state.requestId) return required.message;
   assertCurrent(required);
   if (frame.id !== undefined) required.state.requestId = frame.id;
   if (frame.method !== "tools/call") return required.message;
