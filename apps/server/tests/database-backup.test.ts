@@ -101,3 +101,27 @@ it('rechecks a daily copy damaged after verification in the same process', async
         await rm(directory, { recursive: true, force: true });
     }
 });
+
+it('removes SQLite sidecars with expired daily copies after a restart', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'backup-retention-'));
+    const appDb = join(directory, 'live.sqlite');
+    const native = new Database(appDb);
+    const copies = join(directory, 'database-backups');
+    let now = Date.UTC(2026, 0, 1);
+    const backup = createDatabaseBackup({ appDb, native, now: () => now, schedule });
+    try {
+        native.pragma('journal_mode = WAL');
+        native.exec('CREATE TABLE records (value TEXT)');
+        await mkdir(copies, { mode: 0o700 });
+        await native.backup(join(copies, 'backup-2026-01-01.sqlite'));
+        await backup.set({ enabled: true, keep: 1 });
+        await backup.runOnce();
+        now += 86_400_000;
+        await backup.runOnce();
+        expect(await readdir(copies)).toEqual(['backup-2026-01-02.sqlite']);
+    } finally {
+        await backup.stop();
+        native.close();
+        await rm(directory, { recursive: true, force: true });
+    }
+});

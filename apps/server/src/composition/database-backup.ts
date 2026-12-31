@@ -105,7 +105,7 @@ async function retainCopies({ copies, keep, verifiedCopy, published }: {
     const verify = published !== filePath && (copies.length > keep || verifiedCopy !== stamp);
     if (verify && !await verifyCopy({ path: filePath })) return failed;
     const excess = selectDatabaseCopiesToPrune({ copies, verifiedNewest: latest.filePath }, { keep });
-    for (const { filePath } of excess) await fs.unlink(filePath);
+    for (const { filePath } of excess) await removeCopy({ path: filePath });
     return { stamp, view: { status: 'saved' as const, lastBackupDay: utcDay({ now: latest.createdAt }) },
         sweep: { removed: excess.length, freedBytes: null } };
 }
@@ -120,7 +120,7 @@ async function publishCopy(required: Omit<BackupInput, "now"> & { opsDir: string
     const { native, path, opsDir, checkSpace = checkStorageSpace } = required;
     const staged = join(opsDir, '.backup-pending');
     // Reclaim interrupted staging before measuring free space, while the backup lock excludes another writer.
-    await removeStaging({ path: staged });
+    await removeCopy({ path: staged });
     const bytes = Number(native.pragma('page_count', { simple: true })) * Number(native.pragma('page_size', { simple: true }));
     // The live file can lag its WAL. Page count includes committed WAL pages that the online copy will contain.
     const requiredBytes = Math.ceil(bytes * 1.2) + 50 * 1024 * 1024;
@@ -137,9 +137,10 @@ async function publishCopy(required: Omit<BackupInput, "now"> & { opsDir: string
     } catch (error) {
         if (['ENOSPC', 'SQLITE_FULL'].includes((error as NodeJS.ErrnoException).code ?? '')) return 'low-space';
         throw error;
-    } finally { await removeStaging({ path: staged }); }
+    } finally { await removeCopy({ path: staged }); }
 }
 
-async function removeStaging({ path }: { path: string }): Promise<void> {
-    await Promise.all(['', '-journal', '-wal', '-shm'].map(suffix => fs.rm(path + suffix, { force: true })));
+async function removeCopy({ path }: { path: string }): Promise<void> {
+    await fs.rm(path, { force: true });
+    await Promise.all(['-journal', '-wal', '-shm'].map(suffix => fs.rm(path + suffix, { force: true })));
 }
