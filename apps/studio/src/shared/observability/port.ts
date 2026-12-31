@@ -1,8 +1,5 @@
-/** The browser side of the Jini observability port. Jini's own browser port sends no start times or
- * durations, so spans are timed here and sent in the host's wire shape. Only three things are
- * measured: page opens (`openPage`), the app's API calls (`trackOutboundCall`) and web vitals
- * (`metric`, named after a field of the vitals schema). The rest stays a no-op. */
-import { browserSpanSchema, type BrowserSpan, type BrowserVitals } from '@open-marketing/contracts';
+/** Timed browser operations, API requests, page opens and vitals use the server's bounded span batches. */
+import { apiFailureOutcome, browserSpanSchema, type BrowserSpan, type BrowserVitals } from '@open-marketing/contracts';
 import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { createSpanDelivery } from './delivery.js';
 
@@ -37,7 +34,8 @@ function callOutcome(required: { statusCode?: number; error?: unknown }): Outcom
   const name = (required.error as { name?: unknown } | null | undefined)?.name;
   if (name === 'AbortError') return 'aborted';
   if (name === 'TimeoutError' || required.error === 'timeout') return 'timeout';
-  return required.error !== undefined || (required.statusCode ?? 0) >= 400 ? 'error' : 'ok';
+  if ('error' in required) return 'error';
+  return (required.statusCode ?? 0) >= 400 ? apiFailureOutcome({ status: required.statusCode }) : 'ok';
 }
 
 /** @example const observability = createStudioObservability({ host: window, send: fetch, url });
@@ -45,6 +43,7 @@ function callOutcome(required: { statusCode?: number; error?: unknown }): Outcom
 export function createStudioObservability(required: { host: Window; send: typeof fetch; url: string }): StudioObservability {
   const delivery = createSpanDelivery(required);
   const { host } = required;
+  let dropped = 0;
   let page: OpenPage | undefined;
   let active: SpanIds | undefined;
   /** A finished page open waits here, to carry the vitals seen while it showed. */
@@ -59,7 +58,16 @@ export function createStudioObservability(required: { host: Window; send: typeof
   const ids = (input: { traceId: string | undefined }): SpanIds => ({ traceId: input.traceId ?? hex({ bytes: 16 }), spanId: hex({ bytes: 8 }) });
 
   /** One span the server would refuse rejects its whole batch, so each is checked first. */
+  function emitDrops(): void {
+    if (dropped) {
+      const count = dropped;
+      dropped = 0;
+      delivery.add({ span: { name: 'studio.dropped', label: 'capture.capacity', count, startedAt: now(), durationMs: 0,
+        traceparent: traceparent(ids({ traceId: page?.traceId })), outcome: 'ok' } });
+    }
+  }
   function add(input: { span: BrowserSpan }): void {
+    emitDrops();
     if (browserSpanSchema.safeParse(input.span).success) delivery.add(input);
   }
   function release(): void {
@@ -90,9 +98,30 @@ export function createStudioObservability(required: { host: Window; send: typeof
   return {
     ...createNoopObservabilityPort({}),
     trackOutboundCall,
+    trackOperation({ name }) {
+      const owner = page;
+      const span = ids({ traceId: owner?.traceId });
+      const startedAt = now();
+      let ended = false;
+      return {
+        run(work) {
+          const before = active;
+          active = span;
+          try { return work(); } finally { active = before; }
+        },
+        end(result) {
+          if (ended) return;
+          ended = true;
+          const outcome = result.outcome === 'timeout' ? 'timeout' : result.failed ? apiFailureOutcome({ code: result.outcome }) : 'ok';
+          add({ span: { name: 'studio.operation', label: name, startedAt, durationMs: elapsed({ startedAt, endedAt: now() }),
+            traceparent: traceparent(span), ...(owner && { parentSpanId: owner.spanId }), outcome } });
+        },
+      };
+    },
     supportsMetric: true,
     /** `counter` values add up (long tasks); the others keep the largest value seen. */
     metric({ name, value }, options) {
+      if (name === 'capture.capacity') { dropped++; return; }
       const key = name as keyof BrowserVitals;
       if (documentLoadOnly.has(key) && !latest.documentLoad) return;
       const before = vitals[key] ?? 0;
@@ -120,6 +149,6 @@ export function createStudioObservability(required: { host: Window; send: typeof
         },
       };
     },
-    flush() { release(); delivery.flush(); },
+    flush() { release(); emitDrops(); delivery.flush(); },
   };
 }

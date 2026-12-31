@@ -124,7 +124,7 @@ async function stopChild(required: { child: ChildProcess; runtime: HttpRuntime }
  * store path, sandbox configuration and validated host login identity. No server keys, DB path or owner token.
  * @example const effects = createNodeAgentEffects({ projectRoot, stateRoot, ids });
  */
-export function createNodeAgentEffects(required: { projectRoot: string; stateRoot: string; ids: IdPort; hostEnvironment?: Readonly<Record<string, string | undefined>>; externalDriverDirectory?: string; recordCrash?(input: AgentCrash): void }): AgentEffects {
+export function createNodeAgentEffects(required: { observer?: ObserverPort; projectRoot: string; stateRoot: string; ids: IdPort; hostEnvironment?: Readonly<Record<string, string | undefined>>; externalDriverDirectory?: string; recordCrash?(input: AgentCrash): void }): AgentEffects {
     if (required.externalDriverDirectory && (process.env.NODE_ENV === 'production' || process.env.JINI_PACKAGED === '1' || process.versions.electron))
         throw new Error('External driver requires an unpackaged fixture host');
     const hostEnvironment = { ...agentProviderEnvironment({ env: required.hostEnvironment ?? {} }), ...agentHostEnvironment({ env: required.hostEnvironment ?? {} }),
@@ -133,7 +133,7 @@ export function createNodeAgentEffects(required: { projectRoot: string; stateRoo
         const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
         return { signal: controller.signal, dispose: () => clearTimeout(timer) };
     } } };
-    return { runtime, launch: input => launchOwnedAgent({ runtime, input, stateRoot: required.stateRoot, recordCrash: required.recordCrash, spawnAgent: ({ directory }) =>
+    return { runtime, launch: input => launchOwnedAgent({ runtime, observer: required.observer, input, stateRoot: required.stateRoot, recordCrash: required.recordCrash, spawnAgent: ({ directory }) =>
         spawn(process.execPath, [join(required.projectRoot, 'apps/agent/dist/composition/serve.js')], {
             cwd: directory, env: { ...hostEnvironment, OM_MODE: 'local-sandbox', OM_AGENT_SERVER_URL: input.serverUrl,
                 OM_AGENT_CODEX_STORE: join(required.stateRoot, 'codex-state'),
@@ -144,12 +144,16 @@ export function createNodeAgentEffects(required: { projectRoot: string; stateRoo
         }) }) };
 }
 
-type OwnedLaunch = { runtime: HttpRuntime; stateRoot: string; input: Parameters<AgentEffects['launch']>[0];
+type OwnedLaunch = { observer?: ObserverPort; runtime: HttpRuntime; stateRoot: string; input: Parameters<AgentEffects['launch']>[0];
     spawnAgent(input: { directory: string }): ChildProcess; recordCrash?(input: AgentCrash): void };
 
 /** The app's temporary-root lock spans the full owned process lifetime, including failed startup. */
-async function launchOwnedAgent({ runtime, stateRoot, input, spawnAgent, recordCrash }: OwnedLaunch): Promise<Outcome<AgentChild>> {
+async function launchOwnedAgent({ runtime, observer, stateRoot, input, spawnAgent, recordCrash }: OwnedLaunch): Promise<Outcome<AgentChild>> {
     const started = Promise.withResolvers<Outcome<AgentChild>>();
+    const report = ({ error }: { error: unknown }) => {
+        if (observer) observeFailureCause({ observer, operation: 'server.agent.launch', error,
+            context: { correlationId: input.instanceId, traceId: input.instanceId } }, { classOnly: true });
+    };
     let cleanupFailed = false;
     const cleanup = prepareScratch({ stateRoot }).then(parent =>
         withOwnedTempRoot({ parent, prefix: agentScratchPrefix, id: randomUUID, fs, lock: withFileLock,
@@ -162,14 +166,16 @@ async function launchOwnedAgent({ runtime, stateRoot, input, spawnAgent, recordC
                 };
                 let stopping: Promise<Outcome<void>> | undefined;
                 const stop = () => stopping ??= stopOwnedAgent({ stopChildExpected, cleanup: () => cleanup, failed: () => cleanupFailed });
-                const ready = await prepareOwnedAgent({ child, runtime, input, stopChildExpected }).catch(async () => {
+                const ready = await prepareOwnedAgent({ child, runtime, input, observer, stopChildExpected }).catch(async error => {
+                    report({ error });
                     await stopChildExpected();
                     return failure<never>({ code: 'unavailable', message: 'Sandbox agent launch failed' });
                 });
                 started.resolve(ready.ok ? { ok: true, value: { ...ready.value, stop } } : ready);
                 await watched.ended;
             },
-        }, { onRemovalError: () => { cleanupFailed = true; } })).catch(() => {
+        }, { onRemovalError: () => { cleanupFailed = true; } })).catch(error => {
+        report({ error });
         cleanupFailed = true;
         started.resolve(failure({ code: 'unavailable', message: 'Sandbox agent launch failed' }));
     });
@@ -200,10 +206,11 @@ function watchAgentExit({ child, input, recordCrash }: Pick<OwnedLaunch, 'input'
     return { ended: ended.promise, expectStop: () => { expected = true; } };
 }
 
-async function prepareOwnedAgent({ child, runtime, input, stopChildExpected }: Pick<OwnedLaunch, 'runtime' | 'input'> & {
+async function prepareOwnedAgent({ child, runtime, input, observer, stopChildExpected }: Pick<OwnedLaunch, 'runtime' | 'input' | 'observer'> & {
     child: ChildProcess; stopChildExpected(): Promise<Outcome<void>>;
 }) {
-    readCliDiagnostics({ stream: child.stderr, receive: input.cliDiagnostic, exactSecrets: [input.controlToken, input.grantKey] });
+    readCliDiagnostics({ stream: child.stderr, receive: input.cliDiagnostic,
+        service: event => observer?.observe({ ...event, traceId: input.instanceId, correlationId: input.instanceId }), exactSecrets: [input.controlToken, input.grantKey] });
     const ready = await awaitReadiness({ child, runtime });
     child.stdout?.resume();
     if (!ready.ok) await stopChildExpected();
@@ -226,8 +233,8 @@ const sandboxEvent = z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('error'), payload: z.strictObject({ code: z.literal('unavailable') }) }),
 ]);
 
-function observe(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }, optional: { vendorMessage?: string } = {}): void {
-    try { required.observer.observe({ operation: required.operation, outcome: required.outcome, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId, ...(optional.vendorMessage ? { vendorMessage: optional.vendorMessage } : {}) }); }
+function observe(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }, optional: { vendorMessage?: string; process?: CliDiagnostic['process'] } = {}): void {
+    try { required.observer.observe({ operation: required.operation, outcome: required.outcome, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId, ...(optional.process ? { process: optional.process } : {}), ...(optional.vendorMessage ? { vendorMessage: optional.vendorMessage } : {}) }); }
     catch { /* Diagnostics cannot widen or revoke committed authority. */ }
 }
 
@@ -505,9 +512,9 @@ export function createLocalAgent(required: {
         return { ok: true, value: { state } };
     }
 
-    function cliDiagnostic({ runId, outcome, vendorMessage }: CliDiagnostic): void {
+    function cliDiagnostic({ runId, outcome, vendorMessage, process }: CliDiagnostic): void {
         const run = runs.get(runId);
-        if (run?.mode === 'cli') observe({ ...required, context: run.context, operation: 'agent.cli.progress', outcome }, { vendorMessage });
+        if (run?.mode === 'cli') observe({ ...required, context: run.context, operation: 'agent.cli.progress', outcome }, { vendorMessage, process });
     }
 
     function ownerRun(input: { context: CallContext; runId: string }): Outcome<LocalRun> {

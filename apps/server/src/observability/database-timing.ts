@@ -17,6 +17,11 @@ export function describeStatement({ sql }: { sql: string }): { operation: string
 
 type Watch = { describe: () => Statement; sink: Sink };
 
+function report({ started, failed, sink, describe }: Watch & { started: number; failed: boolean }): void {
+    try { sink({ durationMs: performance.now() - started, failed, describe }); }
+    catch { /* Preserve the database result or exception. */ }
+}
+
 /** A fast query costs two clock reads here and two adds in the sink: no text is read or built. */
 function measure<Result>({ work, describe, sink }: Watch & { work: () => Result }): Result {
     const started = performance.now();
@@ -25,7 +30,7 @@ function measure<Result>({ work, describe, sink }: Watch & { work: () => Result 
         const result = work();
         failed = false;
         return result;
-    } finally { sink({ durationMs: performance.now() - started, failed, describe }); }
+    } finally { report({ started, failed, sink, describe }); }
 }
 
 function timeStatement({ statement, ...watch }: Watch & { statement: SqliteSyncStatement }): void {
@@ -42,7 +47,13 @@ export function timeDatabase({ native, sink }: { native: Database.Database; sink
     const client = native as unknown as SqliteClient;
     const prepare = client.prepare.bind(client);
     client.prepare = source => {
-        const statement = prepare(source) as SqliteSyncStatement;
+        let statement: SqliteSyncStatement;
+        const started = performance.now();
+        try { statement = prepare(source) as SqliteSyncStatement; }
+        catch (error) {
+            report({ started, failed: true, sink, describe: () => describeStatement({ sql: source }) });
+            throw error;
+        }
         timeStatement({ statement, describe: () => describeStatement({ sql: source }), sink });
         return statement;
     };

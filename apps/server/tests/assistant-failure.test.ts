@@ -65,7 +65,7 @@ async function publishFailure({ agent, run, payload }: Awaited<ReturnType<typeof
  return page.value.events[0];
 }
 
-it.each([{ traceEnabled: true }, { traceEnabled: false }])('persists the first model failure when tracing is $traceEnabled', async ({ traceEnabled }) => {
+it.each([{ traceEnabled: true }, { traceEnabled: false }])('persists the terminal model failure when tracing is $traceEnabled', async ({ traceEnabled }) => {
  const f = await fixture({ traceEnabled });
  try {
   const trace = f.agent.modelTrace({ runId: f.run.runId });
@@ -75,7 +75,7 @@ it.each([{ traceEnabled: true }, { traceEnabled: false }])('persists the first m
   trace?.requesting(selection);
   trace?.failed({ error: { status: 503, vendorMessage: 'Provider temporarily unavailable' } });
   const event = await publishFailure({ ...f, payload: { code: 'unavailable', usage: { inputTokens: 2 } } });
-  const detail = 'CSV too large (HTTP 413)';
+  const detail = 'Provider temporarily unavailable (HTTP 503)';
   expect(event.payload).toEqual({ code: 'unavailable', detail, usage: { inputTokens: 2 } });
   expect(event.incidentId).toBe(traceEnabled ? incidentId : undefined);
   expect(f.incidents).toEqual(traceEnabled ? [Object.assign(new Error(detail), { code: 'unavailable' })] : []);
@@ -124,3 +124,17 @@ it('records why a tool call failed once, in the AI trace that keeps its error ro
   errorText: 'om_status failed (unavailable): OM tool call failed.' })]));
 });
 
+
+it('forgets a recovered failure before saving an unrelated interruption', async () => {
+ const f = await fixture({ traceEnabled: true });
+ try {
+  const trace = f.agent.modelTrace({ runId: f.run.runId });
+  const selection = { model: 'model', provider: 'vendor', apiKey: 'fixture-api-key' };
+  trace?.requesting(selection);
+  trace?.failed({ error: { status: 429, vendorMessage: 'retry fixture-api-key' } });
+  trace?.requesting(selection);
+  trace?.usage({ usage: { inputTokens: 1 } });
+  const event = await publishFailure({ ...f, payload: { code: 'unavailable', detail: 'Disconnected fixture-api-key' } });
+  expect(event.payload).toEqual({ code: 'unavailable', detail: 'Disconnected [REDACTED:exact_secret]' });
+ } finally { await f.agent.stop({}); }
+});

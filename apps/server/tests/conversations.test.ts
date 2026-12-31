@@ -90,6 +90,9 @@ it('merges chat behavior across assistant and older settings writes', async () =
    settings: { chatBehavior: { alwaysOn: false, stopOnClose: true, compactHistory: false, multipleAgents: false } },
   });
   expect(value({ result: await compactChatHistoryOnStartup({ context, db: f.sql }) })).toBe(false);
+  const observe = vi.fn();
+  await compactChatHistoryOnStartup({ context, db: f.sql, observer: { observe } });
+  expect(observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'server.boot.chat_history_compaction', outcome: 'disabled_by_setting' }));
   const changed = value({ result: await change.invoke({ context: agent, input: { ...defaults, model: 'stale',
    behaviorOnly: true, chatBehavior: { alwaysOn: true } } }) });
   expect(changed).toMatchObject({ settings: { model: defaults.model,

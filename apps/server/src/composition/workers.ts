@@ -391,7 +391,7 @@ export function createFormWorkers(required: {
     // Reuse Jini's serial cadence while preserving OM's durable job leases and retry semantics.
     const pump = createSerialPump({ scheduler: { schedule: input => ({ cancel: required.schedule(input) }) },
         intervalMs: 250, callback: async () => { await pollOutbox(); await pollCreative(); await pollTextErasure(); await pollMediaGc(); } },
-    { onError: () => observe({ ...required, outcome: 'unavailable' }) });
+    { onError: cause => observe({ ...required, outcome: 'unavailable', cause }) });
     return {
         processOne,
         start(_input: Record<string, never>): Outcome<void> {

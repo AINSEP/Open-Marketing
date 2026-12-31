@@ -573,10 +573,12 @@ describe('deleted Library files that something still uses', () => {
         const { f, id, blob } = await purgeAfterUse({});
         try {
             const asked: (readonly string[])[] = [];
+            const records = vi.spyOn(f.observer, 'observe');
             await f.reopenMedia({ uses: [{ async mentions({ ids }) { asked.push(ids); return true; } }] }).collectMediaBlobs();
             const broken = f.reopenMedia({ uses: [{ async mentions() { throw new Error('Fixture store unreadable'); } }] });
             await expect(broken.collectMediaBlobs()).rejects.toThrow('Fixture store unreadable');
             expect(asked).toEqual([[id]]);
+            expect(records).toHaveBeenCalledWith(expect.objectContaining({ operation: 'server.media.cleanup', outcome: 'still_referenced' }));
             expect(Buffer.from(await f.readMediaBlob(blob))).toEqual(imageBytes);
         } finally { await f.close(); }
     });

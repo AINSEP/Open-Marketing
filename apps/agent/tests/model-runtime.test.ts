@@ -975,3 +975,27 @@ it('leaves a claim about a nonexistent table unchanged', async () => {
     const reply = 'Here is the table of your spend.';
     expect(await chartTurn({ reply })).toBe(reply);
 });
+
+it('carries the run trace on failed sandbox and model callbacks', async () => {
+ const { createContextClient } = await import('../src/composition/serve.js');
+ const records: unknown[] = [];
+ const server = createServer((request, response) => {
+  records.push({ trace: request.headers['x-trace-id'], parent: request.headers.traceparent });
+  response.writeHead(503).end();
+ });
+ await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+ try {
+  const address = server.address();
+  if (!address || typeof address === 'string') throw Error('Missing address');
+  const serverOrigin = 'http://127.0.0.1:' + address.port;
+  const observer = { observe() {} };
+  const model = createOmModelClient({ serverOrigin, fetch, observer, deadline: () => ({ signal: AbortSignal.timeout(5000), dispose() {} }) });
+  const sandbox = createContextClient({ config: { OM_AGENT_SERVER_URL: serverOrigin, OM_AGENT_GRANT_KEY: 'fixture-key',
+   OM_AGENT_CONTROL_TOKEN: bearer, OM_MODE: 'local-sandbox', OM_AGENT_INSTANCE_ID: 'fixture', OM_AGENT_CODEX_STORE: 'fixture' }, fetch, observer });
+  const trace = '4bf92f3577b34da6a3ce929d0e0e4736';
+  const request = run({});
+  const input = { run: { ...request, context: { ...request.context, traceId: trace } }, signal: AbortSignal.timeout(5000) };
+  for (const client of [model, sandbox]) expect(await client.load(input)).toMatchObject({ ok: false });
+  expect(records).toEqual(Array(2).fill({ trace, parent: expect.stringMatching(new RegExp('^00-' + trace + '-(?!0{16})[a-f0-9]{16}-01$')) }));
+ } finally { server.close(); }
+});
