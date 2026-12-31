@@ -27,6 +27,7 @@ const studioSnapshot = z.strictObject({
  * App-local read models stay outside the pure shared contracts package.
  */
 export const routes = {
+  saveProviderKey: { method: 'POST', path: '/api/cli-provider-keys/save', schema: z.strictObject({ saved: z.literal(true) }) },
   cliLaunches: { method: 'GET', path: '/api/assistant/cli-launches', schema: z.array(cliLaunchAuditSchema).max(32) },
   tools: { method: 'GET', path: '/api/tools', schema: toolPageSchema },
   describeTool: { method: 'GET', path: '/api/tools/describe/:id', schema: toolDescriptorSchema },

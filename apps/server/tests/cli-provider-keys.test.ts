@@ -9,7 +9,7 @@ import type { CredentialSqlPort } from '@open-marketing/credentials';
 import type { CallContext, ObserverEvent } from '@open-marketing/contracts';
 import { createMemoryConfirmationExchange } from '@open-marketing/safety';
 import { createIntegrations } from '../src/integrations.js';
-import { createCliProviderKeyDeleteTool, createCliProviderKeyTool, handleSavedCliKeys } from '../src/cli-provider-keys.js';
+import { handleCliKeySave, createCliProviderKeyDeleteTool, createCliProviderKeyTool, handleSavedCliKeys } from '../src/cli-provider-keys.js';
 import { createFrontendSessions } from '../src/inbound/frontend.js';
 import { createOmTools } from '../src/om-tools.js';
 import { createMemoryToolOperationStore } from '../src/tool-operations.js';
@@ -66,7 +66,7 @@ async function fixture() {
     const read = (body: { agentId: string; names: string[] }, { authorized = true, method = 'POST' as 'GET' | 'POST' } = {}) => handleSavedCliKeys({ integrations, context: owner, authorized: () => authorized,
         request: { method, path: '/api/agent/v1/cli-provider-keys', body } });
     const answer = (params: Record<string, unknown>) => frontend.handle({ context: owner, request: { method: 'POST', path: '/api/frontend-sessions/mcp-ui/tool-calls', body: { toolName: definition.name, params } } });
-    return { confirmations, tools, native, events, operations, next, read, answer, queries,
+    return { dependencies, confirmations, tools, native, events, operations, next, read, answer, queries,
         async dispose() { await tools.cancel({ context: owner, runId: 'run' }); await frontend.dispose({}); await tools.dispose({}); native.close(); } };
 }
 
@@ -142,5 +142,21 @@ it('looks up a few hundred names with one database query', async () => {
         f.queries.length = 0;
         expect(await f.read({ agentId: 'opencode', names: catalogNames({ count: 318 }) })).toEqual({ status: 200, body: { ok: true, value: { values: {} } } });
         expect(f.queries).toHaveLength(1);
+    } finally { await f.dispose(); }
+});
+
+it('accepts a provider key only from the owner and lists known targets without the value', async () => {
+    const f = await fixture();
+    try {
+        const save = (context: CallContext, target: string) => handleCliKeySave({ dependencies: f.dependencies, context,
+            request: { method: 'POST', path: '/api/cli-provider-keys/save', body: { target, key: fake } } });
+        expect((await save(agent, call.target)).status).toBe(403);
+        const unknown = await save(owner, 'missing/google');
+        expect(unknown.status).toBe(400);
+        expect(JSON.stringify(unknown)).toContain(call.target);
+        const result = await save(owner, call.target);
+        expect(result.status).toBe(200);
+        expect((await f.read({ agentId: 'opencode', names: [envName] })).body).toMatchObject({ value: { values: { [envName]: fake } } });
+        expect(JSON.stringify([result, unknown, f.events])).not.toContain(fake);
     } finally { await f.dispose(); }
 });
