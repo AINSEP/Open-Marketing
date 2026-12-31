@@ -14,10 +14,11 @@ const defaults = { enabled: true, keep: 3 };
 const noRemoval = { removed: 0, freedBytes: 0 };
 const copyName = /^backup-(\d{4}-\d{2}-\d{2})\.sqlite$/;
 
-function copyTimestamp({ name }: { name: string }): number | null {
+function copyTimestamp({ name, now }: { name: string; now: number }): number | null {
     const stamp = copyName.exec(name)?.[1];
     const ms = Date.parse(stamp ?? '');
-    return Number.isFinite(ms) ? ms : null;
+    // After a clock correction, leave future copies untouched until their UTC day.
+    return ms <= now && utcDay({ now: ms }) === stamp ? ms : null;
 }
 
 function utcDay({ now }: { now: number }): string {
@@ -79,12 +80,12 @@ async function backUp(required: Omit<BackupInput, "now"> & { opsDir: string; now
     const directory = await fs.lstat(opsDir);
     if (!directory.isDirectory() || (process.platform !== 'win32' && (directory.mode & 0o077) !== 0))
         throw new Error('Backup directory must be private');
-    const list = () => listMigrationCopies({ opsDir, fs, recognizeTimestamp: name => copyTimestamp({ name }) });
+    const list = () => listMigrationCopies({ opsDir, fs, recognizeTimestamp: name => copyTimestamp({ name, now }) });
     const copies = await list();
     const last = copies[0];
     const day = utcDay({ now });
     const path = join(opsDir, 'backup-' + day + '.sqlite');
-    if (last && last.createdAt >= Date.parse(day)) {
+    if (last && last.createdAt === Date.parse(day)) {
         // Verify existing files on first use and before pruning. Avoid rereading the database every hour.
         return retainCopies({ copies, keep, verifiedCopy: required.verifiedCopy });
     }

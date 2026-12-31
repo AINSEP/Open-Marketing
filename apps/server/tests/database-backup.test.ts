@@ -125,3 +125,27 @@ it('removes SQLite sidecars with expired daily copies after a restart', async ()
         await rm(directory, { recursive: true, force: true });
     }
 });
+
+it('backs up current writes after the system date moves back', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'backup-clock-'));
+    const appDb = join(directory, 'live.sqlite');
+    const native = new Database(appDb);
+    const copies = join(directory, 'database-backups');
+    let now = Date.UTC(2026, 1, 1);
+    const backup = createDatabaseBackup({ appDb, native, now: () => now, schedule });
+    try {
+        native.exec('CREATE TABLE records (value TEXT)');
+        await backup.runOnce();
+        now = Date.UTC(2026, 0, 1);
+        native.exec("INSERT INTO records VALUES ('after correction')");
+        await backup.runOnce();
+        expect(await backup.read()).toMatchObject({ value: { status: 'saved', lastBackupDay: '2026-01-01' } });
+        const restored = new Database(join(copies, 'backup-2026-01-01.sqlite'), { readonly: true });
+        try { expect(restored.prepare('SELECT value FROM records').get()).toEqual({ value: 'after correction' }); }
+        finally { restored.close(); }
+    } finally {
+        await backup.stop();
+        native.close();
+        await rm(directory, { recursive: true, force: true });
+    }
+});
