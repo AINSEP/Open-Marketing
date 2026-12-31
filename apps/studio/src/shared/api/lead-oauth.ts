@@ -6,6 +6,7 @@ export const leadDisplaySchema = z.object({
   leadId: displayId, source: z.object({ kind: z.enum(['form', 'call', 'booking', 'manual']), ref: displayId }),
   manual: manualLeadProfileSchema.optional(), createdAt: epochSchema.optional(),
   stage: z.enum(['new', 'qualified', 'won', 'disqualified', 'spam']), revision: epochSchema.min(1), erased: z.boolean(),
+  conversionSharing: z.enum(['queued', 'not_shared']).optional(),
   attribution: z.object({ campaign: campaignKeySchema.nullable() }),
 });
 export const leadStageRequestSchema = leadDisplaySchema.pick({ leadId: true }).strict().extend({

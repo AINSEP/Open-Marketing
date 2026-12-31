@@ -29,7 +29,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { localImportFailureText, toolFailureDetailSchema } from '@open-marketing/contracts';
 import type { CallContext, ClockPort, IdPort, NeutralCampaignLaunch, ObserverEvent, Outcome, ToolCall, ToolResult, UnitOfWork } from '@open-marketing/contracts';
-import { createMemoryAccountDispatchLock, createMemorySafetyAudit, createMemorySpendPolicy, createMemoryConfirmationExchange, createSqlSafetyRepo, digestArguments } from '@open-marketing/safety';
+import { createSqlToolOperationStore } from '../src/tool-operations.js';
+import { createMemoryAccountDispatchLock, createMemorySafetyAudit, createMemorySpendPolicy, createMemoryConfirmationExchange, createSqlConfirmationExchange, createSqlSafetyRepo, digestArguments } from '@open-marketing/safety';
 import { createSqlCampaignRepo, createMemoryCampaignJob } from '@open-marketing/campaigns';
 import { createSqlMeasureRepo, createSqlTrackedLink } from '@open-marketing/measure';
 import type { MeasureSqlDatabase } from '@open-marketing/measure';
@@ -122,7 +123,7 @@ function presentationBytes(): Buffer {
 }
 const imageBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aQx8AAAAASUVORK5CYII=', 'base64');
 const imageUrl = 'https://fixture.invalid/generated.png';
-async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxImageRenderer; publisher?: OmToolDefinition; localImportPrompt?: (input: { stateRoot: string }) => string } = {}) {
+async function fixture(required: { durableTools?: boolean; decodeWithSharp?: boolean; render?: SandboxImageRenderer; publisher?: OmToolDefinition; localImportPrompt?: (input: { stateRoot: string }) => string } = {}) {
     const native = new Database(':memory:'); native.pragma('foreign_keys = ON');
     for (const entry of migrationManifest) native.exec(readFileSync(new URL('../../../' + entry.path, import.meta.url), 'utf8'));
     const clock: ClockPort = { now: () => 1792000000123 }; const ids: IdPort = { next: () => randomUUID() }; const observer = { observe() {} };
@@ -131,7 +132,7 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
     const database = bindServerDatabase({ native, observer, context: owner });
     await provisionWorkspace({ database: database.workspace, scope: owner.scope });
     const safetyDb = database.unit;
-    const confirmations = createMemoryConfirmationExchange({ ...answerAudit(), clock, ids });
+    const confirmations = required.durableTools ? createSqlConfirmationExchange({ ...answerAudit(), db: safetyDb, clock, ids }) : createMemoryConfirmationExchange({ ...answerAudit(), clock, ids });
     const safety = createSqlSafetyRepo({ db: safetyDb, clock, ids, observer, ownerTimezone: 'UTC' });
     const campaignDb = database.workspace;
     const campaigns = createSqlCampaignRepo({ db: campaignDb });
@@ -173,7 +174,8 @@ async function fixture(required: { decodeWithSharp?: boolean; render?: SandboxIm
         privacy: privacy.privacy, audit, creative, media, ...bindCatalogScope({ database, safetyDb, clock, ids, observer, timezone: 'UTC' }),
         campaignWorkflow: bindSandboxCampaigns({ unit: database.unit, repo: campaigns, safety, clock, ids, observer, audit, media }),
         measure: bindCatalogMeasure({ repo: measureRepo, links, reports, clock, observer }) };
-    const tools: ReturnType<typeof createOmTools> = createOmTools({ clock, observer, confirmations, authorize: () => ({ ok: true, value: undefined }),
+    const tools: ReturnType<typeof createOmTools> = createOmTools({ clock, observer, confirmations,
+        store: required.durableTools ? createSqlToolOperationStore({ unit: database.unit, clock }) : undefined, authorize: () => ({ ok: true, value: undefined }),
         definitions: async input => {
             const base = await buildOmToolDefinitions({ ...input, services });
             return base.ok && required.publisher ? { ok: true, value: [...base.value, required.publisher] } : base;
@@ -367,8 +369,45 @@ const libraryUses: { use: string; save(required: { f: UseFixture; id: string }):
         await run({ name: 'collections_content_type_define', input: { key: 'influencer', label: 'Influencers', fields: [{ name: 'photo', kind: 'text', required: true, queryable: false }] } });
         await run({ name: 'collections_entry_create', input: { type: 'influencer', slug: 'ada', title: 'Ada', fieldsJson: { ext: { site: { photo: id } } } } });
     } },
+    { use: 'a chat attachment', async save({ f, id }) {
+        f.native.exec("INSERT INTO ai_chats(id,scope_id,owner_kind,owner_id,created_at,updated_at) VALUES ('chat','scope','user','owner',0,0)");
+        f.native.prepare(`INSERT INTO ai_chat_messages(id,conversation_id,role,content,attachments_json,position,created_at)
+            VALUES ('message','chat','user','Picture',?,0,0)`).run(JSON.stringify([{ assetId: id }]));
+    } },
+    { use: 'a pending send approval', async save({ f, id }) {
+        const { ownerId, workspaceId } = f.owner.scope;
+        const payload = { card: { arguments: { tool: 'om_message_send', input: { assetId: id, text: 'om_media_purge' } } } };
+        f.native.prepare("INSERT INTO safety_confirmations VALUES (?,?,'send','pending',?,?)")
+            .run(ownerId, workspaceId, f.clock.now({}) + 2 * DEFAULT_GC_GRACE_MS, JSON.stringify(payload));
+    } },
     { use: 'a workspace memory note', save: ({ f, id }) => completed({ f, name: 'om_memory_save', input: { name: 'Logo', fact: 'Always use ' + officeRef({ id }) } }) },
 ];
+
+it.each([{ batch: false }, { batch: true }])('collects a permanently deleted file after grace despite stored owner approvals (batch=$batch)', async ({ batch }) => {
+    const f = await fixture({ durableTools: true });
+    try {
+        const context = f.owner;
+        const { record, blob } = value({ result: await f.media.uploadLibraryFile({ context, bytes: imageBytes, filename: 'delete.png' }) });
+        if (batch) {
+            const other = value({ result: await f.media.uploadLibraryFile({ context, bytes: imageBytes, filename: 'second.png' }) });
+            await completed({ f, name: 'om_media_trash_batch', input: { assetIds: [record.id, other.record.id] } });
+            await completed({ f, name: 'om_media_empty_trash', input: {} });
+        } else {
+            const input = { assetId: record.id };
+            await completed({ f, name: 'om_media_trash', input });
+            await completed({ f, name: 'om_media_purge', input });
+        }
+        expect(f.native.prepare("SELECT count(*) FROM safety_confirmations WHERE status='answered'").pluck().get()).toBe(2);
+        // Retired receipts keep the exact result, including IDs from the move to Trash.
+        f.native.exec(`INSERT INTO om_retired_tool_operation SELECT owner_id,workspace_id,operation_id,
+            json_remove(payload,'$.call.input','$.request.arguments','$.card') FROM server_tool_operations`);
+        await f.media.collectMediaBlobs();
+        expect(Buffer.from(await f.readMediaBlob(blob))).toEqual(imageBytes);
+        vi.spyOn(f.clock, 'now').mockReturnValue(f.clock.now({}) + DEFAULT_GC_GRACE_MS + 1);
+        await f.reopenMedia().collectMediaBlobs();
+        await expect(f.readMediaBlob(blob)).rejects.toThrow();
+    } finally { await f.close(); }
+});
 
 /** Upload one picture, save one use of it, delete it for good and run the collector after the grace period. */
 async function purgeAfterUse(required: { save?: (input: { f: UseFixture; id: string }) => Promise<unknown> }) {
@@ -2464,6 +2503,13 @@ it('lists, searches and finds published content above 1000 rows', async () => {
         expect.soft(await f.media.list({ context, query })).toMatchObject({ ok: true, value: { cursor: 'extra-1000', items: [{ record: { id: 'extra-1000' } }] } });
         expect(await f.media.list({ context, query: { ...query, cursor: 'extra-1000' } }))
             .toMatchObject({ ok: true, value: { cursor: null, items: [{ record: { id: 'extra-1001' } }] } });
+        const assetId = 'extra-1001';
+        value({ result: await f.media.trash({ context, assetId }) });
+        f.native.exec("UPDATE server_media_record SET payload=json_set(payload,'$.status','trashed') WHERE record_key LIKE 'extra-%'");
+        expect(await f.media.list({ context, query: { ...query, status: 'trashed', cursor: 'extra-1000' } }))
+            .toMatchObject({ ok: true, value: { cursor: null, items: [{ record: { id: assetId } }] } });
+        value({ result: await f.media.purge({ context, assetId }) });
+        expect(await repos.mediaRepo.findById({ workspaceId: scope.workspaceId, id: assetId })).toBeNull();
     } finally { await f.close(); }
 });
 
