@@ -22,7 +22,7 @@ import { prepareCliBridge } from '../runtime/cli-bridge.js';
 import { createCliStdioRegistration } from '../runtime/cli-stdio-registration.js';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { createModelRuntime } from '../runtime/model.js';
-import { createOmModelClient, createSavedKeySource, readCallbackResponse } from '../om-client/index.js';
+import { callbackTrace, createOmModelClient, createSavedKeySource, readCallbackResponse } from '../om-client/index.js';
 import { createServer } from 'node:http';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
@@ -57,7 +57,7 @@ export function parseAgentEnvironment(required: { env: Readonly<Record<string, s
 /** Callback token is derived per server-issued grant, never serialized into events/receipts.
  * Two fixed routes, 5s deadlines, no redirects/retries or arbitrary URL selection.
  */
-function createContextClient(required: { config: Configuration; fetch: typeof fetch; observer: ObserverPort }): SandboxContextClient {
+export function createContextClient(required: { config: Configuration; fetch: typeof fetch; observer: ObserverPort }): SandboxContextClient {
     async function call<T>(input: { run: StartRunRequest; operation: 'context' | 'events'; body?: unknown; signal: AbortSignal; schema: z.ZodType<T> }): Promise<Outcome<T>> {
         const authorization = 'Bearer ' + createHmac('sha256', required.config.OM_AGENT_GRANT_KEY).update(input.run.grant.grantId).digest('hex');
         let outcome = 'unavailable';
@@ -65,7 +65,7 @@ function createContextClient(required: { config: Configuration; fetch: typeof fe
         try {
             const response = await required.fetch(required.config.OM_AGENT_SERVER_URL + '/api/agent/v1/runs/' + encodeURIComponent(input.run.runId) + '/' + input.operation, {
                 method: input.operation === 'context' ? 'GET' : 'POST', redirect: 'error',
-                headers: { authorization, 'content-type': 'application/json', 'x-correlation-id': input.run.context.correlationId, 'x-trace-id': input.run.context.traceId },
+                headers: { authorization, 'content-type': 'application/json', ...callbackTrace(input) },
                 body: input.body === undefined ? undefined : JSON.stringify(input.body), signal: AbortSignal.any([input.signal, AbortSignal.timeout(5000)]),
             });
             const result = await readCallbackResponse({ response, schema: input.schema, maxResponseBytes: 16384, envelope: 'outcome' });
