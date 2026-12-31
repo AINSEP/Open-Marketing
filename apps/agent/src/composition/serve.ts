@@ -137,7 +137,7 @@ async function main(): Promise<void> {
         install: installOwnedJsonAgent, files: { fileLock: executorRuntime.fileLock, writer: executorRuntime.writer } });
     const executors = createCliExecutors({ native, lifecycle, createExecutor: createAgentExecutor, agentRuntime, executorRuntime, stdioRegistration,
         injectRunStop: process.env.OM_AGENT_FAULT === 'run-stop' });
-    const cli = createCliRuntime({ native, lifecycle, retainFailureSecrets, stageImages: stageCliImages, attachmentFiles: files, cwd: join(dirname(config.value.OM_AGENT_CODEX_STORE), 'cli-workspaces'), system: modelClient.system,
+    const cli = createCliRuntime({ now: () => clock.now({}), native, lifecycle, retainFailureSecrets, stageImages: stageCliImages, attachmentFiles: files, cwd: join(dirname(config.value.OM_AGENT_CODEX_STORE), 'cli-workspaces'), system: modelClient.system,
         observer, exitDeadline: modelClient.deadline, executors, stdioRegistration,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
         providerEnvSource,
@@ -161,7 +161,7 @@ async function main(): Promise<void> {
                 finally { await native.dispose({}); }
             } },
     };
-    const listener = createAgentHttpListener({ createServer, token: config.value.OM_AGENT_CONTROL_TOKEN });
+    const listener = createAgentHttpListener({ createServer, observer, token: config.value.OM_AGENT_CONTROL_TOKEN });
     const credential = { kind: 'service-control' as const, bearer: config.value.OM_AGENT_CONTROL_TOKEN };
     const app = createAgentApp({ listener, runtime: {
         startRun: run => run.agentInstanceId === config.value.OM_AGENT_INSTANCE_ID ? runtime.startRun(run) : Promise.resolve({ ok: false, error: { code: 'forbidden', message: 'Agent instance mismatch', retryable: false } }),

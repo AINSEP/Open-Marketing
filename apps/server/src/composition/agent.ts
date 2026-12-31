@@ -166,7 +166,7 @@ async function launchOwnedAgent({ runtime, observer, stateRoot, input, spawnAgen
                 };
                 let stopping: Promise<Outcome<void>> | undefined;
                 const stop = () => stopping ??= stopOwnedAgent({ stopChildExpected, cleanup: () => cleanup, failed: () => cleanupFailed });
-                const ready = await prepareOwnedAgent({ child, runtime, input, stopChildExpected }).catch(async error => {
+                const ready = await prepareOwnedAgent({ child, runtime, input, observer, stopChildExpected }).catch(async error => {
                     report({ error });
                     await stopChildExpected();
                     return failure<never>({ code: 'unavailable', message: 'Sandbox agent launch failed' });
@@ -206,10 +206,11 @@ function watchAgentExit({ child, input, recordCrash }: Pick<OwnedLaunch, 'input'
     return { ended: ended.promise, expectStop: () => { expected = true; } };
 }
 
-async function prepareOwnedAgent({ child, runtime, input, stopChildExpected }: Pick<OwnedLaunch, 'runtime' | 'input'> & {
+async function prepareOwnedAgent({ child, runtime, input, observer, stopChildExpected }: Pick<OwnedLaunch, 'runtime' | 'input' | 'observer'> & {
     child: ChildProcess; stopChildExpected(): Promise<Outcome<void>>;
 }) {
-    readCliDiagnostics({ stream: child.stderr, receive: input.cliDiagnostic, exactSecrets: [input.controlToken, input.grantKey] });
+    readCliDiagnostics({ stream: child.stderr, receive: input.cliDiagnostic,
+        service: event => observer?.observe({ ...event, traceId: input.instanceId, correlationId: input.instanceId }), exactSecrets: [input.controlToken, input.grantKey] });
     const ready = await awaitReadiness({ child, runtime });
     child.stdout?.resume();
     if (!ready.ok) await stopChildExpected();
@@ -232,8 +233,8 @@ const sandboxEvent = z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('error'), payload: z.strictObject({ code: z.literal('unavailable') }) }),
 ]);
 
-function observe(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }, optional: { vendorMessage?: string } = {}): void {
-    try { required.observer.observe({ operation: required.operation, outcome: required.outcome, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId, ...(optional.vendorMessage ? { vendorMessage: optional.vendorMessage } : {}) }); }
+function observe(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }, optional: { vendorMessage?: string; process?: CliDiagnostic['process'] } = {}): void {
+    try { required.observer.observe({ operation: required.operation, outcome: required.outcome, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId, ...(optional.process ? { process: optional.process } : {}), ...(optional.vendorMessage ? { vendorMessage: optional.vendorMessage } : {}) }); }
     catch { /* Diagnostics cannot widen or revoke committed authority. */ }
 }
 
@@ -511,9 +512,9 @@ export function createLocalAgent(required: {
         return { ok: true, value: { state } };
     }
 
-    function cliDiagnostic({ runId, outcome, vendorMessage }: CliDiagnostic): void {
+    function cliDiagnostic({ runId, outcome, vendorMessage, process }: CliDiagnostic): void {
         const run = runs.get(runId);
-        if (run?.mode === 'cli') observe({ ...required, context: run.context, operation: 'agent.cli.progress', outcome }, { vendorMessage });
+        if (run?.mode === 'cli') observe({ ...required, context: run.context, operation: 'agent.cli.progress', outcome }, { vendorMessage, process });
     }
 
     function ownerRun(input: { context: CallContext; runId: string }): Outcome<LocalRun> {

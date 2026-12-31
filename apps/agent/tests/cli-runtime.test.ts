@@ -1538,3 +1538,20 @@ it('refuses malformed image bytes before launching a CLI', async () => {
   expect(f.publications.at(-1)?.kind).toBe('error');
  } finally { await f.close(); }
 });
+
+it('records a real failed child with a masked diagnostic tail on its turn', async () => {
+ const { spawn } = await import('node:child_process');
+ const records: object[] = [];
+ const f = await cliFixture({ adapter: 'jini', observer: { observe(event) { records.push(event); } },
+  spawnProcess: () => spawn(process.execPath, ['-e', "console.error('private-message fixture-key --prompt text\\nECONNREFUSED'); process.exitCode = 17"]),
+ });
+ try {
+  await f.runtime.startRun(f.request);
+  await f.entered;
+  await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('error'), { timeout: 5000 });
+  const exit = records.find(event => 'outcome' in event && event.outcome === 'child_exited');
+  expect(exit).toMatchObject({ runId: f.request.runId, traceId: f.request.context.traceId,
+   process: { exitCode: 17, signal: null, durationMs: expect.any(Number), attempt: 1, stderrTail: 'ECONNREFUSED' } });
+  expect(JSON.stringify(exit)).not.toMatch(/fixture-key|private-message|--prompt/);
+ } finally { await f.close(); }
+});

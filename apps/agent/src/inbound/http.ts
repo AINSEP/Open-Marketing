@@ -1,6 +1,6 @@
 /** Minimal loopback JSON control transport; no SSE or vendor routes in the local sandbox. */
 import type { createServer, IncomingMessage, ServerResponse, Server } from 'node:http';
-import type { Outcome } from '@open-marketing/contracts';
+import { failureCause, type ObserverPort, type Outcome } from '@open-marketing/contracts';
 import type { HttpListenerPort, HttpRequest, HttpResponse } from '../ports.js';
 
 function failure(required: { message: string }): Outcome<never> {
@@ -34,7 +34,7 @@ function send(required: { outgoing: ServerResponse; response: HttpResponse }): v
 }
 
 /** Native Node callback wrapper. All authentication occurs before body iteration/JSON parsing. */
-async function dispatch(required: { incoming: IncomingMessage; outgoing: ServerResponse; origin: string | null; token: string; handle: (required: HttpRequest) => Promise<HttpResponse> }): Promise<void> {
+async function dispatch(required: { incoming: IncomingMessage; outgoing: ServerResponse; origin: string | null; observer?: ObserverPort; token: string; handle: (required: HttpRequest) => Promise<HttpResponse> }): Promise<void> {
     const { incoming } = required;
     if (incoming.headers.authorization !== 'Bearer ' + required.token) {
         send({ ...required, response: { status: 401, body: { ok: false, error: { code: 'unauthenticated', message: 'Agent control credential required', retryable: false } } } });
@@ -49,7 +49,12 @@ async function dispatch(required: { incoming: IncomingMessage; outgoing: ServerR
         const body = incoming.method === 'POST' ? await readBody({ incoming, maxBytes: request.value.path === '/internal/v1/runs' ? runBodyMaxBytes : controlBodyMaxBytes }) : { ok: true as const, value: undefined };
         if (!body.ok) { send({ ...required, response: { status: 400, body } }); return; }
         send({ ...required, response: await required.handle({ ...request.value, body: body.value }) });
-    } catch { send({ ...required, response: { status: 503, body: { ok: false, error: { code: 'unavailable', message: 'Agent control unavailable', retryable: false } } } }); }
+    } catch (error) {
+        try { required.observer?.observe({ operation: 'agent.http.request', outcome: 'unavailable',
+            traceId: 'agent', correlationId: 'agent', vendorMessage: failureCause({ error }) }); }
+        catch { /* Preserve the control response. */ }
+        send({ ...required, response: { status: 503, body: { ok: false, error: { code: 'unavailable', message: 'Agent control unavailable', retryable: false } } } });
+    }
 }
 
 function metadata(required: { incoming: IncomingMessage }): Outcome<HttpRequest> {
@@ -65,7 +70,7 @@ function metadata(required: { incoming: IncomingMessage }): Outcome<HttpRequest>
 /** Inert listener; start binds an ephemeral loopback port, stop closes all owned connections.
  * @example const listener = createAgentHttpListener({ createServer, token });
  */
-export function createAgentHttpListener(required: { createServer: typeof createServer; token: string }): HttpListenerPort & { origin(required: Record<string, never>): string | null } {
+export function createAgentHttpListener(required: { createServer: typeof createServer; observer?: ObserverPort; token: string }): HttpListenerPort & { origin(required: Record<string, never>): string | null } {
     let server: Server | undefined;
     let starting: Promise<Outcome<void>> | undefined;
     let origin: string | null = null;
@@ -74,7 +79,7 @@ export function createAgentHttpListener(required: { createServer: typeof createS
         async start({ handle }) {
             if (server) return failure({ message: 'Agent listener already started' });
             server = required.createServer({ maxHeaderSize: 8192, requestTimeout: 5000, headersTimeout: 5000 },
-                (incoming, outgoing) => { void dispatch({ incoming, outgoing, origin, token: required.token, handle }); });
+                (incoming, outgoing) => { void dispatch({ incoming, outgoing, origin, token: required.token, observer: required.observer, handle }); });
             server.maxConnections = 16;
             server.maxHeadersCount = 32;
             const owned = server;

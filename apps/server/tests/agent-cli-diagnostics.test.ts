@@ -22,3 +22,25 @@ it('records a native CLI error with its credentials removed', async () => {
     await vi.waitFor(() => expect(receive).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'native_error', vendorMessage: expect.stringContaining('rejected') })));
     expect(JSON.stringify(receive.mock.calls)).not.toContain('control-token-value');
 });
+
+it('keeps only checked process facts from an agent exit frame', async () => {
+    const { spawn } = await import('node:child_process');
+    const facts = { exitCode: 17, signal: null, attempt: 2, durationMs: 23, stderrTail: 'ECONNREFUSED' };
+    const frame = { service: 'om-agent', operation: 'agent.cli.progress', runId: 'fixture', outcome: 'child_exited',
+        process: { ...facts, argv: 'private-message fixture-key' } };
+    const child = spawn(process.execPath, ['-e', 'console.error(process.argv[1])', JSON.stringify(frame)]);
+    const saved: object[] = [];
+    readCliDiagnostics({ stream: child.stderr, receive(value) { saved.push(value); } });
+    await new Promise<void>(resolve => child.once('close', () => resolve()));
+    expect(saved).toEqual([{ runId: 'fixture', outcome: 'child_exited', process: facts }]);
+});
+
+it('forwards checked service failures from agent stderr', () => {
+    const stream = new PassThrough();
+    const saved: object[] = [];
+    readCliDiagnostics({ stream, receive() {}, service: event => saved.push(event) });
+    for (const [operation, outcome, vendorMessage] of [['agent.http.request', 'unavailable', 'TypeError'], ['agent.cli.inventory', 'fallback', 'discovery_pending']])
+        stream.write(JSON.stringify({ service: 'om-agent', operation, outcome, vendorMessage, body: 'fixture-key' }) + '\n');
+    expect(saved).toEqual([{ operation: 'agent.http.request', outcome: 'unavailable', vendorMessage: 'TypeError' },
+        { operation: 'agent.cli.inventory', outcome: 'fallback', vendorMessage: 'discovery_pending' }]);
+});

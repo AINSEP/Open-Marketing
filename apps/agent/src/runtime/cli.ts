@@ -7,7 +7,7 @@ import type { ChildProcess } from 'node:child_process';
 import type { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
-import { cliFailureSchema, cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliSavedKeyNameAllowed, cliLaunchSchema, cliLaunchAuditSchema, savableCliKeySchema, savedCliKeyNamesMax } from '@open-marketing/contracts';
+import { cliExitSchema, cliFailureSchema, cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliSavedKeyNameAllowed, cliLaunchSchema, cliLaunchAuditSchema, savableCliKeySchema, savedCliKeyNamesMax } from '@open-marketing/contracts';
 import type { AssistantSettings, CliHostEnvironment, CliLaunch, CliInventory, CliLaunchAudit, CliRuntime, CliSession, ObserverPort, Outcome } from '@open-marketing/contracts';
 import { AGENT_DEFS, resolveMultipleAgents } from '@jini-ai/agent-runtime';
 import type { SavedProviderKeySource } from '@jini-ai/agent-runtime/provider-env';
@@ -35,6 +35,7 @@ import type { CliDiscovery } from './cli-discovery.js';
 
 type CliInput = Parameters<CliTurnRunner['run']>[0];
 interface Dependencies {
+ now(): number;
  native: NativeAgentRuntime; lifecycle: RunLifecycle; cwd: string; system: string;
  retainFailureSecrets: ReturnType<typeof createCliFailureSecrets>['retain'];
  observer?: ObserverPort;
@@ -280,7 +281,7 @@ function launchSelection(required: { launch: unknown; last: ProviderSelection })
  return normalizedSelection({ selection: { ...required.last, [launch.data.runtimeId]: launch.data.providerEnv ?? [] } });
 }
 type NativeTurn = { deps: Dependencies; input: CliInput; launches: CliLaunchAudit[]; providerValues: ProviderValues };
-type NativeAttempt = NativeTurn & { runId: string; cwd: string; launch: CliLaunch; browser: ReturnType<typeof nativeBrowserOptions>; sessionKey: string;
+type NativeAttempt = NativeTurn & { attempt: number; runId: string; cwd: string; launch: CliLaunch; browser: ReturnType<typeof nativeBrowserOptions>; sessionKey: string;
  attachments?: Awaited<ReturnType<typeof prepareCliAttachments>>; resume?: CliSession; exactSecrets: string[]; reached: ReachStage };
 
 function traceCli({ input, deps, outcome, detail }: Pick<NativeTurn, 'input' | 'deps'> & CliAttemptProgress): void {
@@ -304,10 +305,11 @@ async function executeNative(required: NativeTurn): Promise<CliSession | undefin
   const resume = def?.resumesSessionViaCli && prior?.sessionKey === sessionKey ? prior : undefined;
   const reached = createCliStages({ report: report => input.onReport?.(report) });
   const attempt = { ...required, attachments, cwd, launch, browser, sessionKey, reached };
+  let attemptNumber = 0;
   const runAttempt = async ({ runId, resume }: { runId: string; resume?: CliSession }) => {
    const exactSecrets = [input.run.runBearer ?? '', input.run.frontendBindToken ?? '', ...Object.values(required.providerValues[launch.runtimeId] ?? {})].filter(Boolean);
    const process = nativeProcessFailure({ exactSecrets });
-   const native = { ...attempt, runId, resume, exactSecrets };
+   const native = { ...attempt, attempt: ++attemptNumber, runId, resume, exactSecrets };
    const release = deps.retainFailureSecrets({ runId, exactSecrets });
    return executeNativeAttempt({
     input, runId, resume, exactSecrets, reached, detail: process.detail, lifecycle: deps.lifecycle, prepareBridge: deps.prepareBridge,
@@ -370,8 +372,27 @@ type ActiveAttempt = NativeAttempt & { bridge: CliBridge; signal: AbortSignal; f
  /** Live-session commands Jini translated from one that carried the frozen choice. */
  translated: Set<string> };
 
+/** Only a fixed diagnostic at the end of the masked stream can leave the turn. */
+function exitReporter(required: ActiveAttempt) {
+ const { deps, input, attempt } = required;
+ let started: number;
+ try { started = deps.now(); }
+ catch { /* Clock failure must not prevent a launch. */ return () => {}; }
+ return ({ code, signal }: { code: number | null; signal: string | null }) => {
+  try {
+   const text = required.process.detail({}) ?? '';
+   const tail = cliExitSchema.shape.stderrTail.options.find(word => word && text.endsWith(word));
+   const process = { exitCode: code, signal, durationMs: Math.max(0, deps.now() - started), attempt,
+    stderrTail: tail ?? (text && !/^(Exit code \d+|Signal SIG\w+)\.$/.test(text) ? '[masked]' as const : '' as const) };
+   const { correlationId, traceId } = input.run.context;
+   deps.observer?.observe({ operation: 'agent.cli.progress', outcome: 'child_exited', correlationId, traceId, runId: input.run.runId, process });
+  } catch { /* Exit handling must still drain the child. */ }
+ };
+}
+
 function observeNativeChild(required: ActiveAttempt & { child: ChildProcess; audit: CliLaunchAudit }): void {
  const { child, signal } = required;
+ const reportExit = exitReporter(required);
  const spawned = () => {
   traceCli({ ...required, outcome: 'child_spawned' });
   required.launches.push(required.audit);
@@ -380,7 +401,7 @@ function observeNativeChild(required: ActiveAttempt & { child: ChildProcess; aud
  // Retain Node's event ABI at the listener boundary.
  const exited: Parameters<EventEmitter['once']>[1] = (code: number | null, signal: NodeJS.Signals | null) => {
   required.process.exited({ code, signal });
-  traceCli({ ...required, outcome: 'child_exited' });
+  reportExit({ code, signal });
   waitForNativeTerminal(required);
  };
  const failed = (error: Error) => {
