@@ -1,4 +1,5 @@
 /** A key saved on the secure card reaches the OpenCode process. Offline: fake pipes, fake server, made-up key. */
+import { OPENCODE_PROVIDER_KEYS } from '@jini-ai/agent-runtime/provider-env';
 import { describe, expect, it, vi } from 'vitest';
 import { savedCliKeysPath, savedCliKeysQuerySchema } from '@open-marketing/contracts';
 import { createSavedKeySource } from '../src/om-client/index.js';
@@ -91,4 +92,12 @@ it('withholds an inherited key when a saved replacement cannot be read', async (
   expect(detect).toHaveBeenCalledWith({ agentIds: ['opencode'] }, expect.objectContaining({
    configuredEnvByAgent: expect.objectContaining({ opencode: { OTHER_API_KEY: 'selected' } }) }));
  } finally { await f.close(); }
+});
+
+it('reads a full saved-key reply beyond the ordinary callback limit', async () => {
+ const names = [...new Set(OPENCODE_PROVIDER_KEYS.map(key => key.envName))].slice(0, 128);
+ const values = Object.fromEntries(names.map(name => [name, 'x'.repeat(1024)]));
+ const { source } = server({ values });
+ const found = await source({ agentId: 'opencode', names }, { signal: new AbortController().signal });
+ expect(Object.keys(found)).toHaveLength(128);
 });

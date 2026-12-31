@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { commandValueAt, readCommandInputRecovery } from '@jini-ai/core';
 import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
 import { readDelegatedOperationReceipt } from '@jini-ai/protocol';
-import { addonZipExtension, toolFailureDetailSchema, agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, assistantContextMaxBytes, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatImagesMaxBytes, confirmationCardSchema, fileToolOutputMaxBytes, idSchema, parseBoundary, toolDisplayNameSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema, savedCliKeysPath, savedCliKeysSchema } from "@open-marketing/contracts";
+import { addonZipExtension, toolFailureDetailSchema, agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, assistantContextMaxBytes, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatImagesMaxBytes, confirmationCardSchema, fileToolOutputMaxBytes, idSchema, parseBoundary, toolDisplayNameSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema, savedCliKeysPath, savedCliKeysSchema, savedCliKeyNamesMax } from "@open-marketing/contracts";
 import type { AppError, Outcome, ObserverPort, StartRunRequest, ToolCall, ToolResult } from "@open-marketing/contracts";
 import type { ModelToolReply, RunDocument } from '../ports.js';
 /** All tool traffic uses fixed OM routes and the same bounded callback adapter. */
@@ -167,7 +167,9 @@ export function createSavedKeySource(required: { serverOrigin: string; token: st
   const response = await required.fetch(url.href, { method: 'POST', redirect: 'error', signal: options.signal,
    headers: { authorization: 'Bearer ' + required.token, 'content-type': 'application/json' },
    body: JSON.stringify({ agentId: input.agentId, names: input.names }) });
-  const result = await readCallbackResponse({ response, schema: savedCliKeysSchema, maxResponseBytes: 131072, envelope: 'outcome' });
+  // Allow the outcome envelope, then a 128-byte name, JSON delimiters and up to six bytes per escaped code unit.
+  const maxResponseBytes = 1024 + Math.min(input.names.length, savedCliKeyNamesMax) * (128 + 6 + 4096 * 6);
+  const result = await readCallbackResponse({ response, schema: savedCliKeysSchema, maxResponseBytes, envelope: 'outcome' });
   if (!result.ok) throw new Error('Saved CLI key unavailable');
   return result.value.values;
  };
