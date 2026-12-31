@@ -49,4 +49,3 @@ it('accepts only complete conversation hook overrides', () => {
   expect(partial.props.hooks).toBe(defaultConversationListHooks);
   expect(complete.props.hooks).toBe(hooks);
 });
-

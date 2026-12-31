@@ -57,4 +57,3 @@ it('discards incomplete, stale and cancelled reads without sealing partial value
   expect(await captureCredential(request, { signal: AbortSignal.abort() })).toMatchObject({ error: { message: 'browser.stopped' } });
   expect(request.seal).not.toHaveBeenCalled();
 });
-

@@ -46,4 +46,3 @@ it('stores only a safe leaf name and refuses empty, oversized and changed downlo
 // Playwright supplies the destination path positionally to Download.saveAs.
 const writeFixture: Download['saveAs'] = path => writeFile(path, 'csv');
 const writeEmpty: Download['saveAs'] = path => writeFile(path, '');
-

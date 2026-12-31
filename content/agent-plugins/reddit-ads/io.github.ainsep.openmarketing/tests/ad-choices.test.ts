@@ -15,4 +15,3 @@ it('returns a protocol failure for oversized or malformed pages', () => {
     expect(campaignChoices({ body: { data } })).toMatchObject({ ok: false, error: { code: 'protocol_mismatch' } });
   }
 });
-

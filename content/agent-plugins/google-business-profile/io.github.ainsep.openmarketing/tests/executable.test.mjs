@@ -16,4 +16,3 @@ it('forwards arguments and stdio to the CLI and preserves its failure exit statu
     process.argv = args;
   }
 });
-

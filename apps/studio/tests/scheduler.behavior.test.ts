@@ -33,4 +33,3 @@ it('dispatches only catalogued scheduler calls with distinct targets and forward
   expect(schedulerWrites.test('tools__om_scheduler_pause')).toBe(true);
   expect(schedulerWrites.test('om_scheduler_list')).toBe(false);
 });
-

@@ -65,4 +65,3 @@ it('shows protected storage overages with the matching table and refreshes unava
   expect(screen.queryByRole('table')).toBeNull();
   expect(screen.queryByText('Internal tables combined')).toBeNull();
 });
-

@@ -45,4 +45,3 @@ it('ignores height-only changes and disconnects both observers on teardown', asy
   await Promise.resolve();
   expect(frame).toHaveBeenCalledTimes(2);
 });
-

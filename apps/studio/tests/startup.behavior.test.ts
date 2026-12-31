@@ -50,4 +50,3 @@ it.each([{ configured: true }, { configured: false }])('starts with server-backe
   expect(traced.mock.calls).toEqual([['/stream']]);
   expect(send.mock.calls).toEqual([['/spans']]);
 });
-

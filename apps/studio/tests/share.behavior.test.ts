@@ -71,4 +71,3 @@ it.each([{ ...tab, active: false }, { ...tab, url: 'https://other.invalid' }])('
   expect(screen.getByRole('link').getAttribute('href')).toBe(authorizationUrl);
   expect(flow.tool).toHaveBeenCalledOnce();
 });
-

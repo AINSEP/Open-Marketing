@@ -96,4 +96,3 @@ it('updates the export destination only after a successful write', async () => {
   expect(write).toHaveBeenCalledWith({ enabled: false });
   expect(result.current.endpoint).toBe('');
 });
-

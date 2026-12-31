@@ -10,4 +10,3 @@ it('maps campaign names and derives continuation from the page count', () => {
   expect(campaignChoices({ decoded: { data: { list: Array(101).fill(list[0]), page_info: { total_page: 1 } } } }))
     .toMatchObject({ ok: false, error: { code: 'protocol_mismatch' } });
 });
-

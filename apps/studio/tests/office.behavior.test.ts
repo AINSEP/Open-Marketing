@@ -64,4 +64,3 @@ it('dismisses a retried command once and allows a new failure with the same text
   rerender({ problem: { ...problem } });
   await waitFor(() => expect(result.current.problem?.message).toBe(problem.message));
 });
-

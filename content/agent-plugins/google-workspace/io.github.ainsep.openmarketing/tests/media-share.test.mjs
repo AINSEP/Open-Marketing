@@ -29,6 +29,8 @@ afterEach(() => vi.restoreAllMocks());
 it('refuses a missing token before opening a request', async () => {
   const { provider, fetch } = setup();
   await expect(provider.publish({ ...input, accessToken: '' })).rejects.toThrow(/token/i);
+  await expect(provider.upload({ ...upload, accessToken: undefined })).rejects.toThrow(/token/i);
+  await expect(provider.revoke({ ...input, accessToken: '   ' })).rejects.toThrow(/token/i);
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -44,11 +46,13 @@ it('keeps transport and malformed response details out of errors and logs', asyn
 });
 
 it('rejects every HTTP error including expired authorization without echoing the response', async () => {
-  for (let status = 400; status <= 599; status++) {
-    const { provider, dispose } = setup({ replies: [new Response('expired-fixture fixture-key', { status })] });
+  const logs = ['log', 'info', 'warn', 'error', 'debug'].map(method => vi.spyOn(console, method).mockImplementation(() => {}));
+  for (let status = 300; status <= 599; status++) {
+    const { provider, dispose } = setup({ replies: [new Response(status === 304 ? null : 'expired-fixture fixture-key', { status })] });
     await expect(provider.publish(input)).rejects.toThrow(/^Sharing request failed$/);
     expect(dispose).toHaveBeenCalledOnce();
   }
+  for (const log of logs) expect(log).not.toHaveBeenCalled();
 });
 
 const location = 'https://www.googleapis.com/upload/drive/v3/files?upload_id=fixture';
@@ -114,3 +118,21 @@ it.each([{ permissions: Array(101).fill({}) }, { permissions: [], nextPageToken:
   await expect(setup({ replies: [Response.json(page)] }).provider.revoke(input)).rejects.toThrow('permissions unavailable');
 });
 
+it('reconciles a lost chunk response without replaying an already committed file', async () => {
+  const { provider, fetch } = setup({ replies: [session(), new Error('fixture-key'), Response.json({ id: 'committed' })] });
+  expect(await provider.upload(upload)).toBe('committed');
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(fetch.mock.calls[2][1].headers['content-range']).toBe('bytes */3');
+  expect(fetch.mock.calls[2][1].body).toBeUndefined();
+});
+
+it('does not probe a failed upload after cancellation', async () => {
+  const controller = new AbortController();
+  const { provider, fetch } = setup({ replies: [session()] });
+  fetch.mockImplementationOnce(async () => session()).mockImplementationOnce(async () => {
+    controller.abort();
+    throw new Error('fixture-key');
+  });
+  await expect(provider.upload({ ...upload, signal: controller.signal })).rejects.toThrow(/^Drive upload interrupted$/);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

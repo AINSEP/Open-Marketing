@@ -25,4 +25,3 @@ it('refuses invalid identifiers and stops cancelled reads before dispatch', asyn
   expect(await readChoices(call, { signal: AbortSignal.abort() })).toMatchObject({ ok: false, error: { code: 'cancelled' } });
   expect(request).toHaveBeenCalledOnce();
 });
-

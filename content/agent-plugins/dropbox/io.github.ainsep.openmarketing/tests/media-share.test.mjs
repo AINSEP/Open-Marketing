@@ -29,6 +29,8 @@ afterEach(() => vi.restoreAllMocks());
 it('refuses a missing token before opening a request', async () => {
   const { provider, fetch } = setup();
   await expect(provider.publish({ ...input, accessToken: '' })).rejects.toThrow(/token/i);
+  await expect(provider.upload({ ...upload, accessToken: undefined })).rejects.toThrow(/token/i);
+  await expect(provider.revoke({ ...input, accessToken: '   ' })).rejects.toThrow(/token/i);
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -44,11 +46,13 @@ it('keeps transport and malformed response details out of errors and logs', asyn
 });
 
 it('rejects every HTTP error including expired authorization without echoing the response', async () => {
-  for (let status = 400; status <= 599; status++) {
-    const { provider, dispose } = setup({ replies: [new Response('expired-fixture fixture-key', { status })] });
+  const logs = ['log', 'info', 'warn', 'error', 'debug'].map(method => vi.spyOn(console, method).mockImplementation(() => {}));
+  for (let status = 300; status <= 599; status++) {
+    const { provider, dispose } = setup({ replies: [new Response(status === 304 ? null : 'expired-fixture fixture-key', { status })] });
     await expect(provider.publish(input)).rejects.toThrow(/^Sharing request failed$/);
     expect(dispose).toHaveBeenCalledOnce();
   }
+  for (const log of logs) expect(log).not.toHaveBeenCalled();
 });
 
 const url = 'https://www.dropbox.com/s/example';
@@ -106,3 +110,8 @@ it.each([{ links: Array(101).fill({ url }) }, { links: [], has_more: true }])('r
   expect(fetch).toHaveBeenCalledOnce();
 });
 
+it('refuses malformed link data before attempting revocation', async () => {
+  const { provider, fetch } = setup();
+  await expect(provider.revoke({ ...input, url: 'fixture-key' })).rejects.toThrow(/^Invalid Dropbox link$/);
+  expect(fetch).not.toHaveBeenCalled();
+});

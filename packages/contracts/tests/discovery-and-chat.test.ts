@@ -44,4 +44,3 @@ it('uses prompt guidance first and exposes only bounded field paths for other er
     expect(assistantRunRequestError({ error })).toBe('Invalid chat request field (request). Reload and try again.');
   }
 });
-

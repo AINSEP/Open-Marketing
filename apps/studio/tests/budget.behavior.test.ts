@@ -84,4 +84,3 @@ it('stages one allowance proposal without saving and invalidates it when the con
   control.replaceWith(control.cloneNode());
   expect(current?.active()).toBe(false);
 });
-
