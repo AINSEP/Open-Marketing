@@ -142,19 +142,19 @@ header.om-office__controls { margin-block-end: 0 }
 .om-office__message { color: var(--jini-text-muted); font-size: 0.8125rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-inline-size: 16rem }
 .om-office__bar .jini-header-actions-menu-item-label { white-space: nowrap }
 
-/* Jini's deck editor: one header row, which the shell's buttons share as on the tab row above, and the filmstrip, slide and
-   details share the rest of the height. */
+/* Jini's deck editor: the name takes the first row, which the shell's buttons share as on the tab row above, the menus and
+   tools take the second, and the filmstrip, slide and details share the rest of the height. */
 .om-office .jini-office-slides-editor :is(.jini-office-slide-session, .jini-office-slide-session-content) { flex: 1; min-block-size: 0; min-inline-size: 0 }
-.om-office .jini-office-slides-editor .jini-office-slide-toolbar { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--jini-space-2, 8px); padding-inline: var(--jini-space-3, 12px) calc(var(--jini-space-3, 12px) + 8rem + 8px); border-block-end: 1px solid var(--jini-border) }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0; padding-inline: var(--jini-space-3, 12px); border-block-end: 1px solid var(--jini-border) }
 .om-office .jini-office-slides-editor .jini-office-slide-toolbar :is(.jini-office-slide-menubar, .jini-office-slide-menus, .jini-office-chrome-menu-row) { display: contents }
 .om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-spacer { display: none }
-.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-status { margin-inline-start: auto }
-.om-office .jini-office-slides-editor .jini-office-slide-toolbar-title { flex: 1 1 10rem; min-inline-size: 0; max-inline-size: 30rem }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-status { margin-inline: auto var(--jini-space-3, 12px) }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar-title { flex: 0 0 100%; box-sizing: border-box; min-inline-size: 0; max-inline-size: none; padding-inline-end: calc(8rem + 8px) }
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar-title .jini-office-deck-heading { min-inline-size: 0; max-inline-size: none }
 .om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-toolbar { border: 0; background: transparent; padding-inline: 0; min-inline-size: 0 }
 /* The tools' width comes from the row, never from the tools showing: Jini moves tools that don't fit into its overflow
-   menu, and a row sized to its contents would then never be wide enough to bring them back. The name takes spare room first. */
-.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-slide-actions { order: 1; flex: 1 1 23rem; min-inline-size: 0; justify-content: flex-end }
-.om-office .jini-office-slides-editor .jini-office-slide-toolbar-title { flex-grow: 999 }
+   menu, and a row sized to its contents would then never be wide enough to bring them back. */
+.om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-slide-actions { order: 1; flex: 1 1 0; min-inline-size: 12rem; justify-content: flex-end }
 .om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-chrome-menu-row > button:last-child { order: 2 }
 .om-office .jini-office-slides-editor .jini-office-slide-workspace { flex: 1; block-size: auto; min-block-size: 0; grid-template-rows: minmax(0, 1fr) }
 .om-office .jini-office-slides-editor .jini-office-slide-workspace > * { min-block-size: 0; max-block-size: none }
@@ -184,13 +184,6 @@ header.om-office__controls { margin-block-end: 0 }
     .om-office .jini-office-slides-editor[data-filmstrip-hidden] .jini-office-slide-workspace { grid-template-columns: minmax(0, 1fr) }
     .om-office .jini-office-slides-editor[data-filmstrip-hidden] .jini-office-slide-workspace > :is(.jini-office-slide-stage, .jini-office-slide-properties) { grid-column: 1 }
   }
-}
-/* Too narrow for the deck's name and menus together: the name gets the first row, beside the shell's buttons, and the
-   menus and tools share the second, the menus on one line. Tools that don't fit go to Jini's overflow menu. */
-@container jini-office-slides-content (max-width: 739.98px) {
-  .om-office .jini-office-slides-editor .jini-office-slide-toolbar { column-gap: 0; padding-inline-end: var(--jini-space-3, 12px) }
-  .om-office .jini-office-slides-editor .jini-office-slide-toolbar-title { flex: 0 0 100%; box-sizing: border-box; max-inline-size: none; padding-inline-end: calc(8rem + 8px) }
-  .om-office .jini-office-slides-editor .jini-office-slide-toolbar .jini-office-slide-actions { flex: 1 1 0; min-inline-size: 12rem; justify-content: flex-end }
 }
 /* An open PDF: the viewer takes the rest of the screen and scrolls inside it. */
 .om-office[data-view='editor'] :is(.jini-office-pdfs, .jini-office-pdfs-open, .jini-office-pdf-document, .jini-office-pdf-workspace, .jini-office-sign-workspace, .jini-office-sign-workspace > div) { display: flex; flex-direction: column; flex: 1; min-inline-size: 0; min-block-size: 0 }
