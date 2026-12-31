@@ -539,3 +539,15 @@ for (const fault of ["http", "server", "timeout", "partialFailure", "malformed"]
     assert.equal(f.writes(), 0); assert.deepEqual(f.checkpoints, []);
   });
 }
+
+test("binds the selected form before mutation and reads the link back", async () => {
+  const fixture = createFixtureTransport({});
+  const plugin = createGooglePlugin(createFixtureDependencies({ transport: fixture.transport }));
+  const create = ({ formName }: { formName: string }) => plugin.invoke({ context: fixtureContext, name: "create_paused",
+    arguments: { operationId: formName, plan: { ...optimizedPlan({ objective: "leads" }),
+      nativeLeadForm: { pageId: "1234567890", formId: "42", formName } } } });
+  assert.equal((await create({ formName: "Changed" })).ok, false);
+  assert.equal(fixture.writes(), 0);
+  assert.equal(value<Receipt>({ outcome: await create({ formName: "Contact" }) }).status, "acknowledged");
+  assert.equal(fixture.writes(), 1);
+});

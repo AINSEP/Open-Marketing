@@ -471,7 +471,7 @@ async function campaignPluginId(required: { dependencies: Dependencies; context:
 /** Canonical envelopes share the installed package identity; legacy declarations stay non-executable.
  * @complexity O(n) time/space, <=100 rows. No factory or I/O runs during declaration parsing.
  */
-function capabilityContributions(required: { module: Namespace; state: AgentPluginState; pluginId: string; pluginDigest: string; privateCapability?: AudienceCapability }): Contribution[] {
+function capabilityContributions(required: { module: Namespace; state: AgentPluginState; pluginId: string; pluginDigest: string; privateCapability?: AudienceCapability | 'lead.submissions-read.v1' }): Contribution[] {
     const rows = z.array(z.union([idSchema, z.record(z.string(), z.unknown())])).max(100).parse(required.state.capabilities ?? []);
     const seen = new Set<string>();
     const capabilities = rows.flatMap(row => {
@@ -504,6 +504,8 @@ function capabilityContributions(required: { module: Namespace; state: AgentPlug
 
 /** Catalog reads and explicitly exposed writes only; admission and cards remain server-owned. */
 export function assistantCapability(required: { capabilityId: string; effects: readonly string[] }): boolean {
+    // Only the inbox importer consumes contact details. Assistant replies contain counts.
+    if (required.capabilityId === 'lead.submissions-read.v1') return false;
     if (required.capabilityId === 'campaign.activation-evidence.v1' || required.capabilityId === 'campaign.limit-readback.v1') return false;
     return required.effects.length === 1 && required.effects[0] === 'read' || assistantWriteCapabilities.has(required.capabilityId);
 }
@@ -525,7 +527,7 @@ async function readCapability(required: CapabilityInvocation, optional?: CallOpt
     if (!context.ok) return context;
     const id = capabilityIdSchema.safeParse(required.capabilityId);
     if (!id.success || !capabilityCatalog[id.data].input) return localFailure({ code: 'invalid_input', message: 'Capability has no callable schema' });
-    const definitions = await pluginDefinitions(required);
+    const definitions = await pluginDefinitions({ ...required, privateCapability: id.data === 'lead.submissions-read.v1' ? id.data : undefined });
     const name = capabilityToolName({ pluginId: required.pluginId, capabilityId: required.capabilityId });
     const [tool, duplicate] = definitions.filter(tool => tool.name === name);
     if (!tool || duplicate || tool.typedCapability !== required.capabilityId || tool.unavailableReason || tool.policy !== 'read')
@@ -1482,7 +1484,7 @@ async function conversionCurrent(required: { authority: ConversionAuthority; inp
 /** Isolate installed metadata, module evaluation and descriptor validation per plugin.
  * @complexity One module load and <=100 descriptors; failures expose no paths or raw errors.
  */
-async function pluginDefinitions(required: { dependencies: Dependencies; context: CallContext; pluginId: string; egress?: EgressAttempt; privateCapability?: AudienceCapability }, options?: { discovery: AgentPluginDiscovery }): Promise<OmToolDefinition[]> {
+async function pluginDefinitions(required: { dependencies: Dependencies; context: CallContext; pluginId: string; egress?: EgressAttempt; privateCapability?: AudienceCapability | 'lead.submissions-read.v1' }, options?: { discovery: AgentPluginDiscovery }): Promise<OmToolDefinition[]> {
     const { dependencies, context, pluginId } = required;
     try {
         const loaded = await (options ? options.discovery.state({ pluginId }) : dependencies.state({ context, pluginId }));

@@ -11,6 +11,8 @@ const finalUrl = z.string().min(8).max(2048).regex(/^https:\/\//).describe("HTTP
 export const campaignDeploymentPlanSchema = z.strictObject({
   name: z.string().min(1).max(256).describe("Campaign name shown in Google Ads."), currency: z.string().max(3).regex(/^[A-Z]{3}$/).describe("Currency of the selected Google Ads customer."),
   averageDailyBudgetMicros: z.string().min(1).max(18).regex(/^[1-9][0-9]*$/).describe("Average daily budget in account-currency micros."),
+  nativeLeadForm: z.strictObject({ pageId: z.string().regex(/^[0-9]{10}$/), formId: z.string().regex(/^[1-9][0-9]{0,18}$/),
+    formName: z.string().min(1).max(500) }).optional(),
   objective: z.enum(["leads", "sales"]).optional().describe("Optional conversion optimization objective."),
   conversionGoalDigest: z.string().length(64).regex(/^[a-f0-9]{64}$/).optional().describe("Digest of the verified Google conversion goal evidence."),
   cpcBidMicros: z.string().min(1).max(18).regex(/^[1-9][0-9]*$/).optional().describe("Optional CPC bid in account-currency micros."),

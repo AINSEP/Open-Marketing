@@ -20,6 +20,9 @@ export function createOperations(required: { customerId: string; plan: SearchPla
       geoTargetTypeSetting: { positiveGeoTargetType: "PRESENCE", negativeGeoTargetType: "PRESENCE" },
     } } },
     { adGroupOperation: { create: { resourceName: group, campaign, name: marker + "-group", status: "PAUSED", type: "SEARCH_STANDARD", ...(plan.cpcBidMicros === undefined ? {} : { cpcBidMicros: plan.cpcBidMicros }) } } },
+    // googleads/google-ads-python examples/assets/add_lead_form_asset.py, CampaignAssetOperation.
+    ...(plan.nativeLeadForm ? [{ campaignAssetOperation: { create: { campaign, fieldType: "LEAD_FORM",
+      asset: "customers/" + customerId + "/assets/" + plan.nativeLeadForm.formId } } }] : []),
     ...(plan.proximity ? [{ campaignCriterionOperation: { create: { campaign, proximity: {
       geoPoint: { latitudeInMicroDegrees: plan.proximity.latitudeMicroDegrees, longitudeInMicroDegrees: plan.proximity.longitudeMicroDegrees },
       radius: plan.proximity.radiusKm, radiusUnits: "KILOMETERS",

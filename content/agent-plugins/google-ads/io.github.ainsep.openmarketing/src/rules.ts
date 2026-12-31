@@ -31,6 +31,8 @@ export function operationIdentity(required: { binding: AccountBinding; operation
 /** Validate finite Search-only intent before any vendor request. @complexity O(n), n<=200. */
 export function validatePlan(required: { plan: SearchPlan; binding: AccountBinding }): Outcome<SearchPlan> {
   const { plan, binding } = required;
+  if (plan.nativeLeadForm && (plan.objective !== "leads" || plan.nativeLeadForm.pageId !== binding.customerId))
+    return failure({ code: "conflict", message: "Form requires a leads campaign in its own account" });
   if (!validPlanControls({ plan })) return failure({ code: "invalid_input", message: "Plan requires exclusive geography and objective or manual CPC" });
   if (plan.currency !== binding.currency) return failure({ code: "conflict", message: "Plan currency differs from account currency" });
   if (plan.startsAt >= plan.endsAt || plan.endsAt - plan.startsAt > 90 * 86400000) return failure({ code: "invalid_input", message: "Flight must be finite and at most 90 days" });

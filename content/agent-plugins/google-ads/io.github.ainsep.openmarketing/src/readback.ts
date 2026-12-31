@@ -93,7 +93,9 @@ export async function readHierarchy(required: { dependencies: GooglePluginDepend
   if (!children.ok) return children;
   const goals = await verifyConversionGoals({ ...required, campaignId, campaign });
   if (!goals.ok) return goals;
-  return projectHierarchy({ ...required, row, children: children.value, account: account.value });
+  const link = await linkedForm({ ...required, campaignId, campaign });
+  if (!link.ok) return link;
+  return projectHierarchy({ ...required, row: { ...row, ...link.value }, children: children.value, account: account.value });
 }
 function campaignQuery(required: { filter: string }): string {
   return "SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign.manual_cpc, campaign.bidding_strategy_type, campaign.bidding_strategy, campaign.maximize_conversions.target_cpa_micros, campaign.maximize_conversion_value.target_roas, campaign.start_date_time, campaign.end_date_time, campaign.contains_eu_political_advertising, campaign.geo_target_type_setting.positive_geo_target_type, campaign.geo_target_type_setting.negative_geo_target_type, campaign.network_settings.target_google_search, campaign.network_settings.target_partner_search_network, campaign.network_settings.target_search_network, campaign.network_settings.target_content_network, campaign_budget.id, campaign_budget.amount_micros, campaign_budget.explicitly_shared, campaign_budget.period FROM campaign WHERE " + required.filter;
@@ -154,6 +156,7 @@ function projectHierarchy(required: { dependencies: GooglePluginDependencies; ro
   if (!geography.ok) return geography;
   const objective = optimizedObjective({ campaign });
   const plan = parse<SearchPlan>({ schema: planSchema, input: {
+    ...(row.nativeLeadForm ? { nativeLeadForm: row.nativeLeadForm } : {}),
     name: campaign.name, currency: account.currency, averageDailyBudgetMicros: budget.amountMicros,
     ...(objective ? { objective } : { cpcBidMicros: group.cpcBidMicros }),
     ...dates.value, ...geography.value,
@@ -263,4 +266,37 @@ export function localInstant(required: { value: unknown; timezone: string }): Ou
 export function asRecord(required: { value: unknown }): Row {
   if (!required.value || typeof required.value !== "object" || Array.isArray(required.value)) return {};
   return required.value as Row;
+}
+
+type FormRead = { dependencies: Pick<GooglePluginDependencies, "binding" | "transport">; context: CallContext; operationId: string };
+async function formAsset(input: FormRead & { resource: string }): Promise<Outcome<{ nativeLeadForm: { formName: string | undefined; formId: string; pageId: string } }>> {
+  const rows = await search({ ...input, query: "SELECT asset.id, asset.resource_name, asset.name, asset.lead_form_asset.headline FROM asset WHERE asset.type = 'LEAD_FORM' AND asset.resource_name = '" + input.resource + "'" });
+  if (!rows.ok) return rows;
+  const parsed = z.array(z.object({ asset: z.object({ resourceName: z.literal(input.resource), id: z.string().regex(/^[1-9][0-9]{0,18}$/),
+    name: z.string().max(500).optional(), leadFormAsset: z.object({ headline: z.string().max(500) }).optional() }) })).length(1).safeParse(rows.value);
+  if (!parsed.success) return failure({ code: "conflict", message: "Cannot confirm linked lead form" });
+  const { id, name, leadFormAsset } = parsed.data[0].asset;
+  const pageId = input.dependencies.binding.customerId;
+  if (input.resource !== "customers/" + pageId + "/assets/" + id) return failure({ code: "conflict", message: "Unexpected form identity" });
+  return success({ value: { nativeLeadForm: { formId: id, pageId, formName: name?.trim() || leadFormAsset?.headline } } });
+}
+
+export async function verifyForm(input: FormRead & { form: SearchPlan["nativeLeadForm"] }): Promise<Outcome<void>> {
+  if (!input.form) return success({ value: undefined });
+  const found = await formAsset({ ...input, resource: "customers/" + input.form.pageId + "/assets/" + input.form.formId });
+  if (!found.ok) return found;
+  return found.value.nativeLeadForm.formName === input.form.formName ? success({ value: undefined })
+    : failure({ code: "conflict", message: "Selected lead form changed" });
+}
+
+async function linkedForm(input: FormRead & { campaignId: string; campaign: Row }): Promise<Outcome<Row>> {
+  if (optimizedObjective(input) !== "leads") return success({ value: {} });
+  const account = "customers/" + input.dependencies.binding.customerId;
+  const rows = await search({ ...input, query: "SELECT campaign_asset.asset FROM campaign_asset WHERE campaign_asset.campaign = '" +
+    account + "/campaigns/" + input.campaignId + "' AND campaign_asset.field_type = 'LEAD_FORM' AND campaign_asset.status = 'ENABLED'" });
+  if (!rows.ok) return rows;
+  if (!rows.value.length) return success({ value: {} });
+  const links = z.array(z.object({ campaignAsset: z.object({ asset: z.string().regex(/^customers\/[0-9]{10}\/assets\/[1-9][0-9]{0,18}$/) }) })).length(1).safeParse(rows.value);
+  if (!links.success) return failure({ code: "conflict", message: "Unexpected campaign form links" });
+  return formAsset({ ...input, resource: links.data[0].campaignAsset.asset });
 }

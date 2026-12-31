@@ -10,7 +10,7 @@ import type { AccountBinding, SearchPlan } from "./types.ts";
 /** Canonical schema-validated v2 intent; plugins depend only on contracts. */
 export interface CampaignTranslationInput {
   campaign: NeutralCampaignLaunch;
-  target: Pick<NeutralCampaignLaunch["targets"][number], "accountId" | "connectionId" | "dailyBudget" | "options">;
+  target: Pick<NeutralCampaignLaunch["targets"][number], "accountId" | "connectionId" | "nativeLeadForm" | "dailyBudget" | "options">;
   resolved: unknown;
 }
 const postalCodeSchema = z.strictObject({
@@ -80,14 +80,20 @@ function translateSearch(required: CampaignTranslationInput & { resolved: Resolv
   const plan = parse<SearchPlan>({ schema: planSchema, input: {
     name: campaign.name, currency: budget.currency,
     averageDailyBudgetMicros: (BigInt(budget.minorUnits) * 10n ** BigInt(6 - resolved.currencyExponent)).toString(),
-    ...required.bidding,
+    ...required.bidding, ...(target.nativeLeadForm ? { nativeLeadForm: target.nativeLeadForm } : {}),
     startsAt: campaign.schedule.window.start, endsAt: campaign.schedule.window.end,
     ...geography.value, keywords: terms.map(text => ({ text, matchType: "EXACT" })),
     headlines: resolved.headlines, descriptions: resolved.descriptions, finalUrl: campaign.ads[0].destinationUrl, euPoliticalAdvertising: resolved.euPoliticalAdvertising,
     ...(ads.value === undefined ? {} : { additionalAds: ads.value }),
   } });
   if (!plan.ok) return plan;
-  return validatePlan({ plan: plan.value, binding: resolved.binding });
+  return reviewSearch({ checked: validatePlan({ plan: plan.value, binding: resolved.binding }), campaign, target });
+}
+
+function reviewSearch({ checked, campaign, target }: Pick<CampaignTranslationInput, "campaign" | "target"> & { checked: Outcome<SearchPlan> }) {
+  if (!checked.ok || !target.nativeLeadForm) return checked;
+  return { ...checked, review: { state: "paused", dailyBudget: target.dailyBudget, window: campaign.schedule.window,
+    nativeLeadForm: target.nativeLeadForm, geography: campaign.audience.countries.join(", ") } };
 }
 
 /** Bind each later creative exactly once; URLs come only from intent. Missing/extra copies conflict.
