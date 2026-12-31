@@ -171,7 +171,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(native.pragma('journal_mode', { simple: true })).toBe('wal');
         expect(native.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(native.pragma('busy_timeout', { simple: true })).toBe(5000);
-        expect(migrationManifest.slice(-27)).toEqual([
+        expect(migrationManifest.slice(-28)).toEqual([
             { version: 28, feature: 'measure', local: 5, path: 'features/measure/migrations/0005_measurement_grants.sql' },
             { version: 29, feature: 'measure', local: 6, path: 'features/measure/migrations/0006_metrics_partition.sql' },
             { version: 30, feature: 'server', local: 7, path: 'apps/server/migrations/0007_workspace_account_identity.sql' },
@@ -199,10 +199,11 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
             { version: 52, feature: 'safety', local: 3, path: 'features/safety/migrations/0003_paid_sending_settled.sql' },
             { version: 53, feature: 'server', local: 24, path: 'apps/server/migrations/0024_media_blob_gc.sql' },
             { version: 54, feature: 'server', local: 25, path: 'apps/server/migrations/0025_media_purged_copy.sql' },
+            { version: 55, feature: 'server', local: 26, path: 'apps/server/migrations/0026_contact_sync.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
         expect(native.prepare('SELECT id FROM om_connector_vault_migrations').all()).toEqual([{ id: '0000_secrets_vault_schema' }]);
-        for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current', 'server_media_share', 'server_organic_schedule', 'lead_tag_event', 'server_email_draft', 'server_saved_report', 'server_audience_segment', 'server_alert_redaction', 'server_text_erasure']) {
+        for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current', 'server_media_share', 'server_organic_schedule', 'lead_tag_event', 'server_email_draft', 'server_saved_report', 'server_audience_segment', 'server_alert_redaction', 'server_text_erasure', 'server_contact_sync_map', 'server_contact_sync_cursor']) {
             expect(native.prepare('SELECT name FROM sqlite_master WHERE name=?').get(table)).toEqual({ name: table });
         }
         expect((await fetch(origin + '/health')).status).toBe(200);
