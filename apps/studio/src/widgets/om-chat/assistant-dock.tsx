@@ -81,7 +81,7 @@ function StudioPane(bound: KitChatPaneProps) {
   return <ChatPane {...bound} {...pane} onForkFromMessage={chat.busy ? undefined : forkHandler(chat.binding)} conversationId={null} agentControl={undefined} transport={bound.transport} runContext={runContext}
     deliverTypedAnswer={undefined} deliverMidRunMessage={undefined} subscribeToSurfaces={undefined}
     renderMessageActions={renderSaveReply({ api, runtime })}
-    runtimeAccess={undefined} uploadAttachments={pane.uploadAttachments ? bound.uploadAttachments : undefined}
+    runtimeAccess={undefined} onConfigureApi={undefined} uploadAttachments={pane.uploadAttachments ? bound.uploadAttachments : undefined}
     redactUserText={redactChatText} useChatPaneHook={useStudioChatPane} agentHandle="chat" footer={<StudioStatus />}
     runtimeModelMenuFooter={chat.runtime.providerKeys?.map(providerKeySwitch)} />;
 }
@@ -90,7 +90,8 @@ function providerKeySwitch(props: ComponentProps<typeof Switch>) {
   return <Switch key={props.label} {...props} />;
 }
 
-/** Jini owns the header and its menus. The history slot supplies server-side search and busy state. */
+/** Jini owns the header and its menus. The history slot supplies server-side search and busy state.
+ * The subagents icon stays in the header: Jini would hide it because OM's permissions have a subagents row. */
 function StudioHeader(props: ComponentProps<NonNullable<PaneBinding['kit']['DockCleanupHeader']>>) {
   const kit = useAdminKit();
   const { section } = useDockHost().watch;
@@ -98,6 +99,7 @@ function StudioHeader(props: ComponentProps<NonNullable<PaneBinding['kit']['Dock
   return <AdminKitProvider kit={{ ...kit, chat: { ...kit.chat, ConversationList: StudioConversationList },
     components: { ...kit.components, InfoTip: StudioHeaderTip } }}>
     <DockCleanupHeader {...props} translateAiAssistant={translateAiAssistant} DockHeader={DockHeader} headerActions={<DockHeaderActions />}
+      hideSubagentsIndicator={false}
       additionalSettingsMenuSections={section ? [...(props.additionalSettingsMenuSections ?? []), section] : props.additionalSettingsMenuSections}
       runtime={props.runtime && { ...props.runtime, visible: { useClaudeInChrome: false, preferSubagents: false } }} />
   </AdminKitProvider>;
@@ -163,7 +165,7 @@ function pluginHandle({ pluginRefId }: { pluginRefId: string }) {
 function StudioSettings(bound: KitChatSettingsDialogProps) {
   const { props, chat } = useContext(DockHost)!;
   return <>
-    {props.open && bound.open && <ChatSettingsDialog {...bound} {...chat.behavior} open displaySections={chat.watch.section ? [...bound.displaySections, chat.watch.section] : bound.displaySections} displayExtra={<>{bound.displayExtra}<div className="jini-chat-cleanup">
+    {props.open && bound.open && <ChatSettingsDialog {...bound} {...chat.behavior} keepSubagentsRow open displaySections={chat.watch.section ? [...bound.displaySections, chat.watch.section] : bound.displaySections} displayExtra={<>{bound.displayExtra}<div className="jini-chat-cleanup">
       {chat.runtime.nativeBrowser && <Switch {...chat.runtime.nativeBrowser} />}
     </div></>} />}
     {props.open && chat.keys.open && <ApiKeysDialog api={props.api} runtime={props.runtime} close={chat.keys.close} leave={chat.keys.leave} />}
