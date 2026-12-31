@@ -114,15 +114,20 @@ export async function readMediaRows<T>(required: MediaSql & RowQuery<T>): Promis
     for (;;) {
         const { rows } = await required.db.query({ text, values: [...values, after] });
         if (rows.length > batchSize) throw new MediaValidationError({ message: 'Invalid media batch size' });
-        for (const row of rows) {
-            const item = required.schema.parse(JSON.parse(z.string().max(100000).parse(row.payload)));
-            if (required.page && mediaRecord.parse(item).id !== row.record_key) throw new MediaValidationError({ message: 'Media key mismatch' });
-            items.push(item);
-        }
+        for (const row of rows) items.push(decodeRow(required, row));
         if (required.page || rows.length < batchSize) return items;
         after = z.string().min(1).parse(rows.at(-1)!.record_key);
     }
 }
+
+function decodeRow<T>({ schema, page }: RowQuery<T>, row: Record<string, unknown>): T {
+    const payload = JSON.parse(z.string().max(100000).parse(row.payload));
+    const item = schema.parse(payload);
+    // The public cursor is a media ID. It must advance by exactly the stored SQL key.
+    if (page && payload.id !== row.record_key) throw new MediaValidationError({ message: 'Media key mismatch' });
+    return item;
+}
+
 function checkMediaWorkspace(required: { context: CallContext; workspaceId: string }): void {
     if (required.workspaceId !== required.context.scope.workspaceId) throw new MediaValidationError({ message: 'Media workspace differs from binding' });
 }
