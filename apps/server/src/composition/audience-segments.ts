@@ -149,6 +149,15 @@ export function bindAudience(deps: AudienceDeps) {
         save: (input: Scope & { value: z.infer<typeof saveInput>; operationId?: string }) => deps.unit.transaction({ work: ({ session }) => save({ ...input, session }) }),
         list: (input: Scope & { cursor?: string; limit?: number }) => deps.unit.transaction({ work: ({ session }) => list({ ...input, session }) }),
         get: async (input: Scope & { segmentId: string }) => (await load({ ...input, deps })) ?? null,
+        async messageMembers(input: Scope & { segmentId?: string; tag?: string }, options?: CallOptions): Promise<Outcome<string[]>> {
+            const segment = input.segmentId ? await load({ ...input, deps, segmentId: input.segmentId })
+                : input.tag && { name: input.tag, segmentId: input.tag, revision: 1, rules: { tags: [input.tag] } };
+            if (!segment) return missing();
+            const matches = await evaluate({ ...input, deps, segment, limit: 500, signal: options?.signal });
+            if (!matches.ok) return matches;
+            if (matches.value.truncated) return localFailure({ code: 'limit_exceeded', message: 'Choose a narrower audience of up to 500 leads.' });
+            return { ok: true, value: matches.value.items.map(({ subjectId }) => subjectId) };
+        },
         members: (input: Scope & { value: z.infer<typeof membersInput> }, optional?: CallOptions) => members({ ...input, deps, signal: optional?.signal }),
         send: (input: Scope & { value: z.infer<typeof sendInput>; operationId?: string }, optional?: CallOptions) => send({ ...input, deps, signal: optional?.signal }),
         sendCampaignExclusion: (input: Scope & Omit<Parameters<typeof sendCampaignExclusion>[0], 'context' | 'deps'>, optional?: CallOptions) => sendCampaignExclusion({ ...input, deps }, optional),

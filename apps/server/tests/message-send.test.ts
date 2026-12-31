@@ -34,7 +34,7 @@ function value<T>(required: { result: Outcome<T> }): T {
 }
 
 /** The fake module exercises authority without vendor codecs; storage/policy are the real adapters. */
-async function fixture(required: { consent?: boolean; mode?: 'production' | 'read_only' | 'paused_campaigns'; amount?: number; outcome?: 'accepted' | 'refused' | 'unknown'; transport?: { module: object; token: string; fetch: typeof fetch; accountId: string; template?: { name: string; language: string; bodyParameters: string[] } } } = {}) {
+async function fixture(required: { consent?: boolean; audienceSms?: boolean; mode?: 'production' | 'read_only' | 'paused_campaigns'; amount?: number; outcome?: 'accepted' | 'refused' | 'unknown'; transport?: { module: object; token: string; fetch: typeof fetch; accountId: string; template?: { name: string; language: string; bodyParameters: string[] } } } = {}) {
     const { transport } = required;
     const message: Record<string, string | { name: string; language: string; bodyParameters: string[] }> =
         transport?.template ? { template: transport.template } : request.message;
@@ -52,7 +52,7 @@ async function fixture(required: { consent?: boolean; mode?: 'production' | 'rea
     const subject = value({ result: await identity.contacts.upsert({ context, identifiers: [{ kind: 'phone', raw: recipient }] }) });
     if (required.consent !== false) value({ result: await identity.policy.appendEvidence({ context, evidence: { kind: 'consent', scope: context.scope,
         id: 'consent', subjectId: subject.subjectId, sourceId: 'fixture', recordedAt: instant,
-        consent: { scope: 'channel', target: transport?.template ? 'whatsapp' : 'sms', purpose: request.purpose, status: 'granted', start: 0, end: 253402300799999 } } }) });
+        consent: { scope: 'channel', target: transport?.template ? 'whatsapp' : 'sms', purpose: required.audienceSms ? 'marketing_sms' : request.purpose, status: 'granted', start: 0, end: 253402300799999 } } }) });
     const allowances = createSqlPaidSendingAllowances({ db: database.unit, clock, observer, timezone: 'UTC' });
     const reserve = vi.spyOn(allowances, 'reserve'), settle = vi.spyOn(allowances, 'settle');
     let amount = required.amount ?? 2;
@@ -70,6 +70,7 @@ async function fixture(required: { consent?: boolean; mode?: 'production' | 'rea
     });
     const backends = bindAgentPluginBackends({ egressLane: createEgressLane({ clock, wait: async () => ({ ok: true, value: undefined }) }), projectRoot: '/fixtures', clock, observer, mode: required.mode ?? 'production',
         unit: database.unit, policyForTransaction: ({ unit }) => identity.forTransaction({ unit }).policy,
+        audience: () => ({ get: async () => null, sendCampaignExclusion: vi.fn(), messageMembers: async () => ({ ok: true as const, value: [subject.subjectId, subject.subjectId, 'missing'] }) }),
         addons: { async list() { return { ok: true, value: { items: [], cursor: null } }; } },
         state: async () => ({ enabled: true, admitted: true, bundled: false, revision: 'a'.repeat(64), entryUrl: 'file:///fixture-message/index.mjs', metadata: {} }),
         moduleDigest: async () => 'b'.repeat(64), loadModule: async () => transport?.module ?? { messageChannel: 'sms', sendMessage },
@@ -275,5 +276,47 @@ it('makes read_only sending unavailable before creating any card', async () => {
         expect(await f.tools.dispatch({ context: agent, call: { name: f.definition.name, operationId: request.operationId, input: request } })).toMatchObject({ ok: false, error: { code: 'not_implemented' } });
         expect(await f.invoke()).toMatchObject({ ok: false, error: { code: 'not_implemented', message: `${unsentRequestDetail} Local vendor account mode is read-only` } });
         expect(f.present).not.toHaveBeenCalled(); expect(f.sendMessage).not.toHaveBeenCalled();
+    } finally { await f.close(); }
+});
+
+it('reviews unique eligible recipients and keeps uncertain sends in reconciliation across retries', async () => {
+    const f = await fixture({ audienceSms: true, outcome: 'unknown' });
+    try {
+        const { pluginId, connectionId, accountId, maxCost } = request;
+        const draft = { pluginId, connectionId, accountId, maxCost, tag: 'members', channel: 'sms', content: 'Hello' };
+        const preview = await f.tools.dispatch({ context: agent, call: { name: 'om_audience_message_prepare', operationId: 'prepare', input: draft } });
+        expect(preview).toMatchObject({ value: { status: 'completed', output: { recipients: 1, excluded: 1, content: 'Hello\nReply STOP to opt out.' } } });
+        if (!preview.ok || preview.value.status !== 'completed') throw new Error('Missing preview');
+        for (const operationId of ['first', 'retry']) {
+            const input = { ...preview.value.output as Record<string, unknown>, operationId };
+            expect(await f.tools.dispatch({ context: agent, call: { name: 'om_audience_message_send', operationId, input } })).toMatchObject({ value: { status: 'pending' } });
+            const card = value({ result: await f.tools.card({ context, operationId }) })!;
+            expect(card.arguments).toMatchObject({ input });
+            expect(card.allowedChoices).toEqual(['allow', 'cancel']);
+            if (operationId === 'first') expect(f.execute).not.toHaveBeenCalled();
+            await f.tools.answer({ context, approver, response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
+        }
+        expect(f.execute).toHaveBeenCalledOnce();
+        expect(f.job()).toMatchObject({ state: 'reconcile' });
+    } finally { await f.close(); }
+});
+
+it('blocks the reviewed batch if SMS suppression arrives before approval', async () => {
+    const f = await fixture({ audienceSms: true });
+    try {
+        const { pluginId, connectionId, accountId, maxCost } = request;
+        const draft = { pluginId, connectionId, accountId, maxCost, segmentId: 'saved', channel: 'sms', content: 'Hello' };
+        const preview = value({ result: await f.tools.dispatch({ context: agent, call: { name: 'om_audience_message_prepare', operationId: 'prepare', input: draft } }) });
+        if (preview.status !== 'completed') throw new Error('Missing preview');
+        const operationId = 'batch';
+        const input = { ...preview.output as Record<string, unknown>, operationId };
+        await f.tools.dispatch({ context: agent, call: { name: 'om_audience_message_send', operationId, input } });
+        const { cardId, argumentsDigest } = value({ result: await f.tools.card({ context, operationId }) })!;
+        value({ result: await f.identity.policy.appendEvidence({ context, evidence: { kind: 'suppression', scope: context.scope,
+            id: 'stop', sourceId: 'stop', subjectId: f.subject.subjectId, recordedAt: 1000,
+            suppression: { channel: 'sms', start: 0, end: 253402300799999 } } }) });
+        await f.tools.answer({ context, approver, response: { cardId, operationId, argumentsDigest, choice: 'allow' } });
+        expect(f.sendMessage).not.toHaveBeenCalled();
+        expect(f.reserve).not.toHaveBeenCalled();
     } finally { await f.close(); }
 });

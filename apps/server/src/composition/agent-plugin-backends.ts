@@ -54,6 +54,7 @@ import { bindCatalogAudit } from './catalog.js';
 import { bindCampaignActivationJobs, pluginOperationKey, type ActivationIntent, type ActivationReadback } from './campaign-activation-jobs.js';
 
 export type { AgentPluginState } from '../addons.js';
+import { audienceMessageDefinitions } from './audience-messages.js';
 import type { Audience } from './audience-segments.js';
 import { changedExclusion, matchesAudienceSelection } from './audience-segments.js';
 import type { SavedAudienceExclusion } from '@open-marketing/contracts';
@@ -69,7 +70,7 @@ type Dependencies = AgentPluginEffects & { activationHost?: CampaignActivationHo
     integrations: Pick<Integrations, 'access'> & {
         list?(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<{ connectionId: string; pluginId: string; status: string }>>> };
     accounts: AccountBindingLookupPort; accountList?: AccountBindingListPort; publicOrigin?: string; safetyRepo: Pick<SafetyRepoPort, 'snapshot'>;
-    jobs: ReturnType<typeof bindAgentPluginJobs>; audience?: () => Pick<Audience, 'get' | 'sendCampaignExclusion'> | undefined; activationReadback?: ActivationReadback; media?: Pick<MediaLibrary, 'readImage'>; messaging?: { contacts: Pick<ContactService, 'resolve'>; policy: Pick<PolicyService, 'snapshot'>; paidSending: Pick<PaidSendingAllowances, 'reserve' | 'settle'> }; safety?: SafetyService; confirmations?: ConfirmationExchangePort; accountLocks: AccountDispatchLockPort; subjectLane: ReturnType<typeof createSubjectLane> }
+    jobs: ReturnType<typeof bindAgentPluginJobs>; audience?: () => (Pick<Audience, 'get' | 'sendCampaignExclusion'> & Partial<Pick<Audience, 'messageMembers'>>) | undefined; activationReadback?: ActivationReadback; media?: Pick<MediaLibrary, 'readImage'>; messaging?: { contacts: Pick<ContactService, 'resolve'>; policy: Pick<PolicyService, 'snapshot'>; paidSending: Pick<PaidSendingAllowances, 'reserve' | 'settle'> }; safety?: SafetyService; confirmations?: ConfirmationExchangePort; accountLocks: AccountDispatchLockPort; subjectLane: ReturnType<typeof createSubjectLane> }
     & ({ mode: 'production' } & ConversionStorage | { mode: 'read_only' | 'sandbox' | 'paused_campaigns' } & Partial<ConversionStorage>);
 type Namespace = Record<string, unknown>;
 type Factory<T> = (required: Record<string, unknown>) => T;
@@ -191,6 +192,7 @@ export function bindAgentPluginBackends(required: Dependencies) {
             if (activation) definitions.push(activation.definition);
             if (required.unit || required.organicImageDestination) definitions.push(...organicImageDefinitions(required));
             if (required.unit) definitions.push(...emailDefinitions({ dependencies: required, unit: required.unit }));
+            definitions.push(...segmentMessages(required));
             definitions.push(campaignReconciliation({ dependencies: required, activationReadback: activation?.readback }), messageSendDefinition({ dependencies: required }),
                 messageConnectionsDefinition({ dependencies: required }), messagePreviewDefinition({ dependencies: required }));
             return { ok: true, value: definitions };
@@ -230,7 +232,7 @@ function messageSendDefinition(required: { dependencies: Dependencies }): OmTool
     return { name: 'om_message_send', bindOperationId: true, capability: 'Send one message', description: `Send one exact message to a known contact after owner approval.
 Use when: The user has reviewed the recipient, channel and content and wants the message sent.
 Don't use when: You only want to see how many SMS segments the text uses — use om_message_preview instead.
-To reach everyone with a tag or in a segment: One call reaches one contact. List the people first with om_audience_segment_members or om_leads_list, then send to each of them.
+For marketing SMS to a segment or tag use om_audience_message_prepare.
 Arguments: Use the connection and account IDs from om_message_connections, and the recipient's international phone number. maxCost is the approved ceiling in USD cents.
 Returns: A delivery result with status and deliveryId when available. Read reason on failed results and reconcile unknown delivery before retrying. Reason address_removed means the number is no longer saved for that contact: read the contact and ask which saved number to use. Reason unknown_recipient means no contact has that number.
 Side effects: May send the reviewed message and incur charges within the approved ceiling after consent checks. It does not add contacts or consent.
@@ -253,6 +255,21 @@ Fails when: The message input is invalid (invalid_input) or sending is unavailab
         } }),
     };
 }
+function segmentMessages(dependencies: Dependencies): OmToolDefinition[] {
+    const members = dependencies.audience?.()?.messageMembers;
+    if (!members || !dependencies.unit || !dependencies.messaging || dependencies.mode === 'read_only') return [];
+    return audienceMessageDefinitions({ members, unit: dependencies.unit, clock: dependencies.clock, policy: dependencies.messaging.policy, digest: canonicalDigest,
+        ready: async ({ context, input, signal }) => (await messageExecution({ dependencies, context, input, signal }))?.messageChannel === 'sms',
+        deliver: ({ context, input, signal, target, operationId }) => {
+            const { pluginId, connectionId, accountId, content, maxCost } = input;
+            return dependencies.jobs.dispatch({ context, pluginId, input: { operationId, connectionId, accountId,
+                arguments: { subjectId: target.subjectId, identifierDigest: target.identifierDigest, messageDigest: hash({ value: content }), maxCost } },
+                execute: () => dispatchMessage({ dependencies, context, signal, expectedSubject: target.subjectId,
+                    input: { operationId, pluginId, connectionId, accountId, recipient: target.recipient, intent: 'marketing',
+                        purpose: 'marketing_sms', message: { content }, maxCost } }) });
+        } });
+}
+
 function messageFailed(required: { reason: string }): Outcome<{ status: 'failed'; reason: string }> {
     return { ok: true, value: { status: 'failed', reason: required.reason } };
 }
@@ -264,7 +281,7 @@ const recipientRefusals: Readonly<Record<string, string>> = {
 /** Resolve a known contact, then keep merged consent current under the same lane as STOP ingress.
  * No plugin call or reservation precedes the decision. @complexity One resolve + bounded lineage.
  */
-async function dispatchMessage(required: MessageCall): Promise<Outcome<unknown>> {
+async function dispatchMessage(required: MessageCall & { expectedSubject?: string }): Promise<Outcome<unknown>> {
     const messaging = required.dependencies.messaging!;
     const contact = await messaging.contacts.resolve({ context: required.context, identifier: { kind: 'phone', raw: required.input.recipient }, savedOnly: true }, { signal: required.signal });
     if (!contact.ok) return messageFailed({ reason: recipientRefusals[contact.error.message] ?? 'recipient_unavailable' });
@@ -272,6 +289,10 @@ async function dispatchMessage(required: MessageCall): Promise<Outcome<unknown>>
     if (!execution) return messageFailed({ reason: 'not_implemented' });
     const subjectId = contact.value.subjectId;
     return required.dependencies.subjectLane.run({ context: required.context, subjectIds: [subjectId], work: async ({ subjectIds }) => {
+        if (required.expectedSubject) {
+            const fresh = await messaging.contacts.resolve({ context: required.context, identifier: { kind: 'phone', raw: required.input.recipient }, savedOnly: true });
+            if (!fresh.ok || fresh.value.subjectId !== required.expectedSubject || execution.messageChannel !== 'sms') return messageFailed({ reason: 'recipient_changed' });
+        }
         const policy = await messaging.policy.snapshot({ context: required.context, subjectId }, { signal: required.signal });
         if (!policy.ok) return messageFailed({ reason: 'policy_unavailable' });
         const decision = dispatchDecision({ subject: { scope: required.context.scope, subjectId }, policy: policy.value,
