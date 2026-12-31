@@ -1,4 +1,4 @@
-import { readToolRows } from '../../../shared/api/tool-pages.js';
+import { readToolPage, type ToolPage } from '../../../shared/api/tool-pages.js';
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { formatDateTime } from '../../../shared/ui/format-date.js';
 import { z } from 'zod';
@@ -54,17 +54,36 @@ export function useDraftsAndReviews(props: Props) {
   const writing = useRef(false);
   const refreshId = useRef(0);
 
-  async function load({ signal }: { signal?: AbortSignal } = {}) {
+  const [morePages, setMorePages] = useState({ mail: false, social: false });
+  const mailRows = useRef<ToolPage<EmailDraft> | undefined>(undefined);
+  const socialRows = useRef<ToolPage<PostReview> | undefined>(undefined);
+
+  function readMail(signal?: AbortSignal, more?: boolean) {
+    const previous = mailRows.current;
+    return readToolPage({ count: more ? 20 : Math.max(20, previous?.items.length ?? 0), signal,
+      read: page => call({ ...props, name: 'om_email_drafts_list', input: page, schema: mailPage, signal }) }, more ? previous : undefined);
+  }
+  function readSocial(signal?: AbortSignal, more?: boolean) {
+    const previous = socialRows.current;
+    return readToolPage({ count: more ? 20 : Math.max(20, previous?.items.length ?? 0), signal,
+      read: page => call({ ...props, name: 'om_posts_list', input: page, schema: postPage, signal }) }, more ? previous : undefined);
+  }
+
+  async function load({ signal, more }: { signal?: AbortSignal; more?: 'mail' | 'social' } = {}) {
     const id = ++refreshId.current;
+    const current = () => !signal?.aborted && id === refreshId.current;
     const [mail, social] = await Promise.all([
-      readToolRows({ count: 20, signal, read: page => call({ ...props, name: 'om_email_drafts_list', input: page, schema: mailPage, signal }) }),
-      readToolRows({ count: 20, signal, read: page => call({ ...props, name: 'om_posts_list', input: page, schema: postPage, signal }) }),
+      more === 'social' ? mailRows.current : readMail(signal, more === 'mail'),
+      more === 'mail' ? socialRows.current : readSocial(signal, more === 'social'),
     ]);
-    if (signal?.aborted || id !== refreshId.current) return;
+    if (!current()) return;
     if (!mail || !social) { setError('Drafts or post reviews could not be loaded.'); return; }
-    const nextCards = await Promise.all(social.map(post => readCard({ ...props, post, signal })));
-    if (signal?.aborted || id !== refreshId.current) return;
-    setError(''); setDrafts(mail); setPosts(social);
+    const nextCards = await Promise.all(social.items.map(post => readCard({ ...props, post, signal })));
+    if (!current()) return;
+    setMorePages({ mail: Boolean(mail.cursor), social: Boolean(social.cursor) });
+    mailRows.current = mail;
+    socialRows.current = social;
+    setError(''); setDrafts(mail.items); setPosts(social.items);
     setCards(nextCards.filter((card): card is ConfirmationCard => card !== null));
   }
 
@@ -111,7 +130,10 @@ export function useDraftsAndReviews(props: Props) {
     const row = drafts.find(item => item.draftId === selected);
     if (row) void write({ name: 'om_email_review_cancel', input: { draftId: row.draftId, revision: row.revision }, notice: 'Email review cancelled.' });
   };
-  return { drafts, posts: posts.filter(post => post.image), cards, status, error, refresh, edit, cancel, busy,
+  return { hasMoreDrafts: morePages.mail, hasMorePosts: morePages.social,
+    loadMoreDrafts: () => load({ signal: lifecycle.current?.signal, more: 'mail' }),
+    loadMorePosts: () => load({ signal: lifecycle.current?.signal, more: 'social' }),
+    drafts, posts: posts.filter(post => post.image), cards, status, error, refresh, edit, cancel, busy,
     draft: drafts.find(row => row.draftId === selected),
     select: (event: MouseEvent<HTMLButtonElement>) => { setSelected(event.currentTarget.value); setStatus(''); },
     candidate: props.mail.settings?.candidates.find(row => row.status === 'not_connected'),
