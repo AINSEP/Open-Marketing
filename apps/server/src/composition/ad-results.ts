@@ -19,7 +19,9 @@ export const adResultsSchema = z.strictObject({
     leadWindow: timeWindowSchema.optional(), verifiedLeads: z.number().int().nonnegative().nullable(),
     query: adResultsQuerySchema, plan: adPlanSchema, rows: rowSchema.array().max(31),
 });
-const totalSchema = z.strictObject({ evidence: leadEvidenceSelection.options[1], metrics: metricValuesSchema,
+// Up to 31 days of 5,000 rows can contribute to a sum of 38-digit daily cells.
+const totalMetrics = z.partialRecord(metricValuesSchema.keyof(), z.string().regex(/^(0|[1-9]\d{0,43})$/).nullable());
+const totalSchema = z.strictObject({ evidence: leadEvidenceSelection.options[1], metrics: totalMetrics,
     currency: metricBatchSchema.shape.currency.nullable() });
 export const adDaysSchema = z.strictObject({
     nextTotalsOffset: z.number().int().positive().nullable().optional(),
