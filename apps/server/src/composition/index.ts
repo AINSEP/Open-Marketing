@@ -596,7 +596,7 @@ export async function bootServer(required: {
             readCredentialAsset: async input => resources.addons?.readCredentialAsset(input) ?? localFailure({ message: 'Connection asset unavailable' }),
             redirectUri: () => { const origin = listener.origin({}); return origin ? origin + oauthCallbackPath : null; } }) });
         const modelClock = { now: () => required.clock.now({}) };
-        const directory = createModelDirectory({ ...modelClock, integrations, lookup: required.io.modelLookup ?? jiniModelLookup(modelClock) });
+        const directory = createModelDirectory({ reporter: resources.trace.reporter, ...modelClock, integrations, lookup: required.io.modelLookup ?? jiniModelLookup(modelClock) });
         exportCredentials = integrations;
         const { tracker, timing } = resources.trace;
         resources.agentUsage = bindAgentUsage({ agentPid: () => resources.agent?.pid({}) ?? null, appPid: desktopPid({ env: required.env }) });

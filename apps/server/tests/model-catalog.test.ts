@@ -7,6 +7,12 @@ vi.mock('@jini-ai/agent-harness', async () => ({
  ...await vi.importActual<typeof import('@jini-ai/agent-harness')>('@jini-ai/agent-harness'), listModels: vi.fn(),
 }));
 
+function fresh(result: Awaited<ReturnType<ReturnType<typeof jiniModelLookup>>>) {
+ expect(result.kind).toBe('fresh');
+ if (result.kind !== 'fresh') throw Error('Expected a fresh list');
+ return result.models;
+}
+
 const declaration = { ...installedProvider({ provider: 'openai' }), endpoint: 'https://provider.test', label: 'Example', models: [] };
 const context = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner' as const, ownerId: 'owner' }, traceId: 'trace', correlationId: 'request' };
 const input = { context, pluginId: 'openai', connectionId: 'one', declaration };
@@ -19,7 +25,7 @@ it('uses Jini discovery at the declared origin, excludes reflected credentials a
   'gpt-picture': { modalities: { input: ['text'], output: ['image'] } },
  } } }));
  const lookup = jiniModelLookup({ now: () => 1000, load });
- const models = await lookup({ declaration, apiKey: 'fixture-secret', pluginId: 'openai' });
+ const models = fresh(await lookup({ declaration, apiKey: 'fixture-secret', pluginId: 'openai' }));
  expect(listModels).toHaveBeenCalledWith(declaration.protocol, 'fixture-secret', declaration.endpoint);
  expect(models).toEqual([expect.objectContaining({ id: 'gpt-chat', pricing: expect.objectContaining({ inputUsdPerMTok: '1' }),
   efforts: [{ id: 'high', label: 'high', request: { reasoning_effort: 'high' } }] }), { id: 'gpt-new', label: 'gpt-new', efforts: [] }]);
@@ -74,14 +80,14 @@ it('drops reflected labels even when the credential contains JSON punctuation', 
  const lookup = jiniModelLookup({ now: () => 0, load: async () => ({}), list: async () => ({
   ok: true, kind: 'success', latencyMs: 1, models: [{ id: 'chat', label: apiKey }],
  }) });
- expect(await lookup({ declaration, apiKey, pluginId: input.pluginId })).toEqual([]);
+ expect(fresh(await lookup({ declaration, apiKey, pluginId: input.pluginId }))).toEqual([]);
 });
 
 it('applies Jini budget levels to Google requests and keeps named levels separate', async () => {
  const lookup = jiniModelLookup({ now: () => 0, load: async () => ({ google: { models: {
   budget: { reasoning_options: [{ type: 'budget_tokens' }] }, named: { reasoning_options: [{ type: 'effort', values: ['high'] }] },
  } } }), list: async () => ({ ok: true, kind: 'success', latencyMs: 1, models: ['budget', 'named'].map(id => ({ id, label: id })) }) });
- const models = await lookup({ pluginId: 'google', declaration: { ...installedProvider({ provider: 'google' }), models: [] }, apiKey: 'fixture' });
+ const models = fresh(await lookup({ pluginId: 'google', declaration: { ...installedProvider({ provider: 'google' }), models: [] }, apiKey: 'fixture' }));
  expect(models?.[0].efforts.map(({ request }) => request)).toEqual([
   { generationConfig: { thinkingConfig: { thinkingBudget: 1024 } } },
   { generationConfig: { thinkingConfig: { thinkingBudget: 2048 } } },
@@ -97,7 +103,7 @@ it('lists the newest published models first so the 64 limit drops the oldest, an
   ['z-new', { release_date: '2026-09-01' }], ['z-new-pro', { release_date: '2026-09-01' }]]);
  const lookup = jiniModelLookup({ now: () => 0, load: async () => ({ openai: { models: catalog } }),
   list: async () => ({ ok: true, kind: 'success', latencyMs: 1, models: ids.map(id => ({ id, label: id })) }) });
- const models = await lookup({ declaration, apiKey: 'fixture', pluginId: 'openai' });
+ const models = fresh(await lookup({ declaration, apiKey: 'fixture', pluginId: 'openai' }));
  expect(models?.slice(0, 3).map(({ id }) => id)).toEqual(['z-new', 'z-new-pro', 'a-old-00']);
  expect(models).toHaveLength(64);
  expect(models?.some(({ id }) => id === 'unlisted')).toBe(false);
@@ -108,7 +114,7 @@ it('offers no effort setting for an Anthropic model that only takes a thinking b
   budget: { release_date: '2025-10-01', reasoning_options: [{ type: 'budget_tokens' }] },
   named: { release_date: '2025-09-01', reasoning_options: [{ type: 'effort', values: ['high'] }] },
  } } }), list: async () => ({ ok: true, kind: 'success', latencyMs: 1, models: ['budget', 'named'].map(id => ({ id, label: id })) }) });
- const models = await lookup({ pluginId: 'anthropic', declaration: { ...installedProvider({ provider: 'anthropic' }), models: [] }, apiKey: 'fixture' });
+ const models = fresh(await lookup({ pluginId: 'anthropic', declaration: { ...installedProvider({ provider: 'anthropic' }), models: [] }, apiKey: 'fixture' }));
  expect(models?.map(({ efforts }) => efforts.map(({ request }) => request))).toEqual([[], [{ output_config: { effort: 'high' } }]]);
 });
 
@@ -119,16 +125,36 @@ it('uses the declared request path and omits undeclared effort forms', async () 
  } } }), list: async () => ({ ok: true, kind: 'success', latencyMs: 1, models: ['named', 'budget'].map(id => ({ id, label: id })) }) });
  const source = { pluginId: input.pluginId, apiKey: 'fixture' };
  const custom = { ...declaration, reasoning: { effortPath: ['options', 'level'] } };
- const models = await lookup({ ...source, declaration: custom });
+ const models = fresh(await lookup({ ...source, declaration: custom }));
  expect(models?.[0].efforts).toEqual([{ id: 'extra', label: 'extra', request: { options: { level: 'extra' } } }]);
  expect(models?.[1].efforts).toEqual([]);
- const legacy = await lookup({ ...source, declaration: { ...declaration, reasoning: undefined } });
+ const legacy = fresh(await lookup({ ...source, declaration: { ...declaration, reasoning: undefined } }));
  expect(legacy?.[0].efforts).toEqual([]);
 });
 
 it('returns unavailable without listing deployments on an unsupported inference endpoint', async () => {
  const list = vi.fn();
  const lookup = jiniModelLookup({ now: () => 0, list });
- expect(await lookup({ pluginId: 'azure', declaration: { ...declaration, protocol: 'azure' }, apiKey: 'fixture' })).toBeNull();
+ expect(await lookup({ pluginId: 'azure', declaration: { ...declaration, protocol: 'azure' }, apiKey: 'fixture' })).toEqual({ kind: 'unsupported' });
  expect(list).not.toHaveBeenCalled();
+});
+
+it('records one fallback per failed shared refresh even with a throwing recorder', async () => {
+ let now = 0;
+ const error = Error('private');
+ const record = vi.fn(() => { throw Error('offline'); });
+ const models = [{ id: 'old', label: 'Old', efforts: [] }];
+ const directory = createModelDirectory({ now: () => now, reporter: { record },
+  lookup: vi.fn().mockResolvedValueOnce(models).mockRejectedValue(error),
+  integrations: { access: vi.fn().mockResolvedValue({ ok: true, value: { accessToken: 'private' } }) } });
+ expect(await directory.read(input)).toEqual(models);
+ now = 300_000;
+ expect(await Promise.all([directory.read(input), directory.read(input)])).toEqual([models, models]);
+ expect(record.mock.calls).toEqual([[{ error, operation: 'model.catalog', step: 'list failed, stale fallback' }]]);
+});
+
+it('distinguishes a failed list from an unsupported endpoint', async () => {
+ const error = Error('private');
+ const lookup = jiniModelLookup({ now: () => 0, list: async () => { throw error; } });
+ expect(await lookup({ ...input, apiKey: 'private' })).toEqual({ kind: 'failed', error });
 });
