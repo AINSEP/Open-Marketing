@@ -1,5 +1,6 @@
 import { parseBoundary, toolFailureDetailSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { toolInputSchema } from '../om-tool-schema.js';
+import { parseToolOutput } from './output-failure.js';
 import type { z } from 'zod';
 import type { routes } from '../cli/http.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
@@ -24,7 +25,7 @@ export function serviceDefinition<T>(required: { name: string; capability: strin
             const context = required.policy === 'read' && !required.preservePrincipal ? scopedReadContext(input) : input.context;
             const result = await required.invoke({ context, value: parsed.value, operationId: input.operationId, signal: input.signal,
                 ...(input.reviewed ? { reviewedArguments: input.reviewed.arguments } : {}) });
-            return result.ok && required.outputSchema ? parseBoundary({ schema: required.outputSchema, input: result.value }) : result;
+            return result.ok && required.outputSchema ? parseToolOutput({ schema: required.outputSchema, value: result.value }) : result;
         } };
 }
 /** Report declared fields and fixed reasons only. Zod messages and keys in arbitrary records may contain submitted data. */

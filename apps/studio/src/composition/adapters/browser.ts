@@ -1,9 +1,10 @@
 import { openFetchFrontendStream, type FrontendSessionBridgeArgs } from "@jini-ai/chat/browser/frontend-session-bridge";
+import type { VoiceInputSource } from "@jini-ai/voice";
+import { createWebSpeechVoiceSource } from "@jini-ai/voice/browser";
 import type { Outcome, StudioNavigationTarget, ObserverPort } from "@open-marketing/contracts";
 import { studioNavigationTargetSchema } from "@open-marketing/contracts";
 import type { BrowserRoutePort } from "../../features/navigate/index.js";
 import type { StudioRuntime, TimerPort } from "../../shared/api/index.js";
-import { browserVoiceInput } from "./browser-speech.js";
 import { timeoutReason } from "../../shared/api/index.js";
 import { currentRoute, goToRoute, recordPath } from "../../shared/ui/route-location.js";
 
@@ -17,8 +18,13 @@ export function browserStorage(required: { host: Window }): Storage | null {
 export function browserRuntime(required: { host: Window; now: () => number; nextId: () => string }): StudioRuntime {
   const timers = browserTimers({ host: required.host });
   const clock = { now: required.now };
-  const voiceInput = browserVoiceInput({ host: required.host, clock, timers });
+  const voiceInput = browserVoiceInput(required);
   return { clock, voiceInput, ids: { next: required.nextId }, timers, abort: () => new AbortController(), draftStorage: browserDraftStorage(required) };
+}
+/** Jini fixes the language when a source is made, so each capture gets one in the document's current language. */
+function browserVoiceInput({ host }: { host: Window }): VoiceInputSource {
+  const source = () => createWebSpeechVoiceSource({ language: host.document.documentElement.lang });
+  return { isAvailable: () => source().isAvailable(), createCapture: () => source().createCapture() };
 }
 function browserDraftStorage({ host }: { host: Window }): StudioRuntime['draftStorage'] {
   try { return host.localStorage; }

@@ -36,6 +36,18 @@ export function CredentialRepoPortSuite(required: { create: () => CredentialRepo
       expect(value({ outcome: await port.getSecret({ context: hostContext, connectionId: "connection" }) })).toBeNull();
       expect(await port.store({ ...next, reference: { ...reference, version: 3 }, secret: { ...storedSecret, version: 3 } })).toMatchObject({ ok: false, error: { code: "forbidden" } });
     });
+    it("lists which of many IDs have a connected record in the caller's scope", async () => {
+      const port = required.create();
+      value({ outcome: await port.store({ context, reference, secret: storedSecret, pluginId: "plugin" }) });
+      value({ outcome: await port.store({ context, reference: { ...reference, connectionId: "gone" }, secret: storedSecret, pluginId: "plugin" }) });
+      value({ outcome: await port.revoke({ context, connectionId: "gone" }) });
+      const connectionIds = [...Array.from({ length: 400 }, (_, index) => "absent-" + index), "gone", "connection"];
+      expect(value({ outcome: await port.saved({ context, connectionIds }) })).toEqual(["connection"]);
+      const other = { ...context, scope: { ...context.scope, workspaceId: "other" } };
+      expect(value({ outcome: await port.saved({ context: other, connectionIds }) })).toEqual([]);
+      expect(value({ outcome: await port.saved({ context, connectionIds: [] }) })).toEqual([]);
+      expect(await port.saved({ context, connectionIds: [""] })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
+    });
     it("exposes typed reconnect status and rejects malformed boundary data", async () => {
       const port = required.create();
       value({ outcome: await port.store({ context, reference, secret: storedSecret, pluginId: "plugin" }) });

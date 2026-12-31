@@ -1,0 +1,22 @@
+{
+  "id": "73-clikey",
+  "why": "Open the secure card for a chat CLI's model provider key. The owner saves a made-up key there.",
+  "guards": "Scripted model and a made-up key. No vendor call. The key stays out of the page, database, log and model capture.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [
+    { "do": "hardWitness", "name": "arm-owner" },
+    { "do": "prompt", "text": "Save my Google Gemini key for OpenCode.", "reply": "Your key is saved for OpenCode." },
+    { "do": "hardWitness", "name": "check-owner" }
+  ],
+  "modelTurns": [
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "credential_save", "input": {"kind": "cli-provider-key", "target": "opencode/google"}}}]},
+    {"after": "credential_save", "text": ["Your key is saved for OpenCode."]}
+  ],
+  "expect": {
+    "calls": [
+      {"name": "credential_save", "result": {"status": "completed", "output": {"saved": true, "agentId": "opencode", "providerId": "google"}}}
+    ]
+  }
+}

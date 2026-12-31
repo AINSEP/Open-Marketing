@@ -135,6 +135,21 @@ describe('slide tools for the assistant', () => {
         expect(office.definitions.map(({ name }) => name)).not.toContain('om_deck_restore');
     } }));
 
+    it('marks slide text for typing only in the editor’s preview', async () => withOffice({ work: async ({ call, office }) => {
+        const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });
+        const preview = async (input: { editable?: true; boxes?: true }) => {
+            const result = await office.run({ id: 'deck.preview', actor: 'user', context, value: { id: deck.id, revision: 1, slideId: deck.slides[0]!.id, ...input } });
+            if (!result.ok) throw new Error(result.error.message);
+            return result.value as string;
+        };
+        // Jini takes `editable` as the renderer's fourth argument. Dropping it leaves HTML slides read-only.
+        expect(await preview({ editable: true })).toContain('data-jini-text');
+        expect(await preview({})).not.toContain('data-jini-text');
+        // The same argument carries `boxes`, which marks each element so the editor can move and resize it.
+        expect(await preview({ editable: true, boxes: true })).toContain('data-jini-box');
+        expect(await preview({ editable: true })).not.toContain('data-jini-box');
+    } }));
+
     it('refuses an edit made from an old revision and keeps the newer one', async () => withOffice({ work: async ({ call }) => {
         const deck = outline({ result: await call({ name: 'om_deck_create', input: reportDeck }) });
         await call({ name: 'om_deck_rename', input: { id: deck.id, revision: 1, title: 'December report' } });
@@ -440,5 +455,15 @@ it('builds a deck from an uploaded CSV, exports both formats and shows the deck 
         expect(listed).toMatchObject({ ok: true, value: { kind: 'value', value: [{ id: deck.id, title: 'November report' }] } });
         expect((await tool({ name: 'om_deck_delete', input: { id: deck.id, revision: deck.revision } })).status).toBe('pending');
         expect(await tool({ name: 'om_deck_get', input: { id: deck.id } })).toMatchObject({ output: { title: 'November report' } });
+    } finally { await fixture.close(); }
+}, 120000);
+
+// bug#9164: Jini returns `style: undefined` for such a deck. Only the real tool executor checks what a tool returns.
+it('reads a deck with no shared style through the tool executor', async () => {
+    const { fixture, tool } = await bootOffice();
+    try {
+        const created = await tool({ name: 'om_deck_create', input: { title: 'Plain deck', slides: [reportDeck.slides[0]] } });
+        const { id } = created.output as Outline;
+        expect(await tool({ name: 'om_deck_get', input: { id } })).toMatchObject({ status: 'completed', output: { title: 'Plain deck' } });
     } finally { await fixture.close(); }
 }, 120000);

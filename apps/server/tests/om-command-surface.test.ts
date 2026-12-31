@@ -7,7 +7,7 @@ import { readCommandInputRecovery } from '@jini-ai/core';
 import { META_TOOLS, scriptedCall } from '@jini-ai/mcp';
 import { assertCommandSurface, createCommandSurfaceFixture } from '@jini-ai/mcp/testing';
 import { expect, it } from 'vitest';
-import type { CallContext } from '@open-marketing/contracts';
+import { toolFailureDetailSchema, type CallContext } from '@open-marketing/contracts';
 import type { OmToolDefinition } from '../src/om-tools.js';
 import { bootServer } from '../src/composition/index.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
@@ -294,4 +294,19 @@ it('puts a connected tool first when it is searched by its own name', async () =
     const [block] = reply.content;
     if (block?.type !== 'text') throw new Error('Expected text search results');
     expect(JSON.parse(block.text)).toMatchObject([{ id: 'mcp_aabb_generate_image' }]);
+});
+
+// Providers no longer receive describe_tool's "one of these ids" rule, so the reply must say it.
+it('tells the model which argument describe_tool needs when a call names no tool', async () => {
+    const binding = createOmCommandBinding({
+        catalog: async () => ({ ok: true, value: [] }),
+        dispatch: async () => ({ ok: true, value: { status: 'completed', output: {} } }),
+    });
+    const host = { callContext, operationId: context.operationId };
+    const message = 'id: provide exactly one of id, toolId, tool_id, name';
+    for (const input of [{}, { id: 7 }]) {
+        expect(await binding.call({ ...host, name: META_TOOLS.describe, input }))
+            .toMatchObject({ isError: true, structuredContent: { code: 'invalid_input', message } });
+    }
+    expect(toolFailureDetailSchema.safeParse(message).success).toBe(true);
 });

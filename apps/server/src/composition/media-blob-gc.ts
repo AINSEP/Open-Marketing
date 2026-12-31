@@ -1,5 +1,5 @@
 import {
-    computeBlobStorageKey, DEFAULT_GC_GRACE_MS, runBlobGcDeletePass, runBlobGcUnlinkPass,
+    computeBlobStorageKey, DEFAULT_GC_GRACE_MS, runBlobGcDeletePass, runBlobGcUnlinkPass, withSha256Lock,
     type BlobGcJournalRepoPort,
 } from '@jini-ai/cms/media';
 import { digestSchema, idSchema } from '@open-marketing/contracts';
@@ -74,6 +74,27 @@ async function eachIsolated<T>({ items, run }: { items: readonly T[]; run(requir
     return failures;
 }
 
+/** Give each deleted copy a tombstoned blob row, so the two passes below treat its file like an original's.
+ * An existing blob row means the same bytes are also an uploaded file (each upload has an `original` copy row):
+ * that row already tombstones them, and its grace period must not restart.
+ */
+async function tombstonePurgedCopies({ db, context, blobRepo, clock, idGen }: MediaSql & Pick<JiniMediaDependencies, 'blobRepo' | 'clock' | 'idGen'>): Promise<void> {
+    const { ownerId, workspaceId } = context.scope;
+    const result = await db.query({ text: `SELECT sha256 FROM server_media_purged_copy WHERE owner_id=$1 AND workspace_id=$2 ORDER BY sha256 LIMIT $3`,
+        values: [ownerId, workspaceId, batchSize] });
+    for (const { sha256 } of z.array(z.object({ sha256: digestSchema })).max(batchSize).parse(result.rows)) {
+        await withSha256Lock({ key: sha256, criticalSection: async () => {
+            const now = new Date(clock.nowMs()).toISOString();
+            if (!await blobRepo.findByHash({ workspaceId, sha256 })) {
+                await blobRepo.save({ id: idGen.newId(), workspaceId, sha256, createdByPrincipal: ownerId, createdAt: now,
+                    storageKey: computeBlobStorageKey({ workspaceId, sha256 }), status: 'tombstoned', tombstonedAt: now });
+            }
+            await db.query({ text: 'DELETE FROM server_media_purged_copy WHERE owner_id=$1 AND workspace_id=$2 AND sha256=$3',
+                values: assetKey({ db, context, sha256 }) });
+        } });
+    }
+}
+
 async function dueBlobs({ db, context, cutoff, after }: MediaSql & { cutoff: string; after: string }): Promise<string[]> {
     const result = await db.query({ text: `SELECT blob.record_key AS sha256 FROM server_media_record blob
         WHERE owner_id=$1 AND workspace_id=$2 AND kind='blob' AND json_extract(payload,'$.status')='tombstoned'
@@ -136,13 +157,15 @@ export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies,
     async function unlink({ item: entry }: { item: z.infer<typeof entrySchema> }): Promise<void> {
         const sha256 = digestSchema.parse(entry.sha256);
         try {
-            await runBlobGcUnlinkPass({ input: { workspaceId }, deps: {
+            const { failed: [refused] } = await runBlobGcUnlinkPass({ input: { workspaceId }, deps: {
                 blobRepo, journalRepo: { ...journalRepo, list: async () => [entry] },
                 blobStore: { ...blobStore, async remove({ storageKey }) {
                     if (storageKey !== computeBlobStorageKey({ workspaceId, sha256 })) throw new Error('Unexpected media blob storage key');
                     await removeUnused({ sha256, storageKey });
                 } },
             } });
+            // Jini reports a refused removal here instead of throwing.
+            if (refused) throw new Error(refused.error);
         } catch (error) {
             await deferEntry({ ...required, id: entry.id, journaledAt: new Date(clock.nowMs()).toISOString() });
             throw error;
@@ -151,6 +174,7 @@ export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies,
     let after = '';
     return async function collectMediaBlobs(): Promise<void> {
         await reviveOwnedBlobs(required);
+        await tombstonePurgedCopies({ ...required, blobRepo });
         const cutoff = new Date(clock.nowMs() - DEFAULT_GC_GRACE_MS).toISOString();
         const candidates = await dueBlobs({ ...required, cutoff, after });
         after = candidates.length === batchSize ? candidates.at(-1)! : '';

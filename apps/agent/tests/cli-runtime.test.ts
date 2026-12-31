@@ -294,6 +294,20 @@ it.each(['codex', 'claude'])('launches %s in a scoped OM workspace cwd and keeps
  } finally { await f.close(); }
 });
 
+// Jini 0.7.68 also refuses a full-access run with no approval port when personal MCP is off but the shell or
+// file writes are on, so this run starts only because OM passes its ports.
+it.each([true, false])('starts a full-access Claude run with personal MCP servers off (kept chat process: %s)', async alwaysOn => {
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude', live: true });
+ Object.assign(f.context.cliLaunch, { nativeToolAccess: true, permissionMode: 'bypass', cliParity: true, settingSources: undefined,
+  nativeCapabilities: { ...Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])), userMcp: false } });
+ Object.assign(f.context.settings, { chatBehavior: { alwaysOn } });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  await f.ended;
+  expect(f.publications.at(-1)?.kind).toBe('ended');
+ } finally { await f.close(); }
+});
+
 it('gives a full-access run Chrome when the owner keeps the browser setting on', async () => {
  const f = await cliFixture({ adapter: 'jini', runtimeId: 'claude', live: true });
  Object.assign(f.context.cliLaunch, { nativeBrowserExtension: true, nativeToolAccess: true, permissionMode: 'bypass', cliParity: true, settingSources: undefined,
@@ -1272,6 +1286,138 @@ it('routes owner turns through the same executor with stable, conversation-scope
   expect(f.executorRuns).toEqual(['chat', 'chat', 'other'].map(chatId => ({
    factory, liveChat: { chatId, workspaceId: 'workspace', principalId: 'owner' },
   })));
+ } finally { await f.close(); }
+});
+
+// Full CLI access with tools: Open Marketing's default launch.
+function fullCliAccess({ f }: { f: Awaited<ReturnType<typeof cliFixture>> }) {
+ Object.assign(f.context.cliLaunch, { permissionMode: 'bypass', nativeToolAccess: true, cliParity: true, settingSources: undefined,
+  nativeCapabilities: Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) });
+}
+
+/** Stands in for OpenCode loading Jini's plugin: reads where the plugin reports to, and reports ready. */
+async function loadOpenCodePlugin({ env }: { env: NodeJS.ProcessEnv }) {
+ const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT!);
+ const entry = await attachmentFiles.readFile(new URL(config.plugin.at(-1)), 'utf8');
+ const { endpoint, credential } = JSON.parse(entry.match(/plugin\(context, (\{.*\})\)/)![1]);
+ const post = ({ path, body }: { path: string; body?: unknown }) => fetch(endpoint + path, { method: 'POST',
+  headers: { authorization: 'Bearer ' + credential }, ...(body ? { body: JSON.stringify(body) } : {}) });
+ expect((await post({ path: '/ready' })).status).toBe(204);
+ return { config, askDelete: async ({ command, cwd }: { command: string; cwd: string }) =>
+  (await post({ path: '/delete', body: { id: 'call', operation: { kind: 'shell', command, cwd } } })).json() };
+}
+
+// An OpenCode whose live (`acp`) process exits at once, so the turn has to run once instead.
+async function openCodeWithoutLiveSession(required: Partial<Parameters<typeof cliFixture>[0]> = {}) {
+ const f = await cliFixture({ ...required, adapter: 'jini', runtimeId: 'opencode', onSpawn({ child, argv }) {
+  if (argv[0] !== 'acp') return;
+  child.exitCode = 1; child.stdout.end(); child.stderr.end(); child.emit('exit', 1, null); child.emit('close', 1, null);
+ } });
+ fullCliAccess({ f });
+ return f;
+}
+
+function replyFromOpenCode({ f }: { f: Awaited<ReturnType<typeof cliFixture>> }) {
+ const frames = [{ type: 'step_start', part: { type: 'step-start' } }, { type: 'text', part: { type: 'text', text: 'First reply' } }, { type: 'step_finish', part: { type: 'step-finish', reason: 'stop' } }];
+ f.child.stdout.write(frames.map(frame => JSON.stringify({ ...frame, sessionID: 'ses_fixture' }) + '\n').join(''));
+}
+
+const oneRun = (f: Awaited<ReturnType<typeof cliFixture>>) => vi.waitFor(() => {
+ const launch = f.launches.at(-1);
+ expect(launch?.argv[0]).toBe('run');
+ return launch!;
+});
+
+it('runs a full-access OpenCode chat once with the delete card when its live session cannot open, then resumes it', async () => {
+ const first = await openCodeWithoutLiveSession();
+ const next = await openCodeWithoutLiveSession({ cwd: first.root, home: first.home });
+ try {
+  const asked = vi.fn(first.client.executeTool);
+  first.client.executeTool = asked;
+  // The card goes through OM's execute tool; both turns offer the same tools, so the session still matches.
+  for (const f of [first, next]) Object.assign(f.client, { tools: [...f.client.tools, { name: META_TOOLS.execute, description: 'Run an OM tool', effects: ['write'], inputSchema: { type: 'object' } }] });
+  expect(await first.runtime.startRun(first.request)).toMatchObject({ ok: true });
+  const launch = await oneRun(first);
+  expect(first.launches[0].argv[0]).toBe('acp');
+  const { askDelete } = await loadOpenCodePlugin({ env: launch.env });
+  // The app's own approval port puts the delete on a card, and an unapproved card refuses it.
+  expect(await askDelete({ command: 'rm fixture.txt', cwd: first.root })).toMatchObject({ approved: false });
+  expect(asked).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ call: expect.objectContaining({ input: expect.objectContaining({ input: expect.objectContaining({ action: 'delete' }) }) }) }));
+  replyFromOpenCode({ f: first });
+  await first.finish(); await first.ended;
+  expect(first.publications.at(-1)).toMatchObject({ kind: 'ended', payload: { cliSession: { sessionRef: 'ses_fixture' } } });
+
+  Object.assign(next.context, { cliSession: (first.publications.at(-1)!.payload as { cliSession: unknown }).cliSession });
+  await next.runtime.startRun(next.request);
+  const resumed = await oneRun(next);
+  expect(resumed.argv.join(' ')).toContain('-s ses_fixture');
+ } finally { await first.close(); await next.close(); }
+});
+
+/** OpenCode's live process: loads the plugin, then answers Jini's ACP requests. Records each request. */
+function liveOpenCode() {
+ const requests: { method: string; params: Record<string, unknown> }[] = [];
+ function onSpawn({ child, argv, env }: Parameters<NonNullable<Parameters<typeof cliFixture>[0]['onSpawn']>>[0]) {
+  if (argv[0] !== 'acp') return;
+  const loaded = loadOpenCodePlugin({ env });
+  const send = (frame: Record<string, unknown>) => child.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...frame }) + '\n');
+  const answer = async ({ line }: { line: string }) => {
+   const { id, method, params } = JSON.parse(line);
+   await loaded;
+   if (!method || id === undefined) return;
+   requests.push({ method, params });
+   if (method !== 'session/prompt') return send({ id, result: { protocolVersion: 1, sessionId: 'ses_fixture', agentCapabilities: { loadSession: true } } });
+   send({ method: 'session/update', params: { sessionId: 'ses_fixture', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Live reply' } } } });
+   send({ id, result: { stopReason: 'end_turn' } });
+  };
+  child.stdin.on('data', chunk => String(chunk).trim().split('\n').forEach(line => void answer({ line })));
+ }
+ return { requests, onSpawn };
+}
+
+it('runs a full-access OpenCode chat on its live session and resumes its session id', async () => {
+ const agent = liveOpenCode();
+ const first = await cliFixture({ adapter: 'jini', runtimeId: 'opencode', onSpawn: agent.onSpawn });
+ const next = await cliFixture({ adapter: 'jini', runtimeId: 'opencode', onSpawn: agent.onSpawn, cwd: first.root, home: first.home });
+ try {
+  for (const f of [first, next]) fullCliAccess({ f });
+  await first.runtime.startRun(first.request); await first.ended;
+  expect(first.publications.at(-1)).toMatchObject({ kind: 'ended', payload: { cliSession: { sessionRef: 'ses_fixture' } } });
+  Object.assign(next.context, { cliSession: (first.publications.at(-1)!.payload as { cliSession: unknown }).cliSession });
+  await next.runtime.startRun(next.request); await next.ended;
+  expect(next.publications.at(-1)?.kind).toBe('ended');
+  expect([...first.launches, ...next.launches].map(launch => launch.argv[0])).toEqual(['acp', 'acp']);
+  expect(agent.requests).toContainEqual({ method: 'session/load', params: expect.objectContaining({ sessionId: 'ses_fixture' }) });
+ } finally { await first.close(); await next.close(); }
+});
+
+// OpenCode reads OM's tool endpoint and token from its environment at spawn, and both change every turn.
+it('starts a new OpenCode live process for each turn so none keeps an earlier tool token', async () => {
+ let turn = 0;
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'opencode', onSpawn: liveOpenCode().onSpawn, async prepareBridge() {
+  turn++;
+  return { url: 'http://127.0.0.1:' + (39000 + turn) + '/mcp', token: 'turn-' + turn, async close() {} };
+ } });
+ try {
+  fullCliAccess({ f });
+  for (const runId of ['first', 'second']) await f.cli.run({ run: cliRequest({ runId }), context: f.context, tools: f.client.tools,
+   signal: f.deadlineController.signal, executeTool: async () => ({ content: 'ok' }), onText() {}, onTextBoundary() {}, onUsage() {} });
+  expect(f.launches.map(launch => launch.env.OPENCODE_CONFIG_CONTENT!.match(/turn-\d/g))).toEqual([['turn-1'], ['turn-2']]);
+  expect(f.stopped.map(pids => pids.toSorted())).toEqual([[123456, 123457]]);
+ } finally { await f.close(); }
+});
+
+it('keeps OpenCode shell and file edits off and fails the run when the delete hook never loads', async () => {
+ const f = await openCodeWithoutLiveSession();
+ try {
+  await f.runtime.startRun(f.request);
+  const launch = await oneRun(f);
+  const { permission, agent } = JSON.parse(launch.env.OPENCODE_CONFIG_CONTENT!);
+  for (const rules of [permission, agent.build.permission]) expect(Object.values(rules)).toEqual(['deny', 'deny', 'deny']);
+  replyFromOpenCode({ f });
+  await f.finish(); await f.ended;
+  expect(f.publications.at(-1)).toMatchObject({ kind: 'error', payload: { detail: expect.stringContaining('DELETE_APPROVAL_UNAVAILABLE') } });
+  expect(f.publications.some(event => event.kind === 'ended')).toBe(false);
  } finally { await f.close(); }
 });
 

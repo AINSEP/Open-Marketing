@@ -22,11 +22,11 @@ import { prepareCliBridge } from '../runtime/cli-bridge.js';
 import { createCliStdioRegistration } from '../runtime/cli-stdio-registration.js';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { createModelRuntime } from '../runtime/model.js';
-import { createOmModelClient, readCallbackResponse } from '../om-client/index.js';
+import { createOmModelClient, createSavedKeySource, readCallbackResponse } from '../om-client/index.js';
 import { createServer } from 'node:http';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { cliHostEnvironmentSchema } from '@open-marketing/contracts';
+import { cliHostEnvironmentSchema, savedCliKeysTokenLabel } from '@open-marketing/contracts';
 import type { ClockPort, ObserverPort, Outcome, StartRunRequest } from '@open-marketing/contracts';
 import { createAgentApp } from './index.js';
 import { takeProviderEnvironment } from './provider-env.js';
@@ -141,6 +141,8 @@ async function main(): Promise<void> {
         observer, exitDeadline: modelClient.deadline, executors, stdioRegistration,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
         providerEnvSource,
+        savedKeys: createSavedKeySource({ serverOrigin: config.value.OM_AGENT_SERVER_URL, fetch,
+            token: createHmac('sha256', config.value.OM_AGENT_GRANT_KEY).update(savedCliKeysTokenLabel).digest('hex') }),
         prepareBridge: input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch }) });
     const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, localHome: homedir(), adapters: providerTurnAdapters, cli, externalDriver });
     const runtimeFor = (input: { runId: string }) => model.hasRun(input) ? model : sandbox;

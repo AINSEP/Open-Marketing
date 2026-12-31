@@ -52,6 +52,9 @@ export interface Integrations {
     setHostSecret(required: { context: CallContext; id: string; value: string | null }, optional?: CallOptions): Promise<Outcome<PluginSecretStatus>>;
     /** Server-only read of that value; null when none is saved. Never return it to a caller. */
     hostSecret(required: { context: CallContext; id: string }, optional?: CallOptions): Promise<Outcome<string | null>>;
+    /** Server-only read of many such values, keyed by ID; unsaved IDs are left out. One query finds the saved
+     * ones, so asking for hundreds of names costs one query plus one audited read per saved value. */
+    hostSecrets(required: { context: CallContext; ids: readonly string[] }, optional?: CallOptions): Promise<Outcome<Readonly<Record<string, string>>>>;
     setOAuthClient(required: { context: CallContext; request: unknown }, optional?: CallOptions): Promise<Outcome<z.infer<typeof oauthClientStatusSchema>>>;
     startOAuth(required: { context: CallContext; request: z.infer<typeof oauthStartSchema> }, optional?: CallOptions): Promise<Outcome<z.infer<typeof oauthChallengeSchema>>>;
     completeOAuth(required: { context: CallContext; response: unknown }, optional?: CallOptions): Promise<Outcome<IntegrationSummary>>;
@@ -60,6 +63,21 @@ export interface Integrations {
     list(required: { context: CallContext; query: PageQuery & { pluginId?: string } }, optional?: CallOptions): Promise<Outcome<IntegrationList>>;
     disconnect(required: { context: CallContext; request: DisconnectIntegration }, optional?: CallOptions): Promise<Outcome<IntegrationSummary>>;
     access(required: { context: CallContext; pluginId: string; connectionId: string }, optional?: CallOptions): Promise<Outcome<CredentialAccess>>;
+}
+
+/** Unsaved IDs cost no query of their own. A saved one goes through the same audited read as a single value. */
+async function readHostSecrets(required: { dependencies: IntegrationDependencies; context: CallContext; ids: readonly string[] }, optional?: CallOptions): Promise<Outcome<Readonly<Record<string, string>>>> {
+    const { dependencies, context } = required;
+    const saved = await dependencies.repo.saved({ context, connectionIds: required.ids.map(id => 'plugin-secret.' + id) }, optional);
+    if (!saved.ok) return saved;
+    const values: Record<string, string> = {};
+    for (const id of required.ids.filter(id => saved.value.includes('plugin-secret.' + id))) {
+        const read = await readCredentialPluginSecrets({ ...dependencies, pluginId: id, secretFields: ['value'],
+            context: { ...context, principal: { kind: 'service', serviceId: 'host-secret' } } }, optional);
+        if (!read.ok) return read;
+        if (read.value?.value !== undefined) values[id] = read.value.value;
+    }
+    return { ok: true, value: values };
 }
 
 /** Inert binding to the existing credential lifecycle/sealing; operations use injected I/O, without caches.
@@ -90,6 +108,8 @@ export function createIntegrations(required: IntegrationDependencies): Integrati
                 context: { ...input.context, principal: { kind: 'service', serviceId: 'host-secret' } } }, options);
             return read.ok ? { ok: true as const, value: read.value?.value ?? null } : read;
         } }, options),
+        hostSecrets: (input, options) => integrationBoundary({ dependencies: required, context: input.context, operation: 'integrations.host-secret.read-many',
+            run: () => readHostSecrets({ dependencies: required, context: input.context, ids: input.ids }, options) }, options),
         setOAuthClient: (input, options) => integrationBoundary({ dependencies: required, context: input.context, operation: 'integrations.oauth.client.set', run: async () => {
             const parsed = parseBoundary({ schema: oauthClientSetSchema, input: input.request });
             if (!parsed.ok) return parsed;

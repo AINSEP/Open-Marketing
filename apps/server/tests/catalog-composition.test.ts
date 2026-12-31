@@ -381,6 +381,52 @@ async function purgeAfterUse(required: { save?: (input: { f: UseFixture; id: str
     return { f, id, clock, start, collect, blob: uploaded.blob };
 }
 
+/** Upload a picture, crop it and delete it for good through the assistant's tools, then pass the grace period. */
+async function purgeCroppedPicture(required: { save?: (input: { f: UseFixture; id: string }) => Promise<unknown> }) {
+    const f = await fixture({ decodeWithSharp: true });
+    const start = f.clock.now({});
+    const png = await sharp({ create: { width: 1200, height: 628, channels: 3, background: '#4499dd' } }).png().toBuffer();
+    const uploaded = value({ result: await f.media.uploadLibraryFile({ context: f.owner, bytes: png, filename: 'cropped.png' }) });
+    const id = uploaded.record.id;
+    await completed({ f, name: 'om_media_crop', input: { request: { assetId: id, placement: 'ad-square', presetVersion: 1 } } });
+    const rows = f.native.prepare("SELECT json_extract(payload,'$.storageKey') AS storageKey FROM server_media_record WHERE kind='rendition'").all() as { storageKey: string }[];
+    const copy = rows.find(row => row.storageKey !== uploaded.blob.storageKey)!;
+    expect((await f.readMediaBlob(copy)).byteLength).toBeGreaterThan(0);
+    await required.save?.({ f, id });
+    value({ result: await f.media.trash({ context: f.owner, assetId: id }) });
+    await completed({ f, name: 'om_media_purge', input: { assetId: id } });
+    const clock = vi.spyOn(f.clock, 'now');
+    /** The first run notices the copy and starts its grace period, the second removes what is due. */
+    async function collectAfterGrace() {
+        for (const periods of [1, 3]) {
+            clock.mockReturnValue(start + periods * DEFAULT_GC_GRACE_MS + 60 * 60_000);
+            await f.reopenMedia().collectMediaBlobs();
+        }
+    }
+    return { f, copy, original: uploaded.blob, collectAfterGrace };
+}
+
+describe('cropped copies of a file deleted forever', () => {
+    it('removes the cropped copy with the original', async () => {
+        const { f, copy, original, collectAfterGrace } = await purgeCroppedPicture({});
+        try {
+            await collectAfterGrace();
+            await expect(f.readMediaBlob(original)).rejects.toThrow();
+            await expect(f.readMediaBlob(copy)).rejects.toThrow();
+        } finally { await f.close(); }
+    });
+
+    it('keeps the cropped copy of a file that a draft still uses', async () => {
+        const { f, copy, original, collectAfterGrace } = await purgeCroppedPicture({ save: ({ f, id }) => libraryUses
+            .find(entry => entry.use === 'a social post draft')!.save({ f, id }) });
+        try {
+            await collectAfterGrace();
+            expect((await f.readMediaBlob(original)).byteLength).toBeGreaterThan(0);
+            expect((await f.readMediaBlob(copy)).byteLength).toBeGreaterThan(0);
+        } finally { await f.close(); }
+    });
+});
+
 describe('deleted Library files that something still uses', () => {
     it.each(libraryUses)('keeps the bytes used by $use', async ({ save }) => {
         const { f, collect, blob } = await purgeAfterUse({ save });

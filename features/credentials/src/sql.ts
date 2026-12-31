@@ -3,7 +3,7 @@ import { z } from "zod";
 import { callContextSchema, idSchema, pageQuerySchema } from "@open-marketing/contracts";
 import type { CallContext, CallOptions, ClockPort, IdPort, Outcome, Page, PageQuery } from "@open-marketing/contracts";
 import type { CredentialAuditPort, CredentialRepoPort } from "./ports.js";
-import { requireReconnectSchema } from "./ports.js";
+import { requireReconnectSchema, savedSchema } from "./ports.js";
 import type { ConnectionSummary, CredentialRecord } from "./types.js";
 import { boundary, failure, lookupSchema, recordSchema, sameScope, storeSchema, summarySchema } from "./rules.js";
 
@@ -98,6 +98,21 @@ export function createSqlCredentialRepo(required: { db: CredentialSqlPort; clock
         const result = await required.db.query({ text: `SELECT ${summaryColumns}, version, ciphertext, aad_digest FROM om_credential_connection WHERE ${identityWhere} AND status = 'connected'`, values: identityValues(input) });
         if (!result.rows.length) return { ok: true, value: null };
         return parseRecord({ row: result.rows[0] });
+      } }, options);
+    },
+    async saved(input, options) {
+      return boundary<string[]>({ run: async () => {
+        const parsed = savedSchema.safeParse(input);
+        if (!parsed.success) return failure({ code: "invalid_input" });
+        const { context, connectionIds } = parsed.data;
+        if (!connectionIds.length) return { ok: true, value: [] };
+        const marks = connectionIds.map((_id, index) => "$" + (index + 3)).join(", ");
+        const result = await required.db.query({ text: `SELECT connection_id FROM om_credential_connection
+          WHERE owner_id = $1 AND workspace_id = $2 AND status = 'connected' AND connection_id IN (${marks})`,
+          values: [context.scope.ownerId, context.scope.workspaceId, ...connectionIds] });
+        const rows = z.array(z.object({ connection_id: z.string() })).max(connectionIds.length).safeParse(result.rows);
+        if (!rows.success) return failure({ code: "protocol_mismatch" });
+        return { ok: true, value: rows.data.map(row => row.connection_id) };
       } }, options);
     },
     async store(input, options) {

@@ -293,7 +293,7 @@ it('shows the default native capability list in the read-only preview', async ()
     await user.click(screen.getByRole('tab', { name: 'Agent permissions' }));
     const permissions = within(screen.getByRole('tabpanel', { name: 'Agent permissions' }));
     expect(permissions.getByText(permissionsCopy)).toBeDefined();
-    for (const name of ['Full CLI access', 'Terminal commands', 'File editing']) expect(permissions.getByRole<HTMLInputElement>('switch', { name }).disabled).toBe(true);
+    for (const name of ['Full CLI access', 'Terminal commands', 'File editing', 'Subagents']) expect(permissions.getByRole<HTMLInputElement>('switch', { name }).disabled).toBe(true);
   } finally { host.dispose(); }
 });
 

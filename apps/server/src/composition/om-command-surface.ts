@@ -120,7 +120,7 @@ export function createOmCommandBinding(required: Dependencies): OmTools['model']
         if (catalogs.size > 8 && oldest !== undefined) catalogs.delete(oldest);
         const caller: Caller = { callContext, operationId };
         const response = await entry.call(request, { context: caller });
-        const reply = caller.dispatched ? response : publicCatalogMiss({ request, reply: response });
+        const reply = caller.dispatched ? response : publicCatalogMiss({ request, reply: missingDescribeId({ request, reply: response }) });
         if (reply.isError && !caller.dispatched) recordSurfaceRefusal({ required, request, reply, context: callContext, commands, tools: entry.tools });
         const definitions = found.value;
         const attributed = withToolPlugin({ request, callContext, definitions, reply });
@@ -146,6 +146,15 @@ function requestedTool({ request }: { request: Omit<Request, 'callContext' | 'op
     const input = request.input;
     const asked = input && typeof input === 'object' && 'toolId' in input ? input.toolId : undefined;
     return typeof asked === 'string' ? asked : undefined;
+}
+
+/** Jini's text names the argument, but the agent passes the model only a structured public reason.
+ * Providers do not receive the schema's "one of these ids" rule, so the reason must state it. */
+function missingDescribeId({ request, reply }: {
+    request: Omit<Request, 'callContext' | 'operationId'>; reply: Awaited<ReturnType<OmTools['model']['call']>>;
+}) {
+    if (request.name !== META_TOOLS.describe || !reply.isError || catalogToolName({ request })) return reply;
+    return { ...reply, structuredContent: { code: 'invalid_input', message: 'id: provide exactly one of id, toolId, tool_id, name' } };
 }
 
 /** Jini returns a plain-text scoped catalog miss. Give it a public code without exposing the target. */

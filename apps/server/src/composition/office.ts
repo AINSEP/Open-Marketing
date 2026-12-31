@@ -115,7 +115,9 @@ function toolDefinition({ tool, run }: { tool: ToolRegistration; run(input: RunI
         policy: requiresConfirmation ? 'destructive' : readOnly ? 'read' : 'write',
         invoke: async ({ context, value, signal }) => {
             const result = await run({ id, actor: 'agent', context, value, signal });
-            return id === 'deck.capture' && result.ok ? settle({ work: () => compactToolPicture(pictureOutput.parse(result.value)) }) : result;
+            if (!result.ok) return result;
+            if (id === 'deck.capture') return settle({ work: () => compactToolPicture(pictureOutput.parse(result.value)) });
+            return result;
         } });
     // Expose Jini's own input schema; Jini validates every field again when the tool runs.
     return { ...base, description: text, search: host?.search,

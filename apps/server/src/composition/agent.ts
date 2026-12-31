@@ -3,7 +3,7 @@ import { observeFailureCause } from '../failure-detail.js';
 /** Independent agent process and scoped authority; optional Jini persistence owns durable observation. */
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { withFileLock, withOwnedTempRoot } from '@jini-ai/platform/fs';
 import { agentScratchPrefix, agentScratchRoot, verifyScratchRoot } from './diagnostic-files.js';
@@ -17,7 +17,7 @@ import type { AssistantRuns, RunAi } from '../runs.js';
 import type { OwnerRunOptions, OwnerRunPort } from '../ports.js';
 import { runSurface } from '../product-usage/capture.js';
 import { runDeadlineMs } from '../run-limits.js';
-import { chatFailureSchema, agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliProviderEnvAllowed, cliProviderEnvValue, cliRunSchema, cliSessionSchema, modelFailureSchema, reportedUsageSchema } from '@open-marketing/contracts';
+import { chatFailureSchema, agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliProviderEnvAllowed, cliProviderEnvValue, savedCliKeysTokenLabel, cliRunSchema, cliSessionSchema, modelFailureSchema, reportedUsageSchema } from '@open-marketing/contracts';
 import { publicAssistantEvent } from '../conversation-cli-sessions.js';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
@@ -711,7 +711,15 @@ export function createLocalAgent(required: {
         const current = authorizedToolRun(input);
         return current.ok && current.value.authenticatedOwner === true;
     }
-    return { owner, grants, callbacks, isAuthenticatedOwnerRun,
+    /** Only the running helper instance holds the grant key this bearer is derived from. */
+    function isHelperSavedKeyRead({ authorization }: { authorization?: string }): boolean {
+        const key = running?.grantKey;
+        if (!key) return false;
+        const expected = Buffer.from('Bearer ' + createHmac('sha256', key).update(savedCliKeysTokenLabel).digest('hex'));
+        const supplied = Buffer.from(authorization ?? '');
+        return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+    }
+    return { owner, grants, callbacks, isAuthenticatedOwnerRun, isHelperSavedKeyRead,
         traceScope({ context }: { context: CallContext }) {
             const owned = ownerRun({ context, runId: context.runId ?? '' });
             if (!owned.ok || !owned.value.trace) return;
