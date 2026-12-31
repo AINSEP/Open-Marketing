@@ -96,6 +96,11 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const renderedMessages = useRef<StudioChatBinding['renderedMessages']['current']>([]);
   const binding: StudioChatBinding = {
     session: required.session, renderedMessages, setFolderLimit, resolveName, draftStorage: required.available ? required.runtime.draftStorage : undefined, workspace: required.workspace, sample: required.sample,
+    reserveDraftFiles: required.api.attachments ? ({ attachments }) => {
+      quota.count += attachments.length;
+      quota.images += attachments.filter(file => file.kind === 'image').length;
+      for (const attachment of attachments) quota.refs.add(attachment);
+    } : undefined,
     releaseQueuedAttachments(input) {
       releaseAttachments(input);
       setOverLimit(null);
