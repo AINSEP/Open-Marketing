@@ -45,12 +45,18 @@ describe('report CSV', () => {
 
 describe('saved reports', () => {
     it('pins a chat chart, lists it, exports CSV, and refuses a stale edit', async () => {
-        const reports = bindSavedReports({ unit: unit(), clock });
+        const reports = bindSavedReports({ unit: unit(), clock, library: { save: async ({ file }) => {
+            expect(Buffer.from(file.bytes).toString()).toContain('Spring,12.5,40');
+            return { libraryId: 'asset', reference: 'LIB:asset', name: file.name, path: '/api/media/asset/content' };
+        } } });
         const saved = ok(await reports.save({ context, operationId: 'report-1', value: { name: 'Spend by campaign', spec } }));
         expect(saved).toMatchObject({ reportId: 'report-1', revision: 1, name: 'Spend by campaign' });
         expect(ok(await reports.list({ context })).items.map(item => item.name)).toEqual(['Spend by campaign']);
         expect(ok(await reports.list({ context: { ...context, scope: { ownerId: 'owner', workspaceId: 'other' } } })).items).toEqual([]);
         const exported = ok(await reports.exportCsv({ context, value: { reportId: 'report-1' } }));
+        expect(exported).toMatchObject({ rows: 2, files: [{ libraryId: 'asset', name: 'Spend-by-campaign.csv' }] });
+        expect(ok(await reports.get({ context, value: { reportId: 'report-1' } }))).toMatchObject({
+            columns: ['campaign', 'spend', 'clicks'], rows: spec.data });
         expect(exported.filename).toBe('Spend-by-campaign.csv');
         expect(exported.csv).toBe('campaign,Spend (USD),clicks\r\nSpring,12.5,40\r\n"\'=HYPERLINK(""http://x"",""y"")",3,1\r\n');
         expect(ok(await reports.save({ context, value: { name: 'Renamed', spec, edit: { reportId: 'report-1', revision: 1 } } })).revision).toBe(2);

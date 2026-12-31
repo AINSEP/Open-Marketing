@@ -1,6 +1,36 @@
+import { z } from 'zod';
 import { sql } from 'kysely';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
 import { chatToolStepSchema, type ChatToolStep, type Scope } from '@open-marketing/contracts';
+
+// Only numeric display fields survive. Never replay free text, arbitrary keys or export bodies.
+const metricRow = chatToolStepSchema.options[1].shape.preview.unwrap().shape.rows.unwrap().element;
+const download = chatToolStepSchema.options[1].shape.preview.unwrap().shape.files.unwrap().element;
+const published = z.object({ name: z.string(), libraryId: z.string(), reference: z.string(), path: z.string() });
+
+function filePreview({ item }: { item: unknown }) {
+ const file = published.safeParse(item).data;
+ if (!file) return download.safeParse(item).data;
+ if (file.reference !== 'LIB:' + file.libraryId || file.path !== '/api/media/' + file.libraryId + '/content') return;
+ return download.safeParse({ name: file.name, url: file.path }).data;
+}
+
+function numericRow({ item }: { item: unknown }) {
+ const record = z.record(z.string(), z.unknown()).safeParse(item).data;
+ if (!record) return [];
+ const entries = Object.entries(record).filter(([key, value]) => metricRow.safeParse({ [key]: value }).success);
+ return entries.length ? [metricRow.parse(Object.fromEntries(entries))] : [];
+}
+
+function displayPreview({ cells, links }: { cells: string | null; links: string | null }) {
+ const data: unknown = cells && JSON.parse(cells);
+ const refs: unknown = links && JSON.parse(links);
+ const files = (Array.isArray(refs) ? refs : [refs]).slice(0, 5).map(item => filePreview({ item })).filter(file => file !== undefined);
+ const rows = Array.isArray(data) ? data.slice(0, 10).flatMap(item => numericRow({ item })) : [];
+ if (!rows.length && !files.length) return undefined;
+ return { ...(rows.length && { columns: [...new Set(rows.flatMap(row => Object.keys(row)))], rows, truncated: true }),
+  ...(files.length && { files }) };
+}
 
 export type UsageScope = Scope & { runId: string };
 export type ChatTurnHistory = {
@@ -62,7 +92,7 @@ export function bindAssistantEventReads(required: { kernel: Pick<KyselyKernel<un
    const steps = new Map<string, ChatToolStep[]>();
    if (!runIds.length) return steps;
    // Read display metadata only. History never needs to send tool inputs or outputs again.
-   const rows = await kernel.query(sql<{ runId: string; kind: string; operationId: string; name: string; status: string }>`
+   const rows = await kernel.query(sql<{ runId: string; kind: string; operationId: string; name: string; status: string; cells: string | null; links: string | null }>`
     WITH recent AS (
      SELECT e.run_id AS runId, e.event, e.data, e.cursor,
       ROW_NUMBER() OVER (PARTITION BY e.run_id ORDER BY e.cursor DESC) AS rank
@@ -73,10 +103,20 @@ export function bindAssistantEventReads(required: { kernel: Pick<KyselyKernel<un
     )
     SELECT runId, CASE event WHEN 'tool_requested' THEN 'request' ELSE 'result' END AS kind,
      COALESCE(json_extract(data, '$.payload.call.operationId'), json_extract(data, '$.payload.operationId')) AS operationId,
-     json_extract(data, '$.payload.call.name') AS name, json_extract(data, '$.payload.result.status') AS status
+     json_extract(data, '$.payload.call.name') AS name, json_extract(data, '$.payload.result.status') AS status,
+     CASE WHEN json_type(data,'$.payload.result.output.rows')='array'
+      AND length(json_extract(data,'$.payload.result.output.rows')) <= 32768
+      THEN json_extract(data,'$.payload.result.output.rows')
+      WHEN json_type(data,'$.payload.result.output')='array' AND length(data)<=32768
+      THEN json_extract(data,'$.payload.result.output') END AS cells,
+     CASE WHEN json_type(data,'$.payload.result.output.files')='array'
+      AND length(json_extract(data,'$.payload.result.output.files')) <= 8192 THEN json_extract(data,'$.payload.result.output.files')
+      WHEN json_type(data,'$.payload.result.output.libraryId')='text' AND length(data)<=8192
+      THEN json_extract(data,'$.payload.result.output') END AS links
     FROM recent WHERE rank <= 100 ORDER BY runId, cursor`);
-   for (const { runId, kind, operationId, name, status } of rows) {
-    const step = chatToolStepSchema.safeParse(kind === 'request' ? { kind, operationId, name } : { kind, operationId, status }).data;
+   for (const { runId, kind, operationId, name, status, cells, links } of rows) {
+    const preview = status === 'completed' ? displayPreview({ cells, links }) : undefined;
+    const step = chatToolStepSchema.safeParse(kind === 'request' ? { kind, operationId, name } : { kind, operationId, status, ...(preview && { preview }) }).data;
     if (!step) continue;
     const entries = steps.get(runId) ?? [];
     entries.push(step);

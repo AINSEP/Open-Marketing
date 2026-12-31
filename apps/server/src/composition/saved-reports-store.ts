@@ -81,7 +81,7 @@ export async function save(input: Query & { value: z.infer<typeof saveInput>; op
 
 /** Newest first, so a report someone just saved is on the first page. The cursor carries the last
  * row's save time as well as its ID, so paging still works after that row is deleted. */
-export async function list(input: Query & { cursor?: string; limit?: number }): Promise<Outcome<{ items: SavedReport[]; cursor: string | null }>> {
+export async function list(input: Query & { cursor?: string; limit?: number }): Promise<Outcome<{ items: SavedReport[]; columns: string[]; rows: Pick<SavedReport, 'name' | 'revision' | 'updatedAt'>[]; cursor: string | null }>> {
     const limit = input.limit ?? 50;
     const after = readListCursor({ cursor: input.cursor });
     if (!after) return localFailure({ code: 'invalid_input', message: 'Unknown report page. List reports again without a cursor.' });
@@ -89,7 +89,8 @@ export async function list(input: Query & { cursor?: string; limit?: number }): 
         values: [...scopeValues(input), after.updatedAt, after.reportId, limit + 1] });
     const items = result.rows.slice(0, limit).map(value => readRow({ value }));
     const last = items.at(-1);
-    return { ok: true, value: { items, cursor: last && result.rows.length > limit ? last.updatedAt + ':' + last.reportId : null } };
+    const rows = items.map(({ name, revision, updatedAt }) => ({ name, revision, updatedAt }));
+    return { ok: true, value: { items, columns: ['name', 'revision', 'updatedAt'], rows, cursor: last && result.rows.length > limit ? last.updatedAt + ':' + last.reportId : null } };
 }
 
 function readListCursor({ cursor }: { cursor?: string }): { updatedAt: number; reportId: string } | undefined {

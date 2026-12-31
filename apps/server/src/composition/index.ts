@@ -728,7 +728,7 @@ export async function bootServer(required: {
         services.handleBrowserRequest = resources.browser.handleRequest;
         const reporting = bindReporting({ database: measureDb, unit: database.unit, host: pluginBackends, clock: required.clock, ids: required.ids, observer: required.observer, schedule: required.io.schedule }, { leads: forms.leads, accounts: { bindings: catalogScope.accountBindings, host: pluginBackends }, connections: campaignDb });
         services.reporting = reporting;
-        services.savedReports = bindSavedReports({ unit: database.unit, clock: required.clock, results: reporting.results });
+        services.savedReports = bindSavedReports({ library: bindOfficeLibrary({ media }), unit: database.unit, clock: required.clock, results: reporting.results });
         services.audience = bindAudience({ unit: database.unit, clock: required.clock, leads: forms.leads, contacts: identity.contacts, subjectLane,
             upload: bindAudienceUpload({ pluginBackends }) });
         const membership = observedCampaignMembership({ metrics: reporting.repo, accounts: services.accountBindings!, state: i => resources.addons?.agentPluginState(i) ?? Promise.resolve(null) });
