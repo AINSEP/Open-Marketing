@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { listRoutineOccurrences, nextRunAtForSchedule, type createRoutineCommands, type Routine, type RoutineJobHandler, type RoutineService } from '@jini-ai/daemon';
+import { listRoutineOccurrences, type createRoutineCommands, type Routine, type RoutineJobHandler, type RoutineService } from '@jini-ai/daemon';
 import { schedulerRefusalDetail, toolDescriptorSchema, type AppError, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { serviceDefinition } from '../om-tools/service-definition.js';
 import { fitsToolOutput } from '../om-tool-schema.js';
@@ -80,7 +80,7 @@ function howOften({ saved, now }: { saved: unknown; now: number }): string {
     // A week may contain zero or one monthly occurrence. Describe the actual slot instead of extrapolating.
     const weekly = count({ to: now + 7 * day });
     if (weekly > 1) return ' Also say this means ' + weekly + ' runs in the next seven days on their AI account.';
-    const next = routine.nextRunAt == null ? nextRunAtForSchedule({ schedule: routine.schedule }, { now: new Date(now) }) : new Date(routine.nextRunAt);
+    const next = routine.nextRunAt == null ? undefined : new Date(routine.nextRunAt);
     return next ? ' Also say when the next run on their AI account is due. Convert ' + next.toISOString() + ' to the schedule time zone.' : '';
 }
 
