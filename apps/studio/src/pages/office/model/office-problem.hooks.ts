@@ -3,7 +3,7 @@ import { useEffect, useState, type RefObject } from 'react';
 
 /** A failure in plain words, with the way to try again when there is one. */
 export type OfficeProblem = {
-    message: string; actionLabel?: string; run?: () => void;
+    message: string; actionLabel?: string; run?: () => void | Promise<void>;
     /** Something is still unsaved or missing, so the toast cannot be closed: it holds the only way to try again. */
     keep?: boolean;
     /** For a page whose status row stays filled after a later save works. */
@@ -16,7 +16,6 @@ const statusRows = '.jini-office-spreadsheets__message, .jini-office-docs-status
 const errorRows = '.jini-office-slide-error, .jini-office-pdf-notice[role="alert"], :is(.jini-office-pdfs, .jini-office-pdfs-open) > p[role="alert"], ' + viewerRows;
 /** office.css hides a row, and the retry button below it, once the toast has taken over. */
 const takenOver = 'data-om-toasted';
-
 
 /** Jini's pages print a failure as a bare row of technical text. The app says it in a toast instead. */
 export function useOfficeProblem({ container, address, header, reopen }: {
@@ -46,36 +45,39 @@ export function watchOfficeProblems({ root, reopen, publish }: {
     const view = root.ownerDocument.defaultView;
     if (!view) return () => undefined;
     let failed: { row: Element; text: string; saved?: () => boolean } | undefined;
+    const clear = () => {
+        failed?.row.removeAttribute(takenOver);
+        failed = undefined;
+        publish({ problem: null });
+    };
+    function report(row: Element) {
+        const problem = describeProblem({ root, row, reopen });
+        const active = { row, text: row.textContent ?? '', saved: problem.saved };
+        failed = active;
+        row.setAttribute(takenOver, '');
+        const retry = async () => {
+            if (active !== failed || !root.contains(row)) return;
+            try { await problem.run?.(); }
+            catch { return; }
+            if (active === failed && problem.saved?.()) clear();
+        };
+        publish({ problem: { ...problem, run: problem.run && retry } });
+    }
     const observer = new view.MutationObserver(records => {
         const reported = records.find(record => record.attributeName === 'data-code' && (record.target as Element).matches(statusRows));
         const status = reported?.target as Element | undefined;
         if (status && !status.hasAttribute('data-code')) {
-            if (failed?.row === status) {
-                status.removeAttribute(takenOver);
-                failed = undefined;
-                publish({ problem: null });
-            }
+            if (failed?.row === status) clear();
             return;
         }
         const row = status ?? newErrorRow({ root, failed });
-        if (row) {
-            const problem = describeProblem({ root, row, reopen });
-            failed = { row, text: row.textContent ?? '', saved: problem.saved };
-            row.setAttribute(takenOver, '');
-            const action = problem.run;
-            const active = failed;
-            publish({ problem: { ...problem, run: action && (() => {
-                if (active === failed && root.contains(row)) action();
-            }) } });
-            return;
-        }
+        if (row) return report(row);
         if (!failed) return;
         // A status row that moved on to progress text shows again. An empty or removed row means the failure is over.
         const moved = failed.row.textContent !== failed.text;
         if (moved) failed.row.removeAttribute(takenOver);
         if (failed.row.isConnected && failed.row.textContent && !(moved && failed.saved?.())) return;
-        failed = undefined;
-        publish({ problem: null });
+        clear();
     });
     observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-code'] });
     return () => { failed = undefined; observer.disconnect(); };

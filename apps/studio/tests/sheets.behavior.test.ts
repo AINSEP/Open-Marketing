@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { watchOfficeProblems, type OfficeProblem } from '../src/pages/office/model/office-problem.hooks.js';
 import { waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { connectSpreadsheets, spreadsheetBindings } from '../src/pages/office/model/office-spreadsheets.js';
@@ -87,4 +88,42 @@ it('deduplicates pending library imports, allows a retry and refreshes for new c
   dispose?.();
   expect(unsubscribe).toHaveBeenCalledOnce();
   expect(release).toHaveBeenCalledOnce();
+});
+
+it('uses the active save guard during edits even without retry controls', async () => {
+  const { connection } = sheetHost();
+  const { root, signal, translate } = connection;
+  document.body.append(root);
+  const reopen = vi.fn();
+  const release = vi.fn();
+  const guardClose = vi.fn(() => release);
+  let dirty = true;
+  const save = vi.fn(async () => { dirty = false; });
+  const guard = { unsaved: () => dirty, version: () => 1, save };
+  const mount = (scope: { guardClose(input: typeof guard): () => void }) => scope.guardClose(guard);
+  const host = { render: vi.fn(), loadStylesheet: vi.fn(), importModule: vi.fn().mockResolvedValue({
+    createSpreadsheetPageAdapter: () => ({ mount }),
+  }) };
+  const session = { subscribe: vi.fn(), getSnapshot: () => ({ tools: [] }) };
+  const page = await connectSpreadsheets({ ...connection, host, session, page: await installedOfficePage() });
+  const publish = vi.fn<(input: { problem: OfficeProblem | null }) => void>();
+  const stop = watchOfficeProblems({ root, reopen, publish });
+  try {
+    const dispose = await page.mount({ root, signal, guardClose, t: translate.current, route: { piece: 'spreadsheets', view: 'editor', params: { ref: 'sheet' } } });
+    expect(guardClose).toHaveBeenCalledWith(guard);
+    root.innerHTML = '<p class="jini-office-spreadsheets__message">detail</p>';
+    root.querySelector('p')!.dataset.code = 'io-failed';
+    await waitFor(() => expect(publish).toHaveBeenCalled());
+    publish.mock.calls[0]![0].problem?.run?.();
+    expect.soft(reopen).not.toHaveBeenCalled();
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(publish).toHaveBeenLastCalledWith({ problem: null });
+    root.querySelector('p')!.dataset.code = 'open-failed';
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(3));
+    dirty = true;
+    await publish.mock.calls[2]![0].problem?.run?.();
+    expect(reopen).not.toHaveBeenCalled();
+    if (typeof dispose === 'function') dispose();
+    expect(release).toHaveBeenCalledOnce();
+  } finally { stop(); root.remove(); }
 });

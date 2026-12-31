@@ -1,3 +1,4 @@
+import { editorSave } from './office-save-guard.js';
 import type { OfficeProblem } from './office-problem.hooks.js';
 
 /** The PDF viewer prints this in place of the pages when it cannot draw the file. */
@@ -5,9 +6,17 @@ export const viewerRows = '.om-office__pdf-sheet > p[role="alert"], .jini-office
 const notDone = "That didn't work. Please try again.";
 
 export function describeProblem({ root, row, reopen }: { root: HTMLElement; row: Element; reopen: () => void }): OfficeProblem {
-    if (row.matches('.jini-office-spreadsheets__message')) return sheetProblem({ root, reopen });
+    const guard = editorSave({ row });
+    if (guard?.unsaved()) return guardedProblem({ root, row, guard });
+    if (row.matches('.jini-office-spreadsheets__message')) {
+        const refresh = () => {
+            if (!editorSave({ row })?.unsaved()) reopen();
+        };
+        return sheetProblem({ root, reopen: refresh });
+    }
     // Jini gives the document buttons no names. Save is the second in its row.
     if (row.matches('.jini-office-docs-status')) {
+        if (guard) return { message: notDone };
         const button = root.querySelector<HTMLButtonElement>('.jini-office-docs-actions > button:nth-of-type(2)');
         return { ...saveProblem({ button, what: 'document' }), saved: () => Boolean(button?.disabled) };
     }
@@ -18,7 +27,19 @@ export function describeProblem({ root, row, reopen }: { root: HTMLElement; row:
     return { message: notDone };
 }
 
+function guardedProblem({ root, row, guard }: { root: HTMLElement; row: Element; guard: NonNullable<ReturnType<typeof editorSave>> }): OfficeProblem {
+    const sheet = row.matches('.jini-office-spreadsheets__message');
+    const latest = sheet && root.querySelector<HTMLButtonElement>('.jini-office-spreadsheets [data-action="latest"]');
+    if (latest && !latest.hidden) return conflictProblem(latest);
+    const what = sheet ? 'spreadsheet' : row.matches('.jini-office-docs-status') ? 'document' : 'deck';
+    return { message: notSaved[what], actionLabel: 'Try again', keep: true,
+        saved: () => !guard.unsaved(), run: async () => {
+            if (editorSave({ row }) === guard && guard.unsaved()) await guard.save();
+        } };
+}
+
 const notSaved = {
+    spreadsheet: "Couldn't save this spreadsheet. Your latest changes are not saved yet.",
     document: "Couldn't save this document. Your latest changes are not saved yet.",
     deck: "Couldn't save this deck. Your latest changes are not saved yet.",
 };
@@ -33,12 +54,16 @@ function saveProblem({ button, what }: { button: HTMLButtonElement | null; what:
 function sheetProblem({ root, reopen }: { root: HTMLElement; reopen: () => void }): OfficeProblem {
     const retry = root.querySelector<HTMLButtonElement>('.jini-office-spreadsheets [data-action="retry"]');
     if (retry && !retry.hidden) {
-        return { message: "Couldn't save this spreadsheet. Your latest changes are not saved yet.", actionLabel: 'Try again', run: () => retry.click(), keep: true };
+        return { message: notSaved.spreadsheet, actionLabel: 'Try again', run: () => retry.click(), keep: true };
     }
     const latest = root.querySelector<HTMLButtonElement>('.jini-office-spreadsheets [data-action="latest"]');
     if (latest && !latest.hidden) {
-        return { message: 'This spreadsheet changed somewhere else, so your latest changes are not saved.', actionLabel: 'Load latest version', run: () => latest.click(), keep: true };
+        return conflictProblem(latest);
     }
     if (!root.querySelector('[data-grid-surface]')) return { message: "Couldn't open this spreadsheet.", actionLabel: 'Try again', run: reopen };
     return { message: notDone };
+}
+
+function conflictProblem(latest: HTMLButtonElement): OfficeProblem {
+    return { message: 'This spreadsheet changed somewhere else, so your latest changes are not saved.', actionLabel: 'Load latest version', run: () => latest.click(), keep: true };
 }
