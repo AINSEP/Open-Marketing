@@ -45,7 +45,7 @@ export interface OMChatPaneModel {
   readonly refreshAddons: () => void;
   readonly reply: ReturnType<typeof useDockReplyPreferences>;
   readonly behavior: ReturnType<typeof useDockBehavior>;
-  readonly chooseAnother: () => void;
+  readonly chooseAnother: (event: MouseEvent<HTMLButtonElement>) => void;
   readonly panelRef: RefObject<HTMLElement | null>;
   readonly fab: ReturnType<typeof useDockFab>;
   readonly watch: ReturnType<typeof useWatchControls>;
@@ -182,11 +182,17 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       uploader.cleanupAttempted.delete(batchId);
     }
   };
+  const setupOpener = useRef<HTMLButtonElement | null>(null);
+  const chooseAnother = (event: MouseEvent<HTMLButtonElement>) => {
+    panelRef.current?.querySelector<HTMLElement>('.jini-runtime-trigger')?.click();
+    setupOpener.current = event.currentTarget;
+  };
   const previewReplay = useRef(false);
   const [previewError, setPreviewError] = useState('');
   // Jini's composer has no host removal callback. Queued messages use the pane's cancellation action.
   const click = (event: MouseEvent<HTMLElement>): void => {
     const target = event.target as Element;
+    if (target.closest('.jini-runtime-trigger')) setupOpener.current = null;
     const chip = target.closest('[data-testid="composer-attachment-tray"] .jini-attachment-remove')?.closest<HTMLElement>('[data-attachment-kind]');
     if (chip) {
       quota.count--;
@@ -236,6 +242,15 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     if (!required.fullPage) { event.stopPropagation(); draft.toggle(); }
   };
   function keysCapture(event: KeyboardEvent<HTMLElement>) {
+    const opener = setupOpener.current;
+    if (opener && event.key === 'Escape' && (event.target as Element).closest('.jini-runtime-popover')) {
+      setupOpener.current = null;
+      // The picker restores its own trigger on Escape. Follow that handoff only when Set up AI opened it.
+      const trigger = panelRef.current?.querySelector('.jini-runtime-trigger');
+      required.runtime.timers.schedule({ delayMs: 0, callback: () => {
+        if (opener.ownerDocument.activeElement === trigger) opener.focus();
+      } });
+    }
     skipUnavailableSettings(event);
     if (!event.defaultPrevented) tokenPaste.keyDown(event);
   }
@@ -255,7 +270,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     } : {}),
   } satisfies ChatPaneProps;
   return { hasOpened: opened, behavior, binding, voice: draft.voice, folderLimit, keys, keysCapture, state, busy, pane, runtime, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
-    chooseAnother: () => panelRef.current?.querySelector<HTMLElement>('.jini-runtime-trigger')?.click(),
+    chooseAnother,
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : previewError,
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: localizeChatRunNotice({ message: statusNotice({ state }), t }), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };
 }

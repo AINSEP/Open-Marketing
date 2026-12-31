@@ -1520,3 +1520,25 @@ it('restores staged files only in their workspace and remembers removal without 
     expect(upload).toHaveBeenCalledOnce();
   } finally { host.dispose(); }
 });
+
+it('returns focus to the actual agent picker opener on Escape', async () => {
+  const host = testStudio();
+  host.props.api.settings = async () => ({ ok: true, value: {
+    settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, ready: true, status: 'sandbox', runtimes: [],
+  } });
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    const user = userEvent.setup();
+    for (const name of ['Set up AI', 'Choose agent']) {
+      const opener = screen.getByRole('button', { name });
+      opener.focus();
+      await user.keyboard('{Enter}');
+      const dialog = await screen.findByRole('dialog', { name: 'Choose agent' });
+      await user.keyboard('{Escape}');
+      host.timer.advance({ ms: 0 });
+      expect(dialog.isConnected).toBe(false);
+      expect(document.activeElement).toBe(opener);
+    }
+  } finally { host.dispose(); }
+});
