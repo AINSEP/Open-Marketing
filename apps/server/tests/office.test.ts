@@ -442,3 +442,13 @@ it('builds a deck from an uploaded CSV, exports both formats and shows the deck 
         expect(await tool({ name: 'om_deck_get', input: { id: deck.id } })).toMatchObject({ output: { title: 'November report' } });
     } finally { await fixture.close(); }
 }, 120000);
+
+// bug#9164: Jini returns `style: undefined` for such a deck. Only the real tool executor checks what a tool returns.
+it('reads a deck with no shared style through the tool executor', async () => {
+    const { fixture, tool } = await bootOffice();
+    try {
+        const created = await tool({ name: 'om_deck_create', input: { title: 'Plain deck', slides: [reportDeck.slides[0]] } });
+        const { id } = created.output as Outline;
+        expect(await tool({ name: 'om_deck_get', input: { id } })).toMatchObject({ status: 'completed', output: { title: 'Plain deck' } });
+    } finally { await fixture.close(); }
+}, 120000);
