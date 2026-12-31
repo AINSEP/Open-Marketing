@@ -73,7 +73,7 @@ jobs:
           const files = execFileSync('git', ['diff', '--no-renames', '--name-only', '-z', process.env.BASE, 'HEAD', '--'],
             { encoding: 'utf8' }).split('\0').filter(Boolean);
           const source = /\.(?:[cm]?[jt]s|[jt]sx)$/;
-          const unitFiles = files.filter(path => /\.(?:[cm]?[jt]s|[jt]sx|json|sql|ya?ml|rs|toml|snap)$/.test(path));
+          const unitFiles = files.filter(path => /\.(?:[cm]?[jt]s|[jt]sx|json|sql|ya?ml|rs|toml|snap|css)$/.test(path));
           const workspace = /^(apps|features|packages)\/[^/]+\//;
           const dirs = (paths, depth) => [...new Set(paths.map(path => path.split('/').slice(0, depth).join('/')))];
           const has = prefix => unitFiles.some(path => path.startsWith(prefix));
