@@ -187,3 +187,36 @@ it('logs who holds the listener slots before abandoned handlers make every later
         await listener.stop({});
     }
 });
+
+it('keeps the bind and asset causes outside the response', async () => {
+    const fs = await import('node:fs/promises');
+    const { serveStudioAsset } = await import('../src/inbound/http.js');
+    const first = listenerFixture().listener;
+    const saved: object[] = [];
+    const observer = { observe(event: object) { saved.push(event); throw Error('offline'); } };
+    const handle = async () => ({ status: 200, body: {} });
+    await first.start({ handle });
+    const second = createNodeHttpListener({ host: '127.0.0.1', port: 0, preferredPort: Number(new URL(first.origin({})!).port),
+        ids: { next: () => traceId }, observer, effects: { createNodeListener, schedule: () => () => {} } });
+    try {
+        expect(await second.start({ handle })).toMatchObject({ ok: true });
+        const asset = await serveStudioAsset({ fs, studioRoot: process.cwd(), request: { method: 'GET', path: '/fixture-key.js' },
+            observer, context: { traceId, correlationId: traceId } });
+        expect(asset).toMatchObject({ status: 404, body: { error: { message: 'Asset not found' } } });
+        expect(saved).toMatchObject([{ vendorMessage: 'Error EADDRINUSE' }, { vendorMessage: 'Error ENOENT' }]);
+        expect(JSON.stringify(saved)).not.toContain('fixture-key');
+    } finally { await second.stop({}); await first.stop({}); }
+});
+
+it('keeps a wrapped filesystem cause without its path', async () => {
+    const { observeFailureCause } = await import('../src/failure-detail.js');
+    const fs = await import('node:fs/promises');
+    const saved: object[] = [];
+    try { await fs.readFile('fixture-private-key'); }
+    catch (cause) {
+        observeFailureCause({ observer: { observe(event) { saved.push(event); } }, context: { traceId, correlationId: traceId },
+            operation: 'fixture', error: new Error('private-message', { cause }) }, { classOnly: true });
+    }
+    expect(saved).toMatchObject([{ vendorMessage: 'Error <- Error ENOENT' }]);
+    expect(JSON.stringify(saved)).not.toMatch(/private-message|fixture-private-key/);
+});

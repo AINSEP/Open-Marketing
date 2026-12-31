@@ -1,4 +1,4 @@
-import { failureCauseClass } from '../failure-detail.js';
+import { failureCauseClass, observeFailureCause } from '../failure-detail.js';
 /** Node transport only: bounded metadata/body reads, static studio assets, explicit lifecycle. */
 import { browserSpanBatchMaxBytes, observabilityBrowserSpansPath } from '@open-marketing/contracts';
 import { createHash } from 'node:crypto';
@@ -268,9 +268,12 @@ function bindRequestHandler(required: ListenerBinding): Parameters<typeof create
 }
 
 /** An unavailable preferred port is the only reason to try one new ephemeral listener. */
-async function startListener({ listener }: { listener: NodeListener }): Promise<boolean> {
+async function startListener({ listener, observer }: { listener: NodeListener; observer: ObserverPort }): Promise<boolean> {
     try { await listener.start(); return listener.origin() !== null; }
-    catch { /* A failed bind leaves the caller free to try another listener. */ return false; }
+    catch (error) {
+        observeFailureCause({ observer, operation: 'server.http.bind', context: { traceId: 'boot', correlationId: 'boot' }, error }, { classOnly: true });
+        return false;
+    }
 }
 
 /** Inert factory. Jini owns the loopback listener, response lifetime and graceful drain. */
@@ -289,7 +292,7 @@ export function createNodeHttpListener(required: {
                 owned = required.effects.createNodeListener({ host: required.host, port, dispatcher,
                     // Jini's 15 s default receive limit cuts off file uploads; headers keep their own short limit.
                     limits: { maxInFlight: listenerMaxInFlight, requestTimeout: uploadRequestMaxMs } });
-                if (await startListener({ listener: owned })) return { ok: true, value: undefined };
+                if (await startListener({ listener: owned, observer: required.observer })) return { ok: true, value: undefined };
             }
             owned = undefined;
             return localFailure({ message: 'Could not bind the local HTTP listener' });
@@ -358,7 +361,7 @@ function studioFile({ request, path }: { request: HttpRequest; path: string }): 
  * SPA routes serve index.html; the API namespace never does. No directory listing.
  * @returns HTML/bytes or a typed 404/400. @complexity O(b), b <=8 MiB per asset.
  */
-export async function serveStudioAsset(required: { request: HttpRequest; fs: LocalFilesystem; studioRoot: string }): Promise<HttpResponse> {
+export async function serveStudioAsset(required: { request: HttpRequest; fs: LocalFilesystem; studioRoot: string; observer?: ObserverPort; context?: Pick<ObserverEvent, 'correlationId' | 'traceId'> }): Promise<HttpResponse> {
     if (required.request.method !== 'GET') return { status: 405, body: localFailure({ code: 'invalid_input', message: 'Static assets require GET' }) };
     try {
         const path = decodeURIComponent(required.request.path);
@@ -373,5 +376,9 @@ export async function serveStudioAsset(required: { request: HttpRequest; fs: Loc
         if (isAbsolute(containment) || containment.startsWith('..')) return { status: 404, body: localFailure({ code: 'forbidden', message: 'Asset is outside studio' }) };
         if (hashedAsset.test(path)) return { status: 200, contentType: type, ...await hashedFile({ request: required.request, fs: required.fs, file }) };
         return { status: 200, contentType: type, body: await readLocalFile({ fs: required.fs, path: file, maxBytes: largestAssetBytes }) };
-    } catch { return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Asset not found' }) }; }
+    } catch (error) {
+        if (required.observer && required.context) observeFailureCause({ observer: required.observer, context: required.context,
+            operation: 'server.http.asset', error }, { classOnly: true });
+        return { status: 404, body: localFailure({ code: 'invalid_input', message: 'Asset not found' }) };
+    }
 }
