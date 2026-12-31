@@ -805,6 +805,7 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
   expect(JSON.stringify(page)).not.toContain('sealed-fixture-key');
   const saved = await (await fetch(origin + '/api/conversations/' + receipt.value.conversationId + '?limit=100', { headers })).json();
   expect(saved.value.messages.at(-1).text).toBe('Composed fixture answer.');
+  expect(saved.value.usageTotals).toMatchObject({ runs: 1, inputTokens: 1, outputTokens: 1 });
   const continued = await post({ path: '/api/runs', body: { prompt: 'Continue saved chat', conversationId: receipt.value.conversationId } });
   expect(continued.value.conversationId).toBe(receipt.value.conversationId);
   for (let count = 0; count < 100; count++) {
@@ -818,6 +819,7 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
    { role: 'assistant', content: 'Composed fixture answer.' }, { role: 'user', content: expect.stringMatching(/^Continue saved chat\n\nWorkspace time at the start of this turn: .*\(UTC\)/) }]);
   const reloaded = await (await fetch(origin + '/api/conversations/' + continued.value.conversationId + '?limit=100', { headers })).json();
   expect(reloaded.value.messages.map((message: { text: string }) => message.text)).toEqual(['fixture prompt', 'Composed fixture answer.', 'Continue saved chat', 'Composed fixture answer.']);
+  expect(reloaded.value.usageTotals).toMatchObject({ runs: 2, inputTokens: 2, outputTokens: 2 });
   expect(JSON.stringify(reloaded)).not.toContain('sealed-fixture-key');
  } finally { if (boot.ok) await boot.value.stop({}); await removeStateRoot({ path: directory }); }
 });

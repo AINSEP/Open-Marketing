@@ -116,6 +116,7 @@ it.each(cases)('keeps readable failure reasons and names each step in a $mode ru
     const booted = await bootServer({ env: { ...environment, NODE_ENV: 'test', OM_STATE_ROOT: stateRoot,
         OM_TRACE_PATH: join(directory, 'trace.sqlite'), OM_TRACE_CAPTURE: 'metadata' },
         io: { ...io, agentEffects, addonEffects: bundledFixtureAddons({ io, pluginIds: mode === 'cli' ? ['google'] : ['openai'] }),
+            modelLookup: async () => [{ id: 'gpt-5.2', label: 'Fixture', efforts: [] }],
             modelUpstream: scriptedUpstream({ status }) },
         clock: { now: () => Date.now() }, ids, observer: { observe() {} } });
     if (!booted.ok) {
