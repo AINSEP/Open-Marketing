@@ -151,7 +151,7 @@ it('explains why the preferred renderer refused the chart and identifies the ren
     const recharts = { ...descriptor, id: 'plugin.recharts', pluginId: 'openmarketing/charts-recharts',
         kinds: ['bar', 'line', 'pie'], javascript: descriptor.javascript.replace('provider.js', 'recharts.js') };
     const loaded = await loadStudioChartProviders({ descriptors: [recharts, { ...descriptor, kinds: ['bar', 'combo', 'pie'] }],
-        importModule: ({ url }) => url === recharts.javascript ? import('../../server/node_modules/@jini-ai/provider-plugins/plugins/charts-recharts/0.7.64/client/provider.js') : Promise.resolve({ mount: strictMount }),
+        importModule: ({ url }) => url === recharts.javascript ? import('../../server/node_modules/@jini-ai/provider-plugins/plugins/charts-recharts/0.7.66/client/provider.js') : Promise.resolve({ mount: strictMount }),
         dependencies: { signal: new AbortController().signal, loadStylesheet: async () => () => {} } });
     if (!loaded.ok) throw new Error(loaded.error.code);
     const entry = reportRegistry({ providers: loaded.value, siteProvider: recharts.id }).list().find(item => item.id === CHART_SPEC_COMPONENT_ID)!;

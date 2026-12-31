@@ -13,11 +13,11 @@ importers:
         version: 4.6.1
     devDependencies:
       '@jini-ai/core':
-        specifier: 0.7.64
-        version: 0.7.64
+        specifier: 0.7.66
+        version: 0.7.66
       '@jini-ai/ui':
-        specifier: 0.7.64
-        version: 0.7.64(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
+        specifier: 0.7.66
+        version: 0.7.66(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
@@ -267,14 +267,14 @@ packages:
   '@floating-ui/utils@0.2.13':
     resolution: {integrity: sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg==}
 
-  '@jini-ai/core@0.7.64':
-    resolution: {integrity: sha512-W88NR3jgNPvfZ6mTMjNrXMO6b990nPlI0I1zhHVvnUOOPoEhM4TRCb6eNCFOVIwa8sXKXMX1fuxwjacE0svwAw==}
+  '@jini-ai/core@0.7.66':
+    resolution: {integrity: sha512-g+NqJ+i5mb2lHFRS6XmE+qowRbXQGfTwkce7e3Z9mc0828FT9/539NNsWjEC+g096oaQKcU9UGfj893r0eHOjA==}
 
-  '@jini-ai/protocol@0.7.64':
-    resolution: {integrity: sha512-msfpWGs52VVNq05ZAo9q1rwqGEVXRcECGPjxCrx7/xie9cObuF0X2holkgQm79OrQhDBFp9nft9YSHeUczmF/w==}
+  '@jini-ai/protocol@0.7.66':
+    resolution: {integrity: sha512-1hDoK19VP3uWmqOYQrhlTOzVyw4T+nTluvuZMAc+3OWe64f55uhQPRu5V/8dF8e40S25cTn6vJVnNGQWdXj99w==}
 
-  '@jini-ai/ui@0.7.64':
-    resolution: {integrity: sha512-Ykl9DaOlwgsqQoyvdQiMBXbraG6JbBNqZy5e5BOijPWZCzyJtdJSazYb98jU5AHnzo0b8zVkGpxVgw0Yw9bluQ==}
+  '@jini-ai/ui@0.7.66':
+    resolution: {integrity: sha512-b2/0G9FpbPPLy0bR9K0Z8rTCwRsXBdctgxCSX4QQVdUeb0IHaOzRyelkRN2+bQHvK/scCAkySMeknxxooS7EfA==}
     peerDependencies:
       '@dnd-kit/core': ^6.3.1
       '@dnd-kit/sortable': ^10.0.0
@@ -1563,18 +1563,18 @@ snapshots:
 
   '@floating-ui/utils@0.2.13': {}
 
-  '@jini-ai/core@0.7.64':
+  '@jini-ai/core@0.7.66':
     dependencies:
       stemmer: 2.0.1
 
-  '@jini-ai/protocol@0.7.64':
+  '@jini-ai/protocol@0.7.66':
     dependencies:
       zod: 4.6.7
 
-  '@jini-ai/ui@0.7.64(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)':
+  '@jini-ai/ui@0.7.66(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(zod@4.6.7)':
     dependencies:
-      '@jini-ai/core': 0.7.64
-      '@jini-ai/protocol': 0.7.64
+      '@jini-ai/core': 0.7.66
+      '@jini-ai/protocol': 0.7.66
       '@radix-ui/react-checkbox': 1.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-label': 2.1.21(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-radio-group': 1.5.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

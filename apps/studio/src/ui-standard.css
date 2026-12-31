@@ -210,6 +210,9 @@
 :root .jini-select-trigger { border-color:var(--jini-control-border); font-size:var(--jini-font-size-base) }
 /* No grey buttons, pills or composer: white, told apart by their borders. */
 :root .workspace-main :is(.jini-obs-button,label.jini-btn):not(:disabled) { background:var(--jini-bg) }
+/* Jini 0.7.66 made Find, Save and Compare primary buttons. Draw them like the other Observability buttons: with the
+   white background above, the primary text colour is invisible. */
+:root .jini-obs .jini-obs-button--primary { background:var(--jini-observability-field); border-color:var(--jini-observability-border); color:inherit; font-weight:inherit }
 :root .workspace-main span.row-status { background:var(--jini-bg); border:1px solid var(--jini-control-border) }
 :root .workspace-main .audience-tag { background:var(--jini-accent-soft) }
 :root .om-jini-chat .jini-composer, :root .om-jini-chat .jini-chat-pane .jini-composer:focus-within { background:var(--jini-bg); border:1px solid var(--jini-control-border) }

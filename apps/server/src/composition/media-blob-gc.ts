@@ -136,13 +136,15 @@ export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies,
     async function unlink({ item: entry }: { item: z.infer<typeof entrySchema> }): Promise<void> {
         const sha256 = digestSchema.parse(entry.sha256);
         try {
-            await runBlobGcUnlinkPass({ input: { workspaceId }, deps: {
+            const { failed: [refused] } = await runBlobGcUnlinkPass({ input: { workspaceId }, deps: {
                 blobRepo, journalRepo: { ...journalRepo, list: async () => [entry] },
                 blobStore: { ...blobStore, async remove({ storageKey }) {
                     if (storageKey !== computeBlobStorageKey({ workspaceId, sha256 })) throw new Error('Unexpected media blob storage key');
                     await removeUnused({ sha256, storageKey });
                 } },
             } });
+            // Jini reports a refused removal here instead of throwing.
+            if (refused) throw new Error(refused.error);
         } catch (error) {
             await deferEntry({ ...required, id: entry.id, journaledAt: new Date(clock.nowMs()).toISOString() });
             throw error;
