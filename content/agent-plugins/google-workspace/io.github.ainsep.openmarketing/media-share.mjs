@@ -2,6 +2,7 @@ const id = 'google-workspace';
 const label = 'Google Drive';
 const origin = 'https://www.googleapis.com';
 const files = origin + '/drive/v3/files';
+class ShareError extends Error {}
 const chunkBytes = 8 * 1024 * 1024;
 const safeId = /^[a-zA-Z0-9_-]{1,192}$/;
 
@@ -28,7 +29,7 @@ export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) 
    * @param {{ consume(input: DriveReply): Promise<T> }} options
    */
   async function request({ url, accessToken, signal: parent, trace, init }, { consume }) {
-    if (!accessToken?.trim()) throw new Error('Sharing access token required');
+    if (!accessToken?.trim()) throw new ShareError('Sharing access token required');
     const { signal, dispose } = createDeadlineSignal({ waitMs: 30_000 }, { signal: parent });
     try {
       const response = await fetch(url, {
@@ -36,6 +37,9 @@ export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) 
         redirect: 'manual', signal,
       });
       return await consume({ response, signal });
+    } catch (error) {
+      if (error instanceof ShareError) throw error;
+      throw new ShareError('Sharing request failed');
     } finally { dispose(); }
   }
 
@@ -53,7 +57,7 @@ export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) 
       if (sent.id) return sent.id;
       offset = sent.offset;
     }
-    throw new Error('Drive upload did not finish');
+    throw new ShareError('Drive upload did not finish');
   }
 
   /** @param {RemoteFile} input */
@@ -62,7 +66,7 @@ export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) 
     const permission = await request({ ...input, url, init: { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ type: 'anyone', role: 'reader', allowFileDiscovery: false }) } }, { consume: json });
     if (permission?.type !== 'anyone' || permission.role !== 'reader' || permission.allowFileDiscovery !== false)
-      throw new Error('Drive did not confirm an unlisted viewer link');
+      throw new ShareError('Drive did not confirm an unlisted viewer link');
     return { url: 'https://drive.google.com/file/d/' + input.remoteRef + '/view' };
   }
 
@@ -75,7 +79,7 @@ export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) 
       return null;
     } });
     if (page === null) return;
-    if (page?.nextPageToken || !Array.isArray(page?.permissions) || page.permissions.length > 100) throw new Error('Drive permissions unavailable');
+    if (page?.nextPageToken || !Array.isArray(page?.permissions) || page.permissions.length > 100) throw new ShareError('Drive permissions unavailable');
     for (const permission of page.permissions) {
       if (permission?.type !== 'anyone') continue;
       await request({ ...input, url: url + '/' + fileId({ value: permission }), init: { method: 'DELETE' } }, { consume: confirmRemoval });
@@ -89,7 +93,7 @@ async function resumableSession({ response }) {
   const value = response.headers.get('location');
   const url = value && new URL(value);
   if (!response.ok || !url || url.origin !== origin || url.username || url.password ||
-      url.pathname !== '/upload/drive/v3/files' || !url.searchParams.has('upload_id')) throw new Error('Invalid Drive upload session');
+      url.pathname !== '/upload/drive/v3/files' || !url.searchParams.has('upload_id')) throw new ShareError('Invalid Drive upload session');
   return url.href;
 }
 
@@ -120,26 +124,26 @@ async function sendChunk({ request, json, session, accessToken, signal, trace, b
     return null;
   });
   if (reply) return reply;
-  if (!recover || signal?.aborted) throw new Error('Drive upload interrupted');
+  if (!recover || signal?.aborted) throw new ShareError('Drive upload interrupted');
   return request({ ...call, init: { method: 'PUT', headers: { 'content-range': 'bytes */' + total } } }, { consume });
 }
 
 /** @param {DriveReply} input */
 async function confirmRemoval({ response }) {
   await response.body?.cancel();
-  if (!response.ok && response.status !== 404) throw new Error('Drive did not confirm revocation');
+  if (!response.ok && response.status !== 404) throw new ShareError('Drive did not confirm revocation');
 }
 
 function nextOffset({ response, total, offset, end }) {
-  if (response.status !== 308) throw new Error('Drive upload refused');
+  if (response.status !== 308) throw new ShareError('Drive upload refused');
   const range = response.headers.get('range');
   const match = range && /^bytes=0-(\d{1,10})$/.exec(range);
   const next = match ? Number(match[1]) + 1 : 0;
-  if (next < offset || next > end || next >= total) throw new Error('Invalid Drive upload offset');
+  if (next < offset || next > end || next >= total) throw new ShareError('Invalid Drive upload offset');
   return next;
 }
 
 function fileId({ value }) {
-  if (typeof value?.id !== 'string' || !safeId.test(value.id)) throw new Error('Invalid Drive identifier');
+  if (typeof value?.id !== 'string' || !safeId.test(value.id)) throw new ShareError('Invalid Drive identifier');
   return value.id;
 }
