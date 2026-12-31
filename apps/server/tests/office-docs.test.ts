@@ -176,3 +176,16 @@ it('round trips Word exports through the workspace Library and reports missing C
     });
     expect(uploadAttachment).toHaveBeenCalledTimes(1);
 });
+
+it('returns complete Unicode characters in headings and across document pages', async () => {
+    const { pageDocument } = await import('../src/composition/office-doc-tools.js');
+    const text = 'a'.repeat(9999) + '🌎';
+    const heading = 'b'.repeat(79) + '🌎';
+    const document = { title: 'Summary', revision: 1, text, sections: [{ heading, level: 1, section: 1 }] };
+    const first = pageDocument({ document, offset: 0 });
+    expect(first.text.endsWith('a')).toBe(true);
+    expect(first.sections?.[0]?.heading).toBe('b'.repeat(79));
+    const second = pageDocument({ document, offset: first.nextOffset! });
+    expect(second.text).toBe('🌎');
+    expect(first.text + second.text).toBe(text);
+});

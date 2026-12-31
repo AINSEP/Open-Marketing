@@ -4,7 +4,7 @@ import { OfficeError } from '@jini-ai/office/storage';
 import { idSchema, type CallContext } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { serviceDefinition } from '../om-tools/service-definition.js';
-import { officeToolAttempt } from './office-doc-tools.js';
+import { officeTextPage, officeToolAttempt } from './office-doc-tools.js';
 import type { bindOfficeLibrary, listOfficeLibrary } from './office-files.js';
 
 const target = z.strictObject({ id: idSchema.describe('PDF Library ID from om_pdf_list.') });
@@ -145,8 +145,8 @@ async function inspectPdf({ api, file, offset }: { api: PdfApi; file: OfficeFile
 async function extractPage({ api, file, page, offset }: { api: PdfApi; file: OfficeFile; page: number; offset: number }) {
     const pages = pdfValue({ result: await api.extractText({ bytes: file.bytes, pages: [page] }) });
     const text = pages[0]?.text ?? '';
-    const next = Math.min(text.length, offset + 10_000);
-    return { page, text: text.slice(offset, next), ...(next < text.length ? { nextOffset: next } : { nextPage: page + 1 }) };
+    const part = officeTextPage({ text, offset });
+    return { page, text: part.text, ...(part.nextOffset === undefined ? { nextPage: page + 1 } : { nextOffset: part.nextOffset }) };
 }
 
 const maxMatches = 50;
