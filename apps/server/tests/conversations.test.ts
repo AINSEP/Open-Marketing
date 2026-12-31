@@ -1,3 +1,4 @@
+import { installedProvider } from './model-provider.fixture.js';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { conversationRuntime, restartTurnContext } from './conversation-runtime.fixture.js';
@@ -175,8 +176,7 @@ function value<T>(required: { result: Outcome<T> }): T { if (!required.result.ok
 
 /** Reuse provider manifests as declaration fixtures; the catalog/state doubles never access keys. */
 const providerDeclarations: Record<string, ModelProvider> = Object.fromEntries(['anthropic', 'openai', 'google'].map(id => {
- const manifest = JSON.parse(readFileSync(new URL(`../../../content/agent-plugins/${id}/plugin.json`, import.meta.url), 'utf8'));
- return [id, modelProviderSchema.parse(manifest.extensions['io.github.ainsep.openmarketing'].modelProvider)];
+ return [id, installedProvider({ provider: id })];
 }));
 function modelAddons(required: { providers: Record<string, ModelProvider> }): NonNullable<Parameters<typeof createConversations>[0]['addons']> {
  return { addons: { async list() { return { ok: true, value: { items: Object.entries(required.providers).map(([id, declaration]) => ({
@@ -754,9 +754,11 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
    return new Response(frames.map(data => 'event: ' + data.type + '\ndata: ' + JSON.stringify(data) + '\n\n').join(''), { headers: { 'content-type': 'text/event-stream' } });
   } };
  const io = createNodeBootIo({ projectRoot, studioRoot, ready() {} });
+ const modelLookup = vi.fn().mockResolvedValueOnce([{ id: 'claude-sonnet-5-5', label: 'Fixture', efforts: [] }])
+  .mockResolvedValue([{ id: 'replacement', label: 'Replacement', efforts: [] }]);
  const loadPluginModule = vi.fn(io.agentPlugins!.loadModule);
  const boot = await bootServer({ env: { OM_STATE_ROOT: stateRoot }, clock: { now: () => Date.now() }, ids: { next: () => randomUUID() }, observer: { observe() {} },
-  io: { ...io, agentPlugins: { ...io.agentPlugins!, loadModule: loadPluginModule }, modelUpstream: upstream } });
+  io: { ...io, agentPlugins: { ...io.agentPlugins!, loadModule: loadPluginModule }, modelLookup, modelUpstream: upstream } });
  try {
   const server = value({ result: boot }); const origin = new URL(server.studioUrl).origin;
   const owner = value({ result: await readLocalOwner({ fs, stateRoot }) });
@@ -765,8 +767,20 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
    const response = await fetch(origin + required.path, { method: 'POST', headers, body: JSON.stringify(required.body) });
    expect(response.status).toBe(200); return await response.json();
   }
-  await post({ path: '/api/addons/v1/integrations/token', body: { pluginId: 'anthropic', connectionId: 'fixture-key', plaintext: 'sealed-fixture-key' } });
+  async function catalog() {
+   const reply = await (await fetch(origin + '/api/assistant/settings', { headers })).json();
+   expect(JSON.stringify(reply)).not.toContain('sealed-fixture-key');
+   return reply.value.runtimes.find((runtime: { id: string }) => runtime.id === 'anthropic');
+  }
+  expect(await catalog()).toMatchObject({ models: [], diagnostic: 'Connect in Integrations' });
+  expect(modelLookup).not.toHaveBeenCalled();
+  await post({ path: '/api/addons/v1/integrations/token', body: { pluginId: 'anthropic', connectionId: 'fixture-key', plaintext: 'sealed-fixture-key-1' } });
   await post({ path: '/api/assistant/settings', body: { mode: 'model', model: 'claude-sonnet-5-5', connectionId: 'fixture-key' } });
+  expect(await catalog()).toMatchObject({ models: [{ id: 'claude-sonnet-5-5', reasoning: [] }] });
+  expect(modelLookup).toHaveBeenCalledTimes(1);
+  await post({ path: '/api/addons/v1/integrations/token', body: { pluginId: 'anthropic', connectionId: 'fixture-key', plaintext: 'sealed-fixture-key', replace: true } });
+  expect((await catalog()).models.map((model: { id: string }) => model.id)).toEqual(['replacement', 'claude-sonnet-5-5']);
+  expect(modelLookup).toHaveBeenCalledTimes(2);
   loadPluginModule.mockClear();
   const receipt = await post({ path: '/api/runs', body: { prompt: 'fixture prompt' } });
   let page: { ok: boolean; value: { status: string; events: RunEvent[] } } | undefined;
@@ -794,6 +808,7 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
    await new Promise<void>(resolve => setTimeout(resolve, 20));
   }
   expect(page?.value.status).toBe('completed'); expect(upstreamRequests).toHaveLength(2);
+  expect(modelLookup).toHaveBeenCalledTimes(2);
   expect(JSON.parse(upstreamRequests[1].body).messages).toEqual([{ role: 'user', content: 'fixture prompt' },
    { role: 'assistant', content: 'Composed fixture answer.' }, { role: 'user', content: expect.stringMatching(/^Continue saved chat\n\nWorkspace time at the start of this turn: .*\(UTC\)/) }]);
   const reloaded = await (await fetch(origin + '/api/conversations/' + continued.value.conversationId + '?limit=100', { headers })).json();

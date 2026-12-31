@@ -8,7 +8,8 @@ import { a2uiSurfacePayloadSchema, assistantCliSelectionSchema, assistantContext
 import type { A2uiSurfacePayload, ClockPort, ChatToolStep, AssistantUsage, AssistantContext, AssistantSettings, AssistantSettingsStatus, CallContext, Conversation, ConversationList, ConversationSummary, ConversationDisposition, ConversationMove, IdPort, IntegrationSummary, ModelProtocol, ModelProvider, ObserverPort, Outcome, PageQuery } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import type { Integrations } from './integrations.js';
-import { readModelProviders, readProvider, selectedModel } from './model-providers.js';
+import type { ModelDirectory } from './model-catalog.js';
+import { populateProviders, retainSelection, readModelProviders, readProvider, selectedModel } from './model-providers.js';
 import { helperFailureForChat, type AssistantHelperState } from './assistant-helper-status.js';
 import { readCliRuntimes, selectedCli, type CliInventoryReader, type CliCatalog } from './cli-runtimes.js';
 import { discoverAgentPlugins, type AgentPluginDiscovery } from './agent-plugin-discovery.js';
@@ -54,6 +55,7 @@ export interface Conversations {
  modelContext(required: { context: CallContext; conversationId: string; settings: AssistantSettings }, options?: { configuration?: RunConfiguration; attachmentCount?: number }): Promise<Outcome<AssistantContext>>;
 }
 interface Dependencies {
+ directory?: ModelDirectory;
  /** Host budget for saved history sent with a turn; the contract default when unset. */
  historyBytes?: number;
  helperState?(): AssistantHelperState | undefined;
@@ -134,7 +136,9 @@ const mergeCliSelections = `json((
  )
 ))`;
 function modelChoices(required: { declaration?: ModelProvider }) {
- return (required.declaration?.models ?? []).map(model => ({ id: model.id, label: model.label.slice(0, 80), reasoning: model.efforts.map(({ id, label }) => ({ id, label: label.slice(0, 80) })) }));
+ return (required.declaration?.models ?? []).map(model => ({ id: model.id,
+  ...(model.pricing && { pricing: { inputUsdPerMTok: model.pricing.inputUsdPerMTok, outputUsdPerMTok: model.pricing.outputUsdPerMTok } }),
+  label: model.label.slice(0, 80), reasoning: model.efforts.map(({ id, label }) => ({ id, label: label.slice(0, 80) })) }));
 }
 function summary(required: { conversation: ChatConversation }): ConversationSummary {
  const c = required.conversation;
@@ -181,16 +185,16 @@ export function createConversations(required: Dependencies): Conversations {
   return boundary({ ...input, operation: 'assistant.settings.read', work: async () => {
    const stored = await readStoredSettings({ ...input, db: required.db });
    if (!stored.ok) return stored;
-   const choices = await (options.choices ?? readChoices({ ...input, settings: stored.value.settings }, options));
+   const choices = await (options.choices ?? readChoices({ ...input, settings: stored.value.settings, saved: stored.value.settings }, options));
    return readiness({ ...stored.value, ...choices });
   } });
  }
  function settingsDiscovery(input: { context: CallContext }): AgentPluginDiscovery {
   return discoverAgentPlugins({ context: input.context, readers: required.addons }, { metadataOnly: true });
  }
- function readChoices(input: { context: CallContext; refresh?: boolean; settings?: AssistantSettings; prefer?: string }, options: { discovery?: AgentPluginDiscovery } = {}) {
+ function readChoices(input: { saved?: AssistantSettings; context: CallContext; refresh?: boolean; settings?: AssistantSettings; prefer?: string }, options: { discovery?: AgentPluginDiscovery } = {}) {
   const discovery = options.discovery ?? settingsDiscovery(input);
-  return assistantChoices({ ...input, discovery, integrations: required.integrations, cliInventory: required.cliInventory, helperState: required.helperState });
+  return assistantChoices({ ...input, discovery, directory: required.directory, integrations: required.integrations, cliInventory: required.cliInventory, helperState: required.helperState });
  }
   /** Best effort: a failed restore never masks the save outcome or the original write error. */
   async function restoreAgentSelection(input: { context: CallContext; discovery: AgentPluginDiscovery; fallback: AssistantSettings }): Promise<void> {
@@ -224,7 +228,7 @@ export function createConversations(required: Dependencies): Conversations {
    const keepsStored = input.ifUnset === true && input.stored.exists;
    const cliProviderKeys = keepsStored ? input.stored.settings.cliProviderKeys : mergedProviderKeys({ stored: input.stored.settings.cliProviderKeys, next: input.settings.cliProviderKeys });
    const validating = { ...input.settings, cliProviderKeys };
-   const choices = readChoices({ context: input.context, settings: validating }, { discovery: input.discovery });
+   const choices = readChoices({ context: input.context, settings: validating, saved: input.stored.settings }, { discovery: input.discovery });
    const selection = validateSelection({ settings: validating, ...await choices });
    if (selection.ok) return { choices, selection };
    await restoreAgentSelection({ context: input.context, discovery: input.discovery, fallback: input.stored.settings });
@@ -382,12 +386,16 @@ export async function readAudienceEmailVisibility(required: Parameters<typeof re
 export function changesCliPermissions({ fullCliAccess, cliCapabilities, cliProviderKeys }: AssistantSettings): boolean {
  return fullCliAccess !== undefined || cliCapabilities !== undefined || cliProviderKeys !== undefined;
 }
-async function assistantChoices(required: { context: CallContext; discovery: AgentPluginDiscovery; integrations: Pick<Integrations, 'list'>; cliInventory?: CliInventoryReader; refresh?: boolean; settings?: AssistantSettings; prefer?: string; helperState?: Dependencies['helperState'] }) {
+async function assistantChoices(required: { directory?: ModelDirectory; saved?: AssistantSettings; context: CallContext; discovery: AgentPluginDiscovery; integrations: Pick<Integrations, 'list'>; cliInventory?: CliInventoryReader; refresh?: boolean; settings?: AssistantSettings; prefer?: string; helperState?: Dependencies['helperState'] }) {
  const [providers, listed, cli] = await Promise.all([
   readModelProviders(required),
   required.integrations.list({ context: required.context, query: { limit: 100 } }),
   readCliRuntimes({ ...required, inventory: required.cliInventory }),
  ]);
+ if (providers.ok && listed.ok && listed.value.cursor === null) {
+  const value = await populateProviders({ ...required, providers: providers.value, items: listed.value.items });
+  return { providers: { ok: true as const, value }, listed, cli };
+ }
  return { providers, listed, cli };
 }
 type AssistantChoices = Awaited<ReturnType<typeof assistantChoices>>;
@@ -426,8 +434,8 @@ function modelRuntimes({ providers, listed }: Pick<AssistantChoices, 'providers'
   const connected = credentials?.some(item => item.pluginId === provider.id && item.status === 'saved');
   const models = modelChoices({ declaration: provider.declaration });
   const authStatus = connected === undefined ? 'unknown' as const : connected ? 'ok' as const : 'missing' as const;
-  return { id: provider.id, name: provider.declaration.label.slice(0, 80), available: connected === true, authStatus, models,
-   reasoningOptions: models[0]?.reasoning ?? [], ...(connected === false ? { diagnostic: 'Connect in Integrations' } : {}) };
+  return { id: provider.id, name: provider.declaration.label.slice(0, 80), available: connected === true && models.length > 0, authStatus, models,
+   reasoningOptions: models[0]?.reasoning ?? [], ...(connected === false ? { diagnostic: 'Connect in Integrations' } : connected && !models.length ? { diagnostic: 'Model list unavailable. Try again later.' } : {}) };
  }) : [];
 }
 /** Choices come from current declarations; readiness freezes identity once without decrypting keys. */
@@ -501,9 +509,10 @@ async function modelRunConfiguration(required: { context: CallContext; deps: Dep
   runProviders({ context, addons: deps.addons, provider: settings.provider }),
   deps.integrations.list({ context, query: { limit: 100 } }),
  ]);
- const selection = selectedModel({ settings, providers });
- if (!selection.ok) return selection.error.code === 'invalid_input' ? selection : runtimeNotReady();
  if (!listed.ok || listed.value.cursor !== null) return runtimeNotReady();
+ const available = await populateProviders({ context, providers, settings, saved: settings, directory: deps.directory, items: listed.value.items });
+ const selection = selectedModel({ settings, providers: available });
+ if (!selection.ok) return selection.error.code === 'invalid_input' ? selection : runtimeNotReady();
  const connection = connectionReadiness({ settings, provider: selection.value.provider, items: listed.value.items });
  return connection.ready ? { ok: true, value: { settings: connection.settings, protocol: selection.value.declaration.protocol } } : runtimeNotReady();
 }
@@ -537,7 +546,8 @@ async function contextProtocol(required: { context: CallContext; settings: Assis
  if (!state?.enabled) return localFailure({ message: 'Model provider unavailable' });
  const declaration = modelProviderSchema.safeParse(state.metadata.modelProvider);
  if (!declaration.success) return localFailure({ message: 'Model declaration unavailable' });
- const selection = selectedModel({ settings, providers: [{ id: settings.provider, declaration: declaration.data }] });
+ const current = declaration.data.models.length ? declaration.data : retainSelection({ declaration: declaration.data, saved: settings });
+ const selection = selectedModel({ settings, providers: [{ id: settings.provider, declaration: current }] });
  return selection.ok ? { ok: true, value: declaration.data.protocol } : selection;
 }
 
