@@ -1,3 +1,4 @@
+import type { Reporter } from '../observability/evidence.js';
 import { readReportingCooldown } from '../storage/reporting-job-store.js';
 import { failureCauseClass } from '../failure-detail.js';
 /** One bounded host loop over the existing jobs outbox, with acceptance registered before start. */
@@ -329,7 +330,8 @@ export function createFormWorkers(required: {
     organicSchedules?: Pick<ReturnType<typeof bindOrganicSchedules>, 'offerReview'>;
     privacy?: Pick<PrivacyService, 'advance'>;
     textErasure?: Pick<TextErasure, 'advance'>;
-    collectMediaBlobs?(): Promise<void>;
+    reporter?: Reporter;
+    collectMediaBlobs?(options?: { reporter?: Reporter }): Promise<void>;
     forms: Pick<ReturnType<typeof bindForms>, 'accept'>; schedule: SchedulerPort['schedule'];
     jobSpan?: Timing['job'];
 }) {
@@ -391,7 +393,7 @@ export function createFormWorkers(required: {
         const now = required.clock.now({});
         if (!required.collectMediaBlobs || resting({ now, until: mediaGcDueAt, interval: mediaPollMs })) return;
         mediaGcDueAt = now + mediaPollMs;
-        try { await required.collectMediaBlobs(); }
+        try { await required.collectMediaBlobs({ reporter: required.reporter }); }
         catch (error) { observe({ ...required, outcome: 'media_gc_unavailable', cause: { error } }); }
     }
     // Reuse Jini's serial cadence while preserving OM's durable job leases and retry semantics.

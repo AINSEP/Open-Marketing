@@ -301,6 +301,29 @@ it('restarts the grace period for bytes whose live owner was left on an old tomb
     } finally { await f.close(); }
 });
 
+it('retains both unlink failures when the recorder throws', async () => {
+    const f = await fixture();
+    const start = f.clock.now({});
+    const clock = vi.spyOn(f.clock, 'now');
+    try {
+        const uploads = [];
+        for (const last of [1, 2]) {
+            uploads.push(value({ result: await f.media.uploadLibraryFile({ context: f.owner,
+                bytes: Buffer.concat([imageBytes, Buffer.from([last])]), filename: `file-${last}.png` }) }));
+        }
+        for (const asset of uploads) {
+            value({ result: await f.media.trash({ context: f.owner, assetId: asset.record.id }) });
+            value({ result: await f.media.purge({ context: f.owner, assetId: asset.record.id }) });
+        }
+        const error = new Error('Fixture unlink refused');
+        vi.spyOn(f.mediaBlobStore, 'remove').mockRejectedValue(error);
+        const record = vi.fn(() => { throw Error('offline'); });
+        clock.mockReturnValue(start + DEFAULT_GC_GRACE_MS + 60 * 60_000);
+        await expect(f.reopenMedia().collectMediaBlobs({ reporter: { record } })).rejects.toThrow('Fixture unlink refused');
+        expect(record.mock.calls).toEqual(Array(2).fill([{ error, operation: 'media.cleanup', step: 'unlink' }]));
+    } finally { await f.close(); }
+});
+
 it('unlinks the other purged files when one unlink keeps failing', async () => {
     const f = await fixture();
     const start = f.clock.now({});

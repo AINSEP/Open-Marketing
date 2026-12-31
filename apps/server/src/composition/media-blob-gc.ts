@@ -1,3 +1,4 @@
+import { report, type Reporter } from '../observability/evidence.js';
 import {
     computeBlobStorageKey, DEFAULT_GC_GRACE_MS, runBlobGcDeletePass, runBlobGcUnlinkPass, withSha256Lock,
     type BlobGcJournalRepoPort,
@@ -65,11 +66,11 @@ async function reviveOwnedBlobs({ db, context }: MediaSql): Promise<void> {
 }
 
 /** One failing item must not starve the rest. The first failure is reported after every item has had its turn. */
-async function eachIsolated<T>({ items, run }: { items: readonly T[]; run(required: { item: T }): Promise<unknown> }): Promise<{ error: unknown }[]> {
+async function eachIsolated<T>({ items, run, reporter, step }: { reporter?: Reporter; step: string; items: readonly T[]; run(required: { item: T }): Promise<unknown> }): Promise<{ error: unknown }[]> {
     const failures: { error: unknown }[] = [];
     for (const item of items) {
         try { await run({ item }); }
-        catch (error) { failures.push({ error }); }
+        catch (error) { report({ reporter, error, operation: 'media.cleanup', step }); failures.push({ error }); }
     }
     return failures;
 }
@@ -78,12 +79,12 @@ async function eachIsolated<T>({ items, run }: { items: readonly T[]; run(requir
  * An existing blob row means the same bytes are also an uploaded file (each upload has an `original` copy row):
  * that row already tombstones them, and its grace period must not restart.
  */
-async function tombstonePurgedCopies({ db, context, blobRepo, clock, idGen, after }: MediaSql & Pick<JiniMediaDependencies, 'blobRepo' | 'clock' | 'idGen'> & { after: string }) {
+async function tombstonePurgedCopies({ db, context, blobRepo, clock, idGen, after, reporter }: MediaSql & Pick<JiniMediaDependencies, 'blobRepo' | 'clock' | 'idGen'> & { after: string; reporter?: Reporter }) {
     const { ownerId, workspaceId } = context.scope;
     const result = await db.query({ text: `SELECT sha256 FROM server_media_purged_copy WHERE owner_id=$1 AND workspace_id=$2 AND sha256>$3 ORDER BY sha256 LIMIT $4`,
         values: [ownerId, workspaceId, after, batchSize] });
     const items = z.array(z.object({ sha256: z.string() })).max(batchSize).parse(result.rows);
-    const failures = await eachIsolated({ items, run: async ({ item }) => {
+    const failures = await eachIsolated({ items, reporter, step: 'tombstone', run: async ({ item }) => {
         const sha256 = digestSchema.parse(item.sha256);
         await withSha256Lock({ key: sha256, criticalSection: async () => {
             const now = new Date(clock.nowMs()).toISOString();
@@ -164,10 +165,11 @@ export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies,
         return true;
     }
     /** Unlink one journalled key. A failed entry moves behind the others so it cannot fill the batch for good. */
-    async function unlink({ item: entry }: { item: z.infer<typeof entrySchema> }): Promise<void> {
+    async function unlink({ item: entry, reporter }: { reporter?: Reporter; item: z.infer<typeof entrySchema> }): Promise<void> {
         const sha256 = digestSchema.parse(entry.sha256);
         // A new use between delete and unlink must leave the journal entry available for another pass.
         let deferred = false;
+        let cause: { error: unknown } | undefined;
         const defer = () => deferEntry({ ...required, id: entry.id, journaledAt: new Date(clock.nowMs()).toISOString() });
         try {
             const { failed: [refused] } = await runBlobGcUnlinkPass({ input: { workspaceId }, deps: {
@@ -175,28 +177,34 @@ export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies,
                     remove: input => deferred ? defer() : journalRepo.remove(input) },
                 blobStore: { ...blobStore, async remove({ storageKey }) {
                     if (storageKey !== computeBlobStorageKey({ workspaceId, sha256 })) throw new Error('Unexpected media blob storage key');
-                    deferred = !await removeUnused({ sha256, storageKey });
+                    try { deferred = !await removeUnused({ sha256, storageKey }); }
+                    catch (error) { cause = { error }; throw error; }
                 } },
             } });
             // Jini reports a refused removal here instead of throwing.
-            if (refused) throw new Error(refused.error);
+            if (refused) throw cause ? cause.error : new Error(refused.error);
         } catch (error) {
-            await defer();
+            try { await defer(); }
+            catch (failure) { report({ reporter, error: failure, operation: 'media.cleanup', step: 'defer' }); }
             throw error;
         }
     }
     let after = '', copyAfter = '';
-    return async function collectMediaBlobs(): Promise<void> {
-        await reviveOwnedBlobs(required);
-        const copies = await tombstonePurgedCopies({ ...required, blobRepo, after: copyAfter });
+    return async function collectMediaBlobs({ reporter }: { reporter?: Reporter } = {}): Promise<void> {
+        async function phase<T>(step: string, work: () => Promise<T>) {
+            try { return await work(); }
+            catch (error) { report({ reporter, operation: 'media.cleanup', step, error }); throw error; }
+        }
+        await phase('revive', () => reviveOwnedBlobs(required));
+        const copies = await phase('list copies', () => tombstonePurgedCopies({ ...required, reporter, blobRepo, after: copyAfter }));
         copyAfter = copies.next;
         const cutoff = new Date(clock.nowMs() - DEFAULT_GC_GRACE_MS).toISOString();
-        const candidates = await dueBlobs({ ...required, cutoff, after });
+        const candidates = await phase('list due', () => dueBlobs({ ...required, cutoff, after }));
         after = candidates.length === batchSize ? candidates.at(-1)! : '';
-        const deletes = await eachIsolated({ items: candidates, run: ({ item: sha256 }) =>
+        const deletes = await eachIsolated({ items: candidates, reporter, step: 'delete', run: ({ item: sha256 }) =>
             runBlobGcDeletePass({ input: { workspaceId, sha256 }, deps: { blobRepo, journalRepo, clock, idGen, referenceProbes, mediaRepo } }) });
-        const entries = entrySchema.array().parse(await journalRepo.list({ workspaceId }));
-        const failures = [...copies.failures, ...deletes, ...await eachIsolated({ items: entries, run: unlink })];
+        const entries = await phase('list journal', async () => entrySchema.array().parse(await journalRepo.list({ workspaceId })));
+        const failures = [...copies.failures, ...deletes, ...await eachIsolated({ items: entries, reporter, step: 'unlink', run: input => unlink({ ...input, reporter }) })];
         if (failures.length) throw failures[0].error;
     };
 }
