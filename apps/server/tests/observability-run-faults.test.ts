@@ -163,15 +163,19 @@ it.each(cases)('keeps readable failure reasons and names each step in a $mode ru
         ]));
 
         const data = '/api/observability/data';
-        const errors = await vi.waitFor(async () => {
+        // The final stage spans and the tool errors can land in separate trace batches.
+        const { errors, runs, steps } = await vi.waitFor(async () => {
             const page = await get<{ rows: Rows }>({ path: data + '/errors' });
             expect(page.rows).toHaveLength(expected.length);
-            return page.rows;
+            const runs = (await get<{ rows: { traceId: string; toolFailure?: { reasons: { text: string }[] } }[] }>({ path: data + '/ai/runs' })).rows;
+            expect(runs).toHaveLength(1);
+            const steps = (await get<{ spans: { name: string }[] }>({ path: data + '/timings/spans?traceId=' + runs[0]!.traceId })).spans.map(span => span.name);
+            expect(steps).toEqual(expect.arrayContaining(expected.map(({ tool }) => 'server.tool.call: ' + tool)));
+            if (mode === 'cli') expect(steps).toContain('server.assistant.stage: until process.spawn');
+            return { errors: page.rows, runs, steps };
         }, { timeout: 20000 });
         expect(errors.map(row => row.count)).toEqual(expected.map(() => 1));
         expect(JSON.stringify(errors)).not.toContain('assistant-trace');
-        const runs = (await get<{ rows: { traceId: string; toolFailure?: { reasons: { text: string }[] } }[] }>({ path: data + '/ai/runs' })).rows;
-        expect(runs).toHaveLength(1);
         const reasons = runs[0]?.toolFailure?.reasons ?? [];
         expect(reasons.length).toBeGreaterThan(0);
         expect(reasons).toHaveLength(expected.length);
@@ -179,9 +183,6 @@ it.each(cases)('keeps readable failure reasons and names each step in a $mode ru
             expect(errors.find(row => String(row.message).includes(tool))?.message).toMatch(reason);
             expect(reasons.find(row => row.text.includes(tool))?.text).toMatch(reason);
         }
-        const steps = (await get<{ spans: { name: string }[] }>({ path: data + '/timings/spans?traceId=' + runs[0]!.traceId })).spans.map(span => span.name);
-        expect(steps).toEqual(expect.arrayContaining(expected.map(({ tool }) => 'server.tool.call: ' + tool)));
-        if (mode === 'cli') expect(steps).toContain('server.assistant.stage: until process.spawn');
         for (const step of steps) {
             expect(step.trim()).toMatch(/\S/u);
             expect(step).not.toMatch(/^(?:execution|unknown|server\.tool\.(?:call|step|approval)|server\.assistant\.stage)$/iu);
