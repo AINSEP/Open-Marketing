@@ -114,14 +114,28 @@ async function matchRemote(run: Run, { remote, remoteId, link }: { remote: Addre
     return { ...row, local, action: direction({ local, remote, baseline: link?.baseline, digest: run.digest }) };
 }
 
+// Repeated delivery has one plan entry. Two different snapshots of one ID cannot
+// be ordered safely within a page, so leave the checkpoint untouched.
+function uniqueRecords({ records }: z.infer<typeof pageSchema>) {
+    const seen = new Map<string, typeof records[number]>();
+    for (const record of records) {
+        const prior = seen.get(record.id)?.properties;
+        if (prior && (prior.email !== record.properties.email || prior.phone !== record.properties.phone))
+            throw new Error('Inconsistent CRM page');
+        seen.set(record.id, record);
+    }
+    return seen.values();
+}
+
 async function remotePage(run: Run, current: Cursor): Promise<Page> {
     const response = await invoke(run, { operationId: run.digest({ value: [run.key, current] }),
         command: { action: 'list', ...(current.position && { cursor: current.position }) } });
     if (!response.ok) throw new Error('CRM read failed');
-    const { records, nextCursor } = pageSchema.parse(response.value);
+    const page = pageSchema.parse(response.value);
+    const { nextCursor } = page;
     if (nextCursor && nextCursor === current.position) throw new Error('Cursor stalled');
     const rows: Row[] = [];
-    for (const record of records) rows.push(await compare(run, record));
+    for (const record of uniqueRecords(page)) rows.push(await compare(run, record));
     return { rows, current, next: { phase: nextCursor ? 'remote' : 'local', position: nextCursor, revision: current.revision + 1 } };
 }
 
@@ -170,8 +184,9 @@ async function existingContact(run: Run, local: Address) {
     const command = { action: 'find' as const, email: local.email };
     const response = await invoke(run, { command, operationId: run.digest({ value: [run.key, command] }) });
     if (!response.ok) throw new Error('Cannot check CRM identity');
-    const { records, nextCursor } = pageSchema.parse(response.value);
-    const matches = records.filter(({ properties }) => properties.email?.trim().toLowerCase() === local.email);
+    const page = pageSchema.parse(response.value);
+    const { nextCursor } = page;
+    const matches = [...uniqueRecords(page)].filter(({ properties }) => properties.email?.trim().toLowerCase() === local.email);
     if (nextCursor || matches.length > 1) throw new Error('Ambiguous CRM identity');
     if (!matches.length) return undefined;
     const confirmed = coordinates(run, matches[0]);
