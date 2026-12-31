@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type MouseEvent } from 'react';
 import { browserTabSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { usePluginOAuth } from '../../../shared/api/plugin-oauth.hooks.js';
@@ -24,43 +24,47 @@ async function openBrowserSignIn(input: Pick<ShareDialogInput, 'api' | 'runtime'
 export function useShareConnection(input: ShareConnectionInput) {
     const flow = usePluginOAuth({ ...input, pluginId: input.provider.id });
     const popup = useRef<Window | null>(null);
-    function closePopup() {
+    const { api, runtime, onConnected } = input;
+    const { connected, challenge, signal, error } = flow;
+    const closePopup = useCallback(() => {
         popup.current?.close();
         popup.current = null;
-    }
-    useEffect(() => closePopup, [input.provider.id]);
-    const refresh = useRef(flow.refresh);
+    }, []);
+    useEffect(() => closePopup, [closePopup]);
+    const refresh = useEffectEvent(flow.refresh);
     const [browserError, setBrowserError] = useState(false);
-    refresh.current = flow.refresh;
     useEffect(() => {
-        if (flow.connected) input.onConnected();
-    }, [flow.connected, input.onConnected]);
+        if (connected) onConnected();
+    }, [connected, onConnected]);
     useEffect(() => {
-        if (!flow.challenge) return;
-        const controller = input.runtime.abort();
-        const cancel = () => controller.abort();
-        flow.signal?.addEventListener('abort', cancel, { once: true });
-        const url = flow.challenge.authorizationUrl;
-        if (popup.current && !popup.current.closed) popup.current.location.replace(url);
-        else void openBrowserSignIn({ ...input, url, signal: controller.signal }).then(ready => {
-            if (!ready && !controller.signal.aborted) setBrowserError(true);
-        }).catch(() => { if (!controller.signal.aborted) setBrowserError(true); });
+        if (!challenge || signal?.aborted) return;
+        const local = signal ? undefined : runtime.abort();
+        const owner = signal ?? local!.signal;
         let next: unknown;
-        function poll() {
-            refresh.current();
-            next = input.runtime.timers.schedule({ delayMs: 1500, callback: poll });
-        }
-        next = input.runtime.timers.schedule({ delayMs: 1500, callback: poll });
-        return () => {
-            flow.signal?.removeEventListener('abort', cancel);
-            cancel();
+        const stop = () => {
+            signal?.removeEventListener('abort', stop);
+            local?.abort();
+            runtime.timers.cancel({ handle: next });
             closePopup();
-            input.runtime.timers.cancel({ handle: next });
         };
-    }, [flow.challenge, flow.signal, input.api, input.runtime]);
+        signal?.addEventListener('abort', stop, { once: true });
+        const url = challenge.authorizationUrl;
+        if (popup.current && !popup.current.closed) popup.current.location.replace(url);
+        else void openBrowserSignIn({ api, runtime, url, signal: owner })
+            .catch(() => false).then(ready => {
+                if (!ready && !owner.aborted) setBrowserError(true);
+            });
+        function poll() {
+            if (owner.aborted) return;
+            next = runtime.timers.schedule({ delayMs: 1500, callback: poll });
+            refresh();
+        }
+        next = runtime.timers.schedule({ delayMs: 1500, callback: poll });
+        return stop;
+    }, [challenge, signal, api, runtime, closePopup]);
     useEffect(() => {
-        if (flow.error && !flow.challenge) closePopup();
-    }, [flow.error, flow.challenge]);
+        if (error && !challenge) closePopup();
+    }, [error, challenge, closePopup]);
     return { ...flow, browserError, signIn(event: MouseEvent<HTMLButtonElement>) {
         if (!flow.canSignIn || flow.awaitingOperation) return;
         setBrowserError(false);

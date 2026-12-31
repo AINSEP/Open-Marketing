@@ -30,7 +30,8 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [card, setCard] = useState<ConfirmationCard | null>(null);
-  const [challenge, setChallenge] = useState<z.infer<typeof oauthChallengeSchema> | null>(null);
+  const [activeChallenge, setChallenge] = useState<{ value: z.infer<typeof oauthChallengeSchema>; signal?: AbortSignal } | null>(null);
+  const challenge = activeChallenge?.value ?? null;
   const operationId = useRef<string | null>(null);
   const reconcileTransaction = useRef(false);
   const pendingCardId = useRef<string | null>(null);
@@ -50,17 +51,22 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
     required.runtime.timers.cancel({ handle: expiry.current });
     expiry.current = required.runtime.timers.schedule({ delayMs: Math.max(0, input.expiresAt - required.runtime.clock.now({})), callback: input.onExpire });
   };
+  function endChallenge() {
+    required.runtime.timers.cancel({ handle: expiry.current });
+    controller.current?.abort();
+    controller.current = required.runtime.abort();
+    lock.current = false;
+    setBusy(false);
+    setChallenge(null);
+  }
   const acceptChallenge = (input: { output: unknown }): void => {
     const parsed = oauthChallengeSchema.safeParse(input.output);
     if (!parsed.success || parsed.data.expiresAt <= required.runtime.clock.now({})) { remember({ id: null }); setCard(null); setError('Sign-in link unavailable or expired. Start a new sign-in.'); return; }
-    setCard(null); setChallenge(parsed.data); setNotice('Sign-in pending. Open the secure sign-in link.');
+    setCard(null); setChallenge({ value: parsed.data, signal: controller.current?.signal }); setNotice('Sign-in pending. Open the secure sign-in link.');
     scheduleExpiry({ expiresAt: parsed.data.expiresAt, onExpire: () => {
-      controller.current?.abort();
-      controller.current = required.runtime.abort();
-      lock.current = false;
-      setBusy(false);
+      endChallenge();
       reconcileTransaction.current = true;
-      setChallenge(null); setNotice('Sign-in link expired. Check sign-in status before starting again.');
+      setNotice('Sign-in link expired. Check sign-in status before starting again.');
     } });
   };
   const readStatus = async (input?: { configuration?: true; transactionId?: string }): Promise<boolean> => {
@@ -78,7 +84,7 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
     }
     if (result.value.status === 'pending') return true;
     setConnected(result.value.connection?.status === 'saved');
-    setChallenge(null); remember({ id: null }); required.runtime.timers.cancel({ handle: expiry.current });
+    endChallenge(); remember({ id: null });
     return false;
   };
   const perform = async (input: { work: () => Promise<void> }): Promise<void> => {
@@ -183,7 +189,7 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
     const copied = await copyToClipboard({ text: challenge.authorizationUrl });
     setNotice(copied ? 'Link copied. Open it in your browser, then return here to check sign-in status.' : 'Could not copy the sign-in link.');
   } }); };
-  return { signal: controller.current?.signal, cards, configured, guidance, notice, error, busy, card, challenge, requiresClient, canSignIn, preflight,
+  return { signal: activeChallenge?.signal, cards, configured, guidance, notice, error, busy, card, challenge, requiresClient, canSignIn, preflight,
     awaitingOperation: operationId.current !== null, clear, clearClient, saveClient: setClient, signIn, refresh, copyLink, connected };
 }
 /** Configuration and saved account status remain separate; neither claims a working vendor connection. */
