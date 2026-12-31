@@ -1,3 +1,5 @@
+import * as crmPlugin from "../../../content/agent-plugins/hubspot/io.github.ainsep.openmarketing/src/index.js";
+import { createHubspotFake, fakeHubspotToken } from "../../../development/e2e/fake-services/hubspot.mjs";
 import { messagingFetch, templateMessageFetch } from '../../../development/e2e/fake-services/messaging.mjs';
 import * as whatsapp from '../../../content/agent-plugins/whatsapp-business/io.github.ainsep.openmarketing/src/index.js';
 import * as twilio from '../../../content/agent-plugins/twilio-sms/io.github.ainsep.openmarketing/src/index.js';
@@ -69,7 +71,7 @@ async function fixture(required: { consent?: boolean; audienceSms?: boolean; mod
             execute: () => execute({ deliveryId: input.deliveryId }) });
     });
     const backends = bindAgentPluginBackends({ egressLane: createEgressLane({ clock, wait: async () => ({ ok: true, value: undefined }) }), projectRoot: '/fixtures', clock, observer, mode: required.mode ?? 'production',
-        unit: database.unit, policyForTransaction: ({ unit }) => identity.forTransaction({ unit }).policy,
+        unit: database.unit, crmContacts: identity.contacts, policyForTransaction: ({ unit }) => identity.forTransaction({ unit }).policy,
         audience: () => ({ get: async () => null, sendCampaignExclusion: vi.fn(), messageMembers: async () => ({ ok: true as const, value: [subject.subjectId, subject.subjectId, 'missing'] }) }),
         addons: { async list() { return { ok: true, value: { items: [], cursor: null } }; } },
         state: async () => ({ enabled: true, admitted: true, bundled: false, revision: 'a'.repeat(64), entryUrl: 'file:///fixture-message/index.mjs', metadata: {} }),
@@ -318,5 +320,59 @@ it('blocks the reviewed batch if SMS suppression arrives before approval', async
         await f.tools.answer({ context, approver, response: { cardId, operationId, argumentsDigest, choice: 'allow' } });
         expect(f.sendMessage).not.toHaveBeenCalled();
         expect(f.reserve).not.toHaveBeenCalled();
+    } finally { await f.close(); }
+});
+
+it('previews, checkpoints and reconciles CRM contacts without overwriting two-sided edits', async () => {
+    const fake = createHubspotFake();
+    const f = await fixture({ transport: { module: crmPlugin, token: fakeHubspotToken, fetch: fake.fetch, accountId: '4242' } });
+    const binding = { pluginId: request.pluginId, connectionId: request.connectionId, accountId: '4242' };
+    let seq = 0;
+    async function preview() {
+        const result = value({ result: await f.tools.dispatch({ context: agent, call: { name: 'om_crm_sync_preview', operationId: 'preview-' + ++seq, input: binding } }) });
+        if (result.status !== 'completed') throw new Error('Expected preview');
+        return result.output as Record<string, unknown>;
+    }
+    async function apply({ review, status = 'completed' }: { review: Record<string, unknown>; status?: 'completed' | 'unknown' }) {
+        const operationId = 'apply-' + seq;
+        const input = { ...review, operationId };
+        expect(await f.tools.dispatch({ context: agent, call: { name: 'om_crm_sync_apply', operationId, input } })).toMatchObject({ value: { status: 'pending' } });
+        const { cardId, argumentsDigest } = value({ result: await f.tools.card({ context, operationId }) })!;
+        await f.tools.answer({ context, approver, response: { cardId, operationId, argumentsDigest, choice: 'allow' } });
+        expect(await f.tools.operation({ context, operationId })).toMatchObject({ value: { status } });
+    }
+    try {
+        const local = value({ result: await f.identity.contacts.upsert({ context, identifiers: [{ kind: 'email', raw: 'local@example.test' }] }) });
+        const inbound = await preview();
+        expect(inbound).toMatchObject({ imports: 2, exports: 0, more: true });
+        await apply({ review: inbound });
+        const outbound = await preview();
+        expect(outbound).toMatchObject({ exports: 1, more: false });
+        expect(fake.state.contacts.size).toBe(2);
+        // Simulate a crash between remote acceptance and the local checkpoint.
+        f.native.exec("CREATE TEMP TRIGGER interrupt_sync BEFORE INSERT ON server_contact_sync_map BEGIN SELECT RAISE(ABORT,'interrupted'); END");
+        await apply({ review: outbound, status: 'unknown' });
+        f.native.exec('DROP TRIGGER interrupt_sync');
+        expect(fake.state.contacts.size).toBe(3);
+        await apply({ review: await preview() });
+        expect(fake.state.calls.filter(({ method, path }) => method === 'POST' && path.endsWith('/contacts'))).toHaveLength(1);
+        expect(await preview()).toMatchObject({ imports: 0, exports: 0, conflicts: [] });
+        value({ result: await f.identity.contacts.editAddress({ context, subjectId: local.subjectId, kind: 'email', oldValue: 'local@example.test', newValue: 'changed@example.test' }) });
+        const edited = await preview();
+        expect(edited).toMatchObject({ exports: 1 });
+        await apply({ review: edited });
+        expect(fake.state.contacts.get('103')!.properties.email).toBe('changed@example.test');
+        await apply({ review: await preview() });
+        fake.state.contacts.get('103')!.properties.email = 'inbound@example.test';
+        const update = await preview();
+        expect(update).toMatchObject({ imports: 1 });
+        await apply({ review: update });
+        await apply({ review: await preview() });
+        value({ result: await f.identity.contacts.editAddress({ context, subjectId: local.subjectId, kind: 'email', oldValue: 'inbound@example.test', newValue: 'again@example.test' }) });
+        fake.state.contacts.get('103')!.properties.email = 'remote@example.test';
+        const conflict = await preview();
+        expect(conflict).toMatchObject({ imports: 0, exports: 0, conflicts: [{ subjectId: local.subjectId, remoteId: '103' }] });
+        await apply({ review: conflict });
+        expect(fake.state.contacts.get('103')!.properties.email).toBe('remote@example.test');
     } finally { await f.close(); }
 });

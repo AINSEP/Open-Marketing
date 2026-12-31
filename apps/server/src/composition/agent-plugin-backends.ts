@@ -54,6 +54,7 @@ import { bindCatalogAudit } from './catalog.js';
 import { bindCampaignActivationJobs, pluginOperationKey, type ActivationIntent, type ActivationReadback } from './campaign-activation-jobs.js';
 
 export type { AgentPluginState } from '../addons.js';
+import { contactSyncDefinitions, type SyncRequest } from './contact-sync.js';
 import { audienceMessageDefinitions } from './audience-messages.js';
 import type { Audience } from './audience-segments.js';
 import { changedExclusion, matchesAudienceSelection } from './audience-segments.js';
@@ -64,7 +65,7 @@ type ConversionStorage = { unit: UnitOfWork; policyForTransaction(required: { un
 export type AgentPluginEffects = { organicImageDestination?: OrganicImageDestination; fetch: typeof fetch; loadModule(required: { moduleUrl: string }): Promise<object>;
     moduleDigest(required: { moduleUrl: string }): Promise<string>;
     wait(required: { milliseconds: number }, optional?: CallOptions): Promise<Outcome<void>> };
-type Dependencies = AgentPluginEffects & { activationHost?: CampaignActivationHost; trace?: WorkTrace } & { egressLane: ReturnType<typeof createEgressLane>; addons: Pick<Addons, 'list'>; projectRoot: string; clock: ClockPort; observer: ObserverPort;
+type Dependencies = AgentPluginEffects & { crmContacts?: ContactService; activationHost?: CampaignActivationHost; trace?: WorkTrace } & { egressLane: ReturnType<typeof createEgressLane>; addons: Pick<Addons, 'list'>; projectRoot: string; clock: ClockPort; observer: ObserverPort;
     state(required: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null>;
     discoverAgentPlugins?: DiscoverAgentPlugins;
     integrations: Pick<Integrations, 'access'> & {
@@ -193,6 +194,9 @@ export function bindAgentPluginBackends(required: Dependencies) {
             if (required.unit || required.organicImageDestination) definitions.push(...organicImageDefinitions(required));
             if (required.unit) definitions.push(...emailDefinitions({ dependencies: required, unit: required.unit }));
             definitions.push(...segmentMessages(required));
+            if (required.unit && required.crmContacts && required.mode !== 'read_only')
+                definitions.push(...contactSyncDefinitions({ unit: required.unit, contacts: required.crmContacts, digest: canonicalDigest,
+                    invoke: (input: SyncRequest) => invokeContactSync(input, required) }));
             definitions.push(campaignReconciliation({ dependencies: required, activationReadback: activation?.readback }), messageSendDefinition({ dependencies: required }),
                 messageConnectionsDefinition({ dependencies: required }), messagePreviewDefinition({ dependencies: required }));
             return { ok: true, value: definitions };
@@ -2033,4 +2037,31 @@ export function jobCompletion(required: { result: Outcome<unknown> }): { state: 
     if (z.object({ status: z.literal('unknown') }).safeParse(required.result.value).success) return { state: 'reconcile' };
     if (z.object({ status: z.literal('failed') }).safeParse(required.result.value).success) return { state: 'failed' };
     return { state: 'succeeded' };
+}
+
+const syncCommand = z.strictObject({ name: idSchema, args: z.record(z.string(), boundedJsonSchema) });
+
+/** The plugin maps contact data to a declared CRM tool. Keep raw addresses out of the job payload. */
+async function invokeContactSync(request: SyncRequest, dependencies: Dependencies): Promise<Outcome<unknown>> {
+    const { command, context, operationId, signal, binding: { pluginId, connectionId, accountId } } = request;
+    const read = command.action !== 'save';
+    const effects = read ? ['read'] : ['write'];
+    const execution = await pluginExecution({ dependencies, context, pluginId, connection: { connectionId, accountId }, effects }, { signal });
+    if (!execution) return localFailure({ code: 'forbidden', message: 'CRM account unavailable' });
+    execution.module = { ...await dependencies.loadModule({ moduleUrl: pluginModuleUrl(execution) + '?revision=' + execution.state.revision }) };
+    const encode = exported<(input: SyncRequest['command']) => unknown>({ module: execution.module, name: 'contactSyncCommand' });
+    const { name, args } = syncCommand.parse(encode(command));
+    const capability = read ? 'crm.records-read.v1' : 'crm.records-write.v1';
+    const tool = contributions(execution).find(({ name: key, capabilityId }) => key === name && capabilityId === capability);
+    if (!tool || tool.effects.join() !== effects.join()) return localFailure({ code: 'forbidden', message: 'Missing CRM capability' });
+    const parsed = tool.parse({ input: args });
+    if (!parsed.ok) return parsed;
+    execution.contribution = tool;
+    execution.input = { operationId, connectionId, accountId, arguments: args };
+    const allowed = invocationAllowed(execution);
+    if (!allowed.ok) return allowed;
+    if (read) return executePlugin(execution);
+    return writeWithBarrier({ execution, execute: () => dependencies.jobs.dispatch({ context, pluginId,
+        input: { operationId, connectionId, accountId, arguments: { name, digest: canonicalDigest({ value: args }) } },
+        execute: () => executePlugin(execution) }) });
 }

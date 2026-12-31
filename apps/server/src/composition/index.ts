@@ -1183,7 +1183,7 @@ function bindBootPluginBackends(required: { readOnly: boolean; desktop?: Desktop
     const egressLane = createEgressLane({ clock: required.clock, wait: required.io.agentPlugins.wait });
     const activationHost = servingCampaignActivationHost({ mode: required.desktop ? 'desktop' : 'self_hosted', drafts: required.services.campaigns, repo: required.services.safety,
         accounts: required.services.accountBindings, ids: required.ids, audit: catalogAuditPort({ audit: bindCatalogAudit(required) }) });
-    return bindAgentPluginBackends({ trace: required.trace, audience: () => required.services.audience, egressLane, ...required.io.agentPlugins, projectRoot: required.io.projectRoot, clock: required.clock, observer: required.observer,
+    return bindAgentPluginBackends({ crmContacts: required.services.contacts, trace: required.trace, audience: () => required.services.audience, egressLane, ...required.io.agentPlugins, projectRoot: required.io.projectRoot, clock: required.clock, observer: required.observer,
         unit: required.unit, policyForTransaction: required.policyForTransaction, subjectLane: required.subjectLane, publicOrigin: required.publicOrigin, accountList: required.accountList,
         addons: required.addons.addons, state: required.addons.agentPluginState, discoverAgentPlugins: required.addons.discoverAgentPlugins,
         integrations: required.integrations, accounts: required.services.accountBindings, safetyRepo: required.services.safety,
