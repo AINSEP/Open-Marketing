@@ -1,0 +1,11 @@
+{
+  "id": "79-member",
+  "why": "A saved list with a single matching lead on the second page agrees with the member tool after reload.",
+  "guards": "Synthetic leads with unknown consent. No uploads or sends.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [],
+  "steps": [{"do": "audienceMember"}],
+  "modelTurns": [],
+  "expect": {"noPost": true}
+}

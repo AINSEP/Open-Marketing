@@ -1,3 +1,4 @@
+import { insertSchedule } from '../src/composition/organic-schedule-store.js';
 import { createJiniMediaAdapter } from '@open-marketing/media-library';
 import { rollbackUploadedMedia } from '@jini-ai/cms/media';
 import { catalogMediaRepos } from '../src/composition/media-record-store.js';
@@ -2558,5 +2559,22 @@ it('keeps complete published image counts and pages Trash beyond 1000 rows', asy
         expect(await f.media.list({ context, query: { ...query, cursor: page.cursor! } }))
             .toMatchObject({ ok: true, value: { cursor: null, items: [{ record: { id: 'extra-1001' } }] } });
         expect(await f.media.listPublishedImages({ context })).toHaveLength(1);
+    } finally { await f.close(); }
+});
+
+it('continues long scheduled posts without losing a caption at the page boundary', async () => {
+    const f = await fixture();
+    try {
+        const text = '春'.repeat(9000);
+        const publisher = { tool: 'publish', connectionId: 'connection', accountId: 'account', arguments: { text } };
+        const data = { publisher, scheduledAt: Date.UTC(2028, 1, 29), timeZone: 'Asia/Tokyo', publisherRevision: 'one' };
+        for (const scheduleId of ['a', 'b', 'c']) {
+            await f.database.unit.transaction({ work: ({ session }) => insertSchedule({ context: f.owner, session, scheduleId,
+                jobId: 'job-' + scheduleId, revision: 1, state: 'cancelled', data }) });
+        }
+        const first = await f.call({ name: 'om_posts_list', input: {} });
+        expect(first).toMatchObject({ status: 'completed', output: { items: [{ scheduleId: 'a', publisher }, { scheduleId: 'b', publisher }], cursor: 'b' } });
+        expect(await f.call({ name: 'om_posts_list', input: { cursor: 'b' } })).toMatchObject({
+            status: 'completed', output: { items: [{ scheduleId: 'c', publisher }], cursor: null } });
     } finally { await f.close(); }
 });
