@@ -1,3 +1,4 @@
+import { isCatalogEnvName } from '@jini-ai/core/provider-keys';
 import { themePackCapability } from './theme-packs.js';
 import { z } from "zod";
 import { appErrorSchema, digestSchema, epochSchema, idSchema, localeSchema } from "../values/index.js";
@@ -208,12 +209,15 @@ export function cliProviderEnvAllowed(required: { name: string }): boolean {
   && !denied.prefixes.some(prefix => name.startsWith(prefix)) && !denied.suffixes.some(suffix => name.endsWith(suffix));
 }
 const cliSavedKeyDenied = ['OM_', 'JINI_', 'NODE_', 'LD_', 'DYLD_'];
-/** Names for a key the owner typed into the secure card. Vendor prefixes are allowed here, unlike for inherited
- * variables, because the person chose to give this CLI that key. Engine, loader and proxy names stay denied.
+/** Names for a value the owner typed into the secure card. Vendor prefixes are allowed here, unlike for inherited
+ * variables, because the person chose to give this CLI that value. A provider may also need a setting that is not
+ * key-shaped (a region, a host), which Jini's catalog rule admits. Engine, loader and proxy names stay denied.
+ * @example cliSavedKeyNameAllowed({ name: 'AWS_REGION' }) // true; PATH, NODE_OPTIONS and DATABASE_URL are false
  */
 export function cliSavedKeyNameAllowed(required: { name: string }): boolean {
  const { name } = required;
- return name.length <= 128 && /^[A-Z][A-Z0-9_]*_(API_)?(KEY|TOKEN)$/.test(name) && !name.endsWith('_ROOT_KEY')
+ const shaped = /^[A-Z][A-Z0-9_]*_(API_)?(KEY|TOKEN)$/.test(name) || isCatalogEnvName({ name });
+ return name.length <= 128 && shaped && !name.endsWith('_ROOT_KEY') && name !== 'DATABASE_URL'
   && !cliSavedKeyDenied.some(prefix => name.startsWith(prefix));
 }
 /** A forwardable credential value, or undefined when unset, blank, over 4096 chars or containing NUL/CR/LF. Never logs or throws the value. */
@@ -244,9 +248,21 @@ export function parseCliProviderEnvQuery(required: { value: string }): Record<st
 export const savedCliKeysPath = '/api/agent/v1/cli-provider-keys';
 /** The helper's bearer for that route is an HMAC of this label under its per-instance grant key. */
 export const savedCliKeysTokenLabel = 'om-cli-provider-keys';
-export const savedCliKeysQuerySchema = z.strictObject({ agentId: cliProviderIdSchema, names: z.string().max(2200).transform(value => value.split(',')).pipe(z.array(cliSavedKeyNameSchema).min(1).max(16)) });
+/** Bounds one CLI's provider table, and so one saved-key read. Jini's OpenCode table has about 324 providers. */
+export const savedCliKeyNamesMax = 1024;
+/** A POST body: a few hundred names do not fit in a request URL. */
+export const savedCliKeysQuerySchema = z.strictObject({ agentId: cliProviderIdSchema, names: z.array(cliSavedKeyNameSchema).min(1).max(savedCliKeyNamesMax) });
 /** Secret-bearing reply: server to helper only, never to a browser, log or transcript. */
 export const savedCliKeysSchema = z.strictObject({ values: z.record(cliSavedKeyNameSchema, z.string().min(1).max(4096)) });
+const savableKeyName = z.array(cliSavedKeyNameSchema).max(8);
+const savableKeyLabel = z.string().min(1).max(100);
+/** One provider of a CLI's table. Its id comes from a public catalog, so it is wider than a plugin's provider id.
+ * A provider that needs several values lists them in `fields`; `requiredOneOf` names the alternative sets. */
+export const savableCliKeySchema = z.strictObject({ providerId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/),
+ envName: cliSavedKeyNameSchema, label: savableKeyLabel, helpUrl: z.union([z.url().max(512), z.literal('')]), alsoReadFrom: savableKeyName.optional(),
+ fields: z.array(z.strictObject({ envName: cliSavedKeyNameSchema, label: savableKeyLabel, secret: z.boolean(), required: z.boolean(), alsoReadFrom: savableKeyName.optional() })).min(1).max(8).optional(),
+ requiredOneOf: z.array(savableKeyName.min(1)).max(4).optional() });
+export type SavableCliKey = z.infer<typeof savableCliKeySchema>;
 /** Agent inventory is facts, not authority: installation, login and model source stay separate. */
 export const cliRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), supportsNativeBrowserExtension: z.boolean().optional(), runtimeId: idSchema, name: z.string().min(1).max(80), installed: z.boolean(),
  authStatus: z.enum(['ok', 'missing', 'unknown']), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']),
@@ -256,7 +272,7 @@ export const cliRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().o
  /** Env NAMES the owner selected for this runtime that resolved to no value; never a source or value. */
  missingProviderEnv: z.array(cliProviderEnvNameSchema).max(16).optional(),
  /** Provider keys this CLI can have saved for it, from the runtime's own definition; labels and links only. */
- savableKeys: z.array(z.strictObject({ providerId: cliProviderIdSchema, envName: cliSavedKeyNameSchema, label: z.string().min(1).max(80), helpUrl: z.url().max(512) })).max(16).optional() });
+ savableKeys: z.array(savableCliKeySchema).max(savedCliKeyNamesMax).optional() });
 export type CliRuntime = z.infer<typeof cliRuntimeSchema>;
 /** Only safe argv observed at the actual spawn seam; no environment, stdin, headers or config bytes. */
 export const cliLaunchAuditSchema = z.strictObject({ runId: idSchema, runtimeId: idSchema,

@@ -1,4 +1,5 @@
 import type { Outcome, CallContext, CallOptions } from "@open-marketing/contracts";
+import { callContextSchema } from "@open-marketing/contracts";
 import { z } from "zod";
 import { lookupSchema, referenceSchema, summarySchema } from "./rules.js";
 import type { ConnectRequest, ConnectChallenge, VerifiedOAuthCallback, ConnectionSummary, RevocationReceipt, SealedSecret, KeyringConfiguration, CredentialReference, CredentialRecord } from "./types.js";
@@ -7,10 +8,14 @@ export const requireReconnectSchema = lookupSchema.extend({
   expected: z.strictObject({ pluginId: summarySchema.shape.pluginId, version: referenceSchema.shape.version }).optional(),
 });
 
+export const savedSchema = z.strictObject({ context: callContextSchema, connectionIds: z.array(lookupSchema.shape.connectionId).max(1024) });
+
 /** Server-owned repository. Stores advance one version; revocation is terminal for an ID. */
 export interface CredentialRepoPort {
   get(required: { context: CallContext; connectionId: string }, optional?: CallOptions): Promise<Outcome<ConnectionSummary | null>>;
   getSecret(required: { context: CallContext; connectionId: string }, optional?: CallOptions): Promise<Outcome<CredentialRecord | null>>;
+  /** Which of these IDs have a connected record in the caller's scope, in one query. IDs only, no secrets. */
+  saved(required: { context: CallContext; connectionIds: readonly string[] }, optional?: CallOptions): Promise<Outcome<string[]>>;
   store(required: { context: CallContext; reference: CredentialReference; secret: SealedSecret; pluginId: string }, optional?: CallOptions): Promise<Outcome<ConnectionSummary>>;
   revoke(required: { context: CallContext; connectionId: string }, optional?: CallOptions): Promise<Outcome<RevocationReceipt>>;
   /** Supply the plugin and opened version when recording an in-flight provider rejection. */

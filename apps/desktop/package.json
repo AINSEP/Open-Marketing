@@ -21,7 +21,7 @@
     "test": "vitest run tests"
   },
   "dependencies": {
-    "@jini-ai/desktop-host": "0.7.66",
+    "@jini-ai/desktop-host": "0.7.68",
     "@open-marketing/contracts": "workspace:*",
     "electron": "45.8.2",
     "electron-updater": "6.8.11",

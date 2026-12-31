@@ -7,7 +7,7 @@ import type { ChildProcess } from 'node:child_process';
 import type { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
-import { cliFailureSchema, cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliProviderEnvValue, cliSavedKeyNameAllowed, cliLaunchSchema, cliLaunchAuditSchema } from '@open-marketing/contracts';
+import { cliFailureSchema, cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliProviderEnvValue, cliSavedKeyNameAllowed, cliLaunchSchema, cliLaunchAuditSchema, savableCliKeySchema, savedCliKeyNamesMax } from '@open-marketing/contracts';
 import type { AssistantSettings, CliHostEnvironment, CliLaunch, CliInventory, CliLaunchAudit, CliRuntime, CliSession, ObserverPort, Outcome } from '@open-marketing/contracts';
 import { AGENT_DEFS, resolveMultipleAgents } from '@jini-ai/agent-runtime';
 import type { SavedProviderKeySource } from '@jini-ai/agent-runtime/provider-env';
@@ -15,7 +15,7 @@ import { overlaySavedKeys, readSavedKeys } from './cli-saved-keys.js';
 import { concreteModelOptions } from '@jini-ai/agent-runtime/model-selection';
 import { assessNativeToolPolicy } from '@jini-ai/agent-runtime/native-tool-policy';
 import type { NativeAgentRuntime, DetectedAgent } from '@jini-ai/agent-runtime';
-import type { RuntimeReasoningOption } from '@jini-ai/core/contracts/agents';
+import type { RuntimeProviderKey, RuntimeReasoningOption } from '@jini-ai/core/contracts/agents';
 import type { AgentCleanupFailureContext, AgentExecutor, createAgentExecutor, RunLifecycle, CreateAgentExecutorOptions } from '@jini-ai/daemon';
 import type { CliTurnRunner } from './model.js';
 import { createCliApprovals } from './cli-approvals.js';
@@ -137,9 +137,11 @@ function runtimeFacts(required: { detected: DetectedAgent; native: NativeAgentRu
   ...(required.missing?.length && agent.modelsSource !== 'fallback' ? { missingProviderEnv: required.missing.slice(0, 16) } : {}),
   ...savableKeys({ keys: def?.providerKeys }) };
 }
-/** Projects the definition's key table; the server's secure card offers exactly these. */
-function savableKeys({ keys }: { keys?: readonly { providerId: string; envName: string; label: string; helpUrl: string }[] }): Pick<CliRuntime, 'savableKeys'> {
- return keys?.length ? { savableKeys: keys.slice(0, 16).map(({ providerId, envName, label, helpUrl }) => ({ providerId, envName, label, helpUrl })) } : {};
+/** Projects the definition's key table; the server's secure card offers exactly these. The table comes from a
+ * public provider catalog, so an entry OM cannot accept is left out alone instead of failing the whole inventory. */
+function savableKeys({ keys }: { keys?: readonly RuntimeProviderKey[] }): Pick<CliRuntime, 'savableKeys'> {
+ const accepted = (keys ?? []).flatMap(entry => savableCliKeySchema.safeParse(entry).data ?? []).slice(0, savedCliKeyNamesMax);
+ return accepted.length ? { savableKeys: accepted } : {};
 }
 /** A missing probed effort flag cannot advertise a per-model override either. */
 function projectedEfforts(required: { efforts: readonly RuntimeReasoningOption[]; supportsEffort: boolean }): { id: string; label: string }[] {
