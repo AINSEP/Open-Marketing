@@ -56,7 +56,11 @@ export async function openSync(options: Options) {
         accounts: { async find({ externalAccountId }) { return { ok: true, value: { id: 'account', scope: context.scope, connectionId: binding.connectionId, externalAccountId } }; } },
         egressLane: createEgressLane({ clock, wait: async () => ({ ok: true, value: undefined }) }),
         async wait({ milliseconds }, options) {
-            await delay(milliseconds, undefined, { signal: options?.signal }).catch(() => undefined);
+            try { await delay(milliseconds, undefined, { signal: options?.signal }); }
+            catch (error) {
+                if (!options?.signal?.aborted) throw error;
+                return { ok: false, error: { code: 'cancelled', retryable: false, message: 'Deadline cancelled' } };
+            }
             return { ok: true, value: undefined };
         },
         // Native fetch ABI. All provider traffic stays on the ephemeral loopback listener.

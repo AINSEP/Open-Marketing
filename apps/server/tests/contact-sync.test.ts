@@ -77,6 +77,9 @@ it('initializes only on use, pauses while disabled or removed, and resumes both 
     host.plugin.enabled = true;
     for (let i = 103; i < 128; i++) f.contacts.set(String(i), { id: String(i), properties: { email: i + '@example.test' } });
     const plan = await host.review();
+    for (const table of ['server_contact_sync_map', 'server_contact_sync_cursor']) {
+        expect(host.native.prepare('SELECT name FROM sqlite_master WHERE name=?').get(table)).toEqual({ name: table });
+    }
     expect(plan).toMatchObject({ imports: 25, more: true });
     host.plugin.installed = false;
     expect(await host.commit(plan)).toMatchObject({ ok: false });
