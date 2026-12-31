@@ -10,7 +10,7 @@ import { localFailure } from './local-auth.js';
 import type { bindOfficeLibrary } from './office-files.js';
 import { reportCsv } from './report-csv.js';
 
-const getInput = z.strictObject({ reportId: idSchema.describe('Saved report to load.'), refresh: z.boolean().optional().describe('Reload and save the rows from the report’s configured data source.') });
+const getInput = z.strictObject({ reportId: idSchema.describe('Saved report to load.') });
 export type ReportResults = (required: { context: CallContext; query: CampaignResultsQuery }, optional?: CallOptions) => Promise<Outcome<CampaignResults>>;
 export type SavedReportsDeps = { unit: UnitOfWork; clock: ClockPort; results?: ReportResults; library?: Pick<ReturnType<typeof bindOfficeLibrary>, 'save'> };
 
@@ -50,9 +50,10 @@ async function refresh(input: Scope & { report: SavedReport; deps: SavedReportsD
 }
 
 async function read(input: Scope & { value: z.infer<typeof getInput>; deps: SavedReportsDeps; signal?: AbortSignal }): Promise<Outcome<SavedReport>> {
+    if (!getInput.safeParse(input.value).success) return localFailure({ code: 'invalid_input', message: 'Use the refresh operation to update a saved report.' });
     const report = await input.deps.unit.transaction({ work: ({ session }) => current({ ...input, session, reportId: input.value.reportId }) });
     if (!report) return missing();
-    return input.value.refresh ? refresh({ ...input, report }) : { ok: true, value: report };
+    return { ok: true, value: report };
 }
 
 function reportColumns({ spec }: SavedReport) {
@@ -84,6 +85,14 @@ export function bindSavedReports(deps: SavedReportsDeps) {
     return {
         save: (input: Scope & { value: z.infer<typeof saveInput>; operationId?: string }) => deps.unit.transaction({ work: ({ session }) => save({ ...input, session, now: deps.clock.now({}) }) }),
         list: (input: Scope & { cursor?: string; limit?: number }) => deps.unit.transaction({ work: ({ session }) => list({ ...input, session }) }),
+        async refresh(input: Scope & { value: z.infer<typeof reportKey>; operationId?: string }, optional?: CallOptions) {
+            if (!input.operationId) return localFailure<never>({ code: 'invalid_input', message: 'A stable report operation ID is required.' });
+            const prior = await read({ context: input.context, deps, value: { reportId: input.value.reportId } });
+            if (!prior.ok) return prior;
+            if (prior.value.revision !== input.value.revision) return stale();
+            const updated = await refresh({ ...input, deps, report: prior.value, signal: optional?.signal });
+            return updated.ok ? { ok: true as const, value: table(updated.value) } : updated;
+        },
         async get(input: Scope & { value: z.infer<typeof getInput> }, optional?: CallOptions) {
             const report = await read({ ...input, deps, signal: optional?.signal });
             return report.ok ? { ok: true as const, value: table(report.value) } : report;

@@ -23,7 +23,7 @@ const failed = 'Could not finish that report action.';
 const unlisted = 'Reports unavailable.';
 
 type ToolInput = Parameters<NonNullable<StudioApiPort['tool']>>[0]['call']['input'];
-type ReportToolName = 'om_reports_list' | 'om_reports_get' | 'om_reports_export_csv';
+type ReportToolName = 'om_reports_list' | 'om_reports_refresh' | 'om_reports_get' | 'om_reports_export_csv';
 async function call<T>(required: ReportsProps & { name: ReportToolName; input: ToolInput; schema: z.ZodType<T>; signal: AbortSignal }): Promise<T | null> {
   const result = await required.api.tool?.({ call: { name: required.name, operationId: required.runtime.ids.next({}), input: required.input }, signal: required.signal }).catch(() => { /* The report view gets the same unavailable result for a rejected read. */ return null; });
   if (!result?.ok || result.value.status !== 'completed') return null;
@@ -95,7 +95,10 @@ export function useReports(required: ReportsProps) {
     return value;
   }
   async function refresh({ report }: { report: SavedReport }) {
-    const next = await act({ name: 'om_reports_get', arguments: { reportId: report.reportId, refresh: true }, schema: savedReportSchema });
+    const { reportId, revision } = report;
+    const next = await act({ name: 'om_reports_refresh', arguments: { reportId, revision }, schema: savedReportSchema })
+      ?? await act({ name: 'om_reports_get', arguments: { reportId }, schema: savedReportSchema });
+    if (next && next.revision === revision) setError(failed);
     if (next) setItems(current => current.map(item => item.reportId === next.reportId ? next : item));
   }
   async function exportCsv({ report }: { report: SavedReport }) {
