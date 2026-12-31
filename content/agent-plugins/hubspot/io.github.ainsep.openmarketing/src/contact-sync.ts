@@ -81,9 +81,9 @@ async function owner(run: Run, identifier: { kind: 'email' | 'phone'; raw: strin
 
 function direction({ local, remote, baseline, digest }: { local: Address; remote: Address; baseline?: string; digest: ContactSyncHost['digest'] }): Row['action'] {
     const left = digest({ value: local }), right = digest({ value: remote });
-    if (!baseline) return left === right ? 'link' : 'conflict';
+    // Either write may have committed before the mapping. Re-link equal values without repeating it.
+    if (left === right) return left === baseline ? 'skip' : 'link';
     if (left !== baseline && right !== baseline) return 'conflict';
-    if (left === right) return 'skip';
     return changedSide({ local, remote, outbound: left !== baseline });
 }
 

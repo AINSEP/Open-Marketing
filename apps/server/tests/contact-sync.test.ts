@@ -148,3 +148,64 @@ it('reconciles a remote create after process death and refuses the same page twi
     expect(f.calls.filter(call => call.method === 'POST' && call.path.endsWith('/contacts'))).toHaveLength(1);
     expect(await next.review()).toMatchObject({ skipped: 3, conflicts: [] });
 });
+
+async function linked() {
+    const f = await fixture();
+    const { host } = f;
+    const remote = f.contacts.get('100')!.properties;
+    const { subjectId } = await add(host, { email: remote.email });
+    await host.step();
+    await host.step();
+    async function edit({ oldValue, newValue }: { oldValue: string; newValue: string }) {
+        value({ result: await host.contacts.editAddress({ context, subjectId, kind: 'email', oldValue, newValue }) });
+    }
+    return { ...f, remote, subjectId, edit };
+}
+
+it('repairs the baseline after death during a remote update, then imports the next change once', async () => {
+    const f = await linked();
+    const email = 'updated@example.test';
+    await f.edit({ oldValue: f.remote.email, newValue: email });
+    const next = await f.interrupt();
+    expect(f.remote.email).toBe(email);
+    expect(await next.step()).toMatchObject({ imports: 0, exports: 0, conflicts: [] });
+    expect(f.calls.filter(call => call.method === 'PATCH')).toHaveLength(1);
+    await next.step();
+    f.remote.email = 'inbound@example.test';
+    const page = await next.review();
+    expect(page).toMatchObject({ imports: 1 });
+    expect(await next.commit(page)).toMatchObject({ ok: true });
+    expect(await next.commit(page)).toMatchObject({ ok: false });
+    expect(await next.contacts.resolve({ context, identifier: { kind: 'email', raw: f.remote.email }, savedOnly: true }))
+        .toMatchObject({ value: { subjectId: f.subjectId } });
+});
+
+it('keeps diverging edits on each side intact, regardless of which side changed first', async () => {
+    const f = await linked();
+    const original = f.remote.email;
+    f.remote.email = 'external@example.test';
+    const stale = await f.host.review();
+    await f.edit({ oldValue: original, newValue: 'internal@example.test' });
+    expect(await f.host.commit(stale)).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    expect(await f.host.step()).toMatchObject({ conflicts: [{ subjectId: f.subjectId, remoteId: '100' }], imports: 0, exports: 0 });
+    expect(f.remote.email).toBe('external@example.test');
+    expect(await f.host.contacts.resolve({ context, identifier: { kind: 'email', raw: 'internal@example.test' }, savedOnly: true }))
+        .toMatchObject({ value: { subjectId: f.subjectId } });
+    expect(f.calls.some(call => call.method === 'PATCH')).toBe(false);
+});
+
+it('recovers the local edit when a mapping update fails after import', async () => {
+    const f = await linked();
+    f.remote.email = 'imported@example.test';
+    const plan = await f.host.review();
+    const before = cursor(f.host);
+    f.host.native.exec("CREATE TEMP TRIGGER stop_mapping BEFORE UPDATE ON server_contact_sync_map BEGIN SELECT RAISE(ABORT,'interrupted'); END");
+    expect(await f.host.commit(plan)).toMatchObject({ ok: false });
+    expect(cursor(f.host)).toEqual(before);
+    const next = await f.restart();
+    expect(await next.contacts.resolve({ context, identifier: { kind: 'email', raw: f.remote.email }, savedOnly: true }))
+        .toMatchObject({ value: { subjectId: f.subjectId } });
+    expect(await next.step()).toMatchObject({ changes: [{ action: 'link', fields: [] }], imports: 0, conflicts: [] });
+    await next.step();
+    expect(await next.review()).toMatchObject({ skipped: 2, conflicts: [] });
+});
