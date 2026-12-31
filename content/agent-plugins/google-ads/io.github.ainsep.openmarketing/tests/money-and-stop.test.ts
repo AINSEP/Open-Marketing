@@ -73,3 +73,8 @@ test("canonical halt handler acknowledges PAUSED/status-only mutations without a
   assert.deepEqual(requests[0].body, { mutateOperations: [{ campaignOperation: { update: { resourceName: "customers/1234567890/campaigns/201", status: "PAUSED" }, updateMask: "status" } }], partialFailure: false, validateOnly: false });
   assert.equal(String(requests[1].body.query).includes("currency_code"), false);
 });
+
+test("refuses conflicting period evidence before calculating a spend limit", async () => {
+  const mixed = { ...await hierarchy(), period: "CUSTOM_PERIOD" as const, totalAmountMicros: "5000000" };
+  assert.equal(billingExposure({ hierarchy: mixed, evidence, candidateMicros: "5000000", now: fixtureTime }).ok, false);
+});

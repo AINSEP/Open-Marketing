@@ -83,13 +83,20 @@ export function billingExposure(required: { hierarchy: Hierarchy; evidence: Bill
   const { hierarchy, evidence, now } = required;
   if (!evidence.historyComplete || now - evidence.observedAt > 30000 || evidence.observedAt > now) return failure({ code: "expired", message: "Complete fresh budget history is required" });
   if (evidence.localDate !== localDate({ epoch: now, timezone: hierarchy.timezone })) return failure({ code: "expired", message: "Budget history is from a different account day" });
-  const candidate = BigInt(required.candidateMicros);
-
   if (now >= hierarchy.endsAt) return failure({ code: "expired", message: "Campaign flight has ended" });
   const days = BigInt(Math.ceil((hierarchy.endsAt - hierarchy.startsAt) / 86400000) + 1);
   if (days <= 0n || days > 91n) return failure({ code: "expired", message: "Campaign flight has ended or is unsupported" });
   if (hierarchy.period === "CUSTOM_PERIOD") return totalExposure(required);
-  const highest = [candidate, BigInt(hierarchy.averageDailyBudgetMicros!), BigInt(evidence.highestBudgetTodayMicros)].reduce((left, right) => left > right ? left : right);
+  return dailyExposure({ ...required, days });
+}
+function dailyExposure({ hierarchy, evidence, candidateMicros, days }: { hierarchy: Hierarchy; evidence: BillingEvidence; candidateMicros: string; days: bigint }): ReturnType<typeof billingExposure> {
+  if (hierarchy.totalAmountMicros !== undefined || !hierarchy.averageDailyBudgetMicros)
+    return failure({ code: "conflict", message: "Expected only a daily budget" });
+  const candidate = BigInt(candidateMicros);
+  let highest = candidate;
+  for (const amount of [BigInt(hierarchy.averageDailyBudgetMicros), BigInt(evidence.highestBudgetTodayMicros)]) {
+    if (amount > highest) highest = amount;
+  }
   const daily = highest * 2n;
   return success({ value: {
     dailyMicros: daily.toString(), unchangedMonthlyMicros: (candidate * 304n / 10n).toString(),
@@ -98,7 +105,7 @@ export function billingExposure(required: { hierarchy: Hierarchy; evidence: Bill
   } });
 }
 function totalExposure({ hierarchy, candidateMicros }: { hierarchy: Hierarchy; candidateMicros: string }): ReturnType<typeof billingExposure> {
-  if (candidateMicros !== hierarchy.totalAmountMicros) return failure({ code: "conflict", message: "Lifetime amount changed" });
+  if (!candidateMicros || hierarchy.averageDailyBudgetMicros !== undefined || candidateMicros !== hierarchy.totalAmountMicros) return failure({ code: "conflict", message: "Lifetime amount changed" });
   return success({ value: { dailyMicros: candidateMicros, flightMicros: candidateMicros,
     unchangedMonthlyMicros: candidateMicros, changedMonthlyMicros: candidateMicros } });
 }
