@@ -34,7 +34,7 @@ it.each([
         expect(appErrorSchema.safeParse(body.error).success).toBe(true);
         expect(response.headers.get('x-incident-id')).toBe(traceId);
         // A 5xx line always says which route failed and why: the thrown class, or the reply's error code.
-        expect(observe).toHaveBeenCalledExactlyOnceWith({ operation: 'server.http.request', outcome, traceId, correlationId: 'fixture-correlation',
+        expect(observe).toHaveBeenCalledExactlyOnceWith({ operation: 'server.http.request', classification: 'error', outcome, traceId, correlationId: 'fixture-correlation',
             vendorMessage: cause ?? error.code, http: { route: 'GET /:studioAsset' } });
     } finally { await listener.stop({}); }
 });
@@ -80,7 +80,7 @@ it('logs the routes and traces holding slots when a tool call is refused for app
         expect(response.status).toBe(503);
         expect(response.headers.get('retry-after')).toBe('1');
         expect(await response.json()).toMatchObject({ ok: false, error: { code: 'limit_exceeded', incidentId: traceId } });
-        expect(observe).toHaveBeenCalledExactlyOnceWith({ operation: 'server.http.request', outcome: 'unavailable.overloaded', traceId,
+        expect(observe).toHaveBeenCalledExactlyOnceWith({ operation: 'server.http.request', classification: 'limited', outcome: 'unavailable.overloaded', traceId,
             correlationId: 'fixture-correlation', http: { route: 'POST /api/tools/call', slots: expect.arrayContaining(
                 Array.from({ length: 64 }, (_, index) => ({ route: 'GET /health', traceId: 'held-' + index, phase: 'handler' })),
             ) } });
@@ -219,4 +219,24 @@ it('keeps a wrapped filesystem cause without its path', async () => {
     }
     expect(saved).toMatchObject([{ vendorMessage: 'Error <- Error ENOENT' }]);
     expect(JSON.stringify(saved)).not.toMatch(/private-message|fixture-private-key/);
+});
+
+it('classifies refused, limited, cancelled and failed replies separately in the saved request log', async () => {
+    const { listener, observe } = listenerFixture();
+    const replies = [
+        { status: 403, code: 'forbidden', classification: 'refused' },
+        { status: 429, code: 'limit_exceeded', classification: 'limited' },
+        { status: 409, code: 'cancelled', classification: 'cancelled' },
+        { status: 503, code: 'unavailable', classification: 'error' },
+    ];
+    let index = 0;
+    try {
+        await listener.start({ async handle() {
+            const { status, code } = replies[index++]!;
+            return { status, body: { ok: false, error: { code, message: 'fixture-key', retryable: false } } };
+        } });
+        for (const { status } of replies) expect((await fetch(listener.origin({}) + '/fixture', { headers })).status).toBe(status);
+        expect(observe.mock.calls.map(([event]) => event.classification)).toEqual(replies.map(row => row.classification));
+        expect(JSON.stringify(observe.mock.calls)).not.toContain('fixture-key');
+    } finally { await listener.stop({}); }
 });

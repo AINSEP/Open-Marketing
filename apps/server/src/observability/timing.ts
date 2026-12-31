@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { ObservabilitySignalSink } from '@jini-ai/core/contracts/observability-module';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
-import type { BrowserSpan } from '@open-marketing/contracts';
+import { apiFailureOutcome, appErrorSchema, type BrowserSpan } from '@open-marketing/contracts';
 import { withEnqueueTraceparent } from '@open-marketing/jobs';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import { keepFailure, keepThrown, raiseThrown, type Settled } from './errors.js';
@@ -72,6 +72,18 @@ function jobTrace({ kind, claim }: { kind: string; claim?: JobClaim }) {
     } };
 }
 
+// The native request row always uses the status number. Keep the application's verdict beside it.
+function responseOutcome({ response, label, local }: { response: HttpResponse; label: string; local?: Sinks['local'] }) {
+    if (response.status < 400) return 'responded';
+    try {
+        const code = appErrorSchema.safeParse((response.body as { error?: unknown } | null)?.error).data?.code;
+        const outcome = apiFailureOutcome({ status: response.status, code });
+        if (local) record({ port: local.port, name: 'http.outcome', attributes: { ...spanLabel({ label }), 'http.status_code': response.status },
+            failed: outcome === 'error' }, { outcome });
+        return outcome;
+    } catch { /* Preserve even a response with throwing getters. */ return 'error'; }
+}
+
 export function createTiming(required: Sinks) {
     const requests = new AsyncLocalStorage<Stats>();
     /** Captured before any request, so a browser span never becomes a child of the POST that carried it. */
@@ -90,9 +102,10 @@ export function createTiming(required: Sinks) {
                 return settled;
             }
             const response = settled.value;
-            if (response.status >= 500) keepFailure({ port: required.port, operation: 'http.request', errorName: 'HttpError', result: response.body },
+            const outcome = responseOutcome({ response, label, local: required.local });
+            if (outcome === 'error') keepFailure({ port: required.port, operation: 'http.request', errorName: 'HttpError', result: response.body },
                 { label, attributes: { 'http.status_code': response.status } });
-            span.setOutcome({ outcome: 'responded', failed: response.status >= 500, attributes: {
+            span.setOutcome({ outcome, failed: outcome === 'error', attributes: {
                 'http.status_code': response.status, 'om.db.count': stats.dbCount, 'om.db.ms': Math.round(stats.dbMs) } });
             return settled;
         }) }, options);

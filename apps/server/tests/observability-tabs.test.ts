@@ -179,3 +179,29 @@ it('preserves the SQLite error when the timing sink throws', async () => {
         expect(native.prepare('SELECT 1 AS value').get()).toEqual({ value: 1 });
     } finally { native.close(); }
 });
+
+it('stores the same cancellation on the server and the screen, without counting a fault', async () => {
+    const path = join(dataDir, 'outcomes.sqlite');
+    const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
+    const io = createNodeBootIo({ projectRoot, studioRoot: dataDir, ready() {} });
+    const observer = await bindObservability({ config: { path, scenario: 'default', commit: 'release', capture: 'metadata' },
+        appDb: join(dataDir, 'app.sqlite'), projectRoot, ownerToken: 'fixture', sessionTokens: [], clock: { now: Date.now }, env: {},
+        openSqlite: io.openSqlite, loadModule: io.loadPluginModule });
+    try {
+        await observer.timing.request({ request: { method: 'GET', path: '/api/status', headers: { traceparent } },
+            run: async () => ({ status: 409, body: { ok: false, error: { code: 'cancelled', message: 'private-message', retryable: false } } }) });
+        observer.timing.browser({ spans: [
+            { name: 'studio.operation', label: 'api.snapshot', traceparent, startedAt: Date.now(), durationMs: 1, outcome: 'cancelled' },
+            { name: 'studio.dropped', label: 'capture.capacity', count: 3, traceparent: traceparent.replace('00f067', '11f067'),
+                startedAt: Date.now(), durationMs: 0, outcome: 'ok' },
+        ] });
+    } finally { await observer.dispose(); }
+    const db = new Database(path, { readonly: true });
+    try {
+        const rows = db.prepare('SELECT name, outcome, failed, attributes FROM spans').all();
+        expect(JSON.stringify(rows)).not.toContain('private-message');
+        expect(rows).toContainEqual(expect.objectContaining({ name: 'studio.dropped', attributes: expect.stringContaining('"om.dropped":3') }));
+        for (const name of ['studio.operation', 'http.outcome'])
+            expect(rows).toContainEqual(expect.objectContaining({ name, outcome: 'cancelled', failed: 0 }));
+    } finally { db.close(); }
+});

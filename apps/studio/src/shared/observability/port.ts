@@ -1,5 +1,5 @@
 /** Timed browser operations, API requests, page opens and vitals use the server's bounded span batches. */
-import { browserSpanSchema, type BrowserSpan, type BrowserVitals } from '@open-marketing/contracts';
+import { apiFailureOutcome, browserSpanSchema, type BrowserSpan, type BrowserVitals } from '@open-marketing/contracts';
 import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { createSpanDelivery } from './delivery.js';
 
@@ -34,7 +34,8 @@ function callOutcome(required: { statusCode?: number; error?: unknown }): Outcom
   const name = (required.error as { name?: unknown } | null | undefined)?.name;
   if (name === 'AbortError') return 'aborted';
   if (name === 'TimeoutError' || required.error === 'timeout') return 'timeout';
-  return 'error' in required || (required.statusCode ?? 0) >= 400 ? 'error' : 'ok';
+  if ('error' in required) return 'error';
+  return (required.statusCode ?? 0) >= 400 ? apiFailureOutcome({ status: required.statusCode }) : 'ok';
 }
 
 /** @example const observability = createStudioObservability({ host: window, send: fetch, url });
@@ -111,7 +112,7 @@ export function createStudioObservability(required: { host: Window; send: typeof
         end(result) {
           if (ended) return;
           ended = true;
-          const outcome = result.outcome === 'cancelled' ? 'aborted' : result.outcome === 'timeout' ? 'timeout' : result.failed ? 'error' : 'ok';
+          const outcome = result.outcome === 'timeout' ? 'timeout' : result.failed ? apiFailureOutcome({ code: result.outcome }) : 'ok';
           add({ span: { name: 'studio.operation', label: name, startedAt, durationMs: elapsed({ startedAt, endedAt: now() }),
             traceparent: traceparent(span), ...(owner && { parentSpanId: owner.spanId }), outcome } });
         },

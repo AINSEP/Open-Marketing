@@ -1,6 +1,6 @@
 import { failureCauseClass, observeFailureCause } from '../failure-detail.js';
 /** Node transport only: bounded metadata/body reads, static studio assets, explicit lifecycle. */
-import { browserSpanBatchMaxBytes, observabilityBrowserSpansPath } from '@open-marketing/contracts';
+import { apiFailureOutcome, browserSpanBatchMaxBytes, observabilityBrowserSpansPath } from '@open-marketing/contracts';
 import { createHash } from 'node:crypto';
 import { addAbortListener } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -131,19 +131,27 @@ function observeRequest({ observer, trace, outcome, cause, errorCode, slot, http
     cause?: { error: unknown }; errorCode?: AppError['code']; slot?: ActiveSlot; http?: HttpDiagnostic }): void {
     const diagnostic = http ?? (slot && /^(?:unavailable\.|5)/.test(outcome) ? { route: slotRoute(slot) } : undefined);
     const why = cause ? failureCauseClass(cause) : errorCode;
-    try { observer.observe({ operation: 'server.http.request', outcome, correlationId: trace.correlationId, traceId: trace.traceId,
+    const classification = requestClassification({ outcome, errorCode });
+    try { observer.observe({ operation: 'server.http.request', outcome, ...(classification && { classification }), correlationId: trace.correlationId, traceId: trace.traceId,
         ...(diagnostic ? { http: diagnostic } : {}),
         ...(why ? { vendorMessage: why } : {}) }); }
     catch { /* Diagnostics cannot turn a sent response into a failed operation. */ }
 }
 
+function requestClassification({ outcome, errorCode }: { outcome: string; errorCode?: string }) {
+    if (outcome === 'unavailable.overloaded' || outcome === 'unavailable.listener-full') return 'limited';
+    if (outcome.startsWith('unavailable.')) return 'error';
+    const status = Number(outcome);
+    return status >= 400 ? apiFailureOutcome({ status, code: errorCode }) : undefined;
+}
+
 const failureEnvelope = z.strictObject({ ok: z.literal(false), error: appErrorSchema });
 
-/** The fixed error code of a 5xx reply that uses OM's envelope. Its message stays out of the log. */
+/** The fixed error code of a reply that uses OM's envelope. Its message stays out of the log. */
 function serverErrorCode({ response }: { response: HttpResponse }): AppError['code'] | undefined {
-    if (response.status < 500) return undefined;
-    const failure = failureEnvelope.safeParse(response.body);
-    return failure.success ? failure.data.error.code : undefined;
+    if (response.status < 400) return undefined;
+    try { return failureEnvelope.safeParse(response.body).data?.error.code; }
+    catch { /* An unreadable diagnostic must not change the response. */ return undefined; }
 }
 
 /** All application 5xx replies carry a header, including routes with their own response format. */

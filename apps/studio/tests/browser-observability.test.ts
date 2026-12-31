@@ -222,3 +222,19 @@ it('delivers a failed API operation and counts events dropped at capacity', asyn
   expect(spans).toContainEqual(expect.objectContaining({ name: 'studio.dropped', count: 3 }));
   expect(JSON.stringify(spans)).not.toMatch(/private-message|fixture-key/);
 });
+
+it('keeps refusals, limits, cancellations and faults distinct in delivered operations', async () => {
+  const { createSampleStudioApi, instrumentStudioApi } = await import('../src/shared/api/index.js');
+  const { testRuntime } = await import('./support/runtime.js');
+  const { runtime } = testRuntime();
+  const { spans, observability } = setup();
+  const api = createSampleStudioApi({ runtime });
+  for (const code of ['forbidden', 'limit_exceeded', 'cancelled', 'unavailable'] as const) {
+    const result = { ok: false, error: { code, message: 'private-message', retryable: false } } as const;
+    const bound = instrumentStudioApi({ runtime, observability, api: { ...api, async snapshot() { return result; } } });
+    expect(await bound.api.snapshot({})).toBe(result);
+  }
+  observability.flush();
+  expect(spans.map(span => span.outcome)).toEqual(['refused', 'limited', 'cancelled', 'error']);
+  expect(JSON.stringify(spans)).not.toContain('private-message');
+});
