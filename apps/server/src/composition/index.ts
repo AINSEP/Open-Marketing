@@ -88,7 +88,8 @@ import { bindBrowser } from './browser.js';
 import type { DesktopChannel } from './desktop-bridge.js';
 import { desktopReminderNotices } from './desktop-notices.js';
 import { modelProviderSchema } from '@open-marketing/contracts';
-import { readModelProviders, selectedModel } from '../model-providers.js';
+import { createModelDirectory, jiniModelLookup, type ModelDirectory, type ModelLookup } from '../model-catalog.js';
+import { readModelProviders, retainSelection, selectedModel } from '../model-providers.js';
 import { handleModelRequest, type ModelCredentials, type ModelUpstream } from '../inbound/model.js';
 import { createSqlMeasureRepo, createSqlTrackedLink, type MeasureSqlDatabase } from '@open-marketing/measure';
 import { handlePublicRequest } from '../inbound/public.js';
@@ -216,6 +217,7 @@ export interface ServerBootIo extends HttpEffects {
     /** Imports verified first-party plugin code by URL; only serve.ts may implement it. */
     readonly loadPluginModule?: (required: { moduleUrl: string }) => Promise<Record<string, unknown>>;
     readonly modelUpstream?: ModelUpstream;
+    readonly modelLookup?: ModelLookup;
     readonly renderSandboxImage?: SandboxImageRenderer;
     readonly mediaHttpPorts?: CatalogMediaHttpPorts;
     readonly mediaSharePlugins?: (input: { env: Readonly<Record<string, string | undefined>> }) => Promise<ShareRuntime>;
@@ -580,11 +582,13 @@ export async function bootServer(required: {
         const integrations = withConnectionUsage({ track: usage.track, integrations: bindServerIntegrations({ db: campaignDb, clock: required.clock, ids: required.ids,
             observer: required.observer, io: required.io, stateRoot: config.value.stateRoot, masterHex: required.env.OM_CREDENTIAL_KEY,
             providers,
-            connected: input => enableConnectedPlugin({ ...input, addons: resources.addons?.addons }), connectionChanged: addonsChanged,
+            connected: input => enableConnectedPlugin({ ...input, addons: resources.addons?.addons }), connectionChanged: input => { directory.invalidate(input); addonsChanged(input); },
             agentPluginState: async input => resources.addons?.agentPluginState(input) ?? null,
             readCredentialCards: async (input, options) => resources.addons?.readCredentialCards(input, options) ?? localFailure({ message: 'Connection cards unavailable' }),
             readCredentialAsset: async input => resources.addons?.readCredentialAsset(input) ?? localFailure({ message: 'Connection asset unavailable' }),
             redirectUri: () => { const origin = listener.origin({}); return origin ? origin + oauthCallbackPath : null; } }) });
+        const modelClock = { now: () => required.clock.now({}) };
+        const directory = createModelDirectory({ ...modelClock, integrations, lookup: required.io.modelLookup ?? jiniModelLookup(modelClock) });
         exportCredentials = integrations;
         const { tracker, timing } = resources.trace;
         resources.agentUsage = bindAgentUsage({ agentPid: () => resources.agent?.pid({}) ?? null, appPid: desktopPid({ env: required.env }) });
@@ -657,7 +661,7 @@ export async function bootServer(required: {
         // The assistant migrations supply these table types on the existing kernel; this assertion opens no second kernel.
         const chatKernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
         const eventReads = bindAssistantEventReads({ kernel: chatKernel });
-        const conversations = createConversations({ historyBytes: readByteLimit({ value: required.env.OM_CHAT_HISTORY_MAX_BYTES }), eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ ...input, agent: resources.agent }), helperState: () => resources.agent?.state({}),
+        const conversations = createConversations({ directory, historyBytes: readByteLimit({ value: required.env.OM_CHAT_HISTORY_MAX_BYTES }), eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ ...input, agent: resources.agent }), helperState: () => resources.agent?.state({}),
             closeLiveChat: input => resources.agent?.closeLiveChat(input) ?? Promise.resolve({ ok: true, value: undefined }),
             stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope, clock: { nowMs: () => required.clock.now({}) } }) });
         const exactSecrets = serverFailureSecrets({ env: required.env, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken] });
@@ -683,7 +687,7 @@ export async function bootServer(required: {
             read: (input, options) => readSqlContactEmails({ ...input, uow: database.unit }, options),
         });
         resources.stopHistoryCompaction = await bootHistoryCompaction({ kernel: chatKernel, context, observer: required.observer, db: campaignDb });
-        const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch: required.io.outbound?.wrap({ fetch }) ?? fetch }) };
+        const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ directory, integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch: required.io.outbound?.wrap({ fetch }) ?? fetch }) };
         const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: required.io.schedule },
             clock: { nowMs: () => required.clock.now({}) }, idGenerator: { newId: () => required.ids.next({}) }, defaultChannel: 'mcp-ui' }, { idleTtlMs: ownerQuestionMs, maxLifetimeMs: ownerQuestionMs });
         resources.frontend = createFrontendSessions({ surfaceExchanges, storedCharts: eventReads, observer: required.observer, clock: required.clock, ids: required.ids, schedule: required.io.schedule, randomToken: required.io.randomToken,
@@ -1140,9 +1144,9 @@ async function readOAuthProvider(required: { context: CallContext; observer: Obs
 
 /** Bind the selected run's settings to the server-only sealed connection resolver.
  * @example bindModelCredentials({ integrations, persistence, addons });
- * @complexity One scoped context read, one selected-plugin read, then one credential access; no catalog scan/cache.
+ * @complexity One scoped context read, one selected-plugin read, a scoped catalog lookup and credential access.
  */
-export function bindModelCredentials(required: { integrations: Pick<Integrations, 'access'>; persistence: Pick<AssistantRuns, 'context'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }): ModelCredentials {
+export function bindModelCredentials(required: { directory?: ModelDirectory; integrations: Pick<Integrations, 'access'>; persistence: Pick<AssistantRuns, 'context'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }): ModelCredentials {
  return { async resolveProviderKey({ grant, signal }) {
   const current = await required.persistence.context({ grant });
   if (!current.ok) return current;
@@ -1155,7 +1159,12 @@ export function bindModelCredentials(required: { integrations: Pick<Integrations
   if (!state?.enabled) return localFailure({ code: 'forbidden', message: 'Model provider unavailable' });
   const declaration = modelProviderSchema.safeParse(state.metadata.modelProvider);
   if (!declaration.success) return localFailure({ code: 'forbidden', message: 'Model declaration unavailable' });
-  const selection = selectedModel({ settings, providers: [{ id: provider, declaration: declaration.data }] });
+  const resolved = declaration.data;
+  if (!resolved.models.length) {
+   const models = await required.directory?.read({ context, pluginId: provider, connectionId: settings.connectionId, declaration: resolved });
+   resolved.models = retainSelection({ declaration: { ...resolved, models: models ?? [] }, saved: settings }).models;
+  }
+  const selection = selectedModel({ settings, providers: [{ id: provider, declaration: resolved }] });
   if (!selection.ok) return selection;
   const secret = await required.integrations.access({ context, pluginId: provider, connectionId: settings.connectionId }, { signal });
   if (!secret.ok) return secret;

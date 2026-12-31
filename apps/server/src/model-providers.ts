@@ -1,8 +1,10 @@
 /** Installed model declarations; discovery never reads credentials or executes provider code. */
 import { modelProviderSchema } from '@open-marketing/contracts';
-import type { AssistantSettings, CallContext, ModelProvider, Outcome } from '@open-marketing/contracts';
+import type { AssistantSettings, CallContext, IntegrationSummary, ModelProvider, Outcome } from '@open-marketing/contracts';
 import { discoverAgentPlugins, mapEnabledAgentPlugins, type AgentPluginDiscovery, type AgentPluginReaders } from './agent-plugin-discovery.js';
 import { localFailure } from './composition/local-auth.js';
+
+import type { ModelDirectory } from './model-catalog.js';
 
 type Provider = { id: string; declaration: ModelProvider };
 
@@ -26,6 +28,46 @@ export async function readProvider(required: { discovery: Pick<AgentPluginDiscov
  } catch { return undefined; }
 }
 
+type CatalogInput = {
+ context: CallContext; directory?: ModelDirectory; items: IntegrationSummary[];
+ settings?: AssistantSettings; saved?: AssistantSettings;
+};
+
+/** Only previously persisted settings or an accepted run may retain an absent choice. */
+export function retainSelection({ declaration, saved }: { declaration: ModelProvider; saved: AssistantSettings }): ModelProvider {
+ const existing = declaration.models.find(model => model.id === saved.model);
+ if (!existing) {
+  const model = { id: saved.model, label: saved.model, efforts: [] };
+  return { ...declaration, models: [...declaration.models.slice(0, 63), model] };
+ }
+ if (!saved.effort || existing.efforts.some(option => option.id === saved.effort)) return declaration;
+ return { ...declaration, models: declaration.models.map(model => model === existing ? { ...existing, efforts: [] } : model) };
+}
+
+function savedForProvider({ saved, items }: CatalogInput, { id }: Provider) {
+ if (saved?.mode !== 'model') return undefined;
+ if (saved.provider) return saved.provider === id ? saved : undefined;
+ // Older rows may have only a connection ID. Never infer ownership from provider ordering.
+ const matches = items.filter(item => item.connectionId === saved.connectionId);
+ return matches.length === 1 && matches[0].pluginId === id ? saved : undefined;
+}
+
+async function populate(input: CatalogInput, provider: Provider): Promise<Provider> {
+ const { id, declaration } = provider;
+ if (declaration.models.length) return provider;
+ const selected = input.settings?.provider === id ? input.settings.connectionId : undefined;
+ const matches = input.items.filter(item => item.pluginId === id && item.status === 'saved' && (!selected || selected === item.connectionId));
+ if (matches.length !== 1 || !input.directory) return provider;
+ const models = await input.directory.read({ context: input.context, pluginId: id, connectionId: matches[0].connectionId, declaration });
+ const saved = savedForProvider(input, provider);
+ const live = { ...declaration, models };
+ return { id, declaration: saved ? retainSelection({ declaration: live, saved }) : live };
+}
+
+export function populateProviders(input: CatalogInput & { providers: Provider[] }) {
+ return Promise.all(input.providers.map(provider => populate(input, provider)));
+}
+
 /** Explicit provider selection, or unique declared model identity for legacy rows. Never choose the first.
  * @example selectedModel({ settings, providers });
  * @complexity O(providers * models), bounded to 32 * 64; pure, typed invalid/unavailable outcomes.
@@ -37,7 +79,7 @@ export function selectedModel(required: { settings: AssistantSettings; providers
  if (candidates.length !== 1) return localFailure({ code: 'unavailable', message: 'Model provider unavailable or ambiguous' });
  const provider = candidates[0];
  const model = provider.declaration.models.find(model => model.id === settings.model);
- if (!model || settings.effort !== undefined && !model.efforts.some(effort => effort.id === settings.effort)) {
+ if (!model || settings.effort !== undefined && model.efforts.length > 0 && !model.efforts.some(effort => effort.id === settings.effort)) {
   return localFailure({ code: 'invalid_input', message: 'Unknown model or effort' });
  }
  return { ok: true, value: { provider: provider.id, declaration: provider.declaration, model } };

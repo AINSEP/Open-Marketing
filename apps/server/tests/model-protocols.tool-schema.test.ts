@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { installedProvider } from './model-provider.fixture.js';
 import { expect, it } from 'vitest';
-import { modelProviderSchema } from '@open-marketing/contracts';
 import { createOmCommandBinding } from '../src/composition/om-command-surface.js';
 import { modelProtocols, providerRequest } from '../src/model-protocols.js';
 
@@ -28,8 +27,7 @@ const protocols: Record<Protocol, { provider: string; body(required: { tools: To
 
 function upstreamSchemas({ protocol, tools }: { protocol: Protocol; tools: Tool[] }): Schema[] {
     const { provider, body, schemas } = protocols[protocol];
-    const manifest = JSON.parse(readFileSync(new URL(`../../../content/agent-plugins/${provider}/plugin.json`, import.meta.url), 'utf8'));
-    const declaration = modelProviderSchema.parse(manifest.extensions['io.github.ainsep.openmarketing'].modelProvider);
+    const declaration = installedProvider({ provider });
     const request = modelProtocols[protocol].requestSchema.parse({ ...body({ tools }), ...(protocol === 'google' ? {} : { model: declaration.models[0].id }) });
     const wire = providerRequest({ settings: { mode: 'model', provider, model: declaration.models[0].id, connectionId: 'fixture' }, declaration, body: request, apiKey: 'fixture-key' });
     if (!wire.ok) throw new Error(wire.error.message);

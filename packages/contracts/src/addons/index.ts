@@ -1,7 +1,6 @@
 /** Pure add-on wire contracts. Hosts, credential resolution and dispatch live on the server. */
 import { z } from "zod";
-import { addonAttachmentNameSchema, addonPackageMaxBytes, boundedJsonSchema, cliAllowedToolsSchema, cliBrowserGuidanceSchema, cliDisallowedToolsSchema, cliProviderEnvNameSchema, cliProviderIdSchema, modelProtocolSchema, toolDescriptorSchema } from "../api/index.js";
-import { decimalToMicros } from "../metrics/index.js";
+import { addonAttachmentNameSchema, addonPackageMaxBytes, boundedJsonSchema, cliAllowedToolsSchema, cliBrowserGuidanceSchema, cliDisallowedToolsSchema, cliProviderEnvNameSchema, cliProviderIdSchema, modelProtocolSchema, modelPrice, toolDescriptorSchema } from "../api/index.js";
 import { effectCategorySchema } from "../capabilities/index.js";
 import type { DailyLimitRequirement, MoneyExposure, PluginCapabilityDependencies } from "../capabilities/index.js";
 import { digestSchema, epochSchema, idSchema, pageQuerySchema, parseBoundary } from "../values/index.js";
@@ -148,8 +147,6 @@ const field = z.object({ name, label: text, hint: text.optional(), required: z.b
  options: z.array(z.object({ value: choice.min(1), label: text })).min(1).max(16).optional(), default: choice.optional(),
  pattern: fieldPattern.optional(), requiredWhen: requiredWhen.optional(), requiredUnless: requiredUnless.optional() });
 const secretField = field.omit({ type: true, options: true, default: true });
-// Zod's scalar refinement ABI reuses exact nonnegative money validation; no price arithmetic here.
-const modelPrice = z.string().max(32).refine(value => decimalToMicros({ value, rounding: 'reject' }).ok);
 /** Data-only provider declaration. Request fragments are bounded JSON objects, not execution authority.
  * Absent pricing means unknown cost; observedOn records the price source's verification date.
  */

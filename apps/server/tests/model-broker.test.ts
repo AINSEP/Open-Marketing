@@ -1,3 +1,4 @@
+import { installedProvider } from './model-provider.fixture.js';
 import { bindAssistantEventReads } from '../src/assistant-event-reads.js';
 /** Fixture-only broker/Node transport assertions. Written for Coordinator execution. */
 import { createNodeListener } from '@jini-ai/http-kit/node-listener';
@@ -30,8 +31,7 @@ const message = { model: 'claude-sonnet-5-5', max_tokens: 4096, stream: true, me
 
 /** Real declaration data, with fixture credentials; no provider request is sent by this reader. */
 function credentialsFixture(required: { provider: string; model?: string; effort?: string }) {
-    const manifest = JSON.parse(readFileSync(new URL(`../../../content/agent-plugins/${required.provider}/plugin.json`, import.meta.url), 'utf8'));
-    const declaration = modelProviderSchema.parse(manifest.extensions['io.github.ainsep.openmarketing'].modelProvider);
+    const declaration = installedProvider({ provider: required.provider });
     return { apiKey: secret, declaration, settings: { mode: 'model' as const, provider: required.provider,
         model: required.model ?? declaration.models[0].id, connectionId: 'fixture', effort: required.effort } };
 }

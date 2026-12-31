@@ -48,25 +48,7 @@
       "modelProvider": {
         "protocol": "openai",
         "endpoint": "https://api.openai.com",
-        "label": "OpenAI",
-        "models": [
-          {
-            "id": "gpt-5.2",
-            "label": "GPT-5.2",
-            "efforts": [
-              { "id": "default", "label": "Default", "request": {} },
-              { "id": "none", "label": "None", "request": { "reasoning_effort": "none" } },
-              { "id": "low", "label": "Low", "request": { "reasoning_effort": "low" } },
-              { "id": "medium", "label": "Medium", "request": { "reasoning_effort": "medium" } },
-              { "id": "high", "label": "High", "request": { "reasoning_effort": "high" } },
-              { "id": "xhigh", "label": "Extra high", "request": { "reasoning_effort": "xhigh" } }
-            ],
-            "pricing": {
-              "inputUsdPerMTok": "1.75", "outputUsdPerMTok": "14", "cachedInputUsdPerMTok": "0.175",
-              "source": "https://developers.openai.com/api/docs/models/gpt-5.2", "observedOn": "2026-10-28"
-            }
-          }
-        ]
+        "label": "OpenAI"
       }
     }
   }
