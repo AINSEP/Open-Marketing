@@ -539,3 +539,11 @@ it('clears recorded data through the clear tool, so the server policy and its ca
   expect(f.requests.map(request => [request.method, new URL(request.url).pathname, request.body])).toEqual([
     ['POST', '/api/tools/call', expect.objectContaining({ name: 'om_observability_clear_trace', input: {} })]]);
 });
+
+it('requests provider key removal through the exact approval transport', async () => {
+  const target = 'opencode/google';
+  const f = fixture({ responses: [success({ value: { status: 'pending', operationId: 'operation-9' } })] });
+  expect((await runOmCli({ argv: ['provider-key', 'delete', target, '--json'], runtime: f.runtime })).ok).toBe(true);
+  expect(f.requests.map(request => [request.method, new URL(request.url).pathname, request.body])).toEqual([
+    ['POST', '/api/tools/call', expect.objectContaining({ name: 'om_cli_provider_key_delete', input: { target } })]]);
+});

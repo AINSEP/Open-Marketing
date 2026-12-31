@@ -24,6 +24,7 @@ type Command =
   | { name: "campaign"; id: string }
   | { name: "answer"; cardId: string; choice: ApprovalResponse["choice"]; confirmDigest?: string }
   | { name: "halt"; accountId: string }
+  | { name: "provider-key-delete"; target: string }
   | { name: "observability-clear" }
   | { name: "tools-list"; query: PageQuery }
   | { name: "tools-show"; id: string }
@@ -31,6 +32,7 @@ type Command =
   | { name: "ask"; prompt?: string; promptFile?: string; conversationId?: string; attach?: string[] };
 
 const help = [
+  "om provider-key delete <cli/provider>",
   "om status", "om campaigns list [--limit 1..100] [--cursor C]", "om campaigns show <id>",
   "om approvals list [--limit 1..100] [--cursor C]",
   "om approvals answer <card-id> --choice <allow|allow_chat|always_allow|cancel> [--confirm-digest <digest>]",
@@ -92,6 +94,7 @@ function commandName(required: { positionals: readonly string[] }): Outcome<{ na
     case "approvals list": return { ok: true, value: { name: "approvals", operands } };
     case "approvals answer": return { ok: true, value: { name: "answer", operands } };
     case "ads halt": return { ok: true, value: { name: "halt", operands } };
+    case "provider-key delete": return { ok: true, value: { name: "provider-key-delete", operands } };
     case "observability clear": return { ok: true, value: { name: "observability-clear", operands } };
     case "settings generation show": return { ok: true, value: { name: "allowance", operands } };
     case "tools list": return { ok: true, value: { name: "tools-list", operands } };
@@ -119,6 +122,8 @@ function buildCommand(required: { name: Command["name"]; operands: readonly stri
       return commandInput({ ...required, name, allowed: ["limit", "cursor"], count: 0, schema: z.strictObject({ query: pageInput }), input: { query: { limit: values.limit ?? "100", cursor: values.cursor } } });
     case "tools-show":
       return commandInput({ ...required, name, allowed: [], count: 1, schema: z.strictObject({ id: pathId }), input: { id: operands[0] } });
+    case "provider-key-delete":
+      return commandInput({ ...required, name, allowed: [], count: 1, schema: z.strictObject({ target: z.string().min(3).max(129) }), input: { target: operands[0] } });
     case "tools-call":
       return commandInput({ ...required, name, allowed: ["input-file"], count: 1, schema: z.strictObject({ id: pathId, inputFile: z.string().min(1).max(4096) }), input: { id: operands[0], inputFile: values["input-file"] } });
     case "campaign":
@@ -387,6 +392,7 @@ async function dispatch(required: { command: Command; session: HttpSession; runt
     case "answer": return answerApproval({ session, runtime, ...command });
     case "halt": return halt({ session, accountId: command.accountId });
     // The same call as `om tools call`, so the terminal shows the card and asks before anything is deleted.
+    case "provider-key-delete": return dispatchTool({ ...required, name: 'om_cli_provider_key_delete', input: { target: command.target } });
     case "observability-clear": return dispatchTool({ ...required, session, name: 'om_observability_clear_trace', input: {} });
     case "ask": return ask({ command, session, runtime });
     default: { const exhaustive: never = command; return exhaustive; }

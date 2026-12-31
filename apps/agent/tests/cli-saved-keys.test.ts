@@ -21,8 +21,8 @@ function server(required: { values: Record<string, string>; status?: number }) {
  return { requests, source: createSavedKeySource({ serverOrigin: 'http://127.0.0.1:31000', token: 'helper-token', fetch }) };
 }
 
-async function launch(required: { savedKeys: ReturnType<typeof server>['source'] }) {
- const f = await cliFixture({ adapter: 'structural', runtimeId: 'opencode', savedKeys: required.savedKeys, loginEnvironment: async () => ({ PATH: '/offline' }) });
+async function launch(required: { savedKeys: ReturnType<typeof server>['source']; shell?: Record<string, string> }) {
+ const f = await cliFixture({ adapter: 'structural', runtimeId: 'opencode', savedKeys: required.savedKeys, loginEnvironment: async () => ({ PATH: '/offline', ...required.shell }) });
  const capabilities = Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) as typeof f.context.cliLaunch.nativeCapabilities;
  Object.assign(f.context.cliLaunch, { permissionMode: 'bypass', nativeToolAccess: true, cliParity: true, settingSources: undefined,
   nativeCapabilities: capabilities });
@@ -38,12 +38,12 @@ describe('saved CLI provider keys', () => {
   const { f, detect } = await launch({ savedKeys: source });
   try {
    const inventory = await f.cli.inventory({ providerEnv: {} });
-   expect(detect).toHaveBeenCalledWith({ agentIds: ['opencode'] }, expect.objectContaining({ configuredEnvByAgent: expect.objectContaining({ opencode: { [envName]: fake } }) }));
+   expect(JSON.stringify(detect.mock.calls).includes(JSON.stringify({ opencode: { [envName]: fake } }))).toBe(true);
    await f.runtime.startRun(f.request); await f.entered;
-   expect(f.launchEnvs[0]?.[envName]).toBe(fake);
+   expect(f.launchEnvs[0]?.[envName] === fake).toBe(true);
    await f.emitText({ text: 'refused key ' + fake }); await f.finish({ code: 1 }); await f.ended;
    observed.push(inventory, f.publications, (await f.cli.inventory({})));
-   expect(JSON.stringify(observed)).not.toContain(fake);
+   expect(JSON.stringify(observed).includes(fake)).toBe(false);
    expect(requests[0].url).toContain(savedCliKeysPath);
    expect(requests.every(item => item.authorization === 'Bearer helper-token' && !item.url.includes(fake))).toBe(true);
   } finally { await f.close(); }
@@ -75,7 +75,22 @@ describe('saved CLI provider keys', () => {
   const { f } = await launch({ savedKeys: source });
   try {
    await f.runtime.startRun(f.request); await f.entered;
-   expect(f.launchEnvs[0]?.[envName]).toBeUndefined();
+   expect(f.launchEnvs[0]?.[envName] === undefined).toBe(true);
   } finally { await f.close(); }
  });
+});
+
+it('rereads saved keys after discovery and never substitutes an unselected shell key', async () => {
+ const values: Record<string, string> = { [envName]: fake };
+ const { source, requests } = server({ values });
+ const { f, detect } = await launch({ savedKeys: source, shell: { [envName]: fake + '-shell' } });
+ try {
+  await f.cli.inventory({ providerEnv: {} });
+  expect(JSON.stringify(detect.mock.calls).includes(JSON.stringify(fake))).toBe(true);
+  const before = requests.length;
+  delete values[envName];
+  await f.runtime.startRun(f.request); await f.entered;
+  expect(requests.length).toBeGreaterThan(before);
+  expect(f.launchEnvs[0]?.[envName] === undefined).toBe(true);
+ } finally { await f.close(); }
 });
