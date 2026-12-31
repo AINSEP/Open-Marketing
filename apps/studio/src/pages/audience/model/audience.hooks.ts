@@ -1,3 +1,4 @@
+import { readToolRows } from '../../../shared/api/tool-pages.js';
 /** Audience: contacts and leads in one list, with search, saved segments, a detail panel with tag
  * editing, and sending a segment to an ad-platform custom audience (owner-approved on the server). */
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -38,18 +39,29 @@ async function call<T>(required: AudienceProps & { name: AudienceToolName; input
   return parsed.success ? parsed.data : null;
 }
 
-/** Leads (optionally searched), contacts and segments; a chosen segment narrows leads to its members. */
-async function readAudience(required: AudienceProps & { filters: Filters; signal: AbortSignal }): Promise<Snapshot | null> {
-  const query = { page: { limit: 100 }, ...(required.filters.query ? { query: required.filters.query } : {}) };
-  const [leads, contacts, segments, members] = await Promise.all([
-    call({ ...required, name: 'om_leads_list', input: { query }, schema: leadPage }),
+type AudienceRead = AudienceProps & { filters: Filters; signal: AbortSignal };
+
+/** Apply membership before the visible row limit, including when a search narrows the lead pages. */
+async function readLeads(required: AudienceRead) {
+  const { segmentId, query } = required.filters;
+  const members = segmentId ? await call({ ...required, name: 'om_audience_segment_members', input: { segmentId, limit: 500 }, schema: membersSchema }) : null;
+  if (segmentId && !members) return null;
+  const ids = members ? new Set(members.items.map(item => item.leadId)) : null;
+  return readToolRows<AudienceLead>({ count: Math.min(100, ids?.size ?? 100), signal: required.signal,
+    matches: lead => !ids || ids.has(lead.leadId),
+    read: cursor => call({ ...required, name: 'om_leads_list', schema: leadPage,
+      input: { query: { page: { limit: 100, ...cursor }, ...(query ? { query } : {}) } } }) });
+}
+
+async function readAudience(required: AudienceRead): Promise<Snapshot | null> {
+  const [leads, contacts, segments] = await Promise.all([
+    readLeads(required),
     call({ ...required, name: 'om_contacts_list', input: { page: { limit: 100 } }, schema: contactPage }),
-    call({ ...required, name: 'om_audience_segments_list', input: { limit: 100 }, schema: segmentPage }),
-    required.filters.segmentId ? call({ ...required, name: 'om_audience_segment_members', input: { segmentId: required.filters.segmentId, limit: 500 }, schema: membersSchema }) : null,
+    readToolRows({ count: 100, signal: required.signal, read: cursor =>
+      call({ ...required, name: 'om_audience_segments_list', input: { limit: 100, ...cursor }, schema: segmentPage }) }),
   ]);
-  if (!leads || !contacts || !segments || (required.filters.segmentId && !members)) return null;
-  const inSegment = members ? new Set(members.items.map(item => item.leadId)) : null;
-  return { leads: leads.items.filter(lead => !inSegment || inSegment.has(lead.leadId)), contacts: contacts.items, segments: segments.items };
+  if (!leads || !contacts || !segments) return null;
+  return { leads, contacts: contacts.items, segments };
 }
 
 /** Contacts appear only in the unfiltered view, and only when none of the listed leads belongs to them. */
