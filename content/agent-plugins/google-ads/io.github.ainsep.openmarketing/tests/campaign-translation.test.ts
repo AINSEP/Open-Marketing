@@ -222,3 +222,9 @@ test("maps a total and excludes both unrequested gender categories", () => {
   assert.match(JSON.stringify(operations), /"gender":{"type":"FEMALE"}/);
   assert.match(JSON.stringify(operations), /UNDETERMINED/);
 });
+
+test("refuses interests without verified Search audience IDs", () => {
+  const result = translateCampaign({ ...input, campaign: { ...campaign, audience: { ...campaign.audience, interests: ["Travel"] } } });
+  assert.ok(!result.ok);
+  assert.equal(result.error.code, "not_implemented");
+});

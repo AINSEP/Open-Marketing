@@ -31,7 +31,7 @@ export function operationIdentity(required: { binding: AccountBinding; operation
 /** Validate finite Search-only intent before any vendor request. @complexity O(n), n<=200. */
 export function validatePlan(required: { plan: SearchPlan; binding: AccountBinding }): Outcome<SearchPlan> {
   const { plan, binding } = required;
-  if (plan.nativeLeadForm && (plan.objective !== "leads" || plan.nativeLeadForm.pageId !== binding.customerId))
+  if (!formMatches(required))
     return failure({ code: "conflict", message: "Form requires a leads campaign in its own account" });
   if (!validPlanControls({ plan })) return failure({ code: "invalid_input", message: "Plan requires exclusive geography and objective or manual CPC" });
   if (plan.currency !== binding.currency) return failure({ code: "conflict", message: "Plan currency differs from account currency" });
@@ -56,6 +56,9 @@ function validGeography(required: { plan: SearchPlan }): boolean {
   return campaignDeploymentPlanSchema.shape.proximity.safeParse(plan.proximity).success;
 }
 /** Exclusive geography and bidding guard legacy calls too; optimized bidding forbids CPC. Pure O(1). */
+function formMatches({ plan, binding }: { plan: SearchPlan; binding: AccountBinding }): boolean {
+  return !plan.nativeLeadForm || (plan.objective === "leads" && plan.nativeLeadForm.pageId === binding.customerId);
+}
 function validPlanControls(required: { plan: SearchPlan }): boolean {
   return Boolean(required.plan.averageDailyBudgetMicros) !== Boolean(required.plan.totalAmountMicros) && validGeography(required) && (required.plan.objective !== undefined) === (required.plan.cpcBidMicros === undefined);
 }
@@ -110,7 +113,7 @@ export function microsToMoney(required: { micros: string; currency: string }): O
 }
 /** Construct exact host envelope from parsed arguments and independently obtained evidence. */
 export function effectFor(required: { binding: AccountBinding; call: ToolCall; hierarchy?: Hierarchy; evidence?: BillingEvidence; now: number }): Outcome<EffectEnvelope> {
-  const { binding, call, hierarchy, evidence, now } = required;
+  const { binding, call } = required;
   const base: EffectEnvelope = {
     operationId: call.arguments.operationId, connectionId: binding.connectionId, accountId: binding.customerId,
     argumentsDigest: digest({ value: call }), effects: ["write"], moneyExposure: null, requiredLimit: null,

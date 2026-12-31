@@ -13,7 +13,7 @@
       "capabilityId": "google-ads.search.v1",
       "version": 1,
       "pluginId": "google-ads",
-      "schemaFingerprint": "b044905acb78f1e993270d51eb36bb557483d537dcc54bdf1509af86dea51147",
+      "schemaFingerprint": "256cd67d1ac08c483fbd6e8ec05616fbcd7f699cfac51978796c1e7d4c5c0233",
       "admitted": true,
       "effects": [
         "write",
@@ -24,7 +24,7 @@
       "capabilityId": "google-ads.reporting.v1",
       "version": 1,
       "pluginId": "google-ads",
-      "schemaFingerprint": "b044905acb78f1e993270d51eb36bb557483d537dcc54bdf1509af86dea51147",
+      "schemaFingerprint": "256cd67d1ac08c483fbd6e8ec05616fbcd7f699cfac51978796c1e7d4c5c0233",
       "admitted": true,
       "effects": [
         "read"
@@ -34,7 +34,7 @@
       "capabilityId": "google-ads.stop.v1",
       "version": 1,
       "pluginId": "google-ads",
-      "schemaFingerprint": "b044905acb78f1e993270d51eb36bb557483d537dcc54bdf1509af86dea51147",
+      "schemaFingerprint": "256cd67d1ac08c483fbd6e8ec05616fbcd7f699cfac51978796c1e7d4c5c0233",
       "admitted": true,
       "effects": [
         "halt_stop"
@@ -44,7 +44,7 @@
       "capabilityId": "google-ads.conversions.v1",
       "version": 1,
       "pluginId": "google-ads",
-      "schemaFingerprint": "b044905acb78f1e993270d51eb36bb557483d537dcc54bdf1509af86dea51147",
+      "schemaFingerprint": "256cd67d1ac08c483fbd6e8ec05616fbcd7f699cfac51978796c1e7d4c5c0233",
       "admitted": true,
       "effects": [
         "conversion"

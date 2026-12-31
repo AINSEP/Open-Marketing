@@ -144,8 +144,17 @@ async function readChildren(required: { dependencies: GooglePluginDependencies; 
   return success({ value: { groups: groups.value, ads: ads.value, ...split.value, locations: locations.value } });
 }
 function projectHierarchy(required: { dependencies: GooglePluginDependencies; row: Row; children: { groups: Row[]; ads: Row[]; keywords: Row[]; locations: Row[]; gender?: SearchPlan["gender"] }; account: { customerId: string; currency: string; timezone: string; testAccount: boolean } }): Outcome<Hierarchy> {
-  const { children, account, row } = required;
+  const { children } = required;
   if (children.groups.length !== 1 || children.ads.length < 1 || children.ads.length > 3) return failure({ code: "conflict", message: "Expected one controlled group and one to three RSAs" });
+  return projectControlled(required);
+}
+
+function observedOptions({ form, gender }: { form: unknown; gender?: SearchPlan["gender"] }) {
+  return { ...(form ? { nativeLeadForm: form } : {}), ...(gender ? { gender } : {}) };
+}
+
+function projectControlled(required: Parameters<typeof projectHierarchy>[0]): Outcome<Hierarchy> {
+  const { children, account, row } = required;
   const campaign = asRecord({ value: row.campaign });
   if (!supportedControls({ campaign, children })) return failure({ code: "unavailable", message: "Unsupported bidding, network or targeting control" });
   const budget = asRecord({ value: row.campaignBudget });
@@ -160,8 +169,8 @@ function projectHierarchy(required: { dependencies: GooglePluginDependencies; ro
   if (!geography.ok) return geography;
   const objective = optimizedObjective({ campaign });
   const plan = parse<SearchPlan>({ schema: planSchema, input: {
-    ...(row.nativeLeadForm ? { nativeLeadForm: row.nativeLeadForm } : {}),
-    name: campaign.name, currency: account.currency, ...amount.value, ...(children.gender && { gender: children.gender }),
+    ...observedOptions({ form: row.nativeLeadForm, gender: children.gender }),
+    name: campaign.name, currency: account.currency, ...amount.value,
     ...(objective ? { objective } : { cpcBidMicros: group.cpcBidMicros }),
     ...dates.value, ...geography.value,
     keywords: children.keywords.map(row => asRecord({ value: asRecord({ value: row.adGroupCriterion }).keyword })),

@@ -45,12 +45,16 @@ const resolvedSchema = object({ properties: {
  */
 export function translateCampaign(required: CampaignTranslationInput): Outcome<SearchPlan> {
   const { campaign, target } = required;
+  if (campaign.audience.interests) return failure({ code: "not_implemented", message: "Google Search interest targeting requires verified audience mappings" });
   if (campaign.ads.length > 3) return failure({ code: "not_implemented", message: "Google supports at most three responsive search ads" });
   if (campaign.audience.ageRange || Object.keys(target.options ?? {}).length > 0)
     return failure({ code: "not_implemented", message: "Google Search does not support custom placement, call-to-action, age range, or other target overrides" });
   const parsed = parse<Resolved>({ schema: resolvedSchema, input: required.resolved });
   if (!parsed.ok) return parsed;
-  const resolved = parsed.value;
+  return translateBound({ campaign, target, resolved: parsed.value });
+}
+
+function translateBound({ campaign, target, resolved }: Omit<CampaignTranslationInput, "resolved"> & { resolved: Resolved }): Outcome<SearchPlan> {
   const binding = resolved.binding;
   if (binding.customerId !== target.accountId || binding.connectionId !== target.connectionId) return failure({ code: "conflict", message: "Google target differs from account binding" });
   if ((target.lifetimeBudget ?? target.dailyBudget)?.currency !== binding.currency || campaign.schedule.timezone !== binding.timezone) return failure({ code: "conflict", message: "Google currency or timezone differs from account" });
@@ -61,26 +65,32 @@ export function translateCampaign(required: CampaignTranslationInput): Outcome<S
   return translateSearch({ campaign, target, resolved, bidding: { objective: campaign.objective, conversionGoalDigest: evidence.value.digest } });
 }
 
+function searchBudget({ target, resolved }: { target: CampaignTranslationInput["target"]; resolved: Resolved }): Outcome<Pick<SearchPlan, "currency" | "totalAmountMicros" | "averageDailyBudgetMicros">> {
+  const budget = target.lifetimeBudget ?? target.dailyBudget;
+  if (!budget || (target.dailyBudget && target.lifetimeBudget)) return failure({ code: "invalid_input", message: "Give exactly one budget" });
+  if (new Intl.NumberFormat("en", { style: "currency", currency: budget.currency }).resolvedOptions().maximumFractionDigits !== resolved.currencyExponent) return failure({ code: "invalid_input", message: "Google currency exponent differs from account currency units" });
+  if (!Number.isSafeInteger(budget.minorUnits) || budget.minorUnits <= 0) return failure({ code: "invalid_input", message: "Google budget must be positive minor units" });
+  const amount = (BigInt(budget.minorUnits) * 10n ** BigInt(6 - resolved.currencyExponent)).toString();
+  return success({ value: { currency: budget.currency, ...(target.lifetimeBudget ? { totalAmountMicros: amount } : { averageDailyBudgetMicros: amount }) } });
+}
+
 /** Preserve the selected ad destination, exact-match terms, geography and units;
  * missing mappings reject the whole plan.
  * @complexity O(g+k) time/space, g<=200 locations and k<=50 terms; pure.
  */
 function translateSearch(required: CampaignTranslationInput & { resolved: Resolved; bidding: Pick<SearchPlan, "objective" | "cpcBidMicros" | "conversionGoalDigest"> }): Outcome<SearchPlan> {
   const { campaign, target, resolved } = required;
-  const budget = target.lifetimeBudget ?? target.dailyBudget;
-  if (!budget || (target.dailyBudget && target.lifetimeBudget)) return failure({ code: "invalid_input", message: "Give exactly one budget" });
-  if (new Intl.NumberFormat("en", { style: "currency", currency: budget.currency }).resolvedOptions().maximumFractionDigits !== resolved.currencyExponent) return failure({ code: "invalid_input", message: "Google currency exponent differs from account currency units" });
+  const budget = searchBudget({ target, resolved });
+  if (!budget.ok) return budget;
   const geography = translateGeography({ audience: campaign.audience, resolved });
   if (!geography.ok) return geography;
   const ads = additionalAds({ campaign, resolved });
   if (!ads.ok) return ads;
   const terms = campaign.audience.searchTerms;
   if (!terms?.length) return failure({ code: "invalid_input", message: "Google Search requires explicit search terms" });
-  if (!Number.isSafeInteger(budget.minorUnits) || budget.minorUnits <= 0) return failure({ code: "invalid_input", message: "Google budget must be positive minor units" });
   const plan = parse<SearchPlan>({ schema: planSchema, input: {
-    name: campaign.name, currency: budget.currency,
+    name: campaign.name, ...budget.value,
     ...(campaign.audience.gender && { gender: campaign.audience.gender }),
-    [target.lifetimeBudget ? "totalAmountMicros" : "averageDailyBudgetMicros"]: (BigInt(budget.minorUnits) * 10n ** BigInt(6 - resolved.currencyExponent)).toString(),
     ...required.bidding, ...(target.nativeLeadForm ? { nativeLeadForm: target.nativeLeadForm } : {}),
     startsAt: campaign.schedule.window.start, endsAt: campaign.schedule.window.end,
     ...geography.value, keywords: terms.map(text => ({ text, matchType: "EXACT" })),
