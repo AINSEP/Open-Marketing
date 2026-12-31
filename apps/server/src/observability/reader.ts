@@ -6,6 +6,8 @@ import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import type Database from 'better-sqlite3';
 import type { ObservabilityReader, PagePaintFigure, PagePaintTotalsRow } from '@jini-ai/core/contracts/observability-module';
 import { TraceTimingError } from '@jini-ai/provider-plugins/observability-sqlite-trace/reader';
+import { assistantFailureDetailMaxChars } from '@open-marketing/contracts';
+import type { FailureFacts } from '@jini-ai/core/contracts/observability';
 import type { ObservabilityGroup, ObservabilitySummary, ObservabilitySummaryQuery, ObservabilityWindow, TraceDetail, TraceSpan } from '@open-marketing/contracts';
 import { isLabelName, shownLabel } from './local-store.js';
 
@@ -325,6 +327,37 @@ export function createTraceReader(required: { open: () => Database.Database; now
         }
     }
 
+    /** Jini stores a metadata-safe diagnostic separately from potentially captured model output.
+     * Read only that column for failed runs on this page. Older files can have just the code. */
+    function aiRuns({ read }: { read: NonNullable<ObservabilityReader['readAiRuns']> }): typeof read {
+        return async query => {
+            const page = await read(query);
+            const failed = page.rows.filter(row => row.outcome === 'failed' && row.endedAt !== null);
+            if (!failed.length) return page;
+            try {
+                const db = database();
+                if (!db?.prepare("SELECT 1 FROM pragma_table_info('runs') WHERE name = 'diagnostic_message'").get()) return page;
+                const messages = db.prepare<[number, string], { idx: number; text: string }>(`SELECT visible.key AS idx,
+                    substr(r.diagnostic_message, 1, ?) AS text FROM json_each(?) visible JOIN runs r
+                    ON r.trace_id = visible.value ->> 0 AND r.run_id = visible.value ->> 1 AND r.started_at = visible.value ->> 2
+                    WHERE r.outcome = 'failed' AND r.diagnostic_message IS NOT NULL AND r.tags NOT LIKE '%"cli:%'`)
+                    .all(assistantFailureDetailMaxChars, JSON.stringify(failed.map(row => [row.traceId, row.runId, row.startedAt])));
+                const reasons = new Map(messages.map(({ idx, text }) => [failed[idx], text]));
+                warned = false;
+                return { ...page, rows: page.rows.map(row => {
+                    const text = reasons.get(row);
+                    if (!text || row.endedAt === null) return row;
+                    const modelFailure: FailureFacts = { lastFailedAt: row.endedAt, stillFailing: true,
+                        reasons: [{ text, count: 1, lastAt: row.endedAt }] };
+                    return { ...row, modelFailure };
+                }) };
+            } catch (error) {
+                unreadable({ error });
+                return page;
+            }
+        };
+    }
+
     /** Join only the launches in Jini's bounded page. A separate page of recent launches can miss older steps. */
     function startup({ read }: { read: NonNullable<ObservabilityReader['readStartupSteps']> }): typeof read {
         return async query => {
@@ -346,7 +379,7 @@ export function createTraceReader(required: { open: () => Database.Database; now
         };
     }
 
-    return { summary, trace, failureCounts, pageTotals, commits, startup, close };
+    return { summary, trace, failureCounts, pageTotals, commits, aiRuns, startup, close };
 }
 export type TraceReader = ReturnType<typeof createTraceReader>;
 

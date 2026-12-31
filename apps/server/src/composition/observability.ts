@@ -63,6 +63,7 @@ export async function bindObservability(required: Input, optional: { tracker?: T
     const clear = trace && bindRecordClear({ stores: [trace.local.clear, required.clearProductUsage], crashFiles: required.crashFiles ?? [] });
     const stored = trace && createTraceObservabilityReader({ path: trace.local.path, now: () => required.clock.now({}), open: openDiagnosticFile });
     const readDiagnostics = stored && bindDiagnosticReads({ reader: { ...stored, readPagePaintTotals: reader!.pageTotals,
+        ...(stored.readAiRuns && { readAiRuns: reader!.aiRuns({ read: stored.readAiRuns }) }),
         ...(stored.readStartupSteps && { readStartupSteps: reader!.startup({ read: stored.readStartupSteps }) }),
         ...(stored.readTraceSpans && { readTraceSpans: namedSteps({ read: stored.readTraceSpans, trace: reader!.trace }) }),
         ...(required.readProductUsage && { readProductUsage: required.readProductUsage }) } }, { clear, commits: reader!.commits });
