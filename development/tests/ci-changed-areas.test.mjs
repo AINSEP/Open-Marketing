@@ -29,3 +29,19 @@ it('selects the server and its disk-read catalog test for a shipped connector ch
   expect(catalog.if).toContain('needs.changes.outputs.connectors');
   expect(catalog.run).not.toContain('--changed');
 });
+
+it.each([
+  ['checks', 'Lint changed packages'],
+  ['checks', 'Lint'],
+  ['unit', 'Test with coverage'],
+  ['plugins', 'Agent plugin tests with coverage'],
+])('%s still runs %s after an earlier step fails', (job, name) => {
+  const step = tests[job].steps.find(item => item.name === name);
+  expect(step.if ?? '').toContain('!cancelled()');
+  expect(step['continue-on-error']).toBeUndefined();
+});
+
+it('checks every selected package after the first type error', () => {
+  const step = tests.checks.steps.find(item => item.name === 'Typecheck changed packages');
+  expect(step.run).toContain('--no-bail');
+});
