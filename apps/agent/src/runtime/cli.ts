@@ -20,7 +20,7 @@ import type { AgentCleanupFailureContext, AgentExecutor, createAgentExecutor, Ru
 import type { CliTurnRunner } from './model.js';
 import { createCliApprovals } from './cli-approvals.js';
 import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
-import { prepareCliWorkspace, stageCliImages } from './cli-attachments.js';
+import { prepareCliWorkspace, stageResolvedImages } from './cli-attachments.js';
 import { replyGuidance } from './reply-language.js';
 import { nativeBrowserGuidance, nativeBrowserOptions, supportsNativeBrowserExtension } from './cli-browser.js';
 import type { AttachmentFiles } from './cli-attachments.js';
@@ -45,6 +45,7 @@ interface Dependencies {
  /** Keys a person saved on the secure card, read back from the server's sealed store on every resolution. */
  savedKeys?: SavedProviderKeySource;
  attachmentFiles: AttachmentFiles;
+ stageImages: Parameters<typeof stageResolvedImages>[0]['stage'];
  executors: ReturnType<typeof createCliExecutors>;
  stdioRegistration?: CliStdioRegistration;
  prepareBridge(required: Pick<Parameters<typeof prepareCliBridge>[0], 'tools' | 'signal' | 'executeTool'>): Promise<CliBridge>;
@@ -362,7 +363,7 @@ async function prepareCliAttachments(required: { deps: Dependencies; input: CliI
  const documents = input.documents ?? [];
  if (!images.length && !documents.length) return undefined;
  const fs = deps.attachmentFiles;
- const staged = await stageCliImages({ fs, root: required.cwd, run: input.run, images });
+ const staged = await stageResolvedImages({ stage: deps.stageImages, root: required.cwd, images, signal: input.signal });
  try {
   const documentPaths: string[] = [];
   for (const [index, document] of documents.entries()) {
@@ -373,7 +374,7 @@ async function prepareCliAttachments(required: { deps: Dependencies; input: CliI
    await fs.writeFile(path, document.bytes, { mode: 0o400, flag: 'wx', signal: input.signal });
    documentPaths.push(path);
   }
-  return { ...staged, documentPaths };
+  return { ...staged, paths: [...staged.paths], documentPaths };
  } catch (error) { await staged.close(); throw error; }
 }
 type ExecutorDependencies = Pick<Dependencies, 'native' | 'lifecycle' | 'stdioRegistration'> & {

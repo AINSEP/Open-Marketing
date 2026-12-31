@@ -2,11 +2,11 @@ import { META_TOOLS } from '@jini-ai/mcp';
 /** Written for Cloud only. Synthetic process pipes are not real CLI/message acceptance. */
 import * as attachmentFiles from 'node:fs/promises';
 import { join } from 'node:path';
-import { stageCliImages } from '../src/runtime/cli-attachments.js';
+import { stageResolvedImages } from '../src/runtime/cli-attachments.js';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { createNativeAgentRuntime } from '@jini-ai/agent-runtime';
-import { cliFailureSchema } from '@open-marketing/contracts';
+import { createNativeAgentRuntime, stageCliImages } from '@jini-ai/agent-runtime';
+import { cliFailureSchema, chatImageMaxBytes } from '@open-marketing/contracts';
 import { cliFixture, cliRequest, locked } from './support/cli.js';
 import { safeCliArgv, frozenCliArgv, frozenCliMismatch } from '../src/runtime/cli.js';
 import { handleControl } from '../src/inbound/control.js';
@@ -699,17 +699,18 @@ it('malformed native output alone cannot create a completed response or an OM re
  } finally { await f.close(); }
 });
 
+const png = { mimeType: 'image/png' as const, data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' };
 for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives scoped images and removes them after the run', async () => {
  const f = await cliFixture({ adapter: 'jini', runtimeId });
- const images = [{ mimeType: 'image/png' as const, data: Buffer.from('offline image bytes').toString('base64') }];
+ const images = [png];
  Object.assign(f.context, { images });
  try {
   await f.runtime.startRun(f.request); await f.entered;
   const cwd = f.launches[0].cwd!;
-  const [directory] = (await attachmentFiles.readdir(cwd)).filter(name => name.startsWith('.om-chat-'));
+  const [directory] = (await attachmentFiles.readdir(cwd)).filter(name => name.startsWith('cli-images-'));
   const path = join(cwd, directory, '0.png');
-  expect(directory).toMatch(/^\.om-chat-[a-f0-9]{64}-/);
-  expect(await attachmentFiles.readFile(path, 'utf8')).toBe('offline image bytes');
+  expect((await attachmentFiles.stat(join(cwd, directory))).mode & 0o777).toBe(0o700);
+  expect(await attachmentFiles.readFile(path, 'base64')).toBe(png.data);
   expect((await attachmentFiles.stat(path)).mode & 0o777).toBe(0o400);
   if (runtimeId === 'codex') expect(f.launches[0].argv).toContain(path);
   await f.emitText({ text: 'Saw supplied image' }); await f.finish();
@@ -721,14 +722,16 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives a scoped 
  const f = await cliFixture({ adapter: 'jini', runtimeId });
  const marker = 'private document body';
  const documents = [{ name: 'Résumé.csv', bytes: new TextEncoder().encode(marker) }];
+ if (runtimeId === 'codex') Object.assign(f.context, { images: [png] });
  Object.assign(f.context, { documents, attachments: [{ path: 'archive-ref', name: 'package.zip', kind: 'file', size: 70000 }] });
  const stdin: string[] = [];
  f.child.stdin.on('data', (chunk: Buffer) => { stdin.push(chunk.toString()); });
  try {
   await f.runtime.startRun(f.request); await f.entered;
   const cwd = f.launches[0].cwd!;
-  const [directory] = (await attachmentFiles.readdir(cwd)).filter(name => name.startsWith('.om-chat-'));
+  const [directory] = (await attachmentFiles.readdir(cwd)).filter(name => name.startsWith('cli-images-'));
   const entries = await attachmentFiles.readdir(join(cwd, directory));
+  expect(entries.includes('0.png')).toBe(runtimeId === 'codex');
   const documentDirectory = entries.find(name => name.startsWith('document-1-'));
   if (!documentDirectory) throw new Error('Expected a private directory for the first document');
   const relative = documentDirectory + '/R_sum_.csv';
@@ -748,20 +751,18 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives a scoped 
   await vi.waitFor(async () => expect(attachmentFiles.stat(join(cwd, directory))).rejects.toMatchObject({ code: 'ENOENT' }));
  } finally { await f.close(); }
 });
-it('cleans a partially written image batch and never uses caller paths as filenames', async () => {
+it('rejects an oversized image before writing any file', async () => {
  const f = await cliFixture({ adapter: 'structural' });
- const run = cliRequest({ runId: '../../outside' });
- const images = Array(2).fill({ mimeType: 'image/png', data: 'AAAA' });
- const writeFile = vi.fn(attachmentFiles.writeFile).mockImplementationOnce(attachmentFiles.writeFile).mockRejectedValueOnce(new Error('disk unavailable'));
  try {
-  await expect(stageCliImages({ fs: { ...attachmentFiles, writeFile }, root: f.root, run, images })).rejects.toThrow('disk unavailable');
+  const images = [png, { ...png, data: Buffer.alloc(chatImageMaxBytes + 1).toString('base64') }];
+  await expect(stageResolvedImages({ stage: stageCliImages, root: f.root, images, signal: new AbortController().signal })).rejects.toThrow(/byte limit/);
   expect(await attachmentFiles.readdir(f.root)).toEqual([]);
  } finally { await f.close(); }
 });
 
 it('removes staged images when bridge setup fails before any CLI launch', async () => {
  const f = await cliFixture({ adapter: 'jini', bridgeFails: true });
- Object.assign(f.context, { images: [{ mimeType: 'image/png', data: 'AAAA' }] });
+ Object.assign(f.context, { images: [png] });
  try {
   await f.runtime.startRun(f.request); await f.ended;
   const [workspace] = await attachmentFiles.readdir(f.root);
@@ -1512,4 +1513,15 @@ it.each([
   }) }));
   expect(f.publications.at(-1)?.kind).toBe('ended');
  } finally { owner.resolve(); await f.close(); }
+});
+
+it('refuses malformed image bytes before launching a CLI', async () => {
+ const f = await cliFixture({ adapter: 'jini', bridgeFails: true });
+ Object.assign(f.context, { images: [{ mimeType: 'image/png', data: 'AAAA' }] });
+ try {
+  await f.runtime.startRun(f.request); await f.ended;
+  expect(f.prepared()).toBe(0);
+  expect(f.launches).toEqual([]);
+  expect(f.publications.at(-1)?.kind).toBe('error');
+ } finally { await f.close(); }
 });
