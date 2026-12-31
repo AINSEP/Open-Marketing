@@ -89,7 +89,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; liv
  executorOptions?: NonNullable<Parameters<typeof createAgentExecutor>[1]>;
  /** Jini's own verdict for this launch, so it refuses the run exactly as it does for a real CLI. */
  launchPlan?: ReturnType<ReturnType<typeof createAgentRuntimeBindings>['launch']['planRun']>;
- loginEnvironment?: CliDependencies['loginEnvironment']; providerEnvSource?: CliDependencies['providerEnvSource'];
+ loginEnvironment?: CliDependencies['loginEnvironment']; providerEnvSource?: CliDependencies['providerEnvSource']; savedKeys?: CliDependencies['savedKeys'];
  stdio?(input: { home: string; ports: AgentExecutorRuntimePorts }): Promise<StdioFixture>; agentIds?: readonly string[] }) {
  const directory = await mkdtemp(join(tmpdir(), 'om-cli-offline-'));
  const root = join(directory, 'run'); const home = required.home ?? join(directory, 'home');
@@ -181,7 +181,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; liv
    }, async sendUserMessage() { return 'unsupported'; }, claimUserMessages() { return []; } };
   },
  });
- const cli = createCliRuntime({ native, lifecycle, retainFailureSecrets, agentIds: required.agentIds ?? [runtimeId], observer: required.observer, loginEnvironment: required.loginEnvironment, providerEnvSource: required.providerEnvSource,
+ const cli = createCliRuntime({ native, lifecycle, retainFailureSecrets, agentIds: required.agentIds ?? [runtimeId], observer: required.observer, loginEnvironment: required.loginEnvironment, providerEnvSource: required.providerEnvSource, savedKeys: required.savedKeys,
   exitDeadline: required.exitDeadline ?? (() => ({ signal: AbortSignal.timeout(5000), dispose() {} })),
   attachmentFiles: { mkdir, mkdtemp, writeFile, rm }, cwd: required.cwd ?? root, system: 'Use OM tools.', executors,
   stdioRegistration: stdio?.registration,

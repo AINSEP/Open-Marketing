@@ -89,6 +89,7 @@ export type ModelProtocol = z.infer<typeof modelProtocolSchema>;
 const reasoningOptionSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80) });
 export const cliProviderEnvNameSchema = z.string().max(128).refine(name => cliProviderEnvAllowed({ name }), 'Not an allowed provider credential name');
 export const cliProviderIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+export const cliSavedKeyNameSchema = z.string().max(128).refine(name => cliSavedKeyNameAllowed({ name }), 'Not an allowed saved key name');
 /** A provider key a CLI declaration accepts and whether the owner shares it. Names only, never values. */
 const cliProviderKeyStatusSchema = z.strictObject({ provider: cliProviderIdSchema, env: cliProviderEnvNameSchema, shared: z.boolean() });
 export const assistantModelSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80), reasoning: z.array(reasoningOptionSchema).max(8).optional() });
@@ -206,6 +207,15 @@ export function cliProviderEnvAllowed(required: { name: string }): boolean {
  return name.length <= 128 && /^[A-Z][A-Z0-9_]*_(API_)?(KEY|TOKEN)$/.test(name) && !denied.exact.some(item => item === name)
   && !denied.prefixes.some(prefix => name.startsWith(prefix)) && !denied.suffixes.some(suffix => name.endsWith(suffix));
 }
+const cliSavedKeyDenied = ['OM_', 'JINI_', 'NODE_', 'LD_', 'DYLD_'];
+/** Names for a key the owner typed into the secure card. Vendor prefixes are allowed here, unlike for inherited
+ * variables, because the person chose to give this CLI that key. Engine, loader and proxy names stay denied.
+ */
+export function cliSavedKeyNameAllowed(required: { name: string }): boolean {
+ const { name } = required;
+ return name.length <= 128 && /^[A-Z][A-Z0-9_]*_(API_)?(KEY|TOKEN)$/.test(name) && !name.endsWith('_ROOT_KEY')
+  && !cliSavedKeyDenied.some(prefix => name.startsWith(prefix));
+}
 /** A forwardable credential value, or undefined when unset, blank, over 4096 chars or containing NUL/CR/LF. Never logs or throws the value. */
 export function cliProviderEnvValue(required: { value: unknown }): string | undefined {
  const { value } = required;
@@ -230,6 +240,13 @@ export function parseCliProviderEnvQuery(required: { value: string }): Record<st
  }
  return Object.fromEntries(parsed);
 }
+/** The one route on which the assistant helper reads saved CLI provider keys, to hand them to the CLI it spawns. */
+export const savedCliKeysPath = '/api/agent/v1/cli-provider-keys';
+/** The helper's bearer for that route is an HMAC of this label under its per-instance grant key. */
+export const savedCliKeysTokenLabel = 'om-cli-provider-keys';
+export const savedCliKeysQuerySchema = z.strictObject({ agentId: cliProviderIdSchema, names: z.string().max(2200).transform(value => value.split(',')).pipe(z.array(cliSavedKeyNameSchema).min(1).max(16)) });
+/** Secret-bearing reply: server to helper only, never to a browser, log or transcript. */
+export const savedCliKeysSchema = z.strictObject({ values: z.record(cliSavedKeyNameSchema, z.string().min(1).max(4096)) });
 /** Agent inventory is facts, not authority: installation, login and model source stay separate. */
 export const cliRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), supportsNativeBrowserExtension: z.boolean().optional(), runtimeId: idSchema, name: z.string().min(1).max(80), installed: z.boolean(),
  authStatus: z.enum(['ok', 'missing', 'unknown']), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']),
@@ -237,7 +254,9 @@ export const cliRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().o
  supportsNativeToolAccess: z.boolean(), fullAccessOnly: z.boolean(), notice: z.string().max(500).optional(),
  httpBridge: z.boolean(), transport: z.string().max(80).optional(),
  /** Env NAMES the owner selected for this runtime that resolved to no value; never a source or value. */
- missingProviderEnv: z.array(cliProviderEnvNameSchema).max(16).optional() });
+ missingProviderEnv: z.array(cliProviderEnvNameSchema).max(16).optional(),
+ /** Provider keys this CLI can have saved for it, from the runtime's own definition; labels and links only. */
+ savableKeys: z.array(z.strictObject({ providerId: cliProviderIdSchema, envName: cliSavedKeyNameSchema, label: z.string().min(1).max(80), helpUrl: z.url().max(512) })).max(16).optional() });
 export type CliRuntime = z.infer<typeof cliRuntimeSchema>;
 /** Only safe argv observed at the actual spawn seam; no environment, stdin, headers or config bytes. */
 export const cliLaunchAuditSchema = z.strictObject({ runId: idSchema, runtimeId: idSchema,

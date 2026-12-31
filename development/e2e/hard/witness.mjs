@@ -11,6 +11,7 @@ import { leadTable } from './limits.mjs';
 import { stagedAttachmentReference } from './attachment-reference.mjs';
 import { approveFixtureMediaShare } from './media-share-approval.mjs';
 import { exerciseConnectionCard } from '../fake-services/c1-connection.mjs';
+import { exerciseCliKeyCard } from '../fake-services/cli-key-card.mjs';
 
 const tables = ['lead', 'lead_stage_event', 'contact_subject', 'contact_identifier', 'contact_merge',
   'om_form_definitions', 'om_form_publications', 'om_form_submissions', 'om_form_submission_receipts',
@@ -26,6 +27,7 @@ function projection({ ctx, table }) {
 export async function hardWitness({ ctx, name }) {
   if (name === 'media-share-approval') return approveFixtureMediaShare({ ctx });
   if (ctx.scenario.id === '71-connection') return exerciseConnectionCard({ ctx, name });
+  if (ctx.scenario.id === '73-clikey') return exerciseCliKeyCard({ ctx, name });
   if (name === 'before') await settleAssistantSettings({ ctx });
   const extra = Object.fromEntries(tables.map(table => [table, projection({ ctx, table })]));
   const mediaRows = query({ db: ctx.files.db, sql: "SELECT COUNT(*) AS count FROM server_media_record WHERE kind='media'" })[0].count;

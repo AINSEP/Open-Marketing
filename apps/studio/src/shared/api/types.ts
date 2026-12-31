@@ -3,7 +3,7 @@ import type { DiagnosticRetentionSettings, DiagnosticRetentionView } from '@open
 import type { DatabaseBackupSettings, DatabaseBackupView } from '@open-marketing/contracts';
 import type { ConversationDisposition, ConversationMove } from '@open-marketing/contracts';
 import type { ProductUsageSettings } from '@open-marketing/contracts';
-import type { PushToTalkCapture, VoiceInputSource } from '@jini-ai/voice';
+import type { VoiceInputSource } from '@jini-ai/voice';
 import type { CampaignDetail } from '@open-marketing/campaign-wire';
 import type { LeadDisplay, LeadStageRequest, OAuthClientRequest, OAuthClientStatus, OAuthStatus } from "./lead-oauth.js";
 import type { LocalAccess, Locale, ConversionSettingsStatus, A2uiSurfacePayload, SurfaceAcknowledgement, StudioContribution, StudioScreen, ToolCall, ToolResult, MailProviderSettings, SyncProblem } from '@open-marketing/contracts';
@@ -208,6 +208,4 @@ export interface TimerPort {
 }
 /** Browser mounting injects these once; modules never read time or construct runtime dependencies. */
 /** Shows the words heard so far during a hold. `clear` removes them before the final transcript is inserted. */
-export interface VoicePreview { show(required: { text: string }): void; clear(): void }
-export type StudioVoiceInput = VoiceInputSource & { createCapture(preview?: VoicePreview): PushToTalkCapture };
-export interface StudioRuntime { readonly clock: ClockPort; readonly ids: IdPort; readonly timers: TimerPort; readonly abort: () => AbortController; readonly track?: StudioTrack; readonly voiceInput?: StudioVoiceInput; readonly draftStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> }
+export interface StudioRuntime { readonly clock: ClockPort; readonly ids: IdPort; readonly timers: TimerPort; readonly abort: () => AbortController; readonly track?: StudioTrack; readonly voiceInput?: VoiceInputSource; readonly draftStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> }

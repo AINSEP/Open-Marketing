@@ -7,9 +7,11 @@ import type { ChildProcess } from 'node:child_process';
 import type { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
-import { cliFailureSchema, cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliProviderEnvValue, cliLaunchSchema, cliLaunchAuditSchema } from '@open-marketing/contracts';
+import { cliFailureSchema, cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliProviderEnvValue, cliSavedKeyNameAllowed, cliLaunchSchema, cliLaunchAuditSchema } from '@open-marketing/contracts';
 import type { AssistantSettings, CliHostEnvironment, CliLaunch, CliInventory, CliLaunchAudit, CliRuntime, CliSession, ObserverPort, Outcome } from '@open-marketing/contracts';
 import { AGENT_DEFS, resolveMultipleAgents } from '@jini-ai/agent-runtime';
+import type { SavedProviderKeySource } from '@jini-ai/agent-runtime/provider-env';
+import { overlaySavedKeys, readSavedKeys } from './cli-saved-keys.js';
 import { concreteModelOptions } from '@jini-ai/agent-runtime/model-selection';
 import { assessNativeToolPolicy } from '@jini-ai/agent-runtime/native-tool-policy';
 import type { NativeAgentRuntime, DetectedAgent } from '@jini-ai/agent-runtime';
@@ -40,6 +42,8 @@ interface Dependencies {
  loginEnvironment?(required: { env: NodeJS.ProcessEnv }): Promise<NodeJS.ProcessEnv>;
  /** Name-gated fallback for owner-selected provider credentials; composition is the only reader of process.env. */
  providerEnvSource?(required: { names: string[] }): Record<string, string | undefined>;
+ /** Keys a person saved on the secure card, read back from the server's sealed store on every resolution. */
+ savedKeys?: SavedProviderKeySource;
  attachmentFiles: AttachmentFiles;
  executors: ReturnType<typeof createCliExecutors>;
  stdioRegistration?: CliStdioRegistration;
@@ -79,7 +83,7 @@ function memoLogin(required: { deps: Dependencies; input: CliInput }): Dependenc
  * beyond one run, so a rotated key is picked up by the next scan or launch. Values are returned to the caller only; never logged or stored.
  * Owner-selected names are explicit consent to read exactly those names from the login shell, whatever the launch capabilities say.
  */
-async function resolveProviderEnv(required: { deps: Dependencies; selection: ProviderSelection }): Promise<ProviderValues> {
+async function resolveOwnerSelected(required: { deps: Dependencies; selection: ProviderSelection }): Promise<ProviderValues> {
  const { deps } = required;
  const selection = normalizedSelection(required);
  const names = [...new Set(Object.values(selection).flat())];
@@ -91,6 +95,11 @@ async function resolveProviderEnv(required: { deps: Dependencies; selection: Pro
  const values = { ...found, ...fallback };
  return Object.fromEntries(Object.entries(selection).map(([runtimeId, list]) => [runtimeId, pickProviderValues({ env: values, names: list })]));
 }
+/** Keys saved on the secure card need no other opt-in and win over the login shell and the held environment. */
+async function resolveProviderEnv(required: { deps: Dependencies; selection: ProviderSelection }): Promise<ProviderValues> {
+ const [selected, saved] = await Promise.all([resolveOwnerSelected(required), readSavedKeys(required.deps)]);
+ return overlaySavedKeys({ selected, saved });
+}
 /** Selected names that resolved to no value, per runtime. */
 function missingProviderNames(required: { selection: ProviderSelection; values: ProviderValues }): Record<string, string[]> {
  const pairs = Object.entries(normalizedSelection(required)).map(([runtimeId, names]) => [runtimeId, names.filter(name => !(name in (required.values[runtimeId] ?? {})))] as const);
@@ -100,9 +109,10 @@ function sha256(required: { text: string }): string { return createHash('sha256'
 /** Scan identity: selected names plus a hash of the resolved values, so a changed or rotated key forces a new probe. Never exported or logged. */
 function providerFingerprint(required: { selection: ProviderSelection; values: ProviderValues }): string {
  const selection = normalizedSelection(required);
- const ids = Object.keys(selection).sort();
+ const saved = Object.keys(required.values).filter(id => Object.keys(required.values[id]).length);
+ const ids = [...new Set([...Object.keys(selection), ...saved])].sort();
  if (!ids.length) return '';
- return sha256({ text: JSON.stringify(ids.map(id => [id, [...selection[id]].sort(), Object.entries(required.values[id] ?? {}).sort().map(([name, value]) => [name, sha256({ text: value })])])) });
+ return sha256({ text: JSON.stringify(ids.map(id => [id, [...selection[id] ?? []].sort(), Object.entries(required.values[id] ?? {}).sort().map(([name, value]) => [name, sha256({ text: value })])])) });
 }
 /** Resolved-only map for Jini's per-agent probe env; absent when no runtime has a value. */
 function configuredProbeEnv(required: { values: ProviderValues }): { configuredEnvByAgent?: ProviderValues } {
@@ -124,7 +134,12 @@ function runtimeFacts(required: { detected: DetectedAgent; native: NativeAgentRu
   supportsNativeToolAccess: agent.supportsNativeToolAccess === true, fullAccessOnly: agent.fullCliAccessOnly === true,
   ...(agent.fullCliAccessNote ? { notice: agent.fullCliAccessNote } : {}), httpBridge: agent.mcpHttp === true,
   ...bridgeTransport({ agent, stdio: required.stdioRegistration }),
-  ...(required.missing?.length && agent.modelsSource !== 'fallback' ? { missingProviderEnv: required.missing.slice(0, 16) } : {}) };
+  ...(required.missing?.length && agent.modelsSource !== 'fallback' ? { missingProviderEnv: required.missing.slice(0, 16) } : {}),
+  ...savableKeys({ keys: def?.providerKeys }) };
+}
+/** Projects the definition's key table; the server's secure card offers exactly these. */
+function savableKeys({ keys }: { keys?: readonly { providerId: string; envName: string; label: string; helpUrl: string }[] }): Pick<CliRuntime, 'savableKeys'> {
+ return keys?.length ? { savableKeys: keys.slice(0, 16).map(({ providerId, envName, label, helpUrl }) => ({ providerId, envName, label, helpUrl })) } : {};
 }
 /** A missing probed effort flag cannot advertise a per-model override either. */
 function projectedEfforts(required: { efforts: readonly RuntimeReasoningOption[]; supportsEffort: boolean }): { id: string; label: string }[] {
@@ -580,7 +595,7 @@ async function nativeEnvironment({ deps, launch, providerValues }: { deps: Depen
  const base = deps.native.hostEnv;
  const env = launch.nativeCapabilities.loginEnvironment ? await deps.loginEnvironment?.({ env: base }).catch(() => base) ?? base : base;
  const flat = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, env[key]])));
- const extra = Object.entries(providerValues[launch.runtimeId] ?? {}).filter(([name]) => cliProviderEnvAllowed({ name }) && !(name in flat));
+ const extra = Object.entries(providerValues[launch.runtimeId] ?? {}).filter(([name]) => cliSavedKeyNameAllowed({ name }) && !(name in flat));
  return { ...flat, ...Object.fromEntries(extra) };
 }
 /** The durable snapshot supplies model/effort and policy; Jini supplies all vendor flags. */

@@ -33,6 +33,11 @@ async function declarations(required: { context: CallContext; addons?: AgentPlug
  const declared = await mapEnabledAgentPlugins({ discovery, read: ({ pluginId }) => pluginDeclarations({ discovery, pluginId }) });
  return declared.ok ? declared.value.flat().slice(0, 32) : [];
 }
+/** CLI ids that an enabled plugin declares, which are the ones the picker offers. */
+export async function declaredCliRuntimeIds(required: { context: CallContext; addons?: AgentPluginReaders }): Promise<string[]> {
+ const entries = await declarations(required);
+ return [...new Set(entries.flatMap(entry => 'declaration' in entry ? [entry.declaration.runtimeId] : []))];
+}
 /** A corrupt/removed package cannot take down the existing server-model settings catalogue. */
 async function pluginDeclarations(required: { discovery: AgentPluginDiscovery; pluginId: string }): Promise<Entry[]> {
  try {

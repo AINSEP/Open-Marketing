@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { commandValueAt, readCommandInputRecovery } from '@jini-ai/core';
 import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
 import { readDelegatedOperationReceipt } from '@jini-ai/protocol';
-import { addonZipExtension, toolFailureDetailSchema, agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, assistantContextMaxBytes, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatImagesMaxBytes, confirmationCardSchema, fileToolOutputMaxBytes, idSchema, parseBoundary, toolDisplayNameSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema } from "@open-marketing/contracts";
+import { addonZipExtension, toolFailureDetailSchema, agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, assistantContextMaxBytes, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatImagesMaxBytes, confirmationCardSchema, fileToolOutputMaxBytes, idSchema, parseBoundary, toolDisplayNameSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema, savedCliKeysPath, savedCliKeysSchema } from "@open-marketing/contracts";
 import type { AppError, Outcome, ObserverPort, StartRunRequest, ToolCall, ToolResult } from "@open-marketing/contracts";
 import type { ModelToolReply, RunDocument } from '../ports.js';
 /** All tool traffic uses fixed OM routes and the same bounded callback adapter. */
@@ -158,6 +158,20 @@ async function waitForOperation(required: { signal: AbortSignal; intervalMs: num
  } finally { timer.dispose(); }
 }
 /** Fixed OM model context/event routes. No arbitrary network target or vendor credential is accepted. */
+/** Jini's saved-key source over the server's sealed store. It rejects on any failed read, which Jini treats
+ * as "a key may exist": no other value is then passed under that name. No URL, value or error text is logged.
+ */
+export function createSavedKeySource(required: { serverOrigin: string; token: string; fetch: typeof fetch }) {
+ return async (input: { agentId: string; names: readonly string[] }, options: { signal: AbortSignal }): Promise<Record<string, string>> => {
+  const url = new URL(savedCliKeysPath, required.serverOrigin);
+  url.search = new URLSearchParams({ agentId: input.agentId, names: input.names.join(',') }).toString();
+  const response = await required.fetch(url.href, { redirect: 'error', headers: { authorization: 'Bearer ' + required.token }, signal: options.signal });
+  const result = await readCallbackResponse({ response, schema: savedCliKeysSchema, maxResponseBytes: 131072, envelope: 'outcome' });
+  if (!result.ok) throw new Error('Saved CLI key unavailable');
+  return result.value.values;
+ };
+}
+
 export function createOmModelClient(required: {
  serverOrigin: string; fetch: typeof fetch; observer: ObserverPort;
  deadline(required: { timeoutMs: number }): { signal: AbortSignal; dispose(): void };
