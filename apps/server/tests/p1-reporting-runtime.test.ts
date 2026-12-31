@@ -451,6 +451,8 @@ it('exposes scoped results and replay-safe campaign refresh through the shared t
         const resultQuery = { pluginId: request.pluginId, connectionId: request.connectionId, accountId: request.accountId, days: batch.days };
         const signal = new AbortController().signal;
         expect(await results.invoke({ context, input: { query: resultQuery }, signal })).toMatchObject({ ok: true, value: {
+            columns: ['campaign', 'spendMicros', 'impressions', 'clicks', 'conversions', 'leads'],
+            rows: [{ campaign: 'campaign-1', spendMicros: '9007199254740993', impressions: '10', clicks: null, leads: 0 }],
             query: resultQuery, campaigns: [{ verifiedLeads: { status: 'available', count: 0 } }], workspaceUnattributed: { status: 'available', count: 0 },
         } });
         const foreign = { ...context, scope: { ...context.scope, workspaceId: 'other-workspace' } };

@@ -1,11 +1,11 @@
 import { z } from 'zod';
 import { sql } from 'kysely';
 import type { KyselyKernel } from '@jini-ai/db/kernel';
-import { chatToolStepSchema, type ChatToolStep, type Scope } from '@open-marketing/contracts';
+import { chatToolPreviewSchema, chatToolStepSchema, type ChatToolStep, type Scope } from '@open-marketing/contracts';
 
 // Only numeric display fields survive. Never replay free text, arbitrary keys or export bodies.
-const metricRow = chatToolStepSchema.options[1].shape.preview.unwrap().shape.rows.unwrap().element;
-const download = chatToolStepSchema.options[1].shape.preview.unwrap().shape.files.unwrap().element;
+const metricRow = chatToolPreviewSchema.shape.rows.unwrap().element;
+const download = chatToolPreviewSchema.shape.files.unwrap().element;
 const published = z.object({ name: z.string(), libraryId: z.string(), reference: z.string(), path: z.string() });
 
 function filePreview({ item }: { item: unknown }) {
@@ -18,7 +18,8 @@ function filePreview({ item }: { item: unknown }) {
 function numericRow({ item }: { item: unknown }) {
  const record = z.record(z.string(), z.unknown()).safeParse(item).data;
  if (!record) return [];
- const entries = Object.entries(record).filter(([key, value]) => metricRow.safeParse({ [key]: value }).success);
+ const entries = metricRow.keyType.options.filter(key => Object.hasOwn(record, key) && metricRow.valueType.safeParse(record[key]).success)
+  .map(key => [key, record[key]]);
  return entries.length ? [metricRow.parse(Object.fromEntries(entries))] : [];
 }
 

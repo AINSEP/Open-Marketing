@@ -138,17 +138,17 @@ export const mediaDetailsSchema = z.strictObject({ title: z.string().trim().min(
 export type MediaItem = z.infer<typeof mediaItemSchema>;
 export type MediaPage = z.infer<typeof mediaPageSchema>;
 export type MediaDetails = z.infer<typeof mediaDetailsSchema>;
-const metric = z.enum(['spend', 'clicks', 'impressions', 'conversions', 'leads', 'count', 'total', 'revision', 'updatedAt']);
-const toolPreview = z.strictObject({
- columns: z.array(metric).max(9).optional(),
- rows: z.array(z.partialRecord(metric, z.number().nullable())).max(10).optional(),
+const metric = z.enum(['spendMicros', 'spend', 'clicks', 'impressions', 'conversions', 'leads', 'count', 'total', 'revision', 'updatedAt']);
+export const chatToolPreviewSchema = z.strictObject({
+ columns: z.array(metric).max(metric.options.length).optional(),
+ rows: z.array(z.partialRecord(metric, z.union([z.number(), z.string().regex(/^(0|[1-9]\d{0,37})$/)]).nullable())).max(10).optional(),
  truncated: z.boolean().optional(),
  files: z.array(z.strictObject({ name: z.string().min(1).max(160).regex(/^[^/\\\r\n]+$/u),
   url: z.string().regex(/^\/api\/media\/[a-zA-Z0-9_-]{1,256}\/content$/u) })).max(5).optional(),
 });
 export const chatToolStepSchema = z.discriminatedUnion('kind', [
  z.strictObject({ kind: z.literal('request'), operationId: idSchema, name: idSchema }),
- z.strictObject({ kind: z.literal('result'), operationId: idSchema, status: z.enum(['completed', 'failed', 'unknown']), preview: toolPreview.optional() }),
+ z.strictObject({ kind: z.literal('result'), operationId: idSchema, status: z.enum(['completed', 'failed', 'unknown']), preview: chatToolPreviewSchema.optional() }),
 ]);
 export type ChatToolStep = z.infer<typeof chatToolStepSchema>;
 /** Why a saved reply failed, so reopening the chat says what the live run said. */

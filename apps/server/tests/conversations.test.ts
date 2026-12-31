@@ -454,7 +454,7 @@ it('reads saved tool steps after the engine event records are removed', async ()
    payload: { type: 'tool_requested', call: { operationId, name: 'read_records', input: {} } } } }) });
   value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: 2, kind: 'tool_result' }),
    payload: { type: 'tool_result', operationId, result: { status: 'completed', output: {
-    rows: [{ spend: 4, password: 'private', body: 'private' }], csv: 'private'.repeat(2000),
+    rows: [{ spendMicros: '9007199254740993', spend: 4, password: 'private', body: 'private' }], csv: 'private'.repeat(2000),
     files: [{ libraryId: 'asset', name: 'chart.csv', reference: 'LIB:asset', path: '/api/media/asset/content' },
      { name: 'private', url: 'https://example.com' }] } } } } }) });
   value({ result: await f.runs.record({ context, event: event({ runId, sequence: 3, kind: 'ended' }) }) });
@@ -465,7 +465,7 @@ it('reads saved tool steps after the engine event records are removed', async ()
   expect(history.messages.at(-1)).toMatchObject({ toolSteps: [
    { kind: 'request', operationId, name: 'read_records' },
    { kind: 'result', operationId, status: 'completed', preview: {
-    columns: ['spend'], rows: [{ spend: 4 }], files: [{ name: 'chart.csv', url: '/api/media/asset/content' }] } },
+    columns: ['spendMicros', 'spend'], rows: [{ spendMicros: '9007199254740993', spend: 4 }], files: [{ name: 'chart.csv', url: '/api/media/asset/content' }] } },
   ] });
   expect(JSON.stringify(history.messages)).not.toContain('private');
  } finally { f.close(); }
