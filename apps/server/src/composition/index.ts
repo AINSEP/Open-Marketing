@@ -538,7 +538,7 @@ export async function bootServer(required: {
         const sealFile = localAccessSealFile({ fs: required.io.fs, stateRoot: config.value.stateRoot, randomToken: required.io.randomToken,
             write: input => writeJsonFileAtomicAsync(input, { mode: 0o600, refuseSymlink: true, verifyOwnerOnly: true }) });
         const localAccess = await bindLocalAccessSettings({ db: database.workspace, scope: context.scope, ownerKey: credentials.value.token, sealFile });
-        phase = phases.enter({ name: 'HTTP listener' });
+        phase = phases.enter({ name: 'local authentication and confirmations' });
         const preferredPort = await previousHttpPort({ ...config.value, fs: required.io.fs });
         const listener = createNodeHttpListener({ ...config.value, preferredPort, effects: required.io, ids: required.ids, observer: required.observer });
         const bootstrapToken = required.io.randomToken({});
@@ -567,7 +567,7 @@ export async function bootServer(required: {
             exportSettings: { context, db: database.workspace, stateRoot: config.value.stateRoot, integrations: () => exportCredentials },
             connected: resources.services = bindDiagnosticServices({ context, loadModule: required.io.loadPluginModule, env: required.env, ownerToken: credentials.value.token,
                 sessionTokens: [bootstrapToken, studioToken, mcpToken], sources: () => providerSources({ addons: resources.addons, integrations }) }) }, { tracker: optional.tracker });
-        phase = phases.enter({ name: 'HTTP listener' });
+        phase = phases.enter({ name: 'service composition' });
         const campaignDb: CampaignSqlPort = database.workspace;
         const providers: OAuthProviderRegistry = Object.assign(new Map<string, IntegrationOAuthProvider>(), { generation: 0 });
         const addonsChanged = (input: { context: CallContext; pluginId?: string }) => {

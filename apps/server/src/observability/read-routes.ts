@@ -1,19 +1,22 @@
 import type { ObservabilityReader, ObservabilityRoute } from '@jini-ai/core/contracts/observability-module';
 import type { TraceClearRequest, TraceClearResult } from '@jini-ai/core/contracts/observability';
 import { mountObservabilityRoutes } from '@jini-ai/observability/routes';
+import type { TraceReader } from './reader.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 
 const prefix = '/api/observability/data';
 type ClearTrace = (request: TraceClearRequest) => Promise<TraceClearResult>;
 
 /** This adapter is reached through owner ingress. Only the read routes and Jini's clear route enter this table. */
-export function bindDiagnosticReads({ reader }: { reader: ObservabilityReader }, { clear }: { clear?: ClearTrace } = {}) {
+export function bindDiagnosticReads({ reader }: { reader: ObservabilityReader }, { clear, commits }: { clear?: ClearTrace; commits?: TraceReader['commits'] } = {}) {
     const routes = new Map<string, ObservabilityRoute>();
     mountObservabilityRoutes({ reader, host: { mount(route) {
         if (route.access === 'read' && route.method === 'GET') routes.set('GET ' + prefix + route.path, route);
         if (route.method === 'POST' && route.path === '/clear') routes.set('POST ' + prefix + route.path, route);
     } } }, { ...(clear && { clear }) });
     return async ({ request }: { request: HttpRequest }): Promise<HttpResponse | undefined> => {
+        if (commits && request.method === 'GET' && request.path === prefix + '/commits')
+            return { status: 200, body: commits(), headers: { 'cache-control': 'no-store' } };
         const route = routes.get(request.method + ' ' + request.path);
         if (!route) return;
         const refused = unusableReleasePair({ request });

@@ -76,6 +76,10 @@ it('compares two releases by app version and explains a missing or identical pai
     expect(versions.status).toBe(200);
     expect(versions.body.rows.map(row => row.appVersion)).toEqual(['2.0.0', '1.0.0']);
     const compare = (query: Record<string, string>) => read({ path: '/versions/comparison', query: { releaseKind: 'version', ...query } });
+    const invalid = await compare({ baseline: '1.0.0', candidate: '2.0.0', since: '20', until: '10' });
+    expect.soft(invalid).toMatchObject({ status: 400, body: { error: { message: expect.stringMatching(/time range/i) } } });
+    const commits = await read({ path: '/commits' });
+    expect.soft(commits).toMatchObject({ status: 200, body: { rows: [{ commit: 'release' }], truncated: false } });
     const compared = await compare({ baseline: '1.0.0', candidate: '2.0.0' });
     expect(compared.status).toBe(200);
     expect(compared.body).toMatchObject({ baseline: { timingCount: expect.any(Number) } });

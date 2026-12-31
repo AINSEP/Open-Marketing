@@ -70,6 +70,23 @@ it('records one launch per server start with the app, system and computer, and n
     for (const secret of [hostname(), userInfo().username, homedir(), fixture.directory]) if (secret.length > 3) expect(text).not.toContain(secret);
 });
 
+it('links startup steps to the computer and version and times HTTP listener binding once', async () => {
+    const fixture = await fixtureRoot();
+    const started = await fixture.start({ env: { OM_APP_VERSION: '1.2.3' } });
+    if (!started.ok) throw new Error(started.error.message);
+    const { read } = await owner({ fixture, studioUrl: started.value.studioUrl });
+    await recorded({ fixture });
+    const launch = launches({ fixture })[0]!;
+    const steps = await vi.waitFor(async () => {
+        const page = await read({ path: '/startup?since=0&until=' + Date.now() });
+        expect(page.rows).toContainEqual(expect.objectContaining({ name: 'readiness' }));
+        return page.rows as Record<string, unknown>[];
+    }, { timeout: 20000 });
+    expect.soft(steps.filter(step => step.name === 'HTTP listener')).toHaveLength(1);
+    for (const step of steps) expect(step).toMatchObject({ launchId: launch.launch_id,
+        appVersion: '1.2.3', computerModel: launch.computer_model, os: process.platform, arch: process.arch });
+});
+
 it('stamps browser-mode timings with the app version and known commit', async () => {
     const fixture = await fixtureRoot();
     const { version } = JSON.parse(await fs.readFile(new URL('../../desktop/package.json', import.meta.url), 'utf8'));
