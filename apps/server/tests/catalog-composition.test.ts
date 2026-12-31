@@ -1,3 +1,5 @@
+import { rollbackUploadedMedia } from '@jini-ai/cms/media';
+import { catalogMediaRepos } from '../src/composition/media-record-store.js';
 import { DEFAULT_GC_GRACE_MS } from '@jini-ai/cms/media';
 import { omInputExamples } from '../src/om-tools/input-examples.js';
 import { strToU8, zipSync } from 'fflate';
@@ -2413,5 +2415,32 @@ it('imports a verified XLSX worksheet and erases the local profile with its cont
         const list = await f.call({ name: 'om_leads_list', input: { query: { page: { limit: 50 } } } });
         expect(list).toMatchObject({ output: { items: [], cursor: null } });
         expect(JSON.stringify(list)).not.toContain('Cameron Doe');
+    } finally { await f.close(); }
+});
+
+function fillLibrary({ native }: Awaited<ReturnType<typeof fixture>>) {
+    native.exec(`WITH RECURSIVE nums(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM nums WHERE n<1001),
+        seed AS (SELECT * FROM server_media_record WHERE kind='media' LIMIT 1)
+        INSERT INTO server_media_record(owner_id, workspace_id, kind, record_key, payload)
+        SELECT owner_id, workspace_id, kind, printf('extra-%04d',n),
+            json_set(payload,'$.id',printf('extra-%04d',n),'$.slug',printf('extra-%04d',n),'$.title',printf('Photo %04d',n),'$.source.sha256',printf('%064x',n))
+        FROM seed, nums`);
+}
+
+it('purges and rolls back above 1000 rows while provisional uploads still own the bytes', async () => {
+    const f = await fixture();
+    try {
+        const context = f.owner, { workspaceId } = context.scope;
+        const upload = () => f.media.uploadLibraryFile({ context, bytes: imageBytes, filename: 'shared.png' });
+        const first = value({ result: await upload() }), second = value({ result: await upload() });
+        const sql = { context, db: f.database.workspace };
+        await catalogMediaRepos({ ...sql, batchId: 'pending' }).mediaRepo.save({ ...first.record, id: 'pending', slug: 'pending' });
+        fillLibrary(f);
+        const repos = catalogMediaRepos({ ...sql, publishedOnly: true });
+        await rollbackUploadedMedia({ input: { workspaceId, media: second.record }, deps: { ...repos, clock: { nowMs: () => f.clock.now({}) } } });
+        value({ result: await f.media.trash({ context, assetId: first.record.id }) });
+        value({ result: await f.media.purge({ context, assetId: first.record.id }) });
+        expect(await repos.blobRepo.findByHash({ workspaceId, sha256: first.blob.sha256 })).toMatchObject({ status: 'active' });
+        expect(await repos.mediaRepo.findById({ workspaceId, id: second.record.id })).toBeNull();
     } finally { await f.close(); }
 });

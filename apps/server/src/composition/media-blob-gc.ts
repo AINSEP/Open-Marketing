@@ -179,9 +179,7 @@ export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies,
         const candidates = await dueBlobs({ ...required, cutoff, after });
         after = candidates.length === batchSize ? candidates.at(-1)! : '';
         const deletes = await eachIsolated({ items: candidates, run: ({ item: sha256 }) =>
-            runBlobGcDeletePass({ input: { workspaceId, sha256 }, deps: { blobRepo, journalRepo, clock, idGen, referenceProbes,
-                // Jini looks for one hash in the list it is given; the whole Library can pass the store's limit.
-                mediaRepo: { ...mediaRepo, list: () => mediaRepo.listBySource!({ workspaceId, sha256 }) } } }) });
+            runBlobGcDeletePass({ input: { workspaceId, sha256 }, deps: { blobRepo, journalRepo, clock, idGen, referenceProbes, mediaRepo } }) });
         const entries = entrySchema.array().parse(await journalRepo.list({ workspaceId }));
         const failures = [...deletes, ...await eachIsolated({ items: entries, run: unlink })];
         if (failures.length) throw failures[0].error;
