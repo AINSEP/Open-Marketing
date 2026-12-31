@@ -366,11 +366,16 @@ async function handleBootRequest(required: BootRequestInput): Promise<HttpRespon
     }
     const session = required.auth.sessionResponse({ request: required.request, origin });
     if (session) return session;
+    if (required.request.path.startsWith('/api/agent/')) return handleAgentRequest(required);
+    return handleAuthenticatedBootRequest({ ...required, origin });
+}
+
+/** Routes the assistant helper calls with its own bearers, never an owner session. */
+function handleAgentRequest(required: BootRequestInput): Promise<HttpResponse> {
     if (required.request.path.startsWith('/api/agent/v1/model/')) return handleModelRequest({ request: required.request, grants: required.agent.grants, clock: required.clock, observer: required.observer, trace: required.agent.modelTrace, ...required.model });
     if (required.request.path === savedCliKeysPath) return handleSavedCliKeys({ request: required.request, authorized: required.agent.isHelperSavedKeyRead,
         integrations: required.integrations, context: ownerContext(required) });
-    if (required.request.path.startsWith('/api/agent/')) return handleOmRequest({ request: required.request, grants: required.agent.grants, callbacks: required.agent.callbacks, clock: required.clock, tools: required.services.tools, ids: required.ids });
-    return handleAuthenticatedBootRequest({ ...required, origin });
+    return handleOmRequest({ request: required.request, grants: required.agent.grants, callbacks: required.agent.callbacks, clock: required.clock, tools: required.services.tools, ids: required.ids });
 }
 
 /** Answers that need no sign-in: whether the server is up and which build it is. */

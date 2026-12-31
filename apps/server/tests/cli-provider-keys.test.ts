@@ -21,7 +21,7 @@ const envName = 'GOOGLE_GENERATIVE_AI_API_KEY';
 const fake = ['made', 'up', 'provider', 'key', 'never', 'live'].join('-');
 const call = { kind: 'cli-provider-key', target: 'opencode/google' };
 const savableKeys = [{ providerId: 'google', envName, label: 'Fixture provider', helpUrl: 'https://fixture.example/keys' }];
-const runtime = (runtimeId: string) => ({ runtimeId, name: runtimeId, installed: true, authStatus: 'unknown' as const, modelsSource: 'fallback' as const,
+const runtime = ({ runtimeId }: { runtimeId: string }) => ({ runtimeId, name: runtimeId, installed: true, authStatus: 'unknown' as const, modelsSource: 'fallback' as const,
     models: [], reasoningOptions: [], supportsNativeToolAccess: true, fullAccessOnly: false, httpBridge: true, savableKeys });
 
 async function fixture() {
@@ -46,7 +46,7 @@ async function fixture() {
     const frontend = createFrontendSessions({ clock, ids, schedule, randomToken: () => 'fixture-binding', surfaceExchanges,
         authorize: () => ({ ok: true, value: undefined }), disconnected: async args => { await tools.cancel(args); } });
     const definition = createCliProviderKeyTool({ integrations, frontend, surfaceExchanges, runtimeIds: async () => ['opencode'],
-        inventory: async () => ({ ok: true, value: { runtimes: [runtime('opencode'), runtime('undeclared')], launches: [] } }) });
+        inventory: async () => ({ ok: true, value: { runtimes: [runtime({ runtimeId: 'opencode' }), runtime({ runtimeId: 'undeclared' })], launches: [] } }) });
     const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
     const operations = createMemoryToolOperationStore({});
     const tools = createOmTools({ definitions: async () => ({ ok: true, value: [definition] }), confirmations, clock, observer, store: operations, authorize: () => ({ ok: true, value: undefined }) });
@@ -56,7 +56,7 @@ async function fixture() {
     const attachment = await next();
     frontend.bindRun({ context: agent, runId: 'run', expiresAt: 601000, frontendSessionId: attachment.sessionId, frontendBindToken: attachment.bindToken });
     await next();
-    const read = (query: Record<string, string>, authorized = true) => handleSavedCliKeys({ integrations, context: owner, authorized: () => authorized,
+    const read = (query: Record<string, string>, { authorized = true } = {}) => handleSavedCliKeys({ integrations, context: owner, authorized: () => authorized,
         request: { method: 'GET', path: '/api/agent/v1/cli-provider-keys', query } });
     const answer = (params: Record<string, unknown>) => frontend.handle({ context: owner, request: { method: 'POST', path: '/api/frontend-sessions/mcp-ui/tool-calls', body: { toolName: definition.name, params } } });
     return { tools, native, events, operations, next, read, answer,
@@ -81,7 +81,7 @@ it('saves the key from the card sealed, returns metadata only, and only the help
             await f.tools.operation({ context: owner, operationId: 'operation' })])).not.toContain(fake);
         expect(await f.read({ agentId: 'opencode', names: envName })).toEqual({ status: 200, body: { ok: true, value: { values: { [envName]: fake } } } });
         expect(await f.read({ agentId: 'codex', names: envName })).toEqual({ status: 200, body: { ok: true, value: { values: {} } } });
-        expect((await f.read({ agentId: 'opencode', names: envName }, false)).status).toBe(401);
+        expect((await f.read({ agentId: 'opencode', names: envName }, { authorized: false })).status).toBe(401);
         expect((await f.read({ agentId: 'opencode', names: 'DATABASE_URL' })).status).toBe(400);
         expect(JSON.stringify(f.events)).not.toContain(fake);
     } finally { await f.dispose(); }
