@@ -1,3 +1,4 @@
+import { transcriptMessage } from './transcript.js';
 import { projectAddonInstall } from './addon-install-events.js';
 import type { AgentEvent, RunHandlers } from "@jini-ai/chat";
 import { a2uiSlotName, surfaceSlotData, updateChatSurface } from './a2ui-slot.js';
@@ -76,6 +77,9 @@ export function createObservation(required: Dependencies, store: SessionStore & 
     displayEvents.push(said);
     handlers.onEvent(said);
   };
+  function checkpoint(runId: string, runStatus: NonNullable<ChatState['messages'][number]['runStatus']>) {
+    return transcriptMessage({ message: { id: runId + '-reply', role: 'assistant', text: '', runId, runStatus }, events: displayEvents });
+  }
   const finishDisplay = ({ footerOnly }: { footerOnly?: boolean } = {}): void => {
     releaseRender();
     const status = displayStatus({ status: store.state.status });
@@ -83,7 +87,7 @@ export function createObservation(required: Dependencies, store: SessionStore & 
     const handlers = display.handlers; display.release();
     const explain = status === 'failed' && !footerOnly;
     if (explain) sayFailureOnReply({ handlers });
-    handlers.onCheckpoint?.({ id: store.lastRun.receipt.runId + '-reply', role: 'assistant', content: '', runId: store.lastRun.receipt.runId, runStatus: status, events: displayEvents });
+    handlers.onCheckpoint?.(checkpoint(store.lastRun.receipt.runId, status));
     if (explain) explainFailure(handlers);
     handlers.onDone([...displayEvents]);
   };
@@ -221,7 +225,7 @@ export function createObservation(required: Dependencies, store: SessionStore & 
     const detach = (): void => { release(); clearRun(); };
     display = { handlers: input.handlers, release };
     input.signal?.addEventListener('abort', detach, { once: true });
-    input.handlers.onCheckpoint?.({ id: store.lastRun!.receipt.runId + '-reply', role: 'assistant', content: '', runId: store.lastRun!.receipt.runId, runStatus: 'running', events: [...displayEvents] });
+    input.handlers.onCheckpoint?.(checkpoint(store.lastRun!.receipt.runId, 'running'));
     if (input.signal?.aborted) detach();
     else finishDisplay();
   }

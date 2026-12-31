@@ -11,3 +11,4 @@ export { createWatchMode, sameWatchInput, useWatchState, useWatchSurface } from 
 export type { WatchMode } from './model/watch.js';
 export { chatFolderReferencesSchema } from './model/composer-context.js';
 export { addonInstallActivitySchema, addonInstallSlot, type InstallActivity } from './model/addon-install-events.js';
+export { savedMessages } from './model/transcript.js';
