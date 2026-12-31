@@ -3,8 +3,9 @@
 .observability-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-3, 12px) }
 .observability-toolbar h4 { margin:0 }
 /* TEMPORARY override of the shared Jini tab row; remove it once @jini-ai/observability ships this look.
- * The global [role=tablist] rule drew a grey rounded bar and the global button radius curved the underline. */
-.observability-module .jini-obs-bar-row > .jini-obs-tabs { gap:0; padding:0; border-radius:0; background:var(--jini-panel-bg) }
+ * The global [role=tablist] rule drew a grey rounded bar and the global button radius curved the underline.
+ * No background of its own: themes give panels another colour than the page, which showed as a band. */
+.observability-module .jini-obs-bar-row > .jini-obs-tabs { gap:0; padding:0; border-radius:0; background:none }
 /* Tabs that do not fit start a new line: the shared row scrolls sideways and left tabs cut off at its edge. */
 .observability-module .jini-obs-bar-row > .jini-obs-tabs { flex-wrap:wrap; overflow:visible; mask-image:none; -webkit-mask-image:none }
 .observability-module .jini-obs-bar-row > .jini-obs-tabs > button { border-block-end-width:3px; border-radius:0; box-shadow:none }
