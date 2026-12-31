@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ChatConversation } from '@jini-ai/chat/store';
 import type { ChatMessage as JiniMessage } from '@jini-ai/chat';
-import type { CallContext, ModelProvider, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
+import type { CallContext, Conversation, ModelProvider, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import { assistantSettingsStatusSchema, boundedJsonSchema, modelProviderSchema } from '@open-marketing/contracts';
 import { readCliRuntimes, selectedCli, selectedProviderEnv } from '../src/cli-runtimes.js';
 import type { CliInventory, AssistantSettings, AssistantSettingsStatus } from '@open-marketing/contracts';
@@ -1701,5 +1701,30 @@ it('passes a CLI the picker is waiting on to discovery, ahead of the saved one',
  try {
   value({ result: await f.conversations.settings({ context, prefer: 'claude' }) });
   expect(cliInventory).toHaveBeenLastCalledWith(expect.objectContaining({ preferredRuntimeId: 'claude' }));
+ } finally { f.close(); }
+});
+
+it('pages long replies by UTF-8 response size without losing messages at the cursor', async () => {
+ const f = await fixture({});
+ try {
+  const { conversationId } = value({ result: await f.conversations.create({ context }) });
+  const store = f.conversations.store({ context });
+  const ids = ['first', 'second', 'third'];
+  for (const id of ids) await store.appendMessage({ conversationId, message: { id, role: 'assistant', content: '語'.repeat(44_000) } });
+  const services = { conversations: f.conversations } as OwnerServices;
+  const seen: string[] = [];
+  let cursor: string | null = null;
+  for (let index = 0; index < ids.length; index++) {
+   const response = await handleOwnerRequest({ context, services, request: { method: 'GET', path: '/api/conversations/' + conversationId,
+    query: { limit: '100', ...(cursor ? { cursor } : {}) } } });
+   expect(response.status).toBe(200);
+   expect(Buffer.byteLength(JSON.stringify(response.body))).toBeLessThanOrEqual(256 * 1024);
+   const page: Conversation = value({ result: response.body as Outcome<Conversation> });
+   seen.push(...page.messages.map(message => message.id));
+   cursor = page.cursor;
+   if (!cursor) break;
+  }
+  expect(seen).toEqual(ids);
+  expect(cursor).toBeNull();
  } finally { f.close(); }
 });
