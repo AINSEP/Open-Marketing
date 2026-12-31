@@ -29,9 +29,10 @@ function steps({ db, key }: { db: Database.Database; key: Lookup }) {
                 WHEN e.operation='http.refusal' THEN 'refusal'
                 WHEN e.operation='routine.cancel' THEN 'cancelled'
                 WHEN s.failed=0 AND s.outcome IN ('ok','succeeded','completed') THEN 'recovered'
-                WHEN s.failed=1 AND s.parent_span_id IS NULL THEN 'final failure'
+                WHEN s.failed=1 AND s.parent_span_id IS NULL AND (s.name=e.operation OR e.operation='http.request'
+                    OR (SELECT count(*) FROM errors x WHERE x.trace_id=e.trace_id AND x.span_id=e.span_id)=1) THEN 'final failure'
                 ELSE 'failure' END,
-            trim(coalesce(e.code,'') || ' ' || e.message)
+            trim(coalesce(json_extract(e.attributes,'$."om.error"'),'') || ' ' || coalesce(e.code,json_extract(e.attributes,'$."om.code"'),'') || ' ' || e.message)
         FROM errors e LEFT JOIN spans s ON e.trace_id=s.trace_id AND e.span_id=s.span_id
         WHERE e.trace_id IN linked ${direct}
         UNION ALL

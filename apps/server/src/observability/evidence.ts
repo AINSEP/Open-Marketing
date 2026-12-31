@@ -22,6 +22,6 @@ export function evidence({ port }: { port: ObservabilityPort }): Reporter {
         safe.name = errorClass({ error });
         const code = error instanceof Error && 'code' in error ? error.code : undefined;
         if (typeof code === 'string' && /^SQLITE_[A-Z_]{1,40}$/.test(code)) Object.assign(safe, { code });
-        keepError({ port, operation, error: safe }, { attributes: { 'om.step': step, ...(typeof runId === 'string' ? { 'om.run_id': runId } : {}) } });
+        keepError({ port, operation, error: safe }, { attributes: { 'om.step': step.replaceAll(/[^a-z_]+/g, '_'), ...(typeof runId === 'string' ? { 'om.run_id': runId } : {}) } });
     } };
 }

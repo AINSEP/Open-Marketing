@@ -9,4 +9,3 @@ export function reportFailure({ reporter, runId, ...input }: Failure & { reporte
     }
     catch { /* Evidence cannot change the caller's result. */ }
 }
-
