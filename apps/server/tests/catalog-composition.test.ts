@@ -3,7 +3,7 @@ import { rollbackUploadedMedia } from '@jini-ai/cms/media';
 import { catalogMediaRepos } from '../src/composition/media-record-store.js';
 import { DEFAULT_GC_GRACE_MS } from '@jini-ai/cms/media';
 import { omInputExamples } from '../src/om-tools/input-examples.js';
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { bindHostedConnectors } from '../src/composition/hosted-connectors.js';
 import { connectorCatalogDefinitions } from '../src/om-tools/connectors.js';
 import { createOAuthUrlGuard } from '@jini-ai/oauth';
@@ -2573,3 +2573,21 @@ it.each([{ name: 'Draft.md', mimeType: 'text/markdown;charset=utf-8' }, { name: 
             expect(new TextDecoder().decode(file.bytes)).toBe('\n');
         } finally { await f.close(); }
     });
+
+it('embeds a linked Office picture in the exported document', async () => {
+    const f = await fixture({ decodeWithSharp: true });
+    try {
+        const context = f.owner;
+        const bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#4499dd' } }).png().toBuffer();
+        const picture = value({ result: await f.services.media!.uploadAttachment!({ context, bytes,
+            filename: 'banner.png', kind: 'media', contentTypes: ['image/png'] }) });
+        const documents = await bindOfficeDocuments({ ...f.database, ids: f.ids })({ context });
+        const doc = await documents.create({ title: 'Brief',
+            html: '<p>Campaign</p><span data-library-image="library-image:' + picture.record.id + '" aria-label="Banner"></span>' });
+        const files = bindOfficeDocumentFiles({ media: f.media, env: {}, platform: 'linux' });
+        const saved = await files.exportDocument({ context, doc, format: 'docx' });
+        const file = await bindOfficeLibrary({ media: f.media }).read({ context, reference: saved.reference });
+        const entries = Object.entries(unzipSync(file.bytes));
+        expect(entries.some(([path, data]) => path.startsWith('word/media/') && bytes.equals(data))).toBe(true);
+    } finally { await f.close(); }
+});

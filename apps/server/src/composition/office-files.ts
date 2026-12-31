@@ -129,7 +129,15 @@ export function bindOfficeDocumentFiles(required: Pick<Parameters<typeof bindOff
             return codec.importWord(await library.read({ context, reference }), signal);
         },
         async exportDocument({ context, doc, format, signal }: { context: CallContext; doc: DocSnapshot; format: DocExport['format']; signal?: AbortSignal }) {
-            const source = { html: doc.html, title: doc.title, signal };
+            // Jini calls this port with the bare Library ID from the document.
+            const loadImage: DocumentImageLoader = async assetId => {
+                const result = await required.media.readPublishedAttachment({ context, assetId, maxBytes: assetMaxBytes }, { signal });
+                // Jini retains the picture label if its Library asset is no longer available.
+                if (!result.ok && result.error.code !== 'cancelled') return undefined;
+                const { asset, bytes } = libraryValue(result);
+                return 'data:' + asset.record.source.contentType + ';base64,' + Buffer.from(bytes).toString('base64');
+            };
+            const source = { html: doc.html, title: doc.title, signal, loadImage };
             const file = format === 'docx' ? await (await documentWordCodec()).exportDocx(source) : await printDocument({ ...source, format, chrome: required });
             return library.save({ context, file, signal });
         },
@@ -143,10 +151,13 @@ async function documentWordCodec() {
     return bindDocx({ readDocxHtml, readWordText, docxExporter });
 }
 
+type DocumentImageLoader = NonNullable<Parameters<Awaited<ReturnType<typeof documentWordCodec>>['exportDocx']>[0]['loadImage']>;
+
 type ChromeEnvironment = { env: Readonly<Record<string, string | undefined>>; platform: string;
     exists?(input: { path: string }): Promise<boolean> };
 
-async function printDocument({ html, title, format, signal, chrome }: {
+async function printDocument({ html, title, format, signal, chrome, loadImage }: {
+    loadImage: DocumentImageLoader;
     html: string; title: string; format: Exclude<DocExport['format'], 'docx'>; signal?: AbortSignal; chrome: ChromeEnvironment;
 }) {
     const { bindPrint } = await import('@jini-ai/office/docs/print');
@@ -154,7 +165,7 @@ async function printDocument({ html, title, format, signal, chrome }: {
         const web = await print({ ...document, signal }, 'html');
         return { mime: 'application/pdf', bytes: await chromePdf({ chrome, bytes: web.bytes, signal }) };
     } } });
-    return print({ html, title, signal }, format);
+    return print({ html, title, signal, loadImage }, format);
 }
 
 async function chromePdf({ chrome, bytes, signal }: { chrome: ChromeEnvironment; bytes: Uint8Array; signal?: AbortSignal }) {
