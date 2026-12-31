@@ -72,6 +72,25 @@ for (const backend of ['memory', 'sql'] as const) describe('ToolOperationStore B
             value({ outcome: await store.save({ context, operation: operation({ operationId: 'op-0' }) }) });
         } finally { f.native.close(); }
     });
+    it('reads a finished operation saved by a different worker before archival', async () => {
+        const f = fixture();
+        try {
+            const writer = f.open();
+            const reader = f.open();
+            const record = operation();
+            const key = { context, operationId: record.call.operationId };
+            record.executing = true;
+            value({ outcome: await writer.save({ context, operation: record }) });
+            expect(await reader.replay(key)).toEqual({ ok: true, value: null });
+            record.executing = false;
+            record.state = { status: 'completed', operationId: key.operationId, output: { status: 'published' } };
+            value({ outcome: await writer.save({ context, operation: record }) });
+            expect(await reader.replay(key)).toMatchObject({ ok: true, value: { state: record.state, call: { input: {} } } });
+            expect(await reader.replay({ ...key, context: { ...context, scope: { ...context.scope, workspaceId: 'other' } } }))
+                .toEqual({ ok: true, value: null });
+            expect(value({ outcome: await writer.loadOpen({ scope: context.scope }) })).toEqual([record]);
+        } finally { f.native.close(); }
+    });
     it('compacts terminal bodies, preserves exact replay outcomes and frees capacity', async () => {
         const f = fixture();
         try {
