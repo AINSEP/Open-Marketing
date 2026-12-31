@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+import type { BootedServer } from '../src/composition/index.js';
 import { EventEmitter } from 'node:events';
 import { expect, it, vi } from 'vitest';
 import { runOwnerCli } from '../src/composition/cli.js';
@@ -61,4 +63,32 @@ it('serves scheduler assets only while the corresponding page remains active', a
     findVerdict.mockResolvedValue(undefined);
     expect((await get({ path })).status).toBe(404);
     expect(readAsset).toHaveBeenCalledExactlyOnceWith({ plugin, assetPath: 'style.css' });
+});
+
+it('accepts exactly 64 KiB from stdin and rejects an extra byte before HTTP', async () => {
+    const request = vi.fn<typeof fetch>(async () => Response.json({ ok: true, value: { runId: 'run', status: 'pending', expiresAt: 3000 } }));
+    const prompt = 'é'.repeat(32768);
+    for (const suffix of ['', 'x']) {
+        const f = host({ args: ['ask', '--prompt-file', '-', '--json'], env: { OM_SERVER_URL: 'http://127.0.0.1:32000' } });
+        Object.assign(f.events, { stdin: Readable.from([Buffer.from(prompt), Buffer.from(suffix)]) });
+        await runOwnerCli({ process: f.process, request });
+        expect(f.events.exitCode).toBe(suffix ? 1 : 0);
+        expect(f.events.eventNames()).toEqual([]);
+    }
+    expect(request).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({ prompt });
+});
+
+it('stops a server acquired after launcher shutdown without announcing readiness', async () => {
+    const env = { OM_SIGNIN_CHANNEL: 'launcher' };
+    const f = host({ env });
+    const stop = vi.fn(async () => ({ ok: true as const, value: undefined }));
+    const server = { stop, observability: { trackOperation: () => ({ end() {} }) } } as unknown as BootedServer;
+    await serveLocal({ ...timing, ...f, env, async boot() {
+        f.events.emit('SIGHUP');
+        return { ok: true, value: server };
+    } });
+    expect(stop).toHaveBeenCalledOnce();
+    expect(f.events.eventNames()).toEqual([]);
+    expect(f.stdout.write).not.toHaveBeenCalled();
 });

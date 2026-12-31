@@ -62,10 +62,10 @@ async function confirmOwner(required: { input: NodeJS.ReadStream; output: Writab
 }
 
 /** Bind injected Node effects once. Native fetch/streams/timer callbacks intentionally retain ABIs. */
-function createRuntime(required: { host: NodeJS.Process; env: Readonly<Record<string, string | undefined>>; signal: AbortSignal }): CliRuntime {
+function createRuntime(required: { fetch: typeof fetch; host: NodeJS.Process; env: Readonly<Record<string, string | undefined>>; signal: AbortSignal }): CliRuntime {
     const process = required.host;
     return {
-        env: required.env, signal: required.signal, fetch, ids: { next: () => randomUUID() }, clock: { now: () => Date.now() },
+        env: required.env, signal: required.signal, fetch: required.fetch, ids: { next: () => randomUUID() }, clock: { now: () => Date.now() },
         stdout: { write: ({ text }) => { process.stdout.write(text); } },
         stderr: { write: ({ text }) => { process.stderr.write(text); } },
         stdinIsTerminal: process.stdin.isTTY,
@@ -81,7 +81,7 @@ function createRuntime(required: { host: NodeJS.Process; env: Readonly<Record<st
 }
 
 /** Help remains available without a running server or credential file. Failed commands exit nonzero. */
-export async function runOwnerCli({ process }: { process: NodeJS.Process }): Promise<void> {
+export async function runOwnerCli({ process, request = fetch }: { process: NodeJS.Process; request?: typeof fetch }): Promise<void> {
     const argv = process.argv.slice(2);
     const help = argv.length === 0 || argv[0] === 'help' || argv.includes('--help');
     const environment = help ? { ok: true as const, value: process.env }
@@ -96,7 +96,7 @@ export async function runOwnerCli({ process }: { process: NodeJS.Process }): Pro
     function interrupt() { controller.abort(); }
     process.on('SIGINT', interrupt); process.on('SIGTERM', interrupt);
     try {
-        const result = await runOmCli({ argv, runtime: createRuntime({ host: process, env: environment.value, signal: controller.signal }) });
+        const result = await runOmCli({ argv, runtime: createRuntime({ host: process, fetch: request, env: environment.value, signal: controller.signal }) });
         if (!result.ok) process.exitCode = 1;
     } finally { process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt); }
 }
