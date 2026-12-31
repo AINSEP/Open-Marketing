@@ -50,11 +50,15 @@ async function dispatch(required: { incoming: IncomingMessage; outgoing: ServerR
         if (!body.ok) { send({ ...required, response: { status: 400, body } }); return; }
         send({ ...required, response: await required.handle({ ...request.value, body: body.value }) });
     } catch (error) {
-        try { required.observer?.observe({ operation: 'agent.http.request', outcome: 'unavailable',
-            traceId: 'agent', correlationId: 'agent', vendorMessage: failureCause({ error }) }); }
-        catch { /* Preserve the control response. */ }
+        observeHandlerFailure({ observer: required.observer, error });
         send({ ...required, response: { status: 503, body: { ok: false, error: { code: 'unavailable', message: 'Agent control unavailable', retryable: false } } } });
     }
+}
+
+function observeHandlerFailure({ observer, error }: { observer?: ObserverPort; error: unknown }): void {
+    try { observer?.observe({ operation: 'agent.http.request', outcome: 'unavailable',
+            traceId: 'agent', correlationId: 'agent', vendorMessage: failureCause({ error }) }); }
+    catch { /* Preserve the control response. */ }
 }
 
 function metadata(required: { incoming: IncomingMessage }): Outcome<HttpRequest> {

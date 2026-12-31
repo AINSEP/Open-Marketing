@@ -1,3 +1,4 @@
+import type { ObserverPort } from '@open-marketing/contracts';
 import { createAgentCrashRecorder } from '../src/composition/crash-channel.js';
 import { agentScratchRoot } from '../src/composition/diagnostic-files.js';
 /** Written-only I4 process/authority/CLI coverage. Build agent/features before execution. */
@@ -654,7 +655,7 @@ it('records scratch preparation errors and keeps the launch refusal unchanged', 
     const stateRoot = randomUUID();
     const scratch = await agentScratchRoot({ stateRoot });
     const saved: object[] = [];
-    const observer = { observe(event: object) { saved.push(event); throw Error('offline'); } };
+    const observer: ObserverPort = { observe(event) { saved.push(event); throw Error('offline'); } };
     const effects = createNodeAgentEffects({ projectRoot, stateRoot, ids: { next: randomUUID }, observer });
     await fs.writeFile(scratch, 'fixture-key', { flag: 'wx' });
     try {

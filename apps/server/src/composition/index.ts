@@ -257,6 +257,11 @@ function observeBoot(required: { observer: ObserverPort; context: CallContext; o
     catch { /* Observer failure cannot change committed work or readiness. */ }
 }
 
+function observeBootStorage(required: { observer: ObserverPort; context: CallContext; env: Readonly<Record<string, string | undefined>> }): void {
+    observeBoot({ ...required, operation: 'server.boot.database', outcome: 'ready' });
+    if (required.env.OM_TRACE === 'off') observeBoot({ ...required, operation: 'server.boot.trace', outcome: 'disabled_by_configuration' });
+}
+
 /** Recovery is best effort: retain pending evidence and let the bounded worker retry after readiness.
  * @complexity One recovery call; failed projection never closes otherwise healthy server resources.
  */
@@ -538,7 +543,7 @@ export async function bootServer(required: {
         // Add-ons and connections are bound later; the host reads them when it refreshes.
         const usage = resources.usage = await bindProductUsage({ db: database.workspace, context, ids: required.ids, env: required.env,
             loadModule: required.io.loadPluginModule, trace, sources: () => providerSources({ addons: resources.addons, integrations }) });
-        observeBoot({ ...required, context, operation: 'server.boot.database', outcome: 'ready' });
+        observeBootStorage({ observer: required.observer, context, env: required.env });
         phase = phases.enter({ name: 'local access settings' });
         const sealFile = localAccessSealFile({ fs: required.io.fs, stateRoot: config.value.stateRoot, randomToken: required.io.randomToken,
             write: input => writeJsonFileAtomicAsync(input, { mode: 0o600, refuseSymlink: true, verifyOwnerOnly: true }) });
@@ -564,7 +569,6 @@ export async function bootServer(required: {
             } });
         resources.confirmations = withApprovalUsage({ confirmations: resources.confirmations, track: usage.track });
         phase = phases.enter({ name: 'SQLite trace provider' });
-        if (required.env.OM_TRACE === 'off') observeBoot({ ...required, context, operation: 'server.boot.trace', outcome: 'disabled_by_configuration' });
         resources.diagnosticRetention = await required.io.diagnosticRetention?.({ stateRoot: config.value.stateRoot, now: () => required.clock.now({}), schedule: required.io.schedule,
             records: { context, unit: database.unit, confirmations: resources.confirmations } });
         let exportCredentials: Pick<Integrations, 'hostSecret' | 'setHostSecret'> | undefined;

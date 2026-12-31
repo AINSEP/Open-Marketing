@@ -1,3 +1,4 @@
+import type { ObserverPort } from '@open-marketing/contracts';
 import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { appErrorSchema, type AppError } from '@open-marketing/contracts';
 import { expect, it, vi } from 'vitest';
@@ -193,7 +194,7 @@ it('keeps the bind and asset causes outside the response', async () => {
     const { serveStudioAsset } = await import('../src/inbound/http.js');
     const first = listenerFixture().listener;
     const saved: object[] = [];
-    const observer = { observe(event: object) { saved.push(event); throw Error('offline'); } };
+    const observer: ObserverPort = { observe(event) { saved.push(event); throw Error('offline'); } };
     const handle = async () => ({ status: 200, body: {} });
     await first.start({ handle });
     const second = createNodeHttpListener({ host: '127.0.0.1', port: 0, preferredPort: Number(new URL(first.origin({})!).port),
