@@ -1,4 +1,6 @@
 /** @vitest-environment jsdom */
+import { useBudgetAlertSettings } from '../src/pages/workspace-settings/budget-alert-settings.hooks.js';
+import { useUsageSharingSettings } from '../src/app/shell/UsageSharingSettings.hooks.js';
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -76,6 +78,8 @@ it('clears the credential before storage settles and reports both failure and re
   fireEvent.change(secret, { target: { value: 'fixture' } });
   fireEvent.submit(secret.form!);
   expect(secret.value).toBe('');
+  fireEvent.submit(secret.form!);
+  expect(storeCredential).toHaveBeenCalledOnce();
   expect(storeCredential).toHaveBeenCalledWith({ endpoint, ref: 'events', value: 'fixture' });
   await screen.findByText('Could not save the export credential.');
   fireEvent.change(secret, { target: { value: 'replacement' } });
@@ -95,4 +99,46 @@ it('updates the export destination only after a successful write', async () => {
   await act(async () => result.current.onSave({ enabled: false }));
   expect(write).toHaveBeenCalledWith({ enabled: false });
   expect(result.current.endpoint).toBe('');
+});
+
+it('unlocks budget after rejection and suppresses simultaneous saves', async () => {
+  const { runtime } = testRuntime();
+  const setSwitch = vi.fn().mockRejectedValueOnce(new Error()).mockResolvedValue({ ok: true, value: budget });
+  const api = { ...createSampleStudioApi({ runtime }), budgetAlerts: {
+    read: vi.fn().mockResolvedValue({ ok: true, value: budget }), setLink: vi.fn(), setSwitch } };
+  const { result } = renderHook(() => useBudgetAlertSettings({ api, runtime }));
+  await act(async () => result.current.changeSwitch({ checked: true }));
+  expect.soft(result.current.busy).toBe(false);
+  expect.soft(result.current.error).toBeTruthy();
+  await act(async () => {
+    result.current.changeSwitch({ checked: false });
+    result.current.changeSwitch({ checked: false });
+  });
+  expect(setSwitch).toHaveBeenCalledTimes(2);
+  expect(result.current.error).toBe('');
+});
+
+it('serializes usage and export saves separately through rejection and retry', async () => {
+  const { runtime } = testRuntime();
+  const write = vi.fn().mockRejectedValue(new Error());
+  const usage = vi.fn().mockRejectedValue(new Error());
+  const api = { ...createSampleStudioApi({ runtime }), usageSharing: {
+    read: vi.fn().mockResolvedValue({ ok: true, value: { enabled: false } }), write: usage } };
+  const port = { read: vi.fn().mockResolvedValue({ ok: true, value: view }), write, storeCredential: vi.fn() };
+  const { result } = renderHook(() => ({
+    sharing: useUsageSharingSettings({ api, runtime }),
+    exporting: useDiagnosticExportSettings({ api: port, runtime }),
+  }));
+  await waitFor(() => expect(result.current.sharing.enabled).toBe(false));
+  function save() {
+    return [result.current.sharing.toggle(), result.current.exporting.onSave({ enabled: false })];
+  }
+  await act(async () => { await Promise.allSettled([...save(), ...save()]); });
+  expect.soft(write).toHaveBeenCalledOnce();
+  expect.soft(usage).toHaveBeenCalledOnce();
+  write.mockResolvedValue({ ok: true, value: view });
+  usage.mockResolvedValue({ ok: true, value: { enabled: true } });
+  await act(async () => { await Promise.all(save()); });
+  expect(result.current.sharing.enabled).toBe(true);
+  expect(write).toHaveBeenCalledTimes(2);
 });

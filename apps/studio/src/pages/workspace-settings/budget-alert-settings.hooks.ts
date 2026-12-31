@@ -1,12 +1,13 @@
-import { useEffect, useState, type ChangeEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import type { BudgetAlertSettings } from '@open-marketing/contracts';
 import type { SettingsHost } from './forms-settings.hooks.js';
 
 /** The saved link is never read back; the field holds only what the user is typing now. */
-export function useBudgetAlertSettings(host: SettingsHost) {
+export function useBudgetAlertSettings(host: { api: Pick<SettingsHost['api'], 'budgetAlerts'>; runtime: Pick<SettingsHost['runtime'], 'abort'> }) {
   const [settings, setSettings] = useState<BudgetAlertSettings | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [link, setLink] = useState('');
+  const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -30,13 +31,16 @@ export function useBudgetAlertSettings(host: SettingsHost) {
 
   async function save(input: { pauseOnAlert: boolean } | { notificationLink: string | null }) {
     const api = host.api.budgetAlerts;
-    if (!api || busy) return;
+    if (!api || saving.current) return;
+    saving.current = true;
     setBusy(true); setError('');
-    const result = 'pauseOnAlert' in input ? await api.setSwitch({ request: input }) : await api.setLink({ request: input });
-    setBusy(false);
-    if (result.ok) { setSettings(result.value); setLink(''); return; }
-    setError(result.error.code === 'invalid_input' && 'notificationLink' in input
-      ? 'That link does not work here. Use a public HTTPS webhook link.' : 'Could not save that change. Try again.');
+    try {
+      const result = 'pauseOnAlert' in input ? await api.setSwitch({ request: input }) : await api.setLink({ request: input });
+      if (result.ok) { setSettings(result.value); setLink(''); return; }
+      setError(result.error.code === 'invalid_input' && 'notificationLink' in input
+        ? 'That link does not work here. Use a public HTTPS webhook link.' : 'Could not save that change. Try again.');
+    } catch { setError('Could not save that change. Try again.'); }
+    finally { saving.current = false; setBusy(false); }
   }
 
   return { settings, link, busy, error, reading, loadFailed,
