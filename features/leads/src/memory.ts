@@ -41,7 +41,8 @@ export function createMemoryLeadsRepo(_required: Record<string, never>): LeadsRe
     for (const [id, lead] of leads) {
       if (!sameScope({ context, value: lead }) || !matches(lead)) continue;
       const { manual: _manual, ...erased } = lead;
-      leads.set(id, { ...erased, subjectId: null, erased: true });
+      const { adId: _adId, ...attribution } = lead.attribution;
+      leads.set(id, { ...erased, attribution, subjectId: null, erased: true });
       count += 1;
     }
     return count;
@@ -86,7 +87,7 @@ export function createMemoryLeadsRepo(_required: Record<string, never>): LeadsRe
       if (!parsed.ok) return parsed;
       const { context, query } = parsed.value;
       const rows = [...leads.values()].filter(lead => sameScope({ context, value: lead }))
-        .map(lead => withTags({ context, lead })).filter(lead => !lead.erased && matchesInbox({ lead, query }) && matchesCampaign({ lead, campaign: query.campaign }));
+        .map(lead => withTags({ context, lead })).filter(lead => !lead.erased && matchesInbox({ lead, query }) && matchesCampaign({ lead, campaign: query.campaign, adId: query.adId }));
       rows.sort((left, right) => left.leadId < right.leadId ? -1 : 1);
       return { ok: true, value: page({ rows, limit: query.page.limit, cursors: rows.map(lead => lead.leadId) }) };
     },
@@ -155,6 +156,7 @@ function cohortCounts(required: { input: LeadCohortInput; leads: readonly Lead[]
     if (lead.stage === "spam" || lead.source.kind === "manual" || lead.createdAt < createdAt.start || lead.createdAt >= createdAt.end) continue;
     const campaign = lead.attribution.campaign;
     if (campaign === null) unattributed += 1;
+    else if (required.input.adId && required.input.adId !== lead.attribution.adId) continue;
     else if (campaign.pluginId === pluginId && campaign.accountId === accountId) counts.set(campaign.vendorCampaignId, (counts.get(campaign.vendorCampaignId) ?? 0) + 1);
   }
   if (counts.size > 5000) return failure({ code: "limit_exceeded" });

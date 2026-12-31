@@ -70,9 +70,10 @@ async function listLeads({ session, input }: { session: SqlSession; input: z.inf
     AND ($6 IS NULL OR lead_id=$6) AND ($7 IS NULL OR json_extract(manual_profile,'$.source')=$7)
     AND ($8 IS NULL OR (${campaignFilter})) AND ($11 IS NULL OR (created_at >= $11 AND created_at < $12))
     AND ($14 IS NULL OR subject_id=$14) AND ($15 IS NULL OR instr(lower(coalesce(json_extract(manual_profile,'$.name'),'') || ' ' || coalesce(json_extract(manual_profile,'$.source'),'')), lower($15))>0)
+    AND ($16 IS NULL OR json_extract(attribution,'$.adId')=$16)
     ORDER BY lead_id LIMIT $13`,
     values: [...scope(input), page.cursor ?? "", stage ?? null, tag ?? null, leadId ?? null, source ?? null,
-      campaign?.pluginId ?? null, campaign?.accountId ?? null, campaign?.vendorCampaignId ?? null, createdAt?.start ?? null, createdAt?.end ?? null, page.limit + 1, subjectId ?? null, query.query ?? null] });
+      campaign?.pluginId ?? null, campaign?.accountId ?? null, campaign?.vendorCampaignId ?? null, createdAt?.start ?? null, createdAt?.end ?? null, page.limit + 1, subjectId ?? null, query.query ?? null, query.adId ?? null] });
   const rows = result.rows.map(row => decodeLead({ context, row }));
   return { ok: true as const, value: { items: rows.slice(0, page.limit), cursor: rows.length > page.limit ? rows[page.limit - 1].leadId : null } };
 }
@@ -85,7 +86,8 @@ const cohortWindow = "owner_id=$1 AND workspace_id=$2 AND created_at>=$3 AND cre
 async function readCohort(required: { session: SqlSession; input: z.infer<typeof cohortSchema> }): Promise<Outcome<LeadCohortCounts>> {
   const { session, input } = required;
   const values = [...scope(input), input.createdAt.start, input.createdAt.end];
-  const grouped = await session.query({ text: `SELECT json_extract(attribution,'$.campaign.vendorCampaignId') AS campaign, COUNT(*) AS count FROM lead WHERE ${cohortWindow} AND json_extract(attribution,'$.campaign.pluginId')=$5 AND json_extract(attribution,'$.campaign.accountId')=$6 GROUP BY campaign ORDER BY campaign LIMIT 5001`, values: [...values, input.pluginId, input.accountId] });
+  const grouped = await session.query({ text: `SELECT json_extract(attribution,'$.campaign.vendorCampaignId') AS campaign, COUNT(*) AS count FROM lead WHERE ${cohortWindow} AND json_extract(attribution,'$.campaign.pluginId')=$5 AND json_extract(attribution,'$.campaign.accountId')=$6
+    AND ($7 IS NULL OR json_extract(attribution,'$.adId')=$7) GROUP BY campaign ORDER BY campaign LIMIT 5001`, values: [...values, input.pluginId, input.accountId, input.adId ?? null] });
   if (grouped.rows.length > 5000) return failure({ code: "limit_exceeded" });
   const unattributed = await session.query({ text: `SELECT COUNT(*) AS count FROM lead WHERE ${cohortWindow} AND json_extract(attribution,'$.campaign') IS NULL`, values });
   return { ok: true, value: leadCohortCountsSchema.parse({ counts: grouped.rows.map(row => ({ vendorCampaignId: row.campaign, count: Number(row.count) })), unattributed: Number(unattributed.rows[0]?.count) }) };
@@ -120,7 +122,7 @@ async function appendStage(required: { session: SqlSession; input: z.infer<typeo
 }
 /** The one irreversible lead write. The column is a private constant; returns the rows matched. */
 async function eraseLeads(required: { session: SqlSession; context: CallContext; column: "lead_id" | "subject_id"; value: string }): Promise<number> {
-  const result = await required.session.query({ text: `UPDATE lead SET subject_id=NULL,erased=1,manual_profile=NULL WHERE owner_id=$1 AND workspace_id=$2 AND ${required.column}=$3`, values: [...scope(required), required.value] });
+  const result = await required.session.query({ text: `UPDATE lead SET subject_id=NULL,erased=1,manual_profile=NULL,attribution=json_remove(attribution,'$.adId') WHERE owner_id=$1 AND workspace_id=$2 AND ${required.column}=$3`, values: [...scope(required), required.value] });
   return result.rowCount ?? 0;
 }
 async function renameLead(required: { session: SqlSession; input: z.infer<typeof renameSchema> }): Promise<Outcome<Lead>> {

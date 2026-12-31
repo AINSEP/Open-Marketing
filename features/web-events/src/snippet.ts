@@ -25,7 +25,7 @@ export function webEventSnippetSource(required: { collectionPath: string; tags?:
   const params = new URLSearchParams(location.search);
   const properties = {};
   function validProperty({ key, value }) {
-    const isId = key === "linkId";
+    const isId = key === "linkId" || key === "om_ad";
     const limit = isId ? 256 : 2048;
     const pattern = isId ? /^[A-Za-z0-9][A-Za-z0-9._:-]*$/ : /^[A-Za-z0-9._-]+$/;
     return value.length <= limit && value.trim() === value && pattern.test(value);
@@ -50,6 +50,8 @@ export function webEventSnippetSource(required: { collectionPath: string; tags?:
     }
   }
   captureClaims();
+  const ad = params.getAll("om_ad");
+  if (ad.length === 1 && validProperty({ key: "om_ad", value: ad[0] })) properties.om_ad = ad[0];
   function capturePage() {
     if (typeof location.href !== "string") return true;
     if (location.href.length > 16384) return false;

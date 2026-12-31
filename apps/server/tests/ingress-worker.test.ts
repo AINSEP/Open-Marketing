@@ -358,7 +358,8 @@ it.each([
     const f = await fixture({});
     try {
         const cookies = { none: '', usHint: 'jini_region=us', pending: jiniChoice({ at: f.clock.now({}), stored: false }), reject: jiniChoice({ at: f.clock.now({}), marketing: false }), granted: f.granted() };
-        const body = JSON.stringify({ consent: true, eventId: 'gated-landing', schema: 'om.web.landing', version: 1, source: 'first-party', name: 'landing', occurredAt: f.clock.now({}), properties: { gclid: 'click' } });
+        const body = JSON.stringify({ consent: true, eventId: 'gated-landing', schema: 'om.web.landing', version: 1, source: 'first-party', name: 'landing', occurredAt: f.clock.now({}), properties: {
+            utm_source: 'fixture-ads', utm_medium: 'paid', om_a: 'account', utm_id: 'campaign', om_ad: 'winner', gclid: 'click' } });
         const denied = await fetch(f.origin + '/c', { method: 'POST', headers: { 'content-type': 'application/json', ...(signal as Record<string, string>), cookie: cookies[choice] }, body });
         expect(denied.status).toBe(403);
         expect(denied.headers.get('set-cookie')).toBeNull();
@@ -1005,8 +1006,30 @@ function observedLeadCampaign(required: { f: Fixture; foreign?: boolean }) {
     f.native.prepare('INSERT INTO measure_metrics_partition (scope_key,sync_id,plugin_id,connection_id,account_id,grain,day,retrieved_at,complete,batch_json) VALUES (?,?,?,?,?,?,?,?,?,?)').run(
         JSON.stringify([f.context.scope.ownerId, required.foreign ? 'foreign-workspace' : f.context.scope.workspaceId]),
         'lead-sync', key.pluginId, 'fixture-connection', key.accountId, 'campaign', batch.days.start, f.clock.now({}), 1, JSON.stringify(batch));
-    return { key, encoded: encoded.value };
+    return { key, encoded: encoded.value, batch };
 }
+
+it('links a consented landing to the exact observed ad through form acceptance', async () => {
+    const f = await fixture({});
+    try {
+        const { key, batch } = observedLeadCampaign({ f });
+        const ad = metricBatchSchema.parse({ ...batch, grain: 'ad', mapping: { ...batch.mapping, grains: { ad: {} } },
+            rows: [{ day: batch.days.start, entity: { grain: 'ad', vendorCampaignId: key.vendorCampaignId, vendorAdGroupId: 'group', vendorAdId: 'winner' }, metrics: {} }] });
+        f.native.prepare('INSERT INTO measure_metrics_partition (scope_key,sync_id,plugin_id,connection_id,account_id,grain,day,retrieved_at,complete,batch_json) VALUES (?,?,?,?,?,?,?,?,?,?)').run(
+            JSON.stringify([f.context.scope.ownerId, f.context.scope.workspaceId]), 'ad-sync', key.pluginId, batch.connectionId, key.accountId, 'ad', batch.days.start, f.clock.now({}), 1, JSON.stringify(ad));
+        const landing = await fetch(f.origin + '/c', { method: 'POST', headers: { 'content-type': 'application/json', cookie: f.granted() },
+            body: JSON.stringify({ consent: true, eventId: 'ad-landing', schema: 'om.web.landing', version: 1, source: 'first-party', name: 'landing',
+                occurredAt: f.clock.now({}), properties: { utm_source: key.pluginId, utm_medium: 'paid', om_a: key.accountId, utm_id: key.vendorCampaignId, om_ad: 'winner' } }) });
+        expect(landing.status).toBe(202);
+        const cookie = landing.headers.get('set-cookie')!.split(';')[0] + '; ' + f.granted();
+        const page = await form({ fixture: f });
+        const receipt = await submit({ fixture: f, fields: { ...page.fields, email: 'ad-lead@example.test' }, cookie });
+        expect(await f.adapters().forms.accept({ context: f.context, ...receipt })).toMatchObject({ ok: true });
+        const query = { campaign: key, adId: 'winner', page: { limit: 10 } };
+        expect(await leadService({ f }).list({ context: f.context, query })).toMatchObject({ ok: true,
+            value: { items: [{ attribution: { campaign: key, adId: 'winner' } }] } });
+    } finally { await f.close(); }
+});
 
 it.each([
     { age: 0, evidence: 'observed', attributed: true },

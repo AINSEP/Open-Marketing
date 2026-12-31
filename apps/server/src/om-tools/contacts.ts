@@ -281,7 +281,7 @@ export function leadDefinitions(required: { leads?: LeadsService; addresses?: Le
     if (!leads) return [];
     return [
         { ...serviceDefinition({ name: 'om_leads_list', capability: `List leads in the workspace inbox.
-Use when: You want to browse saved enquiries or filter by tag, source, stage, lead ID or name.
+Use when: You want to browse saved enquiries or filter by tag, source, stage, lead ID, name or campaign with adId. Missing attribution.adId means the ad is not known.
 Don't use when: You need verified campaign attribution — use om_leads_verified_list instead.
 Arguments: Tag and manual Source are separate filters. For one contact's leads and tags, pass query.subjectId from om_contacts_resolve. Carry the returned cursor into the next page request.
 Returns: A page of lead records in items. Use leadId and revision to work with a specific lead.

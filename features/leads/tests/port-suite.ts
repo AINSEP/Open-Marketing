@@ -19,6 +19,21 @@ export function leadsRepoSuite(required: { name: string; create: () => { repo: L
         expect(value(await fixture.repo.capture(record({ context: ctx })))).toEqual(record({ context: ctx }).lead);
       }
     });
+    it("filters frozen ad attribution before pagination and removes it on erasure", async () => {
+      const { repo } = fixture;
+      value(await repo.capture(record()));
+      const lead = value(await repo.capture(record({ lead: { leadId: "lead-2", lastEventId: "initial-2",
+        source: { kind: "form", ref: "second" }, attribution: { ...attribution, adId: "winning" } } })));
+      const query = { campaign: attribution.campaign!, adId: "winning", page: { limit: 1 } };
+      expect(value(await repo.list({ context, query }))).toEqual({ items: [lead], cursor: null });
+      expect(value(await repo.list({ context, query: { ...query, adId: "other" } })).items).toEqual([]);
+      const cohort = { context, ...query.campaign, adId: query.adId, createdAt: { start: 0, end: 2000 } };
+      const { vendorCampaignId, ...filter } = cohort;
+      expect(value(await repo.readCohort(filter)).counts).toEqual([{ vendorCampaignId, count: 1 }]);
+      value(await repo.purgeSubject({ context, subjectId: "subject" }));
+      expect(value(await repo.readCohort(filter)).counts).toEqual([]);
+      expect(value(await repo.get({ context, leadId: lead.leadId }))?.attribution).toEqual(attribution);
+    });
     it("replays scoped sources without replacing IDs, time or frozen attribution", async () => {
       const original = value(await fixture.repo.capture(record()));
       const replay = record({ lead: { leadId: "retry", lastEventId: "retry-event", createdAt: 9000, attribution: { ...attribution, touchId: "late-touch" } } });

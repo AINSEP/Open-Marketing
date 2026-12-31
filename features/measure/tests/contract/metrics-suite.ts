@@ -115,6 +115,16 @@ export function metricsRepoSuite(required: { name: string; create: () => Metrics
       expect(await repo.readDays({ context, query: { ...metricsQuery, grain: "campaign" } })).toEqual({ ok: true, value: [] });
       expect(await append({ repo })).toMatchObject({ ok: true, value: { status: "stored" } });
     });
+    it("requires the exact ad under its observed campaign and account", async () => {
+      const repo = required.create();
+      const key = { pluginId: metricsBatch.pluginId, accountId: metricsBatch.accountId, vendorCampaignId: "campaign-1", adId: "ad-1" };
+      const batch: MetricBatch = { ...metricsBatch, grain: "ad", reach: undefined,
+        mapping: { ...metricsBatch.mapping, grains: { ad: metricsBatch.mapping.grains.campaign } },
+        rows: [{ ...metricsBatch.rows[0]!, entity: { grain: "ad", vendorCampaignId: key.vendorCampaignId, vendorAdGroupId: "group", vendorAdId: key.adId } }] };
+      expect(await append({ repo, batch })).toMatchObject({ ok: true });
+      expect(await repo.observedCampaigns({ context, keys: [key, { ...key, adId: "other" }, { ...key, accountId: "other" },
+        { ...key, vendorCampaignId: "other" }] })).toEqual({ ok: true, value: [key] });
+    });
     it("returns only requested stored campaign keys in scope, plugin and account", async () => {
       const repo = required.create();
       await append({ repo });

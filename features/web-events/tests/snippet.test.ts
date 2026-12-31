@@ -58,10 +58,10 @@ describe("first-party snippet source", () => {
     expect(fixture.fetch).toHaveBeenCalledTimes(1);
   });
   it("captures the macro convention and strips query/fragment from the destination", async () => {
-    const fixture = browser({ search: "?utm_source=google-ads&utm_medium=paid&om_a=account&utm_id=campaign&email=private", href: destinationUrl + "?email=private#secret" });
+    const fixture = browser({ search: "?utm_source=google-ads&utm_medium=paid&om_a=account&utm_id=campaign&om_ad=winner&utm_content=label&creative_id=art&email=private", href: destinationUrl + "?email=private#secret" });
     await snippet()({ ...fixture, consent: true });
     const body = JSON.parse(fixture.fetch.mock.calls[0][1]?.body as string);
-    expect(body.properties).toEqual({ utm_source: campaign.pluginId, utm_medium: "paid", om_a: campaign.accountId, utm_id: campaign.vendorCampaignId, pageUrl: destinationUrl });
+    expect(body.properties).toEqual({ utm_source: campaign.pluginId, utm_medium: "paid", om_a: campaign.accountId, utm_id: campaign.vendorCampaignId, om_ad: "winner", pageUrl: destinationUrl });
     expect(JSON.stringify(body)).not.toContain("private");
     expect(JSON.stringify(body)).not.toContain("secret");
   });
