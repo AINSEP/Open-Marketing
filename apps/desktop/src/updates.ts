@@ -3,6 +3,8 @@
  * binds them to Open Marketing's skip policy, wording and log lines. Imports and factories start
  * nothing: `start()` on the returned updater is the only effect, and main.ts calls it.
  */
+import type { AppUpdater } from "electron-updater";
+import { z } from "zod";
 import {
  createDesktopUpdater, createUpdateCheckNow, explainOthersOpen, isNetworkUpdateError, promptUpdateReady,
  showNativeNotice, updaterSkipReason as evaluateUpdaterEnvironment,
@@ -18,7 +20,7 @@ import type { AutoUpdateControllerDeps } from "@jini-ai/desktop-host/shell/auto-
 export const disableUpdaterEnv = "OM_DESKTOP_DISABLE_UPDATER";
 
 /** electron-updater's `autoUpdater`, as both the controller and a manual check use it. */
-export type NativeUpdater = AutoUpdateControllerDeps["updater"] & CheckableUpdater;
+export type NativeUpdater = AutoUpdateControllerDeps["updater"] & CheckableUpdater & Pick<AppUpdater, "on">;
 
 /** Why this launch runs no updater, or null when it may. One gate for launch and the manual check.
  * Only packaged macOS and Windows builds exist on the release feed; dev launches never check.
@@ -119,7 +121,18 @@ export interface UpdateHostPorts<W> {
  log: (required: { message: string }) => void;
 }
 
+type UpdateState = UpdateCheckOutcome | { kind: "idle" | "checking" };
+const releaseVersion = z.string().max(128).regex(/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$/);
+
+/** Keep only the last display outcome. Jini alone decides readiness and installation. */
+function displayState(required: { outcome: UpdateState }): UpdateState {
+ const { outcome } = required;
+ return "version" in outcome && !releaseVersion.safeParse(outcome.version).success ? { kind: "error" } : outcome;
+}
+
 export interface DesktopUpdates {
+ getUpdateState: () => UpdateState;
+ installAndRestart: () => boolean;
  updater: DesktopUpdater<NativeUpdater>;
  /** One manual check; repeat calls while it runs join it. Resolves when its notice has been shown. */
  checkNow: () => Promise<UpdateCheckOutcome>;
@@ -135,6 +148,15 @@ export function createDesktopUpdates<W>(required: { ports: UpdateHostPorts<W> },
  const { createController = createAutoUpdateController } = optional;
  const skipReason = () => updaterSkipReason({ isPackaged: ports.isPackaged, platform: ports.platform, env: ports.env }, { windowsStore: ports.windowsStore === true });
  const automaticUpdates = () => true;
+ let last: UpdateState = { kind: "idle" };
+ const failed = () => { last = { kind: "error" }; };
+ // Observe the same native events for scheduled and menu checks, once per controller.
+ function observe({ native }: { native: NativeUpdater }): void {
+  native.on("checking-for-update", () => { last = { kind: "checking" }; });
+  native.on("update-available", info => { last = { kind: "downloading", version: info.version }; });
+  native.on("update-not-available", () => { last = { kind: "up-to-date", version: ports.currentVersion() }; });
+  native.on("error", failed);
+ }
  const prompt = ({ version }: { version: string }) => promptUpdateReady({ dialog: ports.dialog, windows: ports.windows, automaticUpdates, version, copy: readyCopy });
  const updater = createDesktopUpdater({ ports: {
   automaticUpdates,
@@ -143,13 +165,16 @@ export function createDesktopUpdates<W>(required: { ports: UpdateHostPorts<W> },
   loadNativeUpdater: ports.loadNativeUpdater,
   quitIdle: ports.quitIdle,
   promptUpdateReady: prompt,
-  createController: ({ updater: native, promptUpdateReady: ready }) => createController({
-   ...ports.controllerDeps(), updater: native, promptUpdateReady: ready,
-   explainOthersOpen: ({ count }) => explainOthersOpen({ dialog: ports.dialog, count, copy: othersOpenCopy }),
-  }),
+  createController: ({ updater: native, promptUpdateReady: ready }) => {
+   observe({ native });
+   return createController({
+    ...ports.controllerDeps(), updater: native, promptUpdateReady: ready,
+    explainOthersOpen: ({ count }) => explainOthersOpen({ dialog: ports.dialog, count, copy: othersOpenCopy }),
+   });
+  },
   reporter: {
    skipped: ({ reason }) => ports.log({ message: `auto-update off: ${reason}` }),
-   startFailed: ({ error }) => ports.log({ message: `auto-update not started: ${errorText({ error })}` }),
+   startFailed: ({ error }) => { failed(); ports.log({ message: `auto-update not started: ${errorText({ error })}` }); },
   },
  } });
  const { checkNow } = createUpdateCheckNow({
@@ -166,5 +191,20 @@ export function createDesktopUpdates<W>(required: { ports: UpdateHostPorts<W> },
   describeErrorForLog: errorText,
   describeErrorMessage: errorText,
  });
- return { updater, checkNow };
+ function getUpdateState(): UpdateState {
+  const reason = skipReason();
+  if (reason !== null) return { kind: "unavailable", reason };
+  const version = updater.readyVersion();
+  return displayState({ outcome: version === null ? last : { kind: "ready", version } });
+ }
+ function installAndRestart(): boolean {
+  if (!ports.quitIdle() || getUpdateState().kind !== "ready") return false;
+  updater.state.controller?.requestRestart();
+  return true;
+ }
+ return { updater, getUpdateState, installAndRestart, checkNow: async () => {
+  const outcome = await checkNow();
+  last = outcome;
+  return outcome;
+ } };
 }
