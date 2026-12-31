@@ -91,6 +91,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('dockLayout') }),
   z.object({ do: z.literal('pickerWitness') }),
   z.object({ do: z.literal('audienceMember') }),
+  z.object({ do: z.literal('longDrafts') }),
   z.object({ do: z.literal('backendFallback') }),
   z.object({ do: z.literal('newChat') }),
   z.object({ do: z.literal('taskTabIsolation') }),
@@ -257,6 +258,7 @@ export async function perform({ ctx, step: raw }) {
     case 'dockLayout': return screenshotFreeDock({ page });
     case 'pickerWitness': return pickerWitness({ ctx });
     case 'audienceMember': return audienceMember({ ctx });
+    case 'longDrafts': return longDrafts({ ctx });
     case 'backendFallback': return backendFallback({ ctx });
     case 'newChat': return newChat({ page });
     case 'taskTabIsolation': return taskTabIsolation({ ctx });
@@ -389,3 +391,9 @@ export async function studioLandmark({ page }) {
   await page.getByRole('navigation', { name: 'Features' }).waitFor();
 }
 
+
+async function longDrafts({ ctx }) {
+  for (let index = 0; index < 8; index++) {
+    await ownerTool({ ctx, step: { name: 'om_email_draft_save', input: { subject: '春 ' + index, body: '春'.repeat(4000) } } });
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "79-drafts",
+  "why": "Email drafts that need more than one tool response still appear together in the saved draft list.",
+  "guards": "Synthetic local drafts without recipients. Nothing is submitted for delivery.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [{"do": "longDrafts"}],
+  "steps": [
+    {"do": "click", "target": {"role": "link", "name": "Agent Plugins"}},
+    {"do": "click", "target": {"text": "Advanced"}},
+    {"do": "count", "target": {"css": "[data-agent-element=email-drafts] li"}, "value": 8}
+  ],
+  "modelTurns": [],
+  "expect": {"noPost": true}
+}
