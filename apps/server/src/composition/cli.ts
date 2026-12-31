@@ -62,7 +62,8 @@ async function confirmOwner(required: { input: NodeJS.ReadStream; output: Writab
 }
 
 /** Bind injected Node effects once. Native fetch/streams/timer callbacks intentionally retain ABIs. */
-function createRuntime(required: { env: Readonly<Record<string, string | undefined>>; signal: AbortSignal }): CliRuntime {
+function createRuntime(required: { host: NodeJS.Process; env: Readonly<Record<string, string | undefined>>; signal: AbortSignal }): CliRuntime {
+    const process = required.host;
     return {
         env: required.env, signal: required.signal, fetch, ids: { next: () => randomUUID() }, clock: { now: () => Date.now() },
         stdout: { write: ({ text }) => { process.stdout.write(text); } },
@@ -80,7 +81,7 @@ function createRuntime(required: { env: Readonly<Record<string, string | undefin
 }
 
 /** Help remains available without a running server or credential file. Failed commands exit nonzero. */
-async function main(): Promise<void> {
+export async function runOwnerCli({ process }: { process: NodeJS.Process }): Promise<void> {
     const argv = process.argv.slice(2);
     const help = argv.length === 0 || argv[0] === 'help' || argv.includes('--help');
     const environment = help ? { ok: true as const, value: process.env }
@@ -95,12 +96,12 @@ async function main(): Promise<void> {
     function interrupt() { controller.abort(); }
     process.on('SIGINT', interrupt); process.on('SIGTERM', interrupt);
     try {
-        const result = await runOmCli({ argv, runtime: createRuntime({ env: environment.value, signal: controller.signal }) });
+        const result = await runOmCli({ argv, runtime: createRuntime({ host: process, env: environment.value, signal: controller.signal }) });
         if (!result.ok) process.exitCode = 1;
     } finally { process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt); }
 }
 
 // Node 24.2's entry-point flag also works through the package's symlinked om bin.
 if (import.meta.main) {
-    void main().catch(() => { /* The CLI reports a failing exit code without exposing command input. */ process.stderr.write('Owner CLI executable failed\n'); process.exitCode = 1; });
+    void runOwnerCli({ process }).catch(() => { /* The CLI reports a failing exit code without exposing command input. */ process.stderr.write('Owner CLI executable failed\n'); process.exitCode = 1; });
 }
