@@ -21,7 +21,11 @@ const modelSchema = modelProviderSchema.shape.models.unwrap().element;
 function effortRequest({ protocol, id, budget }: { protocol: ModelProvider['protocol']; id: string; budget: boolean }): Models[number]['efforts'][number]['request'] {
  if (protocol === 'openai') return { reasoning_effort: id };
  if (protocol === 'anthropic') return { output_config: { effort: id } };
- if (protocol === 'google' && !budget) return { generationConfig: { thinkingConfig: { thinkingLevel: id } } };
+ if (protocol === 'google') {
+  // Jini normalizes budget-only entries to three levels. Keep OM's previous low and high token limits.
+  const thinkingConfig: Record<string, number | string> = budget ? { thinkingBudget: id === 'high' ? 3072 : id === 'medium' ? 2048 : 1024 } : { thinkingLevel: id };
+  return { generationConfig: { thinkingConfig } };
+ }
  return {};
 }
 
@@ -32,7 +36,8 @@ async function enrich(input: { model: z.infer<typeof row>; protocol: Exclude<Mod
  const known = output.safeParse(entry);
  if (known.success && !known.data.modalities.output.includes('text')) return null;
  const info = await getModelInfo(protocol, model.id, { loadCatalog: async () => catalog });
- const budget = entry?.reasoning_options?.some(option => option.type === 'budget_tokens') === true;
+ const options = entry?.reasoning_options ?? [];
+ const budget = !options.some(option => option.type === 'effort') && options.some(option => option.type === 'budget_tokens');
  const efforts = (info?.effortLevels ?? []).slice(0, 8).filter(id => effort.safeParse(id).success)
   .map(id => ({ id, label: id, request: effortRequest({ protocol, id, budget }) }));
  const cost = info?.cost;

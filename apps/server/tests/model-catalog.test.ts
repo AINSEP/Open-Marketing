@@ -70,3 +70,12 @@ it('drops reflected labels even when the credential contains JSON punctuation', 
  }) });
  expect(await lookup({ declaration, apiKey, pluginId: input.pluginId })).toEqual([]);
 });
+
+it('applies Jini budget levels to Google requests and keeps named levels separate', async () => {
+ const lookup = jiniModelLookup({ now: () => 0, load: async () => ({ google: { models: {
+  budget: { reasoning_options: [{ type: 'budget_tokens' }] }, named: { reasoning_options: [{ type: 'effort', values: ['high'] }] },
+ } } }), list: async () => ({ ok: true, kind: 'success', latencyMs: 1, models: ['budget', 'named'].map(id => ({ id, label: id })) }) });
+ const models = await lookup({ pluginId: 'google', declaration: { ...declaration, protocol: 'google' }, apiKey: 'fixture' });
+ expect(models?.[0].efforts.at(-1)?.request).toEqual({ generationConfig: { thinkingConfig: { thinkingBudget: 3072 } } });
+ expect(models?.[1].efforts[0]?.request).toEqual({ generationConfig: { thinkingConfig: { thinkingLevel: 'high' } } });
+});
