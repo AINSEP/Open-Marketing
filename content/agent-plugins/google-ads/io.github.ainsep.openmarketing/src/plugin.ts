@@ -172,7 +172,7 @@ async function sendMutation(required: { dependencies: GooglePluginDependencies; 
   try {
     const saved = await dependencies.journal.append({ record: { ...record, receipt } });
     if (!saved.ok) return success({ value: receipt });
-  } catch { return success({ value: receipt }); }
+  } catch { /* The original receipt remains authoritative if its checkpoint fails. */ return success({ value: receipt }); }
   if (value.partialFailureError || !Array.isArray(value.mutateOperationResponses) || value.mutateOperationResponses.length !== prepared.operations.length) return success({ value: receipt });
   const hierarchy = await readHierarchy({ ...required, operationId: record.operationId, campaignId: prepared.hierarchy?.campaignId, marker: record.marker });
   if (!hierarchy.ok) return success({ value: receipt });

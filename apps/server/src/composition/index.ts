@@ -312,7 +312,7 @@ async function closeResources(required: { resources: BootResources }): Promise<O
     if (!agent.ok) result = agent;
     const workers = await stopService({ service: required.resources.workers, message: 'Worker cleanup failed' });
     if (!workers.ok) result = workers;
-    await required.resources.browser?.dispose().catch(() => undefined);
+    await required.resources.browser?.dispose().catch(() => { result = localFailure({ message: 'Browser cleanup failed' }); });
     try {
         const addons = await required.resources.addons?.dispose();
         if (addons && !addons.ok) result = addons;
@@ -923,7 +923,7 @@ export async function startBootRuntime(required: { app: LifecyclePort; listener:
 /** A CLI probe needs only the agent. It runs beside the rest of boot and never fails it. */
 async function startBootAgent(required: Pick<Parameters<typeof startBootRuntime>[0], 'agent' | 'warmCliDiscovery'> & { serverUrl: string }) {
     const started = await required.agent.start({ serverUrl: required.serverUrl });
-    if (started.ok) void required.warmCliDiscovery?.().catch(() => undefined);
+    if (started.ok) void required.warmCliDiscovery?.().catch(() => /* A user request can retry discovery after a failed warmup. */ undefined);
     return started;
 }
 

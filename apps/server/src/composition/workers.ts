@@ -335,7 +335,7 @@ export function createFormWorkers(required: {
         authorization: { async authorize(input) {
             try { const job = decode({ ...input, expectedContext: required.context });
                 return { ok: true, value: { allowed: workerEnabled({ handler: job.handler, privacy: !!required.privacy, creative: !!required.creative, halt: !!required.halt, alerts: !!required.alerts, reporting: !!required.reporting, conversions: !!required.conversions, organic: !!required.organicSchedules, budgetPause: !!required.budgetPause }) } };
-            } catch { return { ok: true, value: { allowed: false } }; }
+            } catch { /* An undecodable job cannot establish dispatch authority. */ return { ok: true, value: { allowed: false } }; }
         } },
     }, { observer: required.observer });
     /** Retain the binding's raw process result; the service owns dispatch-result translation. */

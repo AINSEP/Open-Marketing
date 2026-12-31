@@ -115,7 +115,7 @@ function useApprovalSession({ api, runtime, sample }: ApprovalCardProps): boolea
     const controller = runtime.abort();
     void api.approvalSession({ signal: controller.signal }).then(result => {
       if (result.ok && !controller.signal.aborted) setSignedOut(!result.value.signedIn);
-    }, () => { if (!controller.signal.aborted) setSignedOut(false); });
+    }, () => { /* A failed status probe cannot establish that the owner signed out. */ if (!controller.signal.aborted) setSignedOut(false); });
     return () => controller.abort();
   }, [api, runtime, sample]);
   return signedOut;

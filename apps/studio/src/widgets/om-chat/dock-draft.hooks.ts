@@ -102,7 +102,7 @@ function readDraftJson({ storage, key, limit }: { storage: DraftStorage; key: st
   const raw = storage.getItem(key);
   if (!raw || raw.length > limit) return undefined;
   try { return JSON.parse(raw); }
-  catch { return undefined; }
+  catch { /* Invalid drafts cannot be restored into the composer. */ return undefined; }
 }
 
 function readDrafts({ storage }: { storage: DraftStorage }): Record<string, string> {

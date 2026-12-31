@@ -50,7 +50,7 @@ const desktopTiming = z.strictObject({ startedAt: z.int().nonnegative(), endedAt
 export function desktopStartup({ sink, timing, now }: { sink: ObservabilitySignalSink; timing?: string; now: number }): void {
     if (!timing || timing.length > 128) return;
     let value: unknown;
-    try { value = JSON.parse(timing); } catch { return; }
+    try { value = JSON.parse(timing); } catch { /* A malformed desktop timestamp cannot describe a startup step. */ return; }
     const times = desktopTiming.safeParse(value).data;
     if (!times || times.endedAt > now) return;
     const durationMs = times.endedAt - times.startedAt;

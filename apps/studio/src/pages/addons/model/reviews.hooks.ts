@@ -123,5 +123,5 @@ export function findReviewCard({ cards, id }: { cards: readonly ConfirmationCard
 
 export function formatReviewTime({ scheduledAt, timeZone, locale }: { scheduledAt: number; timeZone: string; locale: string }): string {
   try { return formatDateTime({ value: scheduledAt, locale, timeZone }); }
-  catch { return new Date(scheduledAt).toISOString(); }
+  catch { /* UTC preserves the scheduled instant for unsupported time zones. */ return new Date(scheduledAt).toISOString(); }
 }

@@ -29,7 +29,7 @@ async function readSites({ filePath }: { filePath: string }): Promise<BrowserRec
     try {
       const parsed = browserRecentSitesSchema.safeParse(JSON.parse(buffer.toString("utf8", 0, bytesRead)));
       return parsed.success ? parsed.data : [];
-    } catch { return []; }
+    } catch { /* An unreadable history must not prevent opening a browser profile. */ return []; }
   } finally { await file.close(); }
 }
 

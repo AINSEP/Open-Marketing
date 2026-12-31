@@ -77,7 +77,7 @@ function brokerConfigured(required: { client: ModelClient }): boolean {
         const url = new URL(required.client.brokerBaseUrl);
         return url.protocol === 'http:' && url.hostname === '127.0.0.1' && !url.username && !url.password
             && /^\/api\/agent\/v1\/model$/.test(url.pathname) && !url.search && !url.hash;
-    } catch { return false; }
+    } catch { /* Malformed addresses cannot identify the local broker. */ return false; }
 }
 
 function active(required: { state: ModelRun; deps: ModelDependencies }): boolean {

@@ -52,7 +52,7 @@ export function useSyncNotices({ api, runtime }: SyncNoticesProps): SyncNotice[]
   const [read, setRead] = useState<Read>(nothing);
   useEffect(() => {
     const controller = runtime.abort();
-    void readProblems({ api, runtime, signal: controller.signal }).catch(() => nothing)
+    void readProblems({ api, runtime, signal: controller.signal }).catch(() => /* An unavailable diagnostic must not replace saved measurements. */ nothing)
       .then(next => { if (!controller.signal.aborted) setRead(next); });
     return () => controller.abort();
   }, [api, runtime]);

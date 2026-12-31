@@ -73,7 +73,7 @@ export function useAdSpendCap(host: SettingsHost) {
     setDraft(undefined);
     setReading(true);
     setMessage('');
-    void run.current({ name: 'om_ad_spend_cap_get', input: {}, schema: readReply }).catch(() => undefined).then(result => {
+    void run.current({ name: 'om_ad_spend_cap_get', input: {}, schema: readReply }).catch(() => /* An unreadable cap is distinct from an unlimited cap. */ undefined).then(result => {
       if (!active) return;
       setReading(false);
       setLoadFailed(!result?.ok);
@@ -89,7 +89,7 @@ export function useAdSpendCap(host: SettingsHost) {
     if (!canSave || !input) return;
     setMessage('');
     const started = generation.current;
-    const result = await operation.run({ name: 'om_ad_spend_cap_set', input, schema: writeReply }).catch(() => undefined);
+    const result = await operation.run({ name: 'om_ad_spend_cap_set', input, schema: writeReply }).catch(() => /* Reload the cap before treating the operation as confirmed. */ undefined);
     if (started !== generation.current) return;
     if (result?.ok) { show({ cap: result.value }); setMessage('Ad spend caps saved.'); return; }
     setMessage('Could not confirm the ad spend caps. Reload before trying again.');

@@ -140,7 +140,7 @@ async function dispatchConversion(required: { dependencies: Dependencies; prepar
       handedOff = true;
       return sendConversion({ ...required, isCurrent }, optional);
     } }, optional);
-  } catch { return handedOff ? success({ value: { status: "unknown" } }) : failure({ code: "unavailable", message: "Google conversion authority unavailable" }); }
+  } catch { /* After handoff a failed response leaves delivery uncertain. */ return handedOff ? success({ value: { status: "unknown" } }) : failure({ code: "unavailable", message: "Google conversion authority unavailable" }); }
 }
 
 /** Fresh canonical credentials and bounded REST transport. The wrapper rechecks after credentials;

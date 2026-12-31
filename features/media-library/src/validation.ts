@@ -22,7 +22,7 @@ const importUrlSchema = z.url().max(2048).refine(raw => {
   const url = new URL(raw);
   if (url.protocol === 'http:') return !url.username && !url.password && localMediaHost({ url }) !== undefined;
   try { parseImportUrl({ raw }); return true; }
-  catch { return false; }
+  catch { /* Only a successfully parsed source qualifies for import. */ return false; }
 }, 'Image source must use HTTPS or local HTTP without embedded credentials');
 export const importSchema = z.strictObject({ sourceUrl: importUrlSchema.describe('URL of the image to import.'),
   allowLocal: z.boolean().optional().describe('Allow the owner to import from the local network.'),

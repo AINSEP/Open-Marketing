@@ -38,7 +38,7 @@ async function askOwner({ run, spec, signal }: { run: CliApprovalRun; spec: Card
  try {
   const reply = await run.executeTool({ call: { id: 'approval-' + randomUUID(), name: META_TOOLS.execute, input: { toolId: agentActionApprovalName, input } }, signal });
   return !reply.isError && typeof reply.content === 'string' && approvedReply.safeParse(JSON.parse(reply.content)).success;
- } catch { return false; }
+ } catch { /* A missing or malformed reply cannot confirm approval. */ return false; }
 }
 
 /** A request too large to show in full is refused: nobody can approve what they cannot read. */

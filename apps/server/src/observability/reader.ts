@@ -39,7 +39,7 @@ function attributesOf({ text }: { text: string }): TraceSpan['attributes'] {
         if (typeof value !== 'object' || value === null) return {};
         return Object.fromEntries(Object.entries(value).flatMap(([key, item]): [string, string | number | boolean][] => typeof item === 'string' ? [[key, savedText({ name: key, text: item })]]
             : typeof item === 'number' || typeof item === 'boolean' ? [[key, item]] : []));
-    } catch { return {}; }
+    } catch { /* Invalid trace metadata contributes no display fields. */ return {}; }
 }
 
 /** The summary's name and label for one stored span, whatever kind recorded it. */

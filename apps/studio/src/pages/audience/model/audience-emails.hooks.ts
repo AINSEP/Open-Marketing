@@ -19,7 +19,7 @@ export function useAudienceEmails({ api, runtime, subjectIds, loaded }: { api: S
     };
     void read({ subjectIds, signal: controller.signal }).then(
       outcome => save({ emails: outcome.ok ? outcome.value : null }),
-      () => save({ emails: null }),
+      () => /* An unavailable address list differs from an empty audience. */ save({ emails: null }),
     );
     return () => controller.abort();
   }, [read, runtime, subjectIds, revision, loaded]);

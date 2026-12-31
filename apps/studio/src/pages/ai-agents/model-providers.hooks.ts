@@ -45,7 +45,7 @@ export function useModelKeys({ runtimes, chosen, host }: { runtimes: readonly Ru
     const active = host.runtime.abort();
     readApiKeyCard({ addons, pluginId: id, signal: active.signal }).then(
       key => { if (!active.signal.aborted) setLoaded({ id, attempt, key, failed: false }); },
-      () => { if (!active.signal.aborted) setLoaded({ id, attempt, key: null, failed: true }); });
+      () => { /* Only the active key request can display a load error. */ if (!active.signal.aborted) setLoaded({ id, attempt, key: null, failed: true }); });
     return () => active.abort();
   }, [host.api, host.runtime, id, attempt]);
   const current = loaded?.id === id ? loaded : undefined;
@@ -64,7 +64,7 @@ export function useModelKeys({ runtimes, chosen, host }: { runtimes: readonly Ru
       if (controller.signal.aborted) return;
       setTyped(undefined); setNotice({ id, ok: true, message: 'Credential saved.' });
       setAttempt(count => count + 1); host.refresh();
-    } catch { if (!controller.signal.aborted) setNotice({ id, ok: false, message: 'Save could not be confirmed. Reload the page to check status.' }); }
+    } catch { /* The owner can verify the saved value on reload. */ if (!controller.signal.aborted) setNotice({ id, ok: false, message: 'Save could not be confirmed. Reload the page to check status.' }); }
     finally { if (!controller.signal.aborted) { saving.current = null; setBusy(false); } }
   };
   const configured = new Set(runtimes.filter(item => item.authStatus === 'ok').map(item => item.id));

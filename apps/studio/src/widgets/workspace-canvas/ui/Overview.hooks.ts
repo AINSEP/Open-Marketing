@@ -35,7 +35,7 @@ export type OverviewProps = Pick<WorkspaceCanvasProps, 'api' | 'runtime' | 'snap
 
 function readDismissed({ storage, key }: { storage: OverviewProps['storage']; key: string }): boolean {
   try { return storage?.getItem(key) === 'true'; }
-  catch { return false; }
+  catch { /* Without a saved dismissal the notice stays visible. */ return false; }
 }
 
 function useChecklistDismissal({ storage, workspace }: Pick<OverviewProps, 'storage'> & { workspace: string }) {
