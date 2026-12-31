@@ -1,5 +1,5 @@
 /** Disposable local diagnostics; never approval authority or durable audit evidence. */
-import { captureEventSchema, parseBoundary, recentEventsSchema } from '@open-marketing/contracts';
+import { failedWithCause, captureEventSchema, parseBoundary, recentEventsSchema } from '@open-marketing/contracts';
 import type { CaptureEvent, Outcome, RecentEvents } from '@open-marketing/contracts';
 import { localFailure } from './composition/local-auth.js';
 
@@ -30,9 +30,9 @@ export function createRecentEvents(_required: Record<string, never>,
             const parsed = parseBoundary({ schema: captureEventSchema, input: input.event });
             if (!parsed.ok) return parsed;
             const result = optional.captured?.({ event: parsed.value });
-            if (result instanceof Promise) void result.catch(() => false);
+            if (result instanceof Promise) void result.catch(error => failedWithCause({ outcome: unavailable(), error }));
             return result === false ? unavailable() : append(parsed.value);
-        } catch { return unavailable(); }
+        } catch (error) { return failedWithCause({ outcome: unavailable(), error }); }
     }
     async function save(event: CaptureEvent, id?: string): Promise<Receipt> {
         try {
@@ -42,7 +42,7 @@ export function createRecentEvents(_required: Record<string, never>,
                 if (accepted.size > 500) accepted.delete(accepted.values().next().value!);
             }
             return append(event);
-        } catch { return unavailable(); }
+        } catch (error) { return failedWithCause({ outcome: unavailable(), error }); }
     }
     async function receive({ event }: { event: CaptureEvent }): Promise<Receipt> {
         if (disposed) return unavailable();
