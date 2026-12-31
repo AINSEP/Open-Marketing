@@ -3,9 +3,10 @@ import { callContextSchema, idSchema, timeWindowSchema, metricBatchSchema, metri
     type CallContext, type CallOptions, type Outcome } from '@open-marketing/contracts';
 import type { LeadsService } from '@open-marketing/leads';
 import { reportingDayStart } from './local-calendar.js';
-import { campaignResultsQuerySchema, leadEvidenceSelection, type MetricDay, type MetricsRepoPort } from '@open-marketing/measure';
+import { campaignResultsQuerySchema, leadEvidenceSelection, type CampaignResultsQuery, type MetricDay, type MetricsRepoPort } from '@open-marketing/measure';
 import { adPlanSchema, type AdPlanLookup } from './ad-results-store.js';
 export { readAdPlan } from './ad-results-store.js';
+import { toolOutputMaxBytes } from '../om-tool-schema.js';
 import { localFailure } from './local-auth.js';
 
 export const adResultsQuerySchema = campaignResultsQuerySchema.extend({ vendorAdId: idSchema.describe("Exact ad identifier assigned by the ad platform.") });
@@ -18,7 +19,11 @@ export const adResultsSchema = z.strictObject({
     leadWindow: timeWindowSchema.optional(), verifiedLeads: z.number().int().nonnegative().nullable(),
     query: adResultsQuerySchema, plan: adPlanSchema, rows: rowSchema.array().max(31),
 });
+const totalSchema = z.strictObject({ evidence: leadEvidenceSelection.options[1], metrics: metricValuesSchema,
+    currency: metricBatchSchema.shape.currency.nullable() });
 export const adDaysSchema = z.strictObject({
+    nextTotalsOffset: z.number().int().positive().nullable().optional(),
+    totals: totalSchema.array().max(31 * 5000).optional(),
     rows: rowSchema.extend({ evidence: leadEvidenceSelection.options[1] }).array().max(20),
     nextOffset: z.number().int().positive().nullable(),
 });
@@ -34,7 +39,7 @@ export async function adResults(required: { context: CallContext; query: AdResul
     if (!parsed.ok) return parsed;
     const { context, query } = parsed.value;
     const { vendorAdId, ...account } = query;
-    const read = await required.repo.readDays({ context, query: { ...account, grain: 'ad' } }, options);
+    const read = await readAdDays({ context, query: account, repo: required.repo }, options);
     if (!read.ok) return read;
     const { rows, campaignIds } = projectRows({ ...account, vendorAdId, partitions: read.value });
     if (campaignIds.length > 1 || new Set(rows.map(row => row.day)).size !== rows.length)
@@ -67,16 +72,80 @@ async function adCohort({ context, query, rows, leads, vendorCampaignId }: {
     return { leadWindow, verifiedLeads: match?.count ?? 0 };
 }
 
-/** Compare saved ad days without loading plans or querying leads once per ad. */
-export async function adDays(required: { context: CallContext; query: z.infer<typeof campaignResultsQuerySchema>;
-    offset: number; repo: Pick<MetricsRepoPort, 'readDays'> }, options?: CallOptions): Promise<Outcome<z.infer<typeof adDaysSchema>>> {
-    const { context, query, offset } = required;
-    const read = await required.repo.readDays({ context, query: { ...query, grain: 'ad' } }, options);
+type AdRead = { context: CallContext; query: CampaignResultsQuery; repo: Pick<MetricsRepoPort, 'readDays'> };
+
+/** Both adapters cap a read at 5,000 rows. Retry only oversized ranges in
+ * disjoint calendar intervals, preserving day order and single-day failures. */
+async function readAdDays(required: AdRead, options?: CallOptions): Promise<Outcome<readonly MetricDay[]>> {
+    const { context, query, repo } = required;
+    const result = await repo.readDays({ context, query: { ...query, grain: 'ad' } }, options);
+    if (result.ok || result.error.code !== 'limit_exceeded') return result;
+    const { start, end } = query.days;
+    const days = (Date.parse(end) - Date.parse(start)) / 86400000;
+    if (!(days > 1)) return result;
+    const middle = new Date(Date.parse(start) + Math.floor(days / 2) * 86400000).toISOString().slice(0, 10);
+    const left = await readAdDays({ context, repo, query: { ...query, days: { start, end: middle } } }, options);
+    if (!left.ok) return left;
+    const right = await readAdDays({ context, repo, query: { ...query, days: { start: middle, end } } }, options);
+    return right.ok ? { ok: true, value: [...left.value, ...right.value] } : right;
+}
+
+type AdDay = z.infer<typeof adDaysSchema>['rows'][number];
+type AdTotal = z.infer<typeof totalSchema>;
+const metricNames = metricValuesSchema.keyof().options;
+
+/** Keep unsupported cells absent. A gap on either side makes a supported total unknown. */
+function addDay(total: AdTotal, row: AdDay) {
+    if (total.currency !== row.currency) total.currency = null;
+    for (const name of metricNames) {
+        const left = total.metrics[name], right = row.metrics[name];
+        if (left === undefined && right === undefined) continue;
+        const mixed = total.currency === null && (name === 'spend' || name === 'vendorConversionValue');
+        total.metrics[name] = mixed || left == null || right == null ? null : (BigInt(left) + BigInt(right)).toString();
+    }
+}
+
+function adTotals({ rows }: { rows: AdDay[] }) {
+    const totals = new Map<string, AdTotal>();
+    for (const row of rows) {
+        const { evidence, metrics, currency } = row;
+        const key = JSON.stringify([evidence.campaign.vendorCampaignId, evidence.adId]);
+        const total = totals.get(key);
+        if (total) addDay(total, row);
+        else totals.set(key, { evidence, metrics: { ...metrics }, currency });
+    }
+    return [...totals.values()];
+}
+
+/** Compare all observed ads on the first page. Later offsets request daily detail only. */
+export async function adDays(required: AdRead & { offset: number; totalsOffset?: number }, options?: CallOptions): Promise<Outcome<z.infer<typeof adDaysSchema>>> {
+    const { query, offset } = required;
+    const read = await readAdDays(required, options);
     if (!read.ok) return read;
     const all = observedRows({ ...query, partitions: read.value });
-    const rows = all.slice(offset, offset + 20);
+    // Reserve room for the optional sync problem (three escaped 256-character IDs) and page metadata.
+    const budget = toolOutputMaxBytes - 6000;
+    // Leave space for at least one total even with maximally escaped evidence IDs.
+    const detail = pageWithinBudget({ items: all.slice(offset, offset + 20), budget: budget - 8000 });
+    const rows = detail.items;
     const nextOffset = offset + rows.length < all.length ? offset + rows.length : null;
-    return parseBoundary({ schema: adDaysSchema, input: { rows, nextOffset } });
+    if (offset > 0) return parseBoundary({ schema: adDaysSchema, input: { rows, nextOffset } });
+    const start = required.totalsOffset ?? 0;
+    const allTotals = adTotals({ rows: all });
+    const totals = pageWithinBudget({ items: allTotals, start, budget: detail.remaining + 8000 }).items;
+    const nextTotalsOffset = start + totals.length < allTotals.length ? start + totals.length : null;
+    return parseBoundary({ schema: adDaysSchema, input: { rows, nextOffset, totals, nextTotalsOffset } });
+}
+
+function pageWithinBudget<T extends object>({ items, start = 0, budget }: { items: T[]; start?: number; budget: number }) {
+    let end = start;
+    while (end < items.length) {
+        const size = Buffer.byteLength(JSON.stringify(items[end])) + 1;
+        if (size > budget) break;
+        budget -= size;
+        end++;
+    }
+    return { items: items.slice(start, end), remaining: budget };
 }
 
 function projectRows(required: Pick<AdResultsQuery, 'pluginId' | 'accountId' | 'vendorAdId' | 'days'>

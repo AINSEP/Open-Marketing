@@ -109,7 +109,7 @@ export function bindReporting(required: {
                 cohort: (query, callOptions) => leadCohort({ query, leads: optional?.leads }, callOptions),
             } }, { ...options, observer: required.observer });
         },
-        adDays(input: Pick<Parameters<typeof adDays>[0], 'context' | 'query' | 'offset'>, options?: CallOptions) {
+        adDays(input: Pick<Parameters<typeof adDays>[0], 'context' | 'query' | 'offset' | 'totalsOffset'>, options?: CallOptions) {
             return adDays({ ...input, repo }, options);
         },
         adResults(input: Pick<Parameters<typeof adResults>[0], 'context' | 'query'>, options?: CallOptions) {

@@ -4,7 +4,8 @@ import { createLeadsService, createMemoryLeadsRepo } from '@open-marketing/leads
 import { latestPaidTouch } from '../src/composition/forms.js';
 import { leadEvidenceDefinitions } from '../src/om-tools/lead-evidence.js';
 import type { CallContext } from '@open-marketing/contracts';
-import type { MetricDay } from '@open-marketing/measure';
+import type { MetricDay, MetricsRepoPort } from '@open-marketing/measure';
+import { fitsToolOutput } from '../src/om-tool-schema.js';
 import { savedResultsDefinition } from '../src/om-tools/reporting.js';
 import { adResults, adDays } from '../src/composition/ad-results.js';
 
@@ -77,14 +78,100 @@ it('leaves a requested ad without saved rows unknown', async () => {
 
 it('compares observed ad days without requiring the winning ID in advance', async () => {
     const { pluginId, accountId, connectionId, days } = query;
-    const tool = savedResultsDefinition({ reporting: {
-        async enqueue() { throw new Error('Read only'); },
-        async results() { throw new Error('Ad grain required'); },
-        adDays: input => adDays({ ...input, repo: { async readDays() { return { ok: true, value: [partition] }; } } }),
-    } });
+    const tool = comparisonTool({ async readDays() { return { ok: true, value: [partition] }; } });
     const result = await tool.invoke({ context, input: { query: { pluginId, connectionId, accountId, days, grain: 'ad' } } });
     expect(result).toMatchObject({ ok: true, value: { rows: [
         { evidence: { adId: 'ad-1' }, metrics: { clicks: '15' } }, { evidence: { adId: 'ad-2' } },
     ], nextOffset: null } });
     expect(JSON.stringify(result)).not.toContain('private vendor');
+});
+
+const range = { pluginId: query.pluginId, connectionId: query.connectionId, accountId: query.accountId,
+    grain: 'ad', days: { start: day, end: '2026-10-03' } };
+
+function comparisonTool(repo: Pick<MetricsRepoPort, 'readDays'>) {
+    return savedResultsDefinition({ reporting: {
+        async enqueue() { throw new Error('Read only'); },
+        async results() { throw new Error('Ad grain required'); },
+        adDays: input => adDays({ ...input, repo }),
+    } });
+}
+
+function observations({ date, count, currency = 'USD' }: { date: string; count: number; currency?: string }): MetricDay {
+    const rows = Array.from({ length: count }, (_, index) => ({ day: date,
+        entity: { ...batch.rows[0].entity, vendorAdId: 'ad-' + index },
+        metrics: { clicks: '2', spend: '9007199254740993', vendorConversionValue: '1', impressions: '0' } }));
+    return { ...partition, day: date, batch: { ...batch, days: range.days, currency, rows } };
+}
+
+it('totals all saved days before paging and preserves unknown, unsupported and exact cells', async () => {
+    const first = observations({ date: day, count: 20 });
+    const second = observations({ date: query.days.end, count: 2 });
+    first.batch.rows[0].metrics.clicks = null;
+    delete second.batch.rows[0].metrics.spend;
+    const tool = comparisonTool({ async readDays() { return { ok: true, value: [first, second] }; } });
+    const result = await tool.invoke({ context, input: { query: range } });
+    expect(result).toMatchObject({ ok: true, value: { nextOffset: 20, totals: expect.arrayContaining([
+        expect.objectContaining({ evidence: expect.objectContaining({ adId: 'ad-0' }),
+            metrics: { clicks: null, spend: null, vendorConversionValue: '2', impressions: '0' } }),
+        expect.objectContaining({ currency: 'USD', metrics: { clicks: '4', spend: '18014398509481986', vendorConversionValue: '2', impressions: '0' } }),
+    ]) } });
+    expect(result.ok && result.value).toHaveProperty('totals.length', 20);
+    expect(JSON.stringify(result)).not.toMatch(/private vendor|verifiedLeads/);
+});
+
+it('keeps counts but withholds monetary totals across currencies', async () => {
+    const tool = comparisonTool({ async readDays() { return { ok: true, value: [
+        observations({ date: day, count: 1 }), observations({ date: query.days.end, count: 1, currency: 'EUR' }),
+    ] }; } });
+    expect(await tool.invoke({ context, input: { query: range } })).toMatchObject({ ok: true, value: {
+        totals: [{ currency: null, metrics: { clicks: '4', spend: null, vendorConversionValue: null } }],
+    } });
+});
+
+it('reads past the repository limit and accepts the emitted offset of 5000', async () => {
+    const tool = comparisonTool({ async readDays({ query: { days } }) {
+        if (days.start === day && days.end === range.days.end)
+            return { ok: false, error: { code: 'limit_exceeded', message: 'Reporting read exceeds 5000 rows', retryable: false } };
+        return { ok: true, value: [observations({ date: days.start, count: days.start === day ? 5000 : 1 })] };
+    } });
+    const page = await tool.invoke({ context, input: { query: { ...range, offset: 4980 } } });
+    expect(page).toMatchObject({ ok: true, value: { nextOffset: 5000 } });
+    const offset = page.ok && (page.value as { nextOffset: number }).nextOffset;
+    expect(await tool.invoke({ context, input: { query: { ...range, offset } } })).toMatchObject({
+        ok: true, value: { nextOffset: null, rows: [{ day: query.days.end }] },
+    });
+    const first = await tool.invoke({ context, input: { query: range } });
+    expect(first.ok && first.value).toHaveProperty('totals.0.metrics.clicks', '4');
+    if (!first.ok) throw new Error('Expected saved totals');
+    expect(fitsToolOutput(first)).toBe(true);
+    const { nextTotalsOffset, totals } = first.value as { nextTotalsOffset: number; totals: object[] };
+    expect(nextTotalsOffset).toBe(totals.length);
+    const more = await tool.invoke({ context, input: { query: { ...range, totalsOffset: nextTotalsOffset } } });
+    expect(more.ok && more.value).toHaveProperty('totals.0.evidence.adId', 'ad-' + totals.length);
+});
+
+it('accepts large daily offsets only for account-wide ad reads', async () => {
+    const tool = comparisonTool({ async readDays() { return { ok: true, value: [] }; } });
+    expect(await tool.invoke({ context, input: { query: { ...range, offset: 5000 } } })).toMatchObject({ ok: true, value: { rows: [], nextOffset: null } });
+    for (const invalid of [{ offset: 0, totalsOffset: 1 }, { totalsOffset: -1 }, { offset: -1 }, { offset: 0.5 }, { offset: 1, grain: undefined }, { offset: 1, vendorAdId: 'ad-1' }])
+        expect(await tool.invoke({ context, input: { query: { ...range, ...invalid } } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+});
+
+it('compares ten ads over 31 days in one response while retaining the first daily page', async () => {
+    const days = { start: day, end: '2026-11-01' };
+    const value: MetricDay[] = [];
+    for (let index = 1; index <= 31; index++) {
+        const date = '2026-10-' + String(index).padStart(2, '0');
+        const observation = observations({ date, count: 10 });
+        observation.batch.days = days;
+        value.push(observation);
+    }
+    const readDays = vi.fn(async () => ({ ok: true as const, value }));
+    const result = await comparisonTool({ readDays }).invoke({ context, input: { query: { ...range, days } } });
+    expect(readDays).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ ok: true, value: { nextOffset: 20, nextTotalsOffset: null,
+        totals: Array.from({ length: 10 }, (_, index) => ({ evidence: { adId: 'ad-' + index }, metrics: { clicks: '62' } })) } });
+    expect(result.ok && result.value).toHaveProperty('rows.length', 20);
+    expect(result.ok && fitsToolOutput(result)).toBe(true);
 });
