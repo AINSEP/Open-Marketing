@@ -44,7 +44,10 @@
     {"after": "om_calendar_set_kind_visibility", "resultIncludes": ["KIND_PREFERENCES_UNAVAILABLE"], "calls": [
       {"name": "execute_delegated_tool", "input": {"toolId": "om_calendar_control_page", "input": {"action": "today"}}}
     ]},
-    {"after": "om_calendar_control_page", "resultIncludes": ["CALENDAR_PAGE_UNAVAILABLE"],
+    {"after": "om_calendar_control_page", "resultIncludes": ["CALENDAR_PAGE_UNAVAILABLE"], "calls": [
+      {"name": "execute_readonly_delegated_tool", "input": {"toolId": "om_calendar_get_page_state", "input": {}}}
+    ]},
+    {"after": "om_calendar_get_page_state", "resultIncludes": ["CALENDAR_PAGE_UNAVAILABLE"],
       "text": ["11:00–11:30 UTC is free. Source visibility preferences are unavailable."]}
   ],
   "expect": {
@@ -62,7 +65,8 @@
       {"name": "om_calendar_set_source_visibility", "result": {"status": "failed", "error": {"code": "unavailable"}}},
       {"name": "om_calendar_get_kind_visibility", "result": {"status": "failed", "error": {"code": "unavailable"}}},
       {"name": "om_calendar_set_kind_visibility", "result": {"status": "failed", "error": {"code": "unavailable"}}},
-      {"name": "om_calendar_control_page", "result": {"status": "failed", "error": {"code": "unavailable"}}}
+      {"name": "om_calendar_control_page", "result": {"status": "failed", "error": {"code": "unavailable"}}},
+      {"name": "om_calendar_get_page_state", "result": {"status": "failed", "error": {"code": "unavailable"}}}
     ],
     "cards": 0,
     "noPost": true
