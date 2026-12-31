@@ -179,6 +179,8 @@ it('toggles the Audience email column from Agent behavior and refreshes after a 
     await user.click(await screen.findByRole('tab', { name: 'Agent behavior' }));
     expect(screen.queryByRole('switch', { name: 'Show contact email addresses' })).toBeNull();
     agentBehaviorImport.resolve();
+    // Releasing the gate only starts the real import, which can outlast a query's one-second wait on a busy machine.
+    await act(() => import('../src/app/shell/AgentBehaviorSettings.js'));
     const toggle = await screen.findByRole<HTMLInputElement>('switch', { name: 'Show contact email addresses' });
     await waitFor(() => expect(toggle.disabled).toBe(false));
     expect(toggle.checked).toBe(false);
