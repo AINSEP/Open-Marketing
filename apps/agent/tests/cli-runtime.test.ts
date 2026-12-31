@@ -1016,6 +1016,16 @@ describe('owner-selected provider keys', () => {
    await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true, value: { runtimes: [{ missingProviderEnv: ['SUBQ_API_KEY', 'ALPHA_API_KEY', 'BETA_API_KEY', 'NUL_API_KEY'] }] } }));
   } finally { await f.close(); }
  });
+ it('reports unresolved names after an installed CLI finishes discovery with fallback models', async () => {
+  const f = await fixture({ loginEnvironment: async () => ({}) });
+  f.detection.authStatus = 'unknown';
+  try {
+   await f.cli.inventory({ providerEnv: subq });
+   await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true, value: { runtimes: [{
+    installed: true, discoveryPending: false, modelsSource: 'fallback', missingProviderEnv: ['SUBQ_API_KEY'],
+   }] } }));
+  } finally { await f.close(); }
+ });
  it('omits missingProviderEnv on fallback rows and once the key resolves', async () => {
   const f = await fixture({ loginEnvironment: async () => ({}) });
   try {
