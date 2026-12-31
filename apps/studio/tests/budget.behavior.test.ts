@@ -12,7 +12,7 @@ import { testRuntime } from './support/runtime.js';
 afterEach(() => { cleanup(); document.body.replaceChildren(); });
 
 function editCap() {
-  const { runtime } = testRuntime();
+  const { runtime, advance } = testRuntime();
   const spend = sampleCards({ clock: runtime.clock })[1]!;
   const input = { campaignId: 'campaign', deploymentOperationId: 'paused', budgetIncrease: {
     dailyBudget: { currency: 'USD', minorUnits: 100 }, spendCap: { currency: 'USD', minorUnits: 500 } } };
@@ -23,7 +23,7 @@ function editCap() {
   const { result } = renderHook(() => useBudgetCapEdit({ card, runtime, api, sample: false }));
   const change = ({ value }: { value: string }) => act(() => result.current.change({ currentTarget: { value } } as ChangeEvent<HTMLInputElement>));
   const revise = async ({ trusted = true } = {}) => act(async () => result.current.revise({ nativeEvent: { isTrusted: trusted } } as MouseEvent<HTMLButtonElement>));
-  return { result, approve, run, change, revise, card };
+  return { result, approve, run, change, revise, card, advance, runtime };
 }
 
 it('requires a valid cap and a trusted edit, then retires the original review only once across retries', async () => {
@@ -83,4 +83,18 @@ it('stages one allowance proposal without saving and invalidates it when the con
   expect(control.value).toBe('');
   control.replaceWith(control.cloneNode());
   expect(current?.active()).toBe(false);
+});
+
+it.each([0, 1])('revises an expired review without cancelling it at expiry plus %i ms', async offset => {
+  const { advance, runtime, card, change, revise, approve, run, result } = editCap();
+  advance({ ms: card.expiresAt - runtime.clock.now({}) + offset });
+  run.mockReset().mockResolvedValue({ ok: true });
+  change({ value: '650' });
+  await revise();
+  expect(approve).not.toHaveBeenCalled();
+  expect(run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    name: campaignActivationName, target: card.operationId,
+    input: expect.objectContaining({ budgetIncrease: expect.objectContaining({ spendCap: { currency: 'USD', minorUnits: 650 } }) }),
+  }));
+  expect(result.current.status).toBe('idle');
 });
