@@ -115,7 +115,11 @@ function toolDefinition({ tool, run }: { tool: ToolRegistration; run(input: RunI
         policy: requiresConfirmation ? 'destructive' : readOnly ? 'read' : 'write',
         invoke: async ({ context, value, signal }) => {
             const result = await run({ id, actor: 'agent', context, value, signal });
-            return id === 'deck.capture' && result.ok ? settle({ work: () => compactToolPicture(pictureOutput.parse(result.value)) }) : result;
+            if (!result.ok) return result;
+            if (id === 'deck.capture') return settle({ work: () => compactToolPicture(pictureOutput.parse(result.value)) });
+            // Temporary, bug#9164: Jini's deck.get returns `style: undefined` for a deck with no shared style, and the
+            // tool output check accepts only JSON. Remove once the installed Jini omits the absent field.
+            return { ok: true, value: JSON.parse(JSON.stringify(result.value ?? null)) as unknown };
         } });
     // Expose Jini's own input schema; Jini validates every field again when the tool runs.
     return { ...base, description: text, search: host?.search,

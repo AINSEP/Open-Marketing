@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { appErrorSchema, parseBoundary, toolDescriptorSchema, toolOperationSchema, toolResultSchema, watchCapability } from '@open-marketing/contracts';
+import { appErrorSchema, parseBoundary, toolFailureDetailSchema, toolResultInvalidDetail, toolDescriptorSchema, toolOperationSchema, toolResultSchema, watchCapability } from '@open-marketing/contracts';
 import type { AddonList, ApprovalResponse, CallContext, LocalAccess, ObserverEvent, ObserverPort, Outcome, SurfaceAcknowledgement, ToolCall, ToolResult } from '@open-marketing/contracts';
 import { createMemoryConfirmationExchange, createMemorySafetyRepo, createMemoryAccountDispatchLock, createMemoryPlatformLimitEvidence, createMemorySpendPolicy, createMemoryVerifiedEffectResolver, createMemorySafetyAudit, createSafetyService, digestArguments } from '@open-marketing/safety';
 import { createLeadsService, createMemoryLeadsRepo } from '@open-marketing/leads';
@@ -635,6 +635,26 @@ it('binds owner authority to a live signed-in chat and revokes it on self-cancel
         expect(JSON.parse(stored.event_json)).toEqual(tail.events[0]);
         expect(await f.persistence.record({ context: owner, event: { ...started, eventId: 'late', sequence: 3, kind: 'ended' } })).toMatchObject({ ok: false, error: { code: 'expired' } });
     } finally { await local.stop({}); await f.close(); }
+});
+
+it('reports a bad tool result as the tool’s fault, naming the field without its content', async () => {
+    const f = fixture({});
+    f.definition.effects = ['read']; f.definition.policy = 'read';
+    const cases = [
+        { field: 'result.slides[0].style', output: { title: 'Private launch plan', slides: [{ style: undefined }] } },
+        // A record key can be submitted data, so the path stops before it.
+        { field: 'result.byContact', output: { byContact: { 'jane@example.com': undefined } } },
+    ];
+    try {
+        for (const [index, { field, output }] of cases.entries()) {
+            f.definition.invoke = async () => ({ ok: true, value: output });
+            const message = toolResultInvalidDetail + field;
+            expect(await f.tools.dispatch({ context: agent, call: { ...f.call, operationId: 'bad-result-' + index } }))
+                .toEqual({ ok: false, error: { code: 'protocol_mismatch', message, retryable: false } });
+            // Only listed text reaches the model.
+            expect(toolFailureDetailSchema.safeParse(message).success).toBe(true);
+        }
+    } finally { await f.tools.dispose({}); }
 });
 
 it('reserves complete result envelope headroom at the 64-KiB output boundary', async () => {
@@ -2605,7 +2625,8 @@ it('direct conversations/settings bindings keep scope, pagination, output valida
         expect(seen[1]).toEqual({ context: { ...agent, principal: owner.principal }, conversationId: 'conversation', query: { limit: 2, cursor: 'page' } });
         const settings = { mode: 'sandbox', model: 'fixture', connectionId: null };
         const write = definitions.find(tool => tool.name === 'om_assistant_settings_set')!;
-        expect(await write.invoke({ context: agent, input: settings })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(await write.invoke({ context: agent, input: settings })).toMatchObject({ ok: false,
+            error: { code: 'protocol_mismatch', message: expect.stringContaining(toolResultInvalidDetail + 'result') } });
         expect(seen[2]).toEqual({ context: agent, settings });
         expect(await definitions.find(tool => tool.name === 'om_conversations_list')!.invoke({ context: agent, input: { limit: 11 } })).toMatchObject({ ok: false });
         expect(seen).toHaveLength(3);

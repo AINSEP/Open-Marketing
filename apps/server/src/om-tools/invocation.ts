@@ -1,5 +1,5 @@
 import type { ConfirmationExchangePort } from '@open-marketing/safety';
-import { boundedJsonSchema, toolResultOutputSchema, toolFailureReasons, parseBoundary, type AppError, type CallContext, type ObserverPort, type Outcome } from '@open-marketing/contracts';
+import { boundedJsonSchema, toolResultOutputSchema, toolFailureReasons, type AppError, type CallContext, type ObserverPort, type Outcome } from '@open-marketing/contracts';
 import { localFailure } from '../composition/local-auth.js';
 import { activationOutcomeUnknown } from '../composition/campaign-activation-jobs.js';
 import { zeroHandoffCampaignHalt } from '../composition/agent-plugin-backends.js';
@@ -10,6 +10,7 @@ import { observeOperationFailure } from './operation-observation.js';
 import { isUnsentRefusal } from './unsent-refusal.js';
 import { readRunAttachmentToolName } from './run-attachments.js';
 import { fitsToolOutput } from '../om-tool-schema.js';
+import { parseToolOutput } from './output-failure.js';
 
 // Reserve 1 KiB for ToolResult/Outcome fields and MCP's escaped text wrapper (128 KiB wire cap).
 const toolOutputSchema = boundedJsonSchema.refine(value => fitsToolOutput({ value }),
@@ -89,7 +90,7 @@ export function createToolInvocation(required: {
         const { operation, result } = input;
         if (operation.state.status !== 'pending') return;
         const schema = operation.call.name === readRunAttachmentToolName ? toolResultOutputSchema : toolOutputSchema;
-        const parsed = result.ok ? parseBoundary({ schema, input: result.value }) : result;
+        const parsed = result.ok ? parseToolOutput({ schema, value: result.value }, { sized: true }) : result;
         const operationId = operation.call.operationId;
         if (parsed.ok) { operation.state = { status: 'completed', operationId, output: parsed.value }; return; }
         if (!input.threw) observeOperationFailure({ observer: required.observer, operation, name: 'om.tools.invoke', failure: parsed.error });
