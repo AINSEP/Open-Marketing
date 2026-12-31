@@ -14,17 +14,21 @@ import { binding, context, openSync, value } from './contact-sync-host.js';
 async function fixture(options: { legacy?: boolean } = {}) {
     const dir = await mkdtemp(join(tmpdir(), 'crm-'));
     const fake = createHubspotFake();
-    const faults = { status: 0, accepted: () => {} };
+    const faults = { status: 0, patch: 0, attempts: 0, duplicate: false, accepted: () => {} };
     async function respond(request: IncomingMessage, response: ServerResponse) {
         const body = await text(request);
-        if (faults.status) {
-            response.writeHead(faults.status).end('{}');
+        if (request.method === 'PATCH') faults.attempts++;
+        const status = request.method === 'PATCH' ? faults.patch : faults.status;
+        if (status) {
+            response.writeHead(status).end('{}');
             return;
         }
         const result = await fake.fetch('https://api.hubapi.com' + request.url, { method: request.method,
             headers: { authorization: request.headers.authorization ?? '' }, body: body || undefined });
         if (request.method === 'PATCH' || result.status === 201) faults.accepted();
-        response.writeHead(result.status, { 'content-type': 'application/json' }).end(await result.text());
+        const payload = await result.json();
+        if (faults.duplicate && payload.results) payload.results.push(payload.results[0]);
+        response.writeHead(result.status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
     }
     const server = createServer(respond);
     server.listen(0, '127.0.0.1');
@@ -211,4 +215,40 @@ it('recovers the local edit when a mapping update fails after import', async () 
     expect(await next.step()).toMatchObject({ changes: [{ action: 'link', fields: [] }], imports: 0, conflicts: [] });
     await next.step();
     expect(await next.review()).toMatchObject({ skipped: 2, conflicts: [] });
+});
+
+it('applies an identical record delivered twice in one response only once', async () => {
+    const f = await fixture();
+    f.faults.duplicate = true;
+    expect(await f.host.step()).toMatchObject({ imports: 2, conflicts: [] });
+    expect(f.host.native.prepare('SELECT count(*) AS n FROM server_contact_sync_map').get()).toEqual({ n: 2 });
+});
+
+it('retries a refused write on a new review, preserving the page across a rate limit', async () => {
+    const f = await linked();
+    const email = 'retry@example.test';
+    await f.edit({ oldValue: f.remote.email, newValue: email });
+    f.faults.patch = 429;
+    const plan = await f.host.review();
+    expect(await f.host.commit(plan)).toMatchObject({ ok: false });
+    expect(f.faults.attempts).toBe(1);
+    expect(cursor(f.host)).toMatchObject({ phase: 'remote', position: null });
+    f.faults.patch = 0;
+    const next = await f.restart();
+    expect(await next.step()).toMatchObject({ exports: 1 });
+    expect(f.remote.email).toBe(email);
+});
+
+it('never blindly retries a write with an uncertain outcome', async () => {
+    const f = await linked();
+    await f.edit({ oldValue: f.remote.email, newValue: 'uncertain@example.test' });
+    f.faults.patch = 503;
+    const plan = await f.host.review();
+    const before = cursor(f.host);
+    expect(await f.host.commit(plan)).toMatchObject({ ok: false });
+    f.faults.patch = 0;
+    const next = await f.restart();
+    expect(await next.commit(await next.review())).toMatchObject({ ok: false });
+    expect(f.faults.attempts).toBe(1);
+    expect(cursor(next)).toEqual(before);
 });
