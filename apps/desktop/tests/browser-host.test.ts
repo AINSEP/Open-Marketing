@@ -20,7 +20,7 @@ function fixture() {
  const createSession = vi.fn(() => session as unknown as Session);
  const host = createBrowserHost({ channel: { send, onMessage }, chromeVersion: '2', downloadsDir: 'downloads',
   createSession, createWindow, fromWebContents: createWindow, makeDirectory: vi.fn() });
- const receive = (message: object) => onMessage.mock.calls[0][0].listener({ message: { om: 'browser', id: 1, ...message } });
+ const receive = (message: Record<string, unknown>) => onMessage.mock.calls[0][0].listener({ message: { om: 'browser', id: 1, ...message } });
  return { host, send, unsubscribe, session, debug, contents, window, createSession, createWindow, receive };
 }
 

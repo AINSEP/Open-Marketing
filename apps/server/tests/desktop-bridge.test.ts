@@ -6,7 +6,7 @@ function fixture() {
     const unsubscribe = vi.fn();
     const onMessage = vi.fn<DesktopChannel['onMessage']>(() => unsubscribe);
     const bridge = createDesktopBridge({ channel: { send, onMessage }, artifactsDir: 'downloads' });
-    const receive = (message: object) => onMessage.mock.calls[0][0].listener({ message: { om: 'browser', ...message } });
+    const receive = (message: Record<string, unknown>) => onMessage.mock.calls[0][0].listener({ message: { om: 'browser', ...message } });
     return { bridge, send, receive, unsubscribe };
 }
 
