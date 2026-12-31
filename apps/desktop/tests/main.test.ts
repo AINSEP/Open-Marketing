@@ -8,10 +8,10 @@ const child = Object.assign(new EventEmitter(), {
 });
 
 vi.mock("node:child_process", () => ({
- spawn: () => {
+ spawn: vi.fn(() => {
   queueMicrotask(() => child.stdout.write('OM_READY {"studioUrl":"http://127.0.0.1:43120/"}\n'));
   return child;
- },
+ }),
  spawnSync: vi.fn(),
 }));
 vi.mock("../src/desktop-log.js", () => ({ createDesktopLog: () => ({ info: vi.fn(), error: vi.fn() }) }));
@@ -66,6 +66,11 @@ it("keeps the failure window available after the local server crashes on Linux",
   await import("../src/main.js");
   await vi.waitFor(() => expect(windows[0]?.show).toHaveBeenCalledOnce());
 
+  const { spawn } = await import("node:child_process");
+  const options = vi.mocked(spawn).mock.calls[0]?.[2];
+  const timing = JSON.parse(options?.env?.OM_DESKTOP_STARTUP ?? "{}");
+  expect(timing).toEqual({ startedAt: expect.any(Number), endedAt: expect.any(Number) });
+  expect(timing.startedAt).toBeLessThanOrEqual(timing.endedAt);
   child.stderr.end();
   child.emit("exit", 1, null);
   await vi.waitFor(() => expect(windows[0].isDestroyed()).toBe(true));

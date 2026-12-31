@@ -4,7 +4,7 @@
 import { statSync } from 'node:fs';
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import type Database from 'better-sqlite3';
-import type { ObservabilityReader, PagePaintFigure, PagePaintTotalsRow } from '@jini-ai/core/contracts/observability-module';
+import type { AppStartupStepRow, ObservabilityReader, PagePaintFigure, PagePaintTotalsRow } from '@jini-ai/core/contracts/observability-module';
 import { TraceTimingError } from '@jini-ai/provider-plugins/observability-sqlite-trace/reader';
 import { assistantFailureDetailMaxChars } from '@open-marketing/contracts';
 import type { FailureFacts } from '@jini-ai/core/contracts/observability';
@@ -362,19 +362,34 @@ export function createTraceReader(required: { open: () => Database.Database; now
     function startup({ read }: { read: NonNullable<ObservabilityReader['readStartupSteps']> }): typeof read {
         return async query => {
             const page = await read(query);
-            const ids = new Set(page.rows.flatMap(row => row.launchId ? [row.launchId] : []));
-            if (!ids.size) return page;
+            const groups = new Map<string, AppStartupStepRow[]>();
+            // The store returns newest first. Keep legacy unlinked rows in the flat response only.
+            for (const row of page.rows) {
+                if (!row.launchId) continue;
+                const steps = groups.get(row.launchId) ?? [];
+                steps.push(row);
+                groups.set(row.launchId, steps);
+            }
+            if (!groups.size) return { ...page, launches: [] };
             try {
+                // Measure the entire launch even when the page ends mid-launch. Phases overlap their children.
                 const launches = database()?.prepare<[string], { launchId: string; appVersion: string | null;
-                    computerModel: string | null; os: string; arch: string }>(`SELECT launch_id AS launchId,
-                    app_version AS appVersion, computer_model AS computerModel, os, arch FROM launches
-                    WHERE launch_id IN (SELECT value FROM json_each(?))`).all(JSON.stringify([...ids]));
-                const details = new Map(launches?.map(row => [row.launchId, row]));
+                    computerModel: string | null; os: string; arch: string; startedAt: number; totalMs: number; stepCount: number }>(`
+                    WITH bounds AS (
+                        SELECT launch_id, min(started_at) AS first, max(started_at + duration_ms) AS last, count(*) AS stepCount
+                        FROM startup_steps WHERE launch_id IN (SELECT value FROM json_each(?)) GROUP BY launch_id
+                    )
+                    SELECT launch_id AS launchId, app_version AS appVersion, computer_model AS computerModel, os, arch,
+                        first AS startedAt, last - first AS totalMs, stepCount
+                    FROM bounds JOIN launches USING (launch_id) ORDER BY first DESC, launch_id`).all(JSON.stringify([...groups.keys()])) ?? [];
+                const details = new Map(launches.map(({ launchId, appVersion, computerModel, os, arch }) =>
+                    [launchId, { appVersion, computerModel, os, arch }]));
                 warned = false;
-                return { ...page, rows: page.rows.map(row => ({ ...row, ...details.get(row.launchId ?? '') })) };
+                return { ...page, rows: page.rows.map(row => ({ ...row, ...details.get(row.launchId ?? '') })),
+                    launches: launches.map(launch => ({ ...launch, steps: groups.get(launch.launchId)?.reverse() })) };
             } catch (error) {
                 unreadable({ error });
-                return page;
+                return { ...page, launches: [] };
             }
         };
     }
