@@ -26,7 +26,7 @@ function setup() {
   const flow = { canSignIn: true, signIn, refresh };
   oauth.mockReturnValue(flow);
   const mounted = render(createElement(ShareConnection, props));
-  const update = (state: object) => {
+  const update = (state: { challenge?: { authorizationUrl: string }; connected?: boolean }) => {
     oauth.mockReturnValue({ ...flow, ...state });
     mounted.rerender(createElement(ShareConnection, props));
   };

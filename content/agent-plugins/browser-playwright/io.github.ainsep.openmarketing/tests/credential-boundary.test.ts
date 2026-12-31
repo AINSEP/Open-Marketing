@@ -12,7 +12,8 @@ function setup() {
   input.value = 'synthetic';
   const visible = vi.fn().mockReturnValue(true);
   input.checkVisibility = visible;
-  const evaluate = vi.fn(async (read: (node: HTMLElement, limit: number) => string | null, limit: number) => read(input, limit));
+  // Playwright invokes the page function with the matched element and its argument.
+  const evaluate = vi.fn().mockImplementation(async (read, limit) => read(input, limit));
   const getByLabel = vi.fn().mockReturnValue({ evaluate });
   const locator = vi.fn().mockReturnValue({ evaluate });
   const page = { url: () => origin, isClosed: () => false, getByLabel, locator } as unknown as Page;
