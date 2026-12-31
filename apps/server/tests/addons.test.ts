@@ -27,6 +27,8 @@ import { AddonRepositorySuite } from '@open-marketing/plugins/testing';
 import { createSqliteFixture } from '@open-marketing/om-db/testing';
 import type { AddonPackageAdapter } from '@open-marketing/plugins';
 import { decodeAddonUpload } from '../src/addon-upload.js';
+import { readAgentPluginAsset, readAgentPluginHtmlFragment } from '@jini-ai/agent-plugins/html-fragment';
+import { createPluginPage, type PluginPageReader } from '../src/inbound/plugin-page.js';
 import { handleAddonRequest } from '../src/inbound/addons.js';
 import { handleOwnerRequest, type OwnerServices } from '../src/inbound/owner.js';
 import { createConversations } from '../src/conversations.js';
@@ -1482,6 +1484,27 @@ it('trusts the bundled Calendar page without admitting an Open Marketing backend
         });
         value({ result: await binding.addons.setEnabled({ context, request: { kind: 'agent-plugin', id: pluginId, enabled: false } }) });
         expect(await catalog()).toMatchObject([{ id: pluginId, enabled: false }]);
+    } finally { await binding.dispose(); await f.dispose(); }
+});
+
+// The page declares its own files; a hand-kept bundle list that misses one leaves the whole page unable to load.
+it.each(['calendar', 'office', 'scheduler', 'spreadsheets'] as const)('serves every file the bundled %s page declares', async pluginId => {
+    const f = await fixture({});
+    const binding = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } });
+    try {
+        const source = new URL('../../../content/agent-plugins/' + pluginId + '/package-source.json', import.meta.url);
+        await writeBundledFixture({ root: f.root, pluginId, files: { 'package-source.json': await fs.readFile(source) } });
+        value({ result: await binding.start() });
+        const view = createPluginPage({ entryPath: 'ui/' + pluginId + '.html', assetPrefix: '', reader: {
+            findVerdict: input => binding.findTrustedPage({ context: input.context, pluginId }),
+            readFragment: readAgentPluginHtmlFragment as PluginPageReader['readFragment'],
+            readAsset: readAgentPluginAsset as PluginPageReader['readAsset'],
+        } });
+        const page = await view.page({ context });
+        expect(page?.assets.length).toBeGreaterThan(0);
+        for (const path of page?.assets ?? []) {
+            await expect(view.asset({ context, path }), path).resolves.toBeDefined();
+        }
     } finally { await binding.dispose(); await f.dispose(); }
 });
 

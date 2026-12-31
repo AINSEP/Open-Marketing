@@ -8,6 +8,7 @@
     "rpc.mjs",
     "providers/remote",
     "lib/timing.mjs",
-    "lib/validate.mjs"
+    "lib/validate.mjs",
+    "lib/host-event-link.mjs"
   ]
 }
