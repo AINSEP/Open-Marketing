@@ -50,3 +50,21 @@ it('refuses absent or incomplete browser handshakes', async () => {
     expect(await opening).toMatchObject(failure);
     expect(f.unsubscribe).toHaveBeenCalledOnce();
 });
+
+it('forwards command errors and settles pending calls once on close', async () => {
+    const f = fixture();
+    const opening = f.bridge.open({});
+    f.receive({ seq: 1, t: 'res', id: 1, result: { chrome: '2', userAgent: 'desktop' } });
+    const result = await opening;
+    if (!result.ok) throw new Error(result.error.message);
+    const callback = vi.fn();
+    const command = { t: 'open' as const };
+    result.value.call({ command, callback });
+    f.receive({ seq: 2, t: 'res', id: 2, error: 'failed' });
+    expect(callback).toHaveBeenCalledWith({ error: new Error('failed') });
+    result.value.call({ command, callback });
+    result.value.close({});
+    f.receive({ seq: 3, t: 'res', id: 3, result: {} });
+    expect(callback).toHaveBeenCalledTimes(2);
+    expect(callback).toHaveBeenLastCalledWith({ error: new Error('browser relay closed') });
+});

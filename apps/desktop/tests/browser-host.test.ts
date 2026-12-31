@@ -69,3 +69,13 @@ it('reports the saved download path and completion byte count', () => {
  expect(f.send).toHaveBeenLastCalledWith({ message: expect.objectContaining({ t: 'download', tabId: 7, bytes: 37, state: 'completed', path }) });
  f.host.close();
 });
+
+it('keeps replies from the previous connection out of tab replay', async () => {
+ const f = fixture();
+ f.receive({ t: 'connect' });
+ f.receive({ t: 'open', id: 2 });
+ f.receive({ t: 'connect' });
+ await new Promise<void>(resolve => setImmediate(resolve));
+ expect(f.send.mock.calls.slice(-2).map(([{ message }]) => [message.seq, message.t])).toEqual([[1, 'res'], [2, 'tab']]);
+ f.host.close();
+});

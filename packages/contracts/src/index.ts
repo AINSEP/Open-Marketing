@@ -117,3 +117,6 @@ export type { DiagnosticRetentionSettings, DiagnosticRetentionView, RecordStorag
 
 export { assistantHelperStatusSchema, type AssistantHelperStatus } from "./api/index.js";
 export type { ContactSync, ContactSyncCall, ContactSyncHost, ContactSyncOperation } from './contact-sync.js';
+
+export { desktopCommandSchema, desktopHelloSchema, desktopMessageSchema } from "./browser/index.js";
+export type { DesktopCommand, DesktopMessage, DesktopRequest, DesktopEvent, DesktopHello } from "./browser/index.js";
