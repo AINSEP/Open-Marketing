@@ -189,7 +189,7 @@ export function createOmTools(required: Dependencies): OmTools {
         if (input.operation.state.status !== 'pending') return resultOf(input);
         const authority = admitted(input);
         if (!authority.ok) { await interrupt({ operation: input.operation, status: 'interrupted' }); return authority; }
-        if (input.definition.humanInteraction && input.definition.name === 'integrations_request_connection') {
+        if (input.definition.humanInteraction) {
             const task = invoke({ ...input, signal: undefined });
             active.add(task);
             void task.finally(() => active.delete(task));

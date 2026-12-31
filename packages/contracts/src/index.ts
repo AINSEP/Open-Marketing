@@ -81,7 +81,7 @@ export type { AdCallToAction, NeutralCampaignLaunch, NeutralCampaignRecord } fro
 export { campaignDeploymentReceiptSchema, campaignActivationInputSchema, campaignActivationReviewSchema, campaignActivationName } from './launch/index.js';
 export type { CampaignDeploymentReceipt, CampaignDeploymentRequired, CampaignExclusionMembers, SavedAudienceExclusion } from './launch/index.js';
 
-export { cliRuntimeSchema, cliInventorySchema, cliLaunchSchema, cliLaunchAuditSchema, cliProviderEnvAllowed, cliProviderEnvValue, cliProviderEnvQuery, parseCliProviderEnvQuery, cliProviderEnvNameSchema, cliProviderIdSchema } from './api/index.js';
+export { cliRuntimeSchema, cliInventorySchema, cliLaunchSchema, cliLaunchAuditSchema, cliProviderEnvAllowed, cliProviderEnvValue, cliProviderEnvQuery, parseCliProviderEnvQuery, cliProviderEnvNameSchema, cliProviderIdSchema, savedCliKeysPath, savedCliKeysTokenLabel, savedCliKeysQuerySchema, savedCliKeysSchema } from './api/index.js';
 export type { CliRuntime, CliInventory, CliLaunch, CliLaunchAudit } from './api/index.js';
 export { cliDeclarationSchema } from './addons/index.js';
 export type { CliDeclaration } from './addons/index.js';
