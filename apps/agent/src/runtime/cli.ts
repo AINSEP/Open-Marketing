@@ -623,7 +623,9 @@ async function launchNative(required: NativeAttempt & { executor: AgentExecutor;
   await required.executor.run({ runId: required.runId, agentId: launch.runtimeId, prompt, cwd }, {
    // Only Full CLI access can delete or call the owner's own MCP tools, so only those runs need cards.
    ...(launch.cliParity ? { approvals: required.approvals } : {}),
-   liveChat: input.context.settings.chatBehavior?.alwaysOn === false
+   // Temporary: Jini's live session cannot take OpenCode's inline tools, and it refuses the turn rather than
+   // drop the delete card. One run per turn keeps the card. Remove with the Jini upgrade that supports it.
+   liveChat: input.context.settings.chatBehavior?.alwaysOn === false || ['opencode', 'opencode-acp'].includes(launch.runtimeId)
     ? false : { chatId: input.run.conversationId, workspaceId, principalId: ownerId },
    ...(launch.nativeToolAccess ? {} : { filesystemRoot: cwd }), model: input.context.settings.model, reasoning: input.context.settings.effort,
    ...(required.resume ? { resumeSessionId: required.resume.sessionRef } : {}),

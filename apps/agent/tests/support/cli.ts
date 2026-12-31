@@ -152,7 +152,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; liv
  const catalog = { models: [{ id: model, label: model, identityKind: 'concrete' as const }], source: 'offline-fallback' as const,
   freshness: 'offline-fallback' as const, fetchedAt: '2026-11-04T00:00:00Z', expiresAt: '2026-11-05T00:00:00Z', coverage: 'configured' as const, launchFingerprint: 'offline' , diagnostics: [] };
  const bindings = createAgentRuntimeBindings({ runtime: native });
- const executorRuns: { factory: number; liveChat: unknown }[] = [];
+ const executorRuns: { factory: number; liveChat: unknown; approvals?: unknown; resumeSessionId?: string }[] = [];
  const launchEnvs: (NodeJS.ProcessEnv | undefined)[] = [];
  const executors = createCliExecutors({ native, lifecycle, executorRuntime, stdioRegistration: stdio?.registration,
   agentRuntime: { ...bindings, launch: required.launchPlan ? { ...bindings.launch, planRun: () => required.launchPlan! } : bindings.launch,
@@ -173,7 +173,8 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; liv
     } };
    }
    return { async run(run, launchOptions) {
-    executorRuns.push({ factory, liveChat: launchOptions?.liveChat });
+    const { liveChat, approvals, resumeSessionId } = launchOptions ?? {};
+    executorRuns.push({ factory, liveChat, ...(approvals ? { approvals } : {}), ...(resumeSessionId ? { resumeSessionId } : {}) });
     prompts.push(run.prompt); launchEnvs.push(launchOptions?.env);
     input.lifecycle.onCancelRequested({ runId: run.runId, listener: () => {
      stopped.push([child.pid, child.pid + 1]); void input.lifecycle.finish({ runId: run.runId, status: 'cancelled', code: null, signal: null, resumable: false });

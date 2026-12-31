@@ -1289,6 +1289,50 @@ it('routes owner turns through the same executor with stable, conversation-scope
  } finally { await f.close(); }
 });
 
+// Full CLI access with tools: Open Marketing's default launch.
+function fullCliAccess({ f }: { f: Awaited<ReturnType<typeof cliFixture>> }) {
+ Object.assign(f.context.cliLaunch, { permissionMode: 'bypass', nativeToolAccess: true, cliParity: true, settingSources: undefined,
+  nativeCapabilities: Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) });
+}
+
+async function fullAccessTurn({ f, runId }: { f: Awaited<ReturnType<typeof cliFixture>>; runId: string }) {
+ const launched = f.executorRuns.length;
+ const turn = f.cli.run({ run: cliRequest({ runId }), context: f.context, tools: f.client.tools, signal: f.deadlineController.signal,
+  executeTool: async () => ({ content: 'ok' }), onText() {}, onTextBoundary() {}, onUsage() {} });
+ await vi.waitFor(() => expect(f.executorRuns).toHaveLength(launched + 1));
+ await f.lifecycle.emit({ runId, input: { event: 'agent', data: { type: 'text_delta', delta: 'reply' } } });
+ await f.finish({ runId, sessionRef: 'opencode-session' });
+ return turn;
+}
+
+it.each([
+ { runtimeId: 'opencode', resumed: 'opencode-session', live: false },
+ { runtimeId: 'claude', resumed: 'opencode-session', live: true },
+])('launches $runtimeId with full access, delete cards and resume (live chat: $live)', async ({ runtimeId, resumed, live }) => {
+ const f = await cliFixture({ adapter: 'structural', runtimeId });
+ try {
+  fullCliAccess({ f });
+  const cliSession = await fullAccessTurn({ f, runId: 'first' });
+  Object.assign(f.context, { cliSession });
+  await fullAccessTurn({ f, runId: 'second' });
+  const liveChat = live ? { chatId: 'chat', workspaceId: 'workspace', principalId: 'owner' } : false;
+  expect(f.executorRuns.map(run => run.liveChat)).toEqual([liveChat, liveChat]);
+  expect(f.executorRuns.map(run => run.approvals)).toEqual([expect.anything(), expect.anything()]);
+  expect(f.executorRuns[1].resumeSessionId).toBe(resumed);
+ } finally { await f.close(); }
+});
+
+it('starts a full-access OpenCode chat through Jini instead of refusing it for the delete card', async () => {
+ const f = await cliFixture({ adapter: 'jini', runtimeId: 'opencode',
+  executorOptions: { nativeDeleteApproval: { requestApproval: async () => ({ approved: false }) } } });
+ try {
+  fullCliAccess({ f });
+  expect(await f.runtime.startRun(f.request)).toMatchObject({ ok: true });
+  await f.entered;
+  expect(f.launches).toHaveLength(1);
+ } finally { await f.close(); }
+});
+
 it('opens a live single turn and holds a native delete for approval with Always on disabled', async () => {
  const decision = Promise.withResolvers<{ approved: boolean }>();
  const requestApproval = vi.fn(() => decision.promise);
