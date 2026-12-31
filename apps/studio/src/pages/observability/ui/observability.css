@@ -3,8 +3,9 @@
 .observability-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:var(--jini-space-3, 12px) }
 .observability-toolbar h4 { margin:0 }
 /* TEMPORARY override of the shared Jini tab row; remove it once @jini-ai/observability ships this look.
- * The global [role=tablist] rule drew a grey rounded bar and the global button radius curved the underline. */
-.observability-module .jini-obs-bar-row > .jini-obs-tabs { gap:0; padding:0; border-radius:0; background:var(--jini-panel-bg) }
+ * The global [role=tablist] rule drew a grey rounded bar and the global button radius curved the underline.
+ * No background of its own: themes give panels another colour than the page, which showed as a band. */
+.observability-module .jini-obs-bar-row > .jini-obs-tabs { gap:0; padding:0; border-radius:0; background:none }
 /* Tabs that do not fit start a new line: the shared row scrolls sideways and left tabs cut off at its edge. */
 .observability-module .jini-obs-bar-row > .jini-obs-tabs { flex-wrap:wrap; overflow:visible; mask-image:none; -webkit-mask-image:none }
 .observability-module .jini-obs-bar-row > .jini-obs-tabs > button { border-block-end-width:3px; border-radius:0; box-shadow:none }
@@ -20,19 +21,21 @@
 .observability-module .jini-obs .jini-obs-filters > button { min-block-size:var(--jini-control-h, 36px) }
 /* A row's name stays on one line, so an old long error message cannot fill the list; opening the row shows it all. */
 .observability-module .jini-obs-table tbody th .jini-obs-name > :first-child { display:inline-block; min-inline-size:0; max-inline-size:min(36rem, 55cqi); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; vertical-align:middle; text-align:start }
-/* The second row is a segmented control: one bordered track with the chosen view filled.
- * The .jini-obs-tabs--second selectors go with the override above; .om-tabs ones are our own Details views. */
-.observability-module .jini-obs-tabs--second,
-.observability-page .om-tabs .om-tabs-strip { justify-self:start; width:fit-content; max-width:100%; gap:2px; padding:3px; border:var(--jini-border-width, 1px) solid var(--jini-border); border-radius:var(--jini-radius); background:var(--jini-surface) }
-.observability-module .jini-obs-tabs--second { flex-wrap:wrap; overflow:visible; margin-block:var(--jini-space-4, 16px) 0 }
+/* The second row is a segmented control: a grey track and grey choices, the chosen one white with a border.
+ * The .jini-obs-tabs--second selectors go with the override above; .om-tabs ones are our own Details views.
+ * Name all of Jini's classes: with fewer, its page-coloured track won and the white choice could not be seen. */
+.observability-module .jini-obs .jini-obs-tabs.jini-obs-tabs--second,
+.observability-page .om-tabs .om-tabs-strip { justify-self:start; width:fit-content; max-width:100%; gap:2px; padding:3px; border:var(--jini-border-width, 1px) solid var(--jini-border); border-radius:var(--jini-radius); background:color-mix(in srgb, var(--jini-text) 8%, var(--jini-bg)) }
+.observability-module .jini-obs .jini-obs-tabs.jini-obs-tabs--second { flex-wrap:wrap; overflow:visible; margin-block:var(--jini-space-4, 16px) 0 }
 /* One space under the tab divider, whatever follows it (second row, filters, numbers or table), and under a second row. */
 .observability-module .jini-obs-bar-row + .jini-obs-panel, .observability-module .jini-obs-tabs--second + * { padding-block-start:var(--jini-space-4, 16px) }
 .observability-module .jini-obs .jini-obs-filters { padding:0 0 var(--jini-space-2, 8px) }
 .observability-module .jini-obs .jini-obs-failing > .jini-obs-heading { margin-block-start:0 }
-.observability-module .jini-obs-tabs--second > button,
+.observability-module .jini-obs .jini-obs-tabs.jini-obs-tabs--second > button,
 .observability-page .om-tabs .om-tabs-strip .om-tab { padding:var(--jini-space-1, 4px) var(--jini-space-3, 12px); border:var(--jini-border-width, 1px) solid transparent; border-radius:var(--jini-radius-sm); background:transparent; box-shadow:none }
-.observability-module .jini-obs .jini-obs-tabs--second > button[aria-selected="true"],
-.observability-page .om-tabs .om-tabs-strip .om-tab.om-tab--active { border-color:var(--jini-border); background:var(--jini-panel-bg); box-shadow:var(--jini-control-shadow); color:var(--jini-text) }
+/* Raised above the track: white in light themes, a lighter grey in dark ones. */
+.observability-module .jini-obs .jini-obs-tabs.jini-obs-tabs--second > button[aria-selected="true"],
+.observability-page .om-tabs .om-tabs-strip .om-tab.om-tab--active { border-color:var(--jini-border); background:light-dark(var(--jini-bg), color-mix(in srgb, var(--jini-text) 22%, var(--jini-bg))); box-shadow:0 1px 2px rgb(0 0 0 / .14); color:var(--jini-text) }
 /* The Details views and the time range share one row. */
 .observability-page .om-tabs { display:grid; grid-template-columns:minmax(0, 1fr) auto; align-items:center; margin:0 }
 /* Views that do not fit start a new line, so none is cut off. */
