@@ -7,7 +7,7 @@ import type { ChildProcess } from 'node:child_process';
 import type { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
-import { cliFailureSchema, cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliProviderEnvValue, cliLaunchSchema, cliLaunchAuditSchema } from '@open-marketing/contracts';
+import { cliFailureSchema, cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliProviderEnvValue, cliSavedKeyNameAllowed, cliLaunchSchema, cliLaunchAuditSchema } from '@open-marketing/contracts';
 import type { AssistantSettings, CliHostEnvironment, CliLaunch, CliInventory, CliLaunchAudit, CliRuntime, CliSession, ObserverPort, Outcome } from '@open-marketing/contracts';
 import { AGENT_DEFS, resolveMultipleAgents } from '@jini-ai/agent-runtime';
 import type { SavedProviderKeySource } from '@jini-ai/agent-runtime/provider-env';
@@ -595,7 +595,7 @@ async function nativeEnvironment({ deps, launch, providerValues }: { deps: Depen
  const base = deps.native.hostEnv;
  const env = launch.nativeCapabilities.loginEnvironment ? await deps.loginEnvironment?.({ env: base }).catch(() => base) ?? base : base;
  const flat = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, env[key]])));
- const extra = Object.entries(providerValues[launch.runtimeId] ?? {}).filter(([name]) => cliProviderEnvAllowed({ name }) && !(name in flat));
+ const extra = Object.entries(providerValues[launch.runtimeId] ?? {}).filter(([name]) => cliSavedKeyNameAllowed({ name }) && !(name in flat));
  return { ...flat, ...Object.fromEntries(extra) };
 }
 /** The durable snapshot supplies model/effort and policy; Jini supplies all vendor flags. */
