@@ -1,3 +1,4 @@
+import { toolPage } from './tool-page.js';
 import { z } from 'zod';
 import { localFailure } from './local-auth.js';
 import { idSchema, type CallContext, type SqlSession } from '@open-marketing/contracts';
@@ -72,6 +73,6 @@ export async function list(input: Query & { cursor?: string; limit?: number; now
     const limit = input.limit ?? 20;
     const result = await input.session.query({ text: 'SELECT ' + columns + ' FROM server_email_draft WHERE owner_id=$1 AND workspace_id=$2 AND draft_id>$3 ORDER BY draft_id LIMIT $4',
         values: [...scopeValues(input), input.cursor ?? '', limit + 1] });
-    const items = result.rows.slice(0, limit).map(row => view({ ...input, draft: readRow({ row }) }));
-    return success({ value: { items, cursor: result.rows.length > limit ? items.at(-1)!.draftId : null } });
+    const records = result.rows.map(row => view({ ...input, draft: readRow({ row }) }));
+    return success({ value: toolPage({ rows: records, limit, cursorOf: item => item.draftId }) });
 }
