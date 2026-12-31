@@ -59,7 +59,7 @@ function webResponse(required: { response: HttpResponse }): Response {
 }
 
 /** Both request transports reach the same real broker, with a controllable upstream fixture. */
-async function fixture(required: { transport: 'memory' | 'http'; usage?: Parameters<typeof handleModelRequest>[0]['usage'] }) {
+async function fixture(required: { transport: 'memory' | 'http'; grantError?: Error; usage?: Parameters<typeof handleModelRequest>[0]['usage'] }) {
     const grant: RunGrantMetadata = { protocolVersion: 1, grantId: 'grant', agentInstanceId: 'agent', runId: 'run', conversationId: 'conversation',
         scope: { ownerId: 'owner', workspaceId: 'workspace' }, capabilities: ['model'], expiresAt: 10000, revoked: false, authenticationEpoch: 1000 };
     let now = 1000;
@@ -85,6 +85,7 @@ async function fixture(required: { transport: 'memory' | 'http'; usage?: Paramet
             trace: () => ({ requesting() {}, usage() {}, failed(failure) { failures.push(failure); } }),
             observer: { observe(event) { observed.push(event); } },
             credentials: { resolveProviderKey: credentials }, grants: { async verify({ authorization }) {
+                if (required.grantError) throw required.grantError;
                 if (authorization !== 'Bearer ' + token) return { ok: false, error: { code: 'forbidden', message: 'Fixture run token denied', retryable: false } };
                 return { ok: true, value: structuredClone(grant) };
             } } });
@@ -610,4 +611,14 @@ it('keeps cache-write categories in receipts and records tokens without money', 
   expect(rows[0].slice(6, 8)).toEqual([20, 4]);
   expect(JSON.parse(String(rows[0][8]))).toEqual({ provider: 'acme-models', model: 'custom-chat', usage });
  } finally { await f.dispose(); }
+});
+
+it('diagnostic regression records an exception before model admission', async () => {
+    const f = await fixture({ transport: 'memory', grantError: new TypeError(token) });
+    try {
+        expect((await f.request({})).status).toBe(503);
+        expect(f.observed).toContainEqual(expect.objectContaining({ operation: 'server.model.request', vendorMessage: 'TypeError' }));
+        expect(JSON.stringify(f.observed)).not.toContain(token);
+        expect(f.send).not.toHaveBeenCalled();
+    } finally { await f.dispose(); }
 });

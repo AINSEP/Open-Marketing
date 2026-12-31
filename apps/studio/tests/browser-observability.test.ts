@@ -196,3 +196,13 @@ it('gives load timings to the document load only and counts layout shift for eac
   observability.flush();
   expect(spans.map(span => span.name === 'page.open' && span.vitals)).toEqual([{ lcpMs: 40, cls: 0.25 }, { cls: 0.125 }]);
 });
+
+it('diagnostic regression delivers a named API operation exactly once', () => {
+  const { spans, observability } = setup();
+  const operation = observability.trackOperation({ name: 'api.approve', attributes: { requestId: 'private' } });
+  operation.end({ outcome: 'unavailable', failed: true });
+  operation.end({ outcome: 'recorded', failed: false });
+  observability.flush();
+  expect(spans).toMatchObject([{ name: 'api.operation', label: 'api.approve', outcome: 'error' }]);
+  expect(JSON.stringify(spans)).not.toContain('private');
+});

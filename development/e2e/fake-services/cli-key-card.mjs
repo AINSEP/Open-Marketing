@@ -45,7 +45,8 @@ async function checkSavedPage({ ctx }) {
   await checkCanary({ ctx, value: fixtureKey });
   for (const frame of ctx.session.page.frames()) {
     assert(!(await frame.content()).includes(fixtureKey), 'Key in a frame');
-    const fields = await frame.locator('input,textarea').evaluateAll(nodes => nodes.map(node => node.value));
-    assert(!fields.some(value => value.includes(fixtureKey)), 'Key retained in a field');
+    for (const field of await frame.locator('input,textarea').all()) {
+      assert(!(await field.inputValue()).includes(fixtureKey), 'Key retained in a field');
+    }
   }
 }

@@ -1,5 +1,5 @@
 /** The browser side of the Jini observability port. Jini's own browser port sends no start times or
- * durations, so spans are timed here and sent in the host's wire shape. Only three things are
+ * durations, so spans are timed here and sent in the host's wire shape. Named API operations and transport calls are
  * measured: page opens (`openPage`), the app's API calls (`trackOutboundCall`) and web vitals
  * (`metric`, named after a field of the vitals schema). The rest stays a no-op. */
 import { browserSpanSchema, type BrowserSpan, type BrowserVitals } from '@open-marketing/contracts';
@@ -90,6 +90,23 @@ export function createStudioObservability(required: { host: Window; send: typeof
   return {
     ...createNoopObservabilityPort({}),
     trackOutboundCall,
+    trackOperation({ name }) {
+      const owner = page;
+      const span = ids({ traceId: owner?.traceId });
+      const startedAt = now();
+      let ended = false;
+      return {
+        run: work => work(),
+        traceIds: () => span,
+        end({ failed, outcome }) {
+          if (ended) return;
+          ended = true;
+          add({ span: { name: 'api.operation', label: name, traceparent: traceparent(span),
+            ...(owner && { parentSpanId: owner.spanId }), startedAt, durationMs: elapsed({ startedAt, endedAt: now() }),
+            outcome: operationOutcome({ failed, outcome }) } });
+        },
+      };
+    },
     supportsMetric: true,
     /** `counter` values add up (long tasks); the others keep the largest value seen. */
     metric({ name, value }, options) {
@@ -122,4 +139,10 @@ export function createStudioObservability(required: { host: Window; send: typeof
     },
     flush() { release(); delivery.flush(); },
   };
+}
+
+function operationOutcome({ failed, outcome }: { failed: boolean; outcome: string }): Outcome {
+  if (outcome === 'cancelled') return 'aborted';
+  if (outcome === 'timeout') return 'timeout';
+  return failed ? 'error' : 'ok';
 }

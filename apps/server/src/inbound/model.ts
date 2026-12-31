@@ -1,5 +1,6 @@
 /** Declaration-driven native model broker. Run tokens enter; only the server-held provider key leaves. */
 // JINI gap: createModelBroker has no upstream credential-rejection hook to mark the selected integration for reconnection.
+import { observeFailureCause } from '../failure-detail.js';
 import { z } from 'zod';
 import { parseBoundary } from '@open-marketing/contracts';
 import type { AppError, ClockPort, ObserverPort, Outcome, ReportedUsage, RunGrantMetadata } from '@open-marketing/contracts';
@@ -45,7 +46,7 @@ interface BrokerInput {
     trace?(required: { runId: string }): ModelTrace | undefined;
 }
 
-function traceIdentifiers(required: { input: BrokerInput; grant: RunGrantMetadata }) {
+function traceIdentifiers(required: { input: BrokerInput; grant: Pick<RunGrantMetadata, 'grantId'> }) {
     const identifier = z.string().min(1).max(256).regex(/^[A-Za-z0-9._:-]+$/);
     const correlation = identifier.safeParse(required.input.request.headers?.['x-correlation-id']);
     const trace = identifier.safeParse(required.input.request.headers?.['x-trace-id']);
@@ -135,7 +136,11 @@ export async function handleModelRequest(required: BrokerInput): Promise<HttpRes
         const body = await modelBody({ request: required.request, protocol: route.protocol });
         if (!body.ok) return { status: body.error.code === 'limit_exceeded' ? 413 : 400, body };
         return await openModelStream({ input: required, grant: grant.value, authorization, token, route, body: body.value });
-    } catch { return rejected({ status: 503, code: 'unavailable' }); }
+    } catch (error) {
+        observeFailureCause({ observer: required.observer, operation: 'server.model.request', error,
+            context: traceIdentifiers({ input: required, grant: { grantId: 'unadmitted' } }) }, { classOnly: true });
+        return rejected({ status: 503, code: 'unavailable' });
+    }
 }
 
 /** Resolve only the accepted provider/model; all authentication stays inside the broker. */

@@ -226,7 +226,7 @@ const sandboxEvent = z.discriminatedUnion('kind', [
     z.strictObject({ kind: z.literal('error'), payload: z.strictObject({ code: z.literal('unavailable') }) }),
 ]);
 
-function observe(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string }, optional: { vendorMessage?: string } = {}): void {
+function observe(required: { observer: ObserverPort; context: Pick<CallContext, 'correlationId' | 'traceId' | 'runId'>; operation: string; outcome: string }, optional: { vendorMessage?: string } = {}): void {
     try { required.observer.observe({ operation: required.operation, outcome: required.outcome, correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId, ...(optional.vendorMessage ? { vendorMessage: optional.vendorMessage } : {}) }); }
     catch { /* Diagnostics cannot widen or revoke committed authority. */ }
 }
@@ -506,6 +506,10 @@ export function createLocalAgent(required: {
     }
 
     function cliDiagnostic({ runId, outcome, vendorMessage }: CliDiagnostic): void {
+        if (outcome === 'stderr') {
+            const id = running?.instanceId ?? 'agent';
+            return observe({ ...required, context: { traceId: id, correlationId: id }, operation: 'agent.stderr', outcome }, { vendorMessage });
+        }
         const run = runs.get(runId);
         if (run?.mode === 'cli') observe({ ...required, context: run.context, operation: 'agent.cli.progress', outcome }, { vendorMessage });
     }

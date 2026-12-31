@@ -9,13 +9,21 @@ const frame = z.object({
         'login_environment_failed', 'child_spawned', 'child_error', 'child_exited', 'lifecycle_terminal', 'lifecycle_interrupted', 'cancel_failed', 'finish_failed', 'native_error']),
     vendorMessage: z.string().max(assistantFailureDetailMaxChars).optional().catch(undefined),
 });
-export type CliDiagnostic = Pick<z.infer<typeof frame>, 'runId' | 'outcome' | 'vendorMessage'>;
+export type CliDiagnostic = Pick<z.infer<typeof frame>, 'runId' | 'outcome' | 'vendorMessage'>
+    | { runId?: undefined; outcome: 'stderr'; vendorMessage: string };
 const maxLine = 2048;
 
 function readFrame({ line, receive, exactSecrets }: { line: string; receive(value: CliDiagnostic): void; exactSecrets?: readonly string[] }): void {
+    if (!line.trim()) return;
+    let data: unknown;
+    try { data = JSON.parse(line); }
+    catch { /* Plain stderr is classified below without retaining its text. */ data = undefined; }
     try {
-        const parsed = frame.safeParse(JSON.parse(line) as unknown);
-        if (!parsed.success) return;
+        const parsed = frame.safeParse(data);
+        if (!parsed.success) {
+            const name = /^(TypeError|RangeError|Error|SyntaxError|ReferenceError|AbortError):/.exec(line)?.[1];
+            return receive({ outcome: 'stderr', vendorMessage: name ?? 'Unrecognized agent diagnostic' });
+        }
         const { runId, outcome, vendorMessage } = parsed.data;
         const detail = vendorMessage && redactFailureText({ text: vendorMessage, exactSecrets });
         receive({ runId, outcome, ...(detail ? { vendorMessage: detail } : {}) });
@@ -37,7 +45,7 @@ export function readCliDiagnostics({ stream, receive, exactSecrets }: { stream?:
             line = '';
         }
         line = appendLine({ line, part: tail });
-    });
+    }).once('end', () => { if (line) readFrame({ line, receive, exactSecrets }); });
 }
 
 function appendLine({ line, part }: { line: string | null; part: string }): string | null {
