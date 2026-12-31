@@ -7,11 +7,11 @@ import type { ChildProcess } from 'node:child_process';
 import type { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
-import { cliFailureSchema, cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliProviderEnvValue, cliSavedKeyNameAllowed, cliLaunchSchema, cliLaunchAuditSchema, savableCliKeySchema, savedCliKeyNamesMax } from '@open-marketing/contracts';
+import { cliFailureSchema, cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliSavedKeyNameAllowed, cliLaunchSchema, cliLaunchAuditSchema, savableCliKeySchema, savedCliKeyNamesMax } from '@open-marketing/contracts';
 import type { AssistantSettings, CliHostEnvironment, CliLaunch, CliInventory, CliLaunchAudit, CliRuntime, CliSession, ObserverPort, Outcome } from '@open-marketing/contracts';
 import { AGENT_DEFS, resolveMultipleAgents } from '@jini-ai/agent-runtime';
 import type { SavedProviderKeySource } from '@jini-ai/agent-runtime/provider-env';
-import { overlaySavedKeys, readSavedKeys } from './cli-saved-keys.js';
+import { resolveCliKeys } from './cli-saved-keys.js';
 import { concreteModelOptions } from '@jini-ai/agent-runtime/model-selection';
 import { assessNativeToolPolicy } from '@jini-ai/agent-runtime/native-tool-policy';
 import type { NativeAgentRuntime, DetectedAgent } from '@jini-ai/agent-runtime';
@@ -59,14 +59,6 @@ function normalizedSelection(required: { selection: ProviderSelection }): Provid
  const pairs = Object.entries(required.selection).filter(([runtimeId]) => known.has(runtimeId)).map(([runtimeId, names]) => [runtimeId, [...new Set(names)].filter(name => cliProviderEnvAllowed({ name })).slice(0, 16)] as const);
  return Object.fromEntries(pairs.filter(([, names]) => names.length));
 }
-function pickProviderValues(required: { env?: Readonly<Record<string, string | undefined>>; names: readonly string[] }): Record<string, string> {
- const pairs = required.names.map(name => [name, cliProviderEnvValue({ value: required.env?.[name] })] as const);
- return Object.fromEntries(pairs.filter((pair): pair is readonly [string, string] => pair[1] !== undefined));
-}
-/** Failures of the optional sources read as "unset"; no error text (which could echo a value) is kept. */
-async function guarded<T>(required: { read(): T | Promise<T> }): Promise<T | undefined> {
- try { return await required.read(); } catch { return undefined; }
-}
 /** One login-shell read per run: provider resolution and the flat host projection share the result. */
 function memoLogin(required: { deps: Dependencies; input: CliInput }): Dependencies {
  const read = required.deps.loginEnvironment;
@@ -83,22 +75,12 @@ function memoLogin(required: { deps: Dependencies; input: CliInput }): Dependenc
  * beyond one run, so a rotated key is picked up by the next scan or launch. Values are returned to the caller only; never logged or stored.
  * Owner-selected names are explicit consent to read exactly those names from the login shell, whatever the launch capabilities say.
  */
-async function resolveOwnerSelected(required: { deps: Dependencies; selection: ProviderSelection }): Promise<ProviderValues> {
- const { deps } = required;
- const selection = normalizedSelection(required);
- const names = [...new Set(Object.values(selection).flat())];
- if (!names.length) return {};
- const login = await guarded({ read: () => deps.loginEnvironment?.({ env: deps.native.hostEnv }) });
- const found = pickProviderValues({ env: login, names });
- const rest = names.filter(name => !(name in found));
- const fallback = rest.length && deps.providerEnvSource ? pickProviderValues({ env: await guarded({ read: () => deps.providerEnvSource?.({ names: rest }) }), names: rest }) : {};
- const values = { ...found, ...fallback };
- return Object.fromEntries(Object.entries(selection).map(([runtimeId, list]) => [runtimeId, pickProviderValues({ env: values, names: list })]));
-}
 /** Keys saved on the secure card need no other opt-in and win over the login shell and the held environment. */
 async function resolveProviderEnv(required: { deps: Dependencies; selection: ProviderSelection }): Promise<ProviderValues> {
- const [selected, saved] = await Promise.all([resolveOwnerSelected(required), readSavedKeys(required.deps)]);
- return overlaySavedKeys({ selected, saved });
+ const { native, loginEnvironment, providerEnvSource, savedKeys } = required.deps;
+ return resolveCliKeys({ selection: normalizedSelection(required), baseEnv: native.hostEnv, savedKeys,
+  loginShell: loginEnvironment ? () => loginEnvironment({ env: native.hostEnv }) : null,
+  source: providerEnvSource ? ({ names }) => providerEnvSource({ names: [...names] }) : undefined });
 }
 /** Selected names that resolved to no value, per runtime. */
 function missingProviderNames(required: { selection: ProviderSelection; values: ProviderValues }): Record<string, string[]> {

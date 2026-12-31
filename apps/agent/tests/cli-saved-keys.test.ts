@@ -79,3 +79,16 @@ describe('saved CLI provider keys', () => {
   } finally { await f.close(); }
  });
 });
+
+it('withholds an inherited key when a saved replacement cannot be read', async () => {
+ const { source } = server({ values: {}, status: 503 });
+ const f = await cliFixture({ adapter: 'structural', runtimeId: 'opencode', savedKeys: source,
+  loginEnvironment: async () => ({ MISTRAL_API_KEY: fake, OTHER_API_KEY: 'selected' }) });
+ const detect = vi.fn<typeof f.native.detectAgents>(async () => [f.detection]);
+ f.native.detectAgents = detect;
+ try {
+  await f.cli.inventory({ providerEnv: { opencode: ['MISTRAL_API_KEY', 'OTHER_API_KEY'] } });
+  expect(detect).toHaveBeenCalledWith({ agentIds: ['opencode'] }, expect.objectContaining({
+   configuredEnvByAgent: expect.objectContaining({ opencode: { OTHER_API_KEY: 'selected' } }) }));
+ } finally { await f.close(); }
+});
