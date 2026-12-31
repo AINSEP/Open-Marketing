@@ -1,5 +1,5 @@
 import { revealActiveTab, type TabStrip } from '@jini-ai/ui/tab-strip';
-import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type WheelEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type WheelEvent } from 'react';
 import { z } from 'zod';
 import type { OfficeHeader } from './office-header.js';
 import { openOfficeRecord, type OfficePiece } from './office-piece.js';
@@ -25,6 +25,12 @@ export function useOfficeFileBar({ piece, file, header }: { piece: OfficePiece; 
     const barRef = useRevealedTab();
     const open = (next: OpenOfficeFile | undefined) => openOfficeRecord(next ? { piece: next.piece, ref: next.ref } : { piece });
     const redraw = () => setClosed(count => count + 1);
+    const restoreRenameFocus = useRef(false);
+    const renameButton = useCallback((button: HTMLButtonElement | null) => {
+        if (!button || !restoreRenameFocus.current) return;
+        restoreRenameFocus.current = false;
+        button.focus();
+    }, []);
     const stopRename = () => setRenaming(false);
     const tabEvents: TabEvents = {
         onActivate: key => open(files.find(item => officeFileKey(item) === key)),
@@ -51,15 +57,17 @@ export function useOfficeFileBar({ piece, file, header }: { piece: OfficePiece; 
         allFiles,
         active: officeFileKey({ piece, ref: file }),
         renaming,
+        renameButton,
         startRename: () => setRenaming(true),
         stopRename,
         /** Enter saves a changed name; Escape or leaving the field keeps the old one. */
         renameKey: (event: KeyboardEvent<HTMLInputElement>) => {
-            if (event.key === 'Escape') stopRename();
-            if (event.key !== 'Enter') return;
+            if (event.key !== 'Escape' && event.key !== 'Enter') return;
+            restoreRenameFocus.current = true;
+            stopRename();
+            if (event.key === 'Escape') return;
             const next = event.currentTarget.value.trim();
             if (next && next !== header?.title) header?.rename?.({ title: next });
-            stopRename();
         },
         ...tabEvents,
     };
