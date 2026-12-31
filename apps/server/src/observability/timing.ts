@@ -7,7 +7,7 @@ import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observabi
 import { apiFailureOutcome, appErrorSchema, type BrowserSpan } from '@open-marketing/contracts';
 import { withEnqueueTraceparent } from '@open-marketing/jobs';
 import type { HttpRequest, HttpResponse } from '../ports.js';
-import { keepFailure, keepThrown, raiseThrown, type Settled } from './errors.js';
+import { keepError, namedError, keepFailure, keepThrown, raiseThrown, type Settled } from './errors.js';
 import { routeLabel } from './route-label.js';
 import { jobSignals, paintSignal, startupSignal } from './signals.js';
 import type { SpanOverrides } from './span-overrides.js';
@@ -73,11 +73,13 @@ function jobTrace({ kind, claim }: { kind: string; claim?: JobClaim }) {
 }
 
 // The native request row always uses the status number. Keep the application's verdict beside it.
-function responseOutcome({ response, label, local }: { response: HttpResponse; label: string; local?: Sinks['local'] }) {
+function responseOutcome({ response, label, port, local }: { port: ObservabilityPort; response: HttpResponse; label: string; local?: Sinks['local'] }) {
     if (response.status < 400) return 'responded';
     try {
         const code = appErrorSchema.safeParse((response.body as { error?: unknown } | null)?.error).data?.code;
         const outcome = apiFailureOutcome({ status: response.status, code });
+        if (response.status < 500) keepError({ port, operation: 'http.refusal', error: namedError({ name: 'RefusalError' },
+            { message: response.rule ?? code ?? 'http_' + response.status }) }, { label, attributes: { 'http.status_code': response.status } });
         if (local) record({ port: local.port, name: 'http.outcome', attributes: { ...spanLabel({ label }), 'http.status_code': response.status },
             failed: outcome === 'error' }, { outcome });
         return outcome;
@@ -102,7 +104,7 @@ export function createTiming(required: Sinks) {
                 return settled;
             }
             const response = settled.value;
-            const outcome = responseOutcome({ response, label, local: required.local });
+            const outcome = responseOutcome({ response, label, port: required.port, local: required.local });
             if (outcome === 'error') keepFailure({ port: required.port, operation: 'http.request', errorName: 'HttpError', result: response.body },
                 { label, attributes: { 'http.status_code': response.status } });
             span.setOutcome({ outcome, failed: outcome === 'error', attributes: {

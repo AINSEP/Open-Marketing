@@ -641,7 +641,7 @@ async function runRequest(required: OwnerInput): Promise<HttpResponse> {
     switch (required.request.method + ' /api/runs/:id/' + match[2]) {
         case 'GET /api/runs/:id/events': return pollRun({ ...required, runs: required.services.runs, ...input });
         case 'POST /api/runs/:id/cancel': return cancelRun({ ...required, runs: required.services.runs, ...input });
-        default: return { status: 403, body: localFailure({ code: 'forbidden', message: 'Sandbox runtime requests no navigation' }) };
+        default: return { status: 403, rule: 'sandbox_navigation', body: localFailure({ code: 'forbidden', message: 'Sandbox runtime requests no navigation' }) };
     }
 }
 

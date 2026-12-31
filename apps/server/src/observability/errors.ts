@@ -16,7 +16,7 @@ export function errorClass({ error }: { error: unknown }, { exactSecrets }: { ex
 }
 
 /** An error made from known words, for a failure that was never thrown. It has no stack. */
-function namedError({ name }: { name: string }, { message = name }: { message?: string } = {}): Error {
+export function namedError({ name }: { name: string }, { message = name }: { message?: string } = {}): Error {
     const error = new Error(message);
     error.name = name;
     delete error.stack;
