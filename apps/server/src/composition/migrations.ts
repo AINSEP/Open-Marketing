@@ -61,6 +61,7 @@ export const migrationManifest = [
     { version: 53, feature: 'server', local: 24, path: 'apps/server/migrations/0024_media_blob_gc.sql' },
     { version: 54, feature: 'server', local: 25, path: 'apps/server/migrations/0025_media_purged_copy.sql' },
     { version: 55, feature: 'server', local: 26, path: 'apps/server/migrations/0026_contact_sync.sql' },
+    { version: 56, feature: 'server', local: 27, path: 'apps/server/migrations/0027_chat_usage.sql' },
 ] as const;
 
 /** Load trusted scripts through injected filesystem access; validate the full batch before execution.

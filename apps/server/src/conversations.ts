@@ -16,7 +16,7 @@ import { discoverAgentPlugins, type AgentPluginDiscovery } from './agent-plugin-
 import type { AssistantEventReads } from './assistant-event-reads.js';
 import { restoredDisplays } from './chart-surfaces.js';
 import { prepareUiSurface } from './ui-tools.js';
-import { readUsage } from './model-usage.js';
+import { conversationUsage, readUsage } from './model-usage.js';
 import { readOwnerLanguage } from './owner-language.js';
 import { localFailure } from './composition/local-auth.js';
 import { conversationScope, conversationTransitions, moveStoredConversation } from './conversation-disposition.js';
@@ -293,7 +293,8 @@ export function createConversations(required: Dependencies): Conversations {
     ids.push(cardId);
     cardsByRun.set(runId, ids);
    }
-   const history = { conversation: summary({ conversation }),
+   const usageTotals = await conversationUsage({ kernel: required.kernel, scope: input.context.scope, conversationId: input.conversationId });
+   const history = { conversation: summary({ conversation }), usageTotals,
     messages: await Promise.all(page.items.map(async message => ({ id: message.id, role: message.role, text: message.content, attachments: message.attachments, createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt,
      runId: message.runId, runStatus: message.runStatus, ...savedFailure({ message }),
      ...(message.runId && cardsByRun.has(message.runId) ? { approvalCardIds: cardsByRun.get(message.runId) } : {}),

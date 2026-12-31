@@ -1,7 +1,9 @@
 /** Server-owned request evidence. No agent-supplied number can establish a charge. */
 // JINI gap: The model broker emits request ledger rows; it has no OM per-run read model over them.
+import type { KyselyKernel } from '@jini-ai/db/kernel';
+import { sql } from 'kysely';
 import { z } from 'zod';
-import type { AssistantUsage, RunGrantMetadata } from '@open-marketing/contracts';
+import type { AssistantUsage, RunGrantMetadata, Scope } from '@open-marketing/contracts';
 import { reportedUsageSchema } from '@open-marketing/contracts';
 import type { CampaignSqlPort } from '@open-marketing/campaigns';
 import type { RequestUsage } from './model-protocols.js';
@@ -39,3 +41,15 @@ function modelUsage(required: { row: Record<string, unknown> }): z.infer<typeof 
  return { inputTokens: optionalCount({ value: row.input_tokens }), outputTokens: optionalCount({ value: row.output_tokens }) };
 }
 function optionalCount(required: { value: unknown }): number | undefined { return required.value == null ? undefined : Number(required.value); }
+
+/** Use only persisted, run-keyed totals. Never add live events to this projection. */
+export async function conversationUsage({ kernel, scope, conversationId }: {
+ kernel: Pick<KyselyKernel<unknown>, 'query'>; scope: Scope; conversationId: string;
+}) {
+ const [row] = await kernel.query(sql<{ runs: number; input_tokens: number | null; output_tokens: number | null; duration_ms: number | null }>`
+  SELECT runs,input_tokens,output_tokens,duration_ms FROM om_chat_usage_totals
+  WHERE owner_id=${scope.ownerId} AND workspace_id=${scope.workspaceId} AND conversation_id=${conversationId}`);
+ if (!row) return { runs: 0 };
+ return { runs: row.runs, inputTokens: row.input_tokens ?? undefined, outputTokens: row.output_tokens ?? undefined,
+  durationMs: row.duration_ms ?? undefined };
+}
