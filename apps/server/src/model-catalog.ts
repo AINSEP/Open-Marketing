@@ -68,7 +68,9 @@ export function jiniModelLookup(required: { now(): number; list?: typeof list; l
   if (!response.ok || !response.models) return null;
   const models = response.models.slice(0, 2048).flatMap(value => {
    const parsed = row.safeParse(value);
-   return parsed.success && !JSON.stringify(parsed.data).includes(apiKey) ? [parsed.data] : [];
+   if (!parsed.success) return [];
+   const { id, label } = parsed.data;
+   return id.includes(apiKey) || label.includes(apiKey) ? [] : [parsed.data];
   });
   // A compatible protocol alone does not establish whose prices or capabilities apply.
   const data = pluginId === protocol && protocol !== 'azure' ? await metadata() : undefined;

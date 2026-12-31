@@ -43,3 +43,30 @@ it('coalesces reads, keeps good data across outages and isolates changed connect
  expect(await directory.read(input)).toEqual([]);
  expect(lookup).toHaveBeenCalledTimes(5);
 });
+
+it('keeps supported efforts when a saved level retires and retains a saved model on a cold outage', async () => {
+ const { populateProviders, selectedModel } = await import('../src/model-providers.js');
+ const saved = { mode: 'model' as const, provider: input.pluginId, model: 'old', effort: 'retired', connectionId: null };
+ const models = [{ id: 'old', label: 'Old', efforts: [{ id: 'high', label: 'High', request: {} }] }];
+ const lookup = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(models);
+ const directory = createModelDirectory({ now: () => 0, lookup, integrations: {
+  async access() { return { ok: true, value: { accessToken: 'fixture' } }; },
+ } });
+ const read = () => populateProviders({ directory, context, saved, settings: saved, providers: [{ id: input.pluginId, declaration }],
+  items: [{ pluginId: input.pluginId, connectionId: input.connectionId, status: 'saved' }] });
+ const cold = await read();
+ expect(selectedModel({ settings: saved, providers: cold }).ok).toBe(true);
+ expect(selectedModel({ settings: { ...saved, model: 'arbitrary' }, providers: cold }).ok).toBe(false);
+ directory.invalidate(input);
+ const providers = await read();
+ expect(selectedModel({ settings: saved, providers }).ok).toBe(true);
+ expect(providers[0].declaration.models).toEqual(models);
+});
+
+it('drops reflected labels even when the credential contains JSON punctuation', async () => {
+ const apiKey = 'fake"token';
+ const lookup = jiniModelLookup({ now: () => 0, load: async () => ({}), list: async () => ({
+  ok: true, kind: 'success', latencyMs: 1, models: [{ id: 'chat', label: apiKey }],
+ }) });
+ expect(await lookup({ declaration, apiKey, pluginId: input.pluginId })).toEqual([]);
+});

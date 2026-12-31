@@ -3,10 +3,9 @@ import { modelProviderSchema } from '@open-marketing/contracts';
 import type { AssistantSettings, CallContext, IntegrationSummary, ModelProvider, Outcome } from '@open-marketing/contracts';
 import { discoverAgentPlugins, mapEnabledAgentPlugins, type AgentPluginDiscovery, type AgentPluginReaders } from './agent-plugin-discovery.js';
 import { localFailure } from './composition/local-auth.js';
-
 import type { ModelDirectory } from './model-catalog.js';
 
-type Provider = { id: string; declaration: ModelProvider };
+type Provider = { id: string; declaration: ModelProvider; saved?: AssistantSettings };
 
 /** Read current enabled/admitted declarations, isolating corrupt packages; at most 32 runtimes.
  * @example await readModelProviders({ context, addons });
@@ -34,12 +33,16 @@ type CatalogInput = {
 };
 
 /** Only previously persisted settings or an accepted run may retain an absent choice. */
+function withSavedModel({ declaration, saved }: { declaration: ModelProvider; saved: AssistantSettings }): ModelProvider {
+ if (declaration.models.some(model => model.id === saved.model)) return declaration;
+ const model = { id: saved.model, label: saved.model, efforts: [] };
+ return { ...declaration, models: [...declaration.models.slice(0, 63), model] };
+}
+
+/** A frozen run may use the protocol default for a retired effort. Keep the picker inventory intact. */
 export function retainSelection({ declaration, saved }: { declaration: ModelProvider; saved: AssistantSettings }): ModelProvider {
  const existing = declaration.models.find(model => model.id === saved.model);
- if (!existing) {
-  const model = { id: saved.model, label: saved.model, efforts: [] };
-  return { ...declaration, models: [...declaration.models.slice(0, 63), model] };
- }
+ if (!existing) return withSavedModel({ declaration, saved });
  if (!saved.effort || existing.efforts.some(option => option.id === saved.effort)) return declaration;
  return { ...declaration, models: declaration.models.map(model => model === existing ? { ...existing, efforts: [] } : model) };
 }
@@ -61,7 +64,7 @@ async function populate(input: CatalogInput, provider: Provider): Promise<Provid
  const models = await input.directory.read({ context: input.context, pluginId: id, connectionId: matches[0].connectionId, declaration });
  const saved = savedForProvider(input, provider);
  const live = { ...declaration, models };
- return { id, declaration: saved ? retainSelection({ declaration: live, saved }) : live };
+ return { id, saved, declaration: saved ? withSavedModel({ declaration: live, saved }) : live };
 }
 
 export function populateProviders(input: CatalogInput & { providers: Provider[] }) {
@@ -79,7 +82,8 @@ export function selectedModel(required: { settings: AssistantSettings; providers
  if (candidates.length !== 1) return localFailure({ code: 'unavailable', message: 'Model provider unavailable or ambiguous' });
  const provider = candidates[0];
  const model = provider.declaration.models.find(model => model.id === settings.model);
- if (!model || settings.effort !== undefined && model.efforts.length > 0 && !model.efforts.some(effort => effort.id === settings.effort)) {
+ const retained = provider.saved?.model === settings.model && provider.saved.effort === settings.effort;
+ if (!model || !retained && settings.effort !== undefined && model.efforts.length > 0 && !model.efforts.some(effort => effort.id === settings.effort)) {
   return localFailure({ code: 'invalid_input', message: 'Unknown model or effort' });
  }
  return { ok: true, value: { provider: provider.id, declaration: provider.declaration, model } };
