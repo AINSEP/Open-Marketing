@@ -14,6 +14,8 @@ import { createPreferences } from './runtime-preferences.js';
 import { createSelection } from './conversation-selection.js';
 import { createObservation } from './run-observation.js';
 
+type SendInput = { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal; replyLength?: ReplyLength };
+
 /** Headless chat lifecycle; stopping observation never asserts remote no-charge/no-effect.
  * Ports return typed failures; the HTTP adapter must translate opaque exceptions.
  * @example createChatSession({ api, runtime, navigate })
@@ -189,7 +191,8 @@ export function createChatSession(required: Dependencies): ChatSession {
     return disposed || input.signal?.aborted === true || isActive({ status: state.status });
   }
   /** Acceptance ends at the receipt or the saved turn; the existing consumer owns the subscription. */
-  async function start(input: { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal; replyLength?: ReplyLength }): Promise<ActiveRun | null> {
+  async function start(input: SendInput): Promise<ActiveRun | null> {
+    const version = state.transcriptVersion;
     if (disposed) return null;
     if (!isActive({ status: state.status })) supersedeNavigation();
     clearRefusal();
@@ -198,16 +201,17 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (!secured.ok) return null;
       input = afterSecuring({ input, text: secured.value.text });
     }
-    return startWhenReady(input);
+    return startWhenReady(input, version);
   }
-  async function startWhenReady(input: { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal; replyLength?: ReplyLength }): Promise<ActiveRun | null> {
+  async function startWhenReady(input: SendInput, version: number): Promise<ActiveRun | null> {
     // A send right after a model change waits for the save, so it runs on the chosen model.
     if (!(await settingsSettled()) || sendBlocked(input)) return null;
     if (runtimePending() && !(await runtimeSettled(input))) return null;
     if (preferences.saving() && !await settingsSettled()) return null;
+    if (version !== state.transcriptVersion) return null;
     return startMessage(input);
   }
-  function startMessage(input: { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal; replyLength?: ReplyLength }): Promise<ActiveRun | null> | null {
+  function startMessage(input: SendInput): Promise<ActiveRun | null> | null {
     if (sendBlocked(input)) return null;
     const { text } = input;
     const message = prepareMessage({ text: redactChatText({ text }).text, id: required.runtime.ids.next({}) });
@@ -248,7 +252,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (signal.aborted) return null;
     required.runtime.timers.cancel({ handle: pendingTimer }); pendingTimer = null;
     const receipt = await reconcileStart({ messageId: input.message.id, conversationId, signal, result });
-    const run = acceptStartReceipt({ result: receipt, controller, frontendSessionId: attachment.sessionId });
+    const run = acceptStartReceipt({ result: scopedReceipt(receipt, conversationId), controller, frontendSessionId: attachment.sessionId });
     if (run || (!signal.aborted && !receipt.ok && !receipt.acceptanceUnknown)) update({ unconfirmedMessage: undefined });
     return run;
   }
@@ -309,6 +313,10 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (!saved.cursor) return;
       cursor = saved.cursor;
     }
+  }
+  function scopedReceipt(result: StartResult, conversationId?: string): StartResult {
+    if (!result.ok || !conversationId || !result.value.conversationId || result.value.conversationId === conversationId) return result;
+    return { ok: false, error: { code: 'protocol_mismatch', message: 'Run could not be started.', retryable: false } };
   }
   /** Validate the acknowledged receipt before admitting observation or scheduling expiry. */
   function acceptStartReceipt(input: { result: Outcome<StudioRun>; controller: AbortController; frontendSessionId?: string }): ActiveRun | null {

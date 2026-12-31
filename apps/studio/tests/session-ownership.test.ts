@@ -100,3 +100,45 @@ it('isolates simultaneous replies in two chat sessions', async () => {
   a.session.dispose();
   b.session.dispose();
 });
+
+it('keeps the new chat empty when selection changes while a send waits for preferences', async () => {
+  const f = fixture();
+  await f.session.selectConversation({ conversationId: 'original' });
+  const sending = f.send();
+  await f.session.newConversation();
+  f.release();
+  await sending;
+  expect(f.session.getSnapshot()).toMatchObject({ conversationId: null, messages: [], status: 'idle' });
+  f.session.dispose();
+});
+
+it('does not transfer the transcript to a different chat named by a late start receipt', async () => {
+  const f = fixture('other');
+  await f.session.selectConversation({ conversationId: 'original' });
+  f.release();
+  await f.send();
+  expect(f.session.getSnapshot().conversationId).toBe('original');
+  expect(f.session.getSnapshot().messages.filter(message => message.role === 'assistant')).toEqual([]);
+  f.session.dispose();
+});
+
+it('keeps a fork created during a reply from taking over the source run', async () => {
+  const f = fixture();
+  const created = Promise.withResolvers<void>();
+  f.fork.mockImplementation(async () => {
+    await created.promise;
+    return { ok: true, value: { conversationId: 'fork', title: 'Split', createdAt: 1, updatedAt: 1 } };
+  });
+  await f.session.selectConversation({ conversationId: 'original' });
+  const splitting = f.session.forkConversation({ title: 'Split', summary: 'Earlier answer' });
+  const sending = f.send();
+  await f.entered;
+  created.resolve();
+  await splitting;
+  expect(f.fork).toHaveBeenCalledOnce();
+  expect(f.session.getSnapshot()).toMatchObject({ conversationId: 'original', status: 'running' });
+  f.release();
+  await sending;
+  expect(f.session.getSnapshot().messages.at(-1)?.text).toBe('original-1');
+  f.session.dispose();
+});
