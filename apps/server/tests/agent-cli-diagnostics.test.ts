@@ -44,3 +44,14 @@ it('forwards checked service failures from agent stderr', () => {
     expect(saved).toEqual([{ operation: 'agent.http.request', outcome: 'unavailable', vendorMessage: 'TypeError' },
         { operation: 'agent.cli.inventory', outcome: 'fallback', vendorMessage: 'discovery_pending' }]);
 });
+
+it('drains a final split frame without a trailing newline', async () => {
+    const stream = new PassThrough();
+    const receive = vi.fn();
+    readCliDiagnostics({ stream, receive });
+    const frame = JSON.stringify({ service: 'om-agent', operation: 'agent.cli.progress', runId: 'fixture', outcome: 'child_exited' });
+    stream.write(frame.slice(0, 10));
+    stream.end(frame.slice(10));
+    await new Promise<void>(resolve => stream.once('end', resolve));
+    expect(receive).toHaveBeenCalledOnce();
+});

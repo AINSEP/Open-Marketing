@@ -44,6 +44,9 @@ function readFrame({ line, receive, exactSecrets, service }: { line: string; ser
 export function readCliDiagnostics({ stream, receive, exactSecrets, service }: { service?: ServiceSink; stream?: Readable | null; receive?(value: CliDiagnostic): void; exactSecrets?: readonly string[] }): void {
     if (!receive) { stream?.resume(); return; }
     let line: string | null = '';
+    stream?.once('end', () => {
+        if (line) readFrame({ line, receive, exactSecrets, service });
+    });
     stream?.setEncoding('utf8').on('data', (chunk: string) => {
         const parts = chunk.split('\n');
         const tail = parts.pop() ?? '';

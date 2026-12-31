@@ -1565,3 +1565,21 @@ it('records a real failed child with a masked diagnostic tail on its turn', asyn
   expect(JSON.stringify(exit)).not.toMatch(/fixture-key|private-message|--prompt/);
  } finally { await f.close(); }
 });
+
+it('reports signal and late stderr once on delayed close', async () => {
+ const observe = vi.fn();
+ const f = await cliFixture({ adapter: 'jini', observer: { observe } });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  f.child.signalCode = 'SIGTERM';
+  f.child.emit('exit', null, 'SIGTERM');
+  const exits = () => observe.mock.calls.filter(([event]) => event.outcome === 'child_exited');
+  expect.soft(exits()).toHaveLength(0);
+  f.child.stderr.write('ECONNREFUSED');
+  f.child.stdout.end(); f.child.stderr.end();
+  f.child.emit('close', null, 'SIGTERM');
+  await f.ended;
+  expect(exits()).toHaveLength(1);
+  expect(exits()[0]![0].process).toMatchObject({ signal: 'SIGTERM', stderrTail: 'ECONNREFUSED' });
+ } finally { await f.close(); }
+});
