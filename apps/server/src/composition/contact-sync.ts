@@ -124,15 +124,19 @@ async function localPage(run: Run, current: Cursor): Promise<Page> {
     return { rows, current, next: { phase: position ? 'local' : 'remote', position, revision: current.revision + 1 } };
 }
 
+function changedFields({ local, remote }: Row) {
+    return (['email', 'phone'] as const).filter(field => local?.[field] !== remote?.[field]);
+}
+
 function summary(run: Run, page: Page) {
     const changes: z.infer<typeof change>[] = [], conflicts: Ref[] = [];
     let skipped = 0;
-    for (const { action, subjectId, remoteId, local, remote } of page.rows) {
+    for (const row of page.rows) {
+        const { action, subjectId, remoteId } = row;
         const ref = { ...(subjectId && { subjectId }), ...(remoteId && { remoteId }) };
         if (action === 'skip') skipped++;
         else if (action === 'conflict') conflicts.push(ref);
-        else changes.push({ ...ref, action, fields: [...(local?.email !== remote?.email ? ['email' as const] : []),
-            ...(local?.phone !== remote?.phone ? ['phone' as const] : [])] });
+        else changes.push({ ...ref, action, fields: changedFields(row) });
     }
     return { ...run.binding, changes, conflicts, skipped, more: page.next.phase !== 'remote' || page.next.position !== null,
         imports: changes.filter(({ action }) => action === 'import').length, exports: changes.filter(({ action }) => action === 'export').length,
