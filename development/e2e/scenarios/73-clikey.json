@@ -8,7 +8,11 @@
   "steps": [
     { "do": "hardWitness", "name": "arm-owner" },
     { "do": "prompt", "text": "Save my Google Gemini key for OpenCode.", "reply": "Your key is saved for OpenCode." },
-    { "do": "hardWitness", "name": "check-owner" }
+    { "do": "hardWitness", "name": "check-owner" },
+    { "do": "reload" },
+    { "do": "hardWitness", "name": "check-saved" },
+    { "do": "restart" },
+    { "do": "hardWitness", "name": "check-saved" }
   ],
   "modelTurns": [
     {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "credential_save", "input": {"kind": "cli-provider-key", "target": "opencode/google"}}}]},

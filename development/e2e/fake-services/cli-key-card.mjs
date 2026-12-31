@@ -30,9 +30,22 @@ export async function exerciseCliKeyCard({ ctx, name }) {
     ctx.cliKeyCard = submitFixtureKey(ctx.session).then(() => null, error => error);
     return;
   }
+  if (name === 'check-saved') {
+    await ctx.session.page.getByText('Your key is saved for OpenCode.', { exact: true }).first().waitFor();
+    return checkSavedPage({ ctx });
+  }
   assert.equal(name, 'check-owner');
   assert(ctx.cliKeyCard, 'Fixture owner was not armed');
   const failure = await ctx.cliKeyCard;
   if (failure) throw failure;
+  await checkSavedPage({ ctx });
+}
+
+async function checkSavedPage({ ctx }) {
   await checkCanary({ ctx, value: fixtureKey });
+  for (const frame of ctx.session.page.frames()) {
+    assert(!(await frame.content()).includes(fixtureKey), 'Key in a frame');
+    const fields = await frame.locator('input,textarea').evaluateAll(nodes => nodes.map(node => node.value));
+    assert(!fields.some(value => value.includes(fixtureKey)), 'Key retained in a field');
+  }
 }
