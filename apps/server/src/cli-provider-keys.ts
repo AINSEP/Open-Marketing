@@ -89,7 +89,8 @@ Fails when: The target is unknown (invalid_input) or storage is unavailable (una
             const target = await resolveTarget({ context, dependencies, ...value });
             return target.ok ? workspaceItemReview({ title: 'Delete this saved provider key?', kind: 'Chat CLI provider key', name: target.value.target }) : target;
         },
-        invoke: ({ context, value }) => deleteKey({ context, dependencies, ...value }),
+        invoke: async ({ context, value, reviewedArguments }) => reviewedArguments
+            ? deleteKey({ context, dependencies, ...value }) : refusal({ message: 'Owner approval required' }),
     }), exactApproval: true, search: { keywords: ['delete provider key', 'remove CLI key'], queries: ['Delete my saved CLI provider key.', 'Forget the API key for my chat CLI.'] } };
 }
 

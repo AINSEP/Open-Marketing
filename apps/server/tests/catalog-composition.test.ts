@@ -2540,3 +2540,23 @@ it('retains a pending unlink when a use appears after the delete pass', async ()
         await expect(f.readMediaBlob(blob)).rejects.toThrow();
     } finally { await f.close(); }
 });
+
+it('keeps complete published image counts and pages Trash beyond 1000 rows', async () => {
+    const f = await fixture();
+    try {
+        const context = f.owner;
+        const { record } = value({ result: await f.media.uploadLibraryFile({ context, bytes: imageBytes, filename: 'seed.png' }) });
+        fillLibrary(f);
+        f.native.prepare("UPDATE server_media_record SET payload=json_set(payload,'$.source.sha256',?) WHERE record_key LIKE 'extra-%'").run(record.source.sha256);
+        expect(await f.media.listPublishedImages({ context })).toHaveLength(1002);
+        const { mediaRepo } = catalogMediaRepos({ context, db: f.database.workspace });
+        expect(await mediaRepo.listBySha256!({ workspaceId: context.scope.workspaceId, sha256: record.source.sha256 })).toHaveLength(1002);
+        f.native.exec("UPDATE server_media_record SET payload=json_set(payload,'$.status','trashed') WHERE record_key LIKE 'extra-%'");
+        const query = { status: 'trashed' as const, limit: 1, cursor: 'extra-0999' };
+        const page = value({ result: await f.media.list({ context, query }) });
+        expect(page.cursor).toBe('extra-1000');
+        expect(await f.media.list({ context, query: { ...query, cursor: page.cursor! } }))
+            .toMatchObject({ ok: true, value: { cursor: null, items: [{ record: { id: 'extra-1001' } }] } });
+        expect(await f.media.listPublishedImages({ context })).toHaveLength(1);
+    } finally { await f.close(); }
+});

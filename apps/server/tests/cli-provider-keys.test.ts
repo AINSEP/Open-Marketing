@@ -56,7 +56,8 @@ async function fixture() {
     const definition = createCliProviderKeyTool(dependencies);
     const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
     const operations = createMemoryToolOperationStore({});
-    const tools = createOmTools({ definitions: async () => ({ ok: true, value: [definition, createCliProviderKeyDeleteTool(dependencies)] }), confirmations, clock, observer, store: operations, authorize: () => ({ ok: true, value: undefined }) });
+    const remove = createCliProviderKeyDeleteTool(dependencies);
+    const tools = createOmTools({ definitions: async () => ({ ok: true, value: [definition, remove] }), confirmations, clock, observer, store: operations, authorize: () => ({ ok: true, value: undefined }) });
     const attached = await frontend.handle({ context: owner, request: { method: 'GET', path: '/api/frontend-sessions/stream', query: { capabilities: 'page.find_elements' } } });
     const stream = attached.stream!.chunks[Symbol.asyncIterator]();
     async function next() { return JSON.parse(new TextDecoder().decode((await stream.next()).value).slice(6).trim()); }
@@ -66,7 +67,7 @@ async function fixture() {
     const read = (body: { agentId: string; names: string[] }, { authorized = true, method = 'POST' as 'GET' | 'POST' } = {}) => handleSavedCliKeys({ integrations, context: owner, authorized: () => authorized,
         request: { method, path: '/api/agent/v1/cli-provider-keys', body } });
     const answer = (params: Record<string, unknown>) => frontend.handle({ context: owner, request: { method: 'POST', path: '/api/frontend-sessions/mcp-ui/tool-calls', body: { toolName: definition.name, params } } });
-    return { dependencies, confirmations, tools, native, events, operations, next, read, answer, queries,
+    return { remove, dependencies, confirmations, tools, native, events, operations, next, read, answer, queries,
         async dispose() { await tools.cancel({ context: owner, runId: 'run' }); await frontend.dispose({}); await tools.dispose({}); native.close(); } };
 }
 
@@ -120,6 +121,9 @@ it('saves each filled field of a provider that needs several, and leaves the emp
             AWS_ACCESS_KEY_ID: fake + '-id', AWS_SECRET_ACCESS_KEY: fake, AWS_REGION: 'fixture-region' } } } });
         const input = { target: 'opencode/amazon-bedrock' };
         const name = 'om_cli_provider_key_delete';
+        expect((await f.remove.invoke({ context: owner, input })).ok).toBe(false);
+        expect((await f.remove.invoke({ context: agent, input })).ok).toBe(false);
+        expect(f.remove.parse({ input: { ...input, key: fake } }).ok).toBe(false);
         expect(await f.tools.dispatch({ context: agent, call: { name, input, operationId: 'remove' } })).toMatchObject({ ok: true });
         const cards = await f.confirmations.list({ context: owner, query: { limit: 10 } });
         if (!cards.ok) throw new Error('Missing approval');
@@ -158,5 +162,23 @@ it('accepts a provider key only from the owner and lists known targets without t
         expect(result.status).toBe(200);
         expect((await f.read({ agentId: 'opencode', names: [envName] })).body).toMatchObject({ value: { values: { [envName]: fake } } });
         expect(JSON.stringify([result, unknown, f.events])).not.toContain(fake);
+    } finally { await f.dispose(); }
+});
+
+it('requests an owner card even when there is no saved key', async () => {
+    const f = await fixture();
+    try {
+        const request = { name: 'om_cli_provider_key_delete', input: { target: call.target }, operationId: 'absent' };
+        const result = await f.tools.dispatch({ context: agent, call: request });
+        expect(result.ok).toBe(true);
+        const cards = await f.confirmations.list({ context: owner, query: { limit: 10 } });
+        if (!cards.ok) throw new Error('Missing approval');
+        const [card] = cards.value.items;
+        expect(card.operationId).toBe('absent');
+        expect(await f.tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
+            response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
+        await vi.waitFor(async () => expect(await f.tools.operation({ context: owner, operationId: 'absent' }))
+            .toMatchObject({ value: { status: 'completed', output: { deleted: false } } }));
+        expect(f.native.prepare('SELECT count(*) AS n FROM om_credential_connection').get()).toEqual({ n: 0 });
     } finally { await f.dispose(); }
 });
