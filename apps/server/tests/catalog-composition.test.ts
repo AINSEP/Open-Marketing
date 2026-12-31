@@ -1,3 +1,4 @@
+import { createJiniMediaAdapter } from '@open-marketing/media-library';
 import { rollbackUploadedMedia } from '@jini-ai/cms/media';
 import { catalogMediaRepos } from '../src/composition/media-record-store.js';
 import { DEFAULT_GC_GRACE_MS } from '@jini-ai/cms/media';
@@ -2442,5 +2443,26 @@ it('purges and rolls back above 1000 rows while provisional uploads still own th
         value({ result: await f.media.purge({ context, assetId: first.record.id }) });
         expect(await repos.blobRepo.findByHash({ workspaceId, sha256: first.blob.sha256 })).toMatchObject({ status: 'active' });
         expect(await repos.mediaRepo.findById({ workspaceId, id: second.record.id })).toBeNull();
+    } finally { await f.close(); }
+});
+
+it('lists, searches and finds published content above 1000 rows', async () => {
+    const f = await fixture();
+    try {
+        const context = f.owner, scope = context.scope;
+        const { record } = value({ result: await f.media.uploadLibraryFile({ context, bytes: imageBytes, filename: 'published.png' }) });
+        fillLibrary(f);
+        const db = f.database.workspace;
+        const repos = catalogMediaRepos({ context, db, publishedOnly: true });
+        await catalogMediaRepos({ context, db, batchId: 'batch' }).mediaRepo.save({ ...record, id: '000', slug: 'provisional' });
+        const dependencies = { ...createCatalogMediaEffects(f), ...repos, clock: { nowMs: () => f.clock.now({}) }, idGen: { newId: () => f.ids.next({}) } };
+        const adapter = createJiniMediaAdapter({ dependencies, scope });
+        expect.soft(await adapter.findByDigest({ context, contentDigest: record.source.sha256 })).toMatchObject({ ok: true, value: { record: { id: record.id } } });
+        f.native.prepare("UPDATE server_media_record SET payload=json_set(payload,'$.source.sha256',?) WHERE record_key LIKE 'extra-%'").run(record.source.sha256);
+        expect.soft(await f.media.list({ context, query: { limit: 2 } })).toMatchObject({ ok: true, value: { items: [expect.anything(), expect.anything()] } });
+        const query = { query: 'pHoTo 100', limit: 1 };
+        expect.soft(await f.media.list({ context, query })).toMatchObject({ ok: true, value: { cursor: 'extra-1000', items: [{ record: { id: 'extra-1000' } }] } });
+        expect(await f.media.list({ context, query: { ...query, cursor: 'extra-1000' } }))
+            .toMatchObject({ ok: true, value: { cursor: null, items: [{ record: { id: 'extra-1001' } }] } });
     } finally { await f.close(); }
 });

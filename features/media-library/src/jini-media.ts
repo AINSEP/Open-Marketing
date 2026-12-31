@@ -19,7 +19,7 @@ function canReadAsset({ record, includeDocuments, includeTrashed }: {
 
 /** Scoped Outcome wrapper over public Jini repositories/services; marketing evidence remains in MediaRepoPort.
  * save registers an already-ingested canonical asset and refuses replacement. It never uploads arbitrary bytes.
- * @complexity O(n log n) listing, bounded to 1,000 loaded records (Jini currently materializes upstream list).
+ * @complexity Keyset pages stop after one extra match. Unpaged repositories retain the bounded fallback.
  * @example createJiniMediaAdapter({ scope, dependencies })
  */
 export function createJiniMediaAdapter(required: { scope: Scope; dependencies: JiniMediaDependencies }, optional?: { observer?: ObserverPort }): JiniMediaPort {
@@ -75,7 +75,7 @@ export function createJiniMediaAdapter(required: { scope: Scope; dependencies: J
       if (!context.ok) return context;
       if (!digestSchema.safeParse(input.contentDigest).success) return fail({ code: 'invalid_input', message: 'Invalid digest' });
       return boundary({ context: input.context, operation: 'media.canonical.findByDigest', run: async () => {
-        const records = await loadRecords({ deps, scope: required.scope });
+        const records = await digestRecords({ deps, scope: required.scope, sha256: input.contentDigest });
         if (!records.ok) return records;
         const record = records.value.find(item => item.source.sha256 === input.contentDigest && item.status === 'active');
         if (!record) return success({ value: null });
@@ -191,27 +191,72 @@ async function projectAsset(required: { deps: JiniMediaDependencies; record: Med
   if (!asset.success) return fail({ code: 'unavailable', message: 'Invalid canonical asset' });
   return success({ value: asset.data });
 }
-/** Stable ID keyset pages; inaccessible/invalid cursor IDs fail closed. @complexity O(n + limit) beyond upstream sorting. */
-async function listPage(required: { deps: JiniMediaDependencies; scope: Scope; query: AssetQuery }): Promise<Outcome<AssetPage>> {
-  const records = await loadRecords({ ...required, includeGroupedDocuments: true });
-  if (!records.ok) return records;
-  const search = required.query.query?.toLowerCase() ?? '';
-  const status = required.query.status ?? 'active';
-  const matches = records.value.filter(record => record.status === status && (!required.query.folder || record.folderId === required.query.folder) && (!search ||
-    [record.title, record.originalFilename ?? '', record.alt, record.caption, record.folderId].join(' ').toLowerCase().includes(search)));
-  let offset = 0;
-  if (required.query.cursor) {
-    const index = matches.findIndex(record => record.id === required.query.cursor);
-    if (index < 0) return fail({ code: 'forbidden', message: 'Cursor is absent or inaccessible' });
-    offset = index + 1;
+async function digestRecords(required: { deps: JiniMediaDependencies; scope: Scope; sha256: string }): Promise<Outcome<MediaRecord[]>> {
+  const { mediaRepo } = required.deps;
+  if (!mediaRepo.listBySha256) return loadRecords(required);
+  const { workspaceId } = required.scope;
+  const rows = await mediaRepo.listBySha256({ workspaceId, sha256: required.sha256 });
+  for (const row of rows.sort((a, b) => a.id.localeCompare(b.id, 'en'))) {
+    if (row.status !== 'active' || row.kind === 'document' || row.source.private) continue;
+    // The ownership index also names provisional chat uploads. Recheck visibility through the scoped reader.
+    const visible = await mediaRepo.findById({ workspaceId, id: row.id });
+    if (visible) return success({ value: [visible] });
   }
-  const selected = matches.slice(offset, offset + required.query.limit);
+  return success({ value: [] });
+}
+
+type Listing = { deps: JiniMediaDependencies; scope: Scope; query: AssetQuery };
+
+function matchesQuery({ record, query }: { record: MediaRecord; query: AssetQuery }): boolean {
+  if (record.kind === 'document' ? !record.folderId : record.source.private) return false;
+  if (record.status !== (query.status ?? 'active') || (query.folder && query.folder !== record.folderId)) return false;
+  const search = query.query?.toLowerCase();
+  return !search || [record.title, record.originalFilename ?? '', record.alt, record.caption, record.folderId].join(' ').toLowerCase().includes(search);
+}
+
+/** Stable ID keyset pages; inaccessible/invalid cursor IDs fail closed. */
+async function selectRecords(required: Listing): Promise<Outcome<MediaRecord[]>> {
+  const { query, scope, deps: { mediaRepo } } = required;
+  const { workspaceId } = scope;
+  if (query.cursor) {
+    const anchor = await mediaRepo.findById({ workspaceId, id: query.cursor });
+    if (!anchor || !matchesQuery({ record: anchor, query })) return fail({ code: 'forbidden', message: 'Cursor is absent or inaccessible' });
+  }
+  if (!mediaRepo.listPage) {
+    const records = await loadRecords({ ...required, includeGroupedDocuments: true });
+    if (!records.ok) return records;
+    return success({ value: records.value.filter(record => matchesQuery({ record, query }) && (!query.cursor || record.id.localeCompare(query.cursor, 'en') > 0)) });
+  }
+  return collectPage(required);
+}
+
+async function collectPage({ scope, query, deps }: Listing): Promise<Outcome<MediaRecord[]>> {
+  const selected: MediaRecord[] = [];
+  let cursor = query.cursor ?? null;
+  do {
+    const page = await deps.mediaRepo.listPage!({ workspaceId: scope.workspaceId }, { cursor });
+    const records = recordSchema.array().max(1000).parse(page.items);
+    if (records.some(row => row.workspaceId !== scope.workspaceId)) return fail({ code: 'forbidden', message: 'Canonical scope mismatch' });
+    for (const record of records) {
+      if (matchesQuery({ record, query })) selected.push(record);
+      if (selected.length > query.limit) return success({ value: selected });
+    }
+    if (page.nextCursor && page.nextCursor === cursor) return fail({ code: 'unavailable', message: 'Media page did not advance' });
+    cursor = page.nextCursor;
+  } while (cursor);
+  return success({ value: selected });
+}
+
+async function listPage(required: Listing): Promise<Outcome<AssetPage>> {
+  const records = await selectRecords(required);
+  if (!records.ok) return records;
+  const selected = records.value.slice(0, required.query.limit);
   const items: Asset[] = [];
   for (const record of selected) {
     const asset = await projectAsset({ deps: required.deps, scope: required.scope, record });
     if (!asset.ok) return asset;
     items.push(asset.value);
   }
-  const hasMore = offset + selected.length < matches.length;
+  const hasMore = selected.length < records.value.length;
   return success({ value: { items, cursor: hasMore ? selected[selected.length - 1].id : null } });
 }
