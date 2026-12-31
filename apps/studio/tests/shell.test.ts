@@ -1043,7 +1043,7 @@ it('retries both failed sender reads once when messaging settings reconnect quie
 it("remembers collapsed sidebar groups and reveals a newly selected page", () => {
   const host = testStudio();
   const values = new Map<string, string>();
-  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };
+  const storage: Pick<Storage, "getItem" | "setItem"> = { getItem: key => values.get(key) ?? null, setItem: (key, value) => { values.set(key, value); } };
   const props = { ...host.props, appearance: { root: null, storage } };
   const group = ({ name }: { name: string }) => screen.getByRole("button", { name });
   try {

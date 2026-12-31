@@ -266,7 +266,7 @@ function readClosedGroups({ storage, target }: { storage: AppearanceHost["storag
     const [previous, ...closed] = storage?.getItem(sidebarGroupsKey)?.split("\n") ?? [];
     return NAV_GROUPS.filter(group => closed.includes(group.label) && (previous === target || !group.targets.includes(target)))
       .map(group => group.label);
-  } catch { return []; }
+  } catch { /* Blocked storage leaves all navigation links available. */ return []; }
 }
 
 /** A long menu on a short window leaves the current page's entry below the fold; bring it into view. */
