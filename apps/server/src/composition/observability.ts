@@ -1,3 +1,4 @@
+import { evidence } from '../observability/evidence.js';
 /** One assembly of where timing goes: the local store (on by default), an optional export, or neither. */
 import { randomUUID } from 'node:crypto';
 import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
@@ -87,7 +88,7 @@ export async function bindObservability(required: Input, optional: { tracker?: T
         await managed?.close();
         await stopEnvironmentExport();
     }
-    return { tracker, timing, service, failureCounts: reader?.failureCounts, assistant: trace?.assistant, port, localPort: trace?.local.port, crashes,
+    return { reporter: evidence({ port }), tracker, timing, service, failureCounts: reader?.failureCounts, assistant: trace?.assistant, port, localPort: trace?.local.port, crashes,
         dispose: (): Promise<void> => closed ??= close() };
 }
 /** A saved choice supersedes the launch environment, keeping one active exporter. */

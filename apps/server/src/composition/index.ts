@@ -534,7 +534,7 @@ export async function bootServer(required: {
         phase = phases.enter({ name: 'SQLite migrations' });
         resources.native = openDurableSqlite({ filePath: appDb,
             open: ({ filePath }) => required.io.openSqlite({ path: filePath }) });
-        timeDatabase({ native: resources.native, sink: input => resources.trace?.timing.query(input) });
+        timeDatabase({ reporter: { record(input) { resources.trace?.reporter.record(input); } }, native: resources.native, sink: input => resources.trace?.timing.query(input) });
         const database = bindServerDatabase({ native: resources.native, context, observer: required.observer });
         await migrateBootConnectorDatabase({ database, clock: required.clock,
             readSql: async ({ path }) => (await readLocalFile({ fs: required.io.fs,
@@ -682,7 +682,7 @@ export async function bootServer(required: {
         readWorkspaceDocument = persistence.readWorkspaceDocument;
         bindWorkspaceFileServices({ ...required, services, stateRoot: config.value.stateRoot, runScope: persistence.localImportScope });
         services.localImportMaxBytes = readByteLimit({ value: required.env.OM_LOCAL_IMPORT_MAX_BYTES });
-        services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });
+        services.ownerLanguage = bindOwnerLanguage({ reporter: resources.trace.reporter, db: campaignDb });
         services.observability = resources.trace.service;
         const manualLeads = bindManualLeads({ ...required, language: services.ownerLanguage, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
         services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, readLocalImport: services.readLocalImport, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
