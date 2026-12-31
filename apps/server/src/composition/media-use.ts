@@ -10,8 +10,9 @@ export type MediaUseSource = { mentions(required: { ids: readonly string[] }): P
 type Query = (statement: { text: string; values?: unknown[] }) => Promise<{ rows: readonly unknown[] }>;
 type Files = Pick<NoteStoreFilesystemPort, 'readdir' | 'readFile'>;
 
-/** These record that something happened and never read the file. Each purge writes its own ID to them. */
-const historyTables = new Set(['audit_entry', 'server_media_purged_asset']);
+/** These record that something happened and never read the file. Each purge writes its own ID to the audit log and the
+ * collector's own list; a crop or an import writes the ID to the media evidence. */
+const historyTables = new Set(['audit_entry', 'server_media_purged_asset', 'om_media_evidence']);
 const names = z.array(z.object({ name: z.string().min(1) }));
 const quoted = ({ name }: { name: string }) => '"' + name.replaceAll('"', '""') + '"';
 
