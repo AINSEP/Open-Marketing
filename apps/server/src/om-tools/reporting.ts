@@ -24,7 +24,7 @@ const readQuery = reportingQuerySchema.shape.query.extend({
     offset: z.number().int().nonnegative().optional().describe('Next offset from the previous page of ad days.'),
 }).refine(query => (query.offset === undefined && query.totalsOffset === undefined)
     || (query.grain === 'ad' && !query.vendorAdId && (query.offset === undefined || query.totalsOffset === undefined)));
-const resultsReadSchema = z.strictObject({ query: readQuery.optional() });
+const resultsReadSchema = z.strictObject({ query: readQuery.optional().describe('Reporting account, dates and optional ad filters. Omit to list account sync problems.') });
 
 const reportActions = { export: false, schedule: false, share: false, browserImport: false } as const;
 const metric = metricValuesSchema.shape.spend.unwrap();

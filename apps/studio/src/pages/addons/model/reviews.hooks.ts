@@ -1,3 +1,4 @@
+import { readToolRows } from '../../../shared/api/tool-pages.js';
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { formatDateTime } from '../../../shared/ui/format-date.js';
 import { z } from 'zod';
@@ -18,8 +19,8 @@ const postReview = z.object({
   publisher: z.object({ accountId: idSchema, arguments: z.object({ text: z.string() }) }),
   reviewOperationId: idSchema, cardId: idSchema.optional(),
 });
-const mailPage = z.object({ items: mailDraft.array().max(20) });
-const postPage = z.object({ items: postReview.array().max(20) });
+const mailPage = z.object({ items: mailDraft.array().max(20), cursor: idSchema.nullable().optional() });
+const postPage = z.object({ items: postReview.array().max(20), cursor: idSchema.nullable().optional() });
 export type EmailDraft = z.infer<typeof mailDraft>;
 export type PostReview = z.infer<typeof postReview>;
 type Props = IntegrationsPageProps & { mail: ReturnType<typeof useMailProvider> };
@@ -56,14 +57,14 @@ export function useDraftsAndReviews(props: Props) {
   async function load({ signal }: { signal?: AbortSignal } = {}) {
     const id = ++refreshId.current;
     const [mail, social] = await Promise.all([
-      call({ ...props, name: 'om_email_drafts_list', input: {}, schema: mailPage, signal }),
-      call({ ...props, name: 'om_posts_list', input: {}, schema: postPage, signal }),
+      readToolRows({ count: 20, signal, read: page => call({ ...props, name: 'om_email_drafts_list', input: page, schema: mailPage, signal }) }),
+      readToolRows({ count: 20, signal, read: page => call({ ...props, name: 'om_posts_list', input: page, schema: postPage, signal }) }),
     ]);
     if (signal?.aborted || id !== refreshId.current) return;
     if (!mail || !social) { setError('Drafts or post reviews could not be loaded.'); return; }
-    const nextCards = await Promise.all(social.items.map(post => readCard({ ...props, post, signal })));
+    const nextCards = await Promise.all(social.map(post => readCard({ ...props, post, signal })));
     if (signal?.aborted || id !== refreshId.current) return;
-    setError(''); setDrafts(mail.items); setPosts(social.items);
+    setError(''); setDrafts(mail); setPosts(social);
     setCards(nextCards.filter((card): card is ConfirmationCard => card !== null));
   }
 

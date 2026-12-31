@@ -1,3 +1,4 @@
+import { toolPage } from './tool-page.js';
 import { toolFailureDetails } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { localFailure } from './local-auth.js';
@@ -87,10 +88,11 @@ export async function list(input: Query & { cursor?: string; limit?: number }): 
     if (!after) return localFailure({ code: 'invalid_input', message: 'Unknown report page. List reports again without a cursor.' });
     const result = await input.session.query({ text: 'SELECT ' + columns + ' FROM server_saved_report WHERE owner_id=$1 AND workspace_id=$2 AND (updated_at<$3 OR (updated_at=$3 AND report_id>$4)) ORDER BY updated_at DESC, report_id LIMIT $5',
         values: [...scopeValues(input), after.updatedAt, after.reportId, limit + 1] });
-    const items = result.rows.slice(0, limit).map(value => readRow({ value }));
-    const last = items.at(-1);
-    const rows = items.map(({ name, revision, updatedAt }) => ({ name, revision, updatedAt }));
-    return { ok: true, value: { items, columns: ['name', 'revision', 'updatedAt'], rows, cursor: last && result.rows.length > limit ? last.updatedAt + ':' + last.reportId : null } };
+    const records = result.rows.map(value => readRow({ value }));
+    const columnsForTable = ['name', 'revision', 'updatedAt'];
+    const project = ({ name, revision, updatedAt }: SavedReport) => ({ name, revision, updatedAt });
+    const page = toolPage({ rows: records, limit, cursorOf: ({ row }) => row.updatedAt + ':' + row.reportId, table: { columns: columnsForTable, project: ({ row }) => project(row) } });
+    return { ok: true, value: { ...page, columns: columnsForTable, rows: page.items.map(project) } };
 }
 
 function readListCursor({ cursor }: { cursor?: string }): { updatedAt: number; reportId: string } | undefined {

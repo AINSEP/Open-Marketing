@@ -117,7 +117,7 @@ function runtimeFacts(required: { detected: DetectedAgent; native: NativeAgentRu
   supportsNativeToolAccess: agent.supportsNativeToolAccess === true, fullAccessOnly: agent.fullCliAccessOnly === true,
   ...(agent.fullCliAccessNote ? { notice: agent.fullCliAccessNote } : {}), httpBridge: agent.mcpHttp === true,
   ...bridgeTransport({ agent, stdio: required.stdioRegistration }),
-  ...(required.missing?.length && agent.modelsSource !== 'fallback' ? { missingProviderEnv: required.missing.slice(0, 16) } : {}),
+  ...(required.missing?.length && agent.available ? { missingProviderEnv: required.missing.slice(0, 16) } : {}),
   ...savableKeys({ keys: def?.providerKeys }) };
 }
 /** Projects the definition's key table; the server's secure card offers exactly these. The table comes from a
@@ -241,8 +241,12 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
  function snapshot(input: { missing?: Record<string, string[]>; rows?: DetectedAgent[] } = {}): Outcome<CliInventory> {
   if (!input.rows && discoveryFailed && !detecting) return { ok: false, error: { code: 'unavailable', message: 'Local CLI discovery unavailable', retryable: true } };
   const rows = input.rows ?? currentRows();
-  const runtimes = rows.slice(0, 64).map(agent => ({ ...runtimeFacts({ ...required, detected: agent, missing: input.missing?.[agent.id] }),
-   discoveryPending: detecting !== undefined && !detecting.settled({ runtimeId: agent.id }) }));
+  const runtimes = rows.slice(0, 64).map(agent => {
+   const discoveryPending = detecting !== undefined && !detecting.settled({ runtimeId: agent.id });
+   // Both a pending placeholder and a completed scan can have fallback models.
+   const missing = discoveryPending ? undefined : input.missing?.[agent.id];
+   return { ...runtimeFacts({ ...required, detected: agent, missing }), discoveryPending };
+  });
   return { ok: true, value: cliInventorySchema.parse({ runtimes, launches }) };
  }
  async function inventory(input: { refresh?: boolean; providerEnv?: ProviderSelection; preferredRuntimeId?: string }): Promise<Outcome<CliInventory>> {

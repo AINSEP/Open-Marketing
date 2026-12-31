@@ -151,7 +151,7 @@ function savedMessageEvents({ message, sample }: { message: ChatState['messages'
   const approvals = message.approvalCardIds?.map(id => ({ kind: 'ext' as const, name: 'om.approval', data: { id } })) ?? [];
   const tools = message.toolSteps?.map((step): AgentEvent => step.kind === 'request'
     ? { kind: 'tool_use', id: step.operationId, name: step.name, input: {} }
-    : { kind: 'tool_result', toolUseId: step.operationId, content: '', isError: step.status !== 'completed' }) ?? [];
+    : { kind: 'tool_result', toolUseId: step.operationId, content: step.preview ? JSON.stringify(step.preview) : '', isError: step.status !== 'completed' }) ?? [];
   if (!message.usage && !approvals.length && !tools.length) return;
   return [...tools, { kind: 'text', text: message.text }, ...(message.usage ? usageEvents({ usage: message.usage }) : []), ...approvals];
 }

@@ -1113,6 +1113,24 @@ it.each([
  expect(selectedCli({ catalog, settings, requireReady: true })).toEqual({ ok: false, error: { code: 'unavailable', message, retryable } });
 });
 
+it('distinguishes fallback models with a missing CLI key from other discovery failures', async () => {
+ const inventory = cliInventoryFixture();
+ const runtime = inventory.runtimes[1];
+ runtime.modelsSource = 'fallback';
+ runtime.authStatus = 'unknown';
+ runtime.models = [{ id: 'offline', label: 'Offline' }];
+ const settings: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: runtime.runtimeId, model: 'offline',
+  connectionId: null, cliProviderKeys: { opencode: ['subq'] } };
+ const read = async () => (await readCliRuntimes({ context, addons: cliAddons(), settings,
+  inventory: async () => ({ ok: true, value: inventory }) })).runtimes.find(row => row.runtimeId === runtime.runtimeId);
+ runtime.missingProviderEnv = ['SUBQ_API_KEY'];
+ expect(await read()).toMatchObject({ available: true, authStatus: 'unknown', fallbackReason: 'provider_key_missing', missingProviderEnv: ['SUBQ_API_KEY'] });
+ delete runtime.missingProviderEnv;
+ expect(await read()).toMatchObject({ available: true, fallbackReason: 'live_models_unavailable' });
+ expect(await read()).not.toHaveProperty('missingProviderEnv');
+ runtime.modelsSource = 'live';
+ expect(await read()).not.toHaveProperty('fallbackReason');
+});
 it('names a selected provider key that is not set and keeps the runtime selectable', async () => {
  const inventory = cliInventoryFixture();
  inventory.runtimes[0].missingProviderEnv = ['SUBQ_API_KEY'];

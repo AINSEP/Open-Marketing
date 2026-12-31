@@ -72,6 +72,14 @@ function missingKeyReason({ names }: { names: readonly string[] }): string | und
  if (!names.length) return undefined;
  return ('Provider key not set: ' + names.join(', ') + '. Add it to your shell profile, then Rescan.').slice(0, 200);
 }
+// Authentication is independent of discovery. Only the helper knows which selected names failed to resolve.
+function discoveryDetails({ runtime }: { runtime?: CliRuntime }): Pick<Runtime, 'fallbackReason' | 'missingProviderEnv'> {
+ if (!runtime?.installed || runtime.discoveryPending) return {};
+ const missingProviderEnv = runtime.missingProviderEnv;
+ const details = missingProviderEnv?.length ? { missingProviderEnv } : {};
+ if (runtime.modelsSource !== 'fallback') return details;
+ return { ...details, fallbackReason: missingProviderEnv?.length ? 'provider_key_missing' : 'live_models_unavailable' };
+}
 /** CLI ids occupy their own picker namespace; the saved provider remains the owning plugin id. */
 function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime; settings?: AssistantSettings; helperIssue?: HelperIssue }): Runtime {
  const { declared, runtime } = required;
@@ -83,7 +91,7 @@ function projectedRuntime(required: { declared: Declared; runtime?: CliRuntime; 
   ...(runtime?.supportsNativeBrowserExtension && declared.declaration.nativeBrowserLabel ? { nativeBrowserLabel: declared.declaration.nativeBrowserLabel } : {}),
   name: declared.declaration.label ?? runtime?.name ?? declared.declaration.runtimeId, discoveryPending, supportsSubagents: runtime?.supportsSubagents === true, available: reason === undefined,
   ...(runtime ? { installed: runtime.installed } : {}), authStatus: runtime?.authStatus ?? 'unknown', modelsSource: runtime?.modelsSource ?? 'unknown',
-  ...launchableChoices({ declaration: declared.declaration, runtime }), fullAccessOnly: runtime?.fullAccessOnly === true || declared.declaration.fullAccessOnly === true || runtime?.supportsNativeToolAccess === false,
+  ...discoveryDetails({ runtime }), ...launchableChoices({ declaration: declared.declaration, runtime }), fullAccessOnly: runtime?.fullAccessOnly === true || declared.declaration.fullAccessOnly === true || runtime?.supportsNativeToolAccess === false,
   ...((runtime?.notice ?? declared.declaration.notice) ? { notice: runtime?.notice ?? declared.declaration.notice } : {}), ...(diagnostic ? { diagnostic } : {}),
   ...providerKeyStatus({ declaration: declared.declaration, settings: required.settings }) };
 }
