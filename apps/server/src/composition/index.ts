@@ -564,6 +564,7 @@ export async function bootServer(required: {
             } });
         resources.confirmations = withApprovalUsage({ confirmations: resources.confirmations, track: usage.track });
         phase = phases.enter({ name: 'SQLite trace provider' });
+        if (required.env.OM_TRACE === 'off') observeBoot({ ...required, context, operation: 'server.boot.trace', outcome: 'disabled_by_configuration' });
         resources.diagnosticRetention = await required.io.diagnosticRetention?.({ stateRoot: config.value.stateRoot, now: () => required.clock.now({}), schedule: required.io.schedule,
             records: { context, unit: database.unit, confirmations: resources.confirmations } });
         let exportCredentials: Pick<Integrations, 'hostSecret' | 'setHostSecret'> | undefined;

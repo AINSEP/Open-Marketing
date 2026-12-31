@@ -1217,3 +1217,11 @@ it('reports a build identity that changes only when Studio is rebuilt', async ()
         expect(await read()).not.toEqual(first);
     } finally { await fixture.close(); }
 });
+
+it('explains an explicitly disabled trace store at startup', async () => {
+    const f = await createFixture({});
+    try {
+        expect(await f.start({ env: { OM_TRACE: 'off' } })).toMatchObject({ ok: true });
+        expect(f.events).toContainEqual(expect.objectContaining({ operation: 'server.boot.trace', outcome: 'disabled_by_configuration' }));
+    } finally { await f.close(); }
+});

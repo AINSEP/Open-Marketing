@@ -234,6 +234,17 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   try { return await scan({ prepared: input.prepared }).one({ runtimeId: input.runtimeId }); }
   catch { throw { code: 'unavailable', category: 'cli_failed' }; }
  }
+ let lastFallback: string | undefined;
+ function noteFallback({ rows }: { rows: DetectedAgent[] }): void {
+  const reason = rows.some(row => row.modelsSource === 'fallback')
+   ? detecting ? 'discovery_pending' : 'catalog_unavailable' : undefined;
+  if (reason === lastFallback) return;
+  lastFallback = reason;
+  if (!reason) return;
+  try { required.observer?.observe({ operation: 'agent.cli.inventory', outcome: 'fallback',
+   traceId: 'inventory', correlationId: 'inventory', vendorMessage: reason }); }
+  catch { /* Discovery remains available without diagnostics. */ }
+ }
  function currentRows(): DetectedAgent[] {
   const base = detected ?? AGENT_DEFS.filter(def => agentIds.includes(def.id)).map(def => ({ ...def, models: def.fallbackModels, modelsSource: 'fallback' as const, available: false, authStatus: 'unknown' as const }));
   return detecting ? mergeDiscoveredRows({ base, fresh: detecting.rows() }) : base;
@@ -242,6 +253,7 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
  function snapshot(input: { missing?: Record<string, string[]>; rows?: DetectedAgent[] } = {}): Outcome<CliInventory> {
   if (!input.rows && discoveryFailed && !detecting) return { ok: false, error: { code: 'unavailable', message: 'Local CLI discovery unavailable', retryable: true } };
   const rows = input.rows ?? currentRows();
+  noteFallback({ rows });
   const runtimes = rows.slice(0, 64).map(agent => ({ ...runtimeFacts({ ...required, detected: agent, missing: input.missing?.[agent.id] }),
    discoveryPending: detecting !== undefined && !detecting.settled({ runtimeId: agent.id }) }));
   return { ok: true, value: cliInventorySchema.parse({ runtimes, launches }) };
