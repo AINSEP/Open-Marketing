@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { releaseAssets } from '../../apps/desktop/electron-builder.config.mjs';
+import { createRequire } from 'node:module';
+import { mergeLatestMac } from '../scripts/merge-latest-mac.mjs';
+import { desktopBuilderConfig, releaseAssets } from '../../apps/desktop/electron-builder.config.mjs';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const workflow = parse(readFileSync(join(repo, '.github/workflows/desktop-release.yml'), 'utf8'));
@@ -223,9 +225,60 @@ it('publishes the draft only after the mac verification passes, and only then', 
  expect(publishing).toEqual(['finalize']);
 });
 
-it('keeps the update files in the release alongside the installers', () => {
+// Exercise the shipped provider with an entirely in-memory GitHub feed. The filenames
+// come from the builder templates, independently of the workflow's upload lists.
+const desktopRequire = createRequire(new URL('../../apps/desktop/package.json', import.meta.url));
+const { GitHubProvider } = desktopRequire('electron-updater/out/providers/GitHubProvider');
+const version = '1.2.3';
+const tag = `desktop-v${version}`;
+const releases = '/AINSEP/Open-Marketing/releases';
+
+function updatePayload({ platform, arch }) {
+ const config = desktopBuilderConfig({ platform, arch, sign: false });
+ const mac = platform === 'darwin';
+ const target = mac ? config.mac : config.win;
+ if (mac) expect(target.target).toContain('zip');
+ else expect(target.target).toContainEqual({ target: 'nsis', arch: [arch] });
+ const url = target.artifactName.replace('${arch}', arch).replace('${ext}', mac ? 'zip' : 'exe');
+ if (mac) expect(stage.run).toContain('zip="' + url.replace(arch, "$ARCH") + '"');
+ else expect(url).toBe(releaseAssets["win32-x64"]);
+ const sha512 = Buffer.alloc(64, arch.length).toString('base64');
+ const text = JSON.stringify({ version, files: [{ url, sha512, size: 10 }], path: url, sha512, minimumSystemVersion: '22.0.0' });
+ return { label: arch, url, text };
+}
+
+it.each([
+ { platform: 'darwin', manifest: 'latest-mac.yml', arches: ['arm64', 'x64'] },
+ { platform: 'win32', manifest: 'latest.yml', arches: ['x64'] },
+])('resolves the published $platform manifest, payloads and blockmaps under the exact desktop tag', async ({ platform, manifest, arches }) => {
+ const inputs = arches.map(arch => updatePayload({ platform, arch }));
+ const yaml = platform === 'darwin' ? mergeLatestMac({ inputs }).text : inputs[0].text;
+ const download = `${releases}/download/${tag}/`;
+ const responses = new Map([
+  [`${releases}.atom`, `<feed><entry><link href="https://github.com${releases}/tag/${tag}"/><title>Desktop</title><content>Notes</content></entry></feed>`],
+  [`${releases}/latest`, JSON.stringify({ tag_name: tag })],
+  [download + manifest, yaml],
+ ]);
+ const executor = { request: async ({ hostname, path }) => {
+  expect(hostname).toBe('github.com');
+  expect(responses.has(path)).toBe(true);
+  return responses.get(path);
+ } };
+ const [feed] = desktopBuilderConfig({ platform, arch: 'x64', sign: false }).publish;
+ expect(feed.provider).toBe('github');
+ const provider = new GitHubProvider(feed, { allowPrerelease: false }, { platform, executor });
+ const info = await provider.getLatestVersion();
+ expect(info.version).toBe(version);
+ const files = provider.resolveFiles(info);
+ expect(files.map(({ url }) => url.pathname).sort()).toEqual(inputs.map(({ url }) => download + url).sort());
  const release = runs(publish).join('\n');
- for (const name of ['latest-mac.yml', 'latest.yml', 'Open-Marketing-mac-arm64.zip.blockmap', 'Open-Marketing-windows-x64.exe.blockmap']) expect(release).toContain(name);
+ expect(release).toContain(manifest);
+ for (const { url } of files) {
+  const [, blockmap] = provider.getBlockMapFiles(url, '1.2.2', version);
+  expect(blockmap.pathname).toBe(url.pathname + '.blockmap');
+  expect(release).toContain(blockmap.pathname.slice(download.length));
+  expect(release.split(/[\s"]/)).toContain(url.pathname.slice(download.length));
+ }
 });
 
 it.each(['publish', 'finalize'])('checks the build output before %s can modify a release', (name) => {
