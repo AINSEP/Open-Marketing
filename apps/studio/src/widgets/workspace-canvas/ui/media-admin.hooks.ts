@@ -13,6 +13,7 @@ import type { ControllerStore } from '@jini-ai/core/admin-runtime';
 import { RemixIcon, useT } from '@jini-ai/ui';
 import { IconButton } from '@jini-ai/ui-kit/react';
 import { studioAdminKit } from '../../../shared/ui/admin-kit.js';
+import { purgeCancelled } from './media-admin-port.js';
 import { MediaLightbox } from './media-lightbox.hooks.js';
 
 export const MediaQueryContext = createContext<{
@@ -46,7 +47,19 @@ function useMediaController<C extends ControllerStore<unknown>>(
     }
   }, [controller, status]);
   const snapshot = useMemo(() => searchSnapshot({ snapshot: result.snapshot, search, rows }), [result.snapshot, search, rows]);
-  return { controller, snapshot };
+  return useCancelledPurge({ controller, snapshot });
+}
+
+/** Cancelling the delete review is a choice, not a failure: close Jini's own confirm and show no error box. */
+function useCancelledPurge<C, S>(required: { controller: C; snapshot: S }) {
+  const { controller, snapshot } = required;
+  const state: { error?: unknown; busy?: unknown } = snapshot ?? {};
+  const cancelled = state.error === purgeCancelled;
+  const busy = Boolean(state.busy);
+  useEffect(() => {
+    if (cancelled && !busy && controller && typeof controller === 'object' && 'cancelPurge' in controller && typeof controller.cancelPurge === 'function') controller.cancelPurge();
+  }, [cancelled, busy, controller]);
+  return useMemo(() => ({ controller, snapshot: cancelled ? { ...snapshot, error: null } : snapshot }), [controller, snapshot, cancelled]);
 }
 
 const embedPolicy: EmbedPolicyPort = {
@@ -142,6 +155,15 @@ function MediaTextField(props: TextFieldProps) {
   return createElement(TextField, props);
 }
 
-export const mediaAdminKit: AdminKit = { ...studioAdminKit, components: {
+const { useFetchQuery } = studioAdminKit.query;
+
+/** A failed reload keeps the old rows in the query cache, and Jini paints whatever rows it is given over its own list,
+ * which brought a permanently deleted file back. So a failed read hands out no rows. */
+const useFreshFetchQuery: typeof useFetchQuery = (...input) => {
+  const query = useFetchQuery(...input);
+  return useMemo(() => query.error ? { ...query, data: undefined } : query, [query]);
+};
+
+export const mediaAdminKit: AdminKit = { ...studioAdminKit, query: { ...studioAdminKit.query, useFetchQuery: useFreshFetchQuery }, components: {
   ...studioAdminKit.components, Badge: MediaBadge, Button: MediaButton, Lightbox: MediaLightbox, Menu: MediaMenu, Select: MediaSelect, TextField: MediaTextField,
 } };
