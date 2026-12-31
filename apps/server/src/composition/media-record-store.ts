@@ -42,15 +42,30 @@ export type MediaSql = { db: CampaignSqlPort; context: CallContext };
  */
 export function catalogMediaRepos(required: MediaSql & { batchId?: string; publishedOnly?: boolean }): Pick<JiniMediaDependencies, 'mediaRepo' | 'blobRepo' | 'renditionRepo' | 'transformRepo'> {
     const published = required.publishedOnly ? " AND json_extract(payload,'$.chatBatch') IS NULL" : "";
-    const read = <T>(input: { kind: MediaKind; workspaceId: string; schema: z.ZodType<T>; where?: string; values?: unknown[] }) => readMediaRows({ ...required, ...input,
+    const read = <T>(input: { kind: MediaKind; workspaceId: string; schema: z.ZodType<T>; where?: string; values?: unknown[]; page?: boolean }) => readMediaRows({ ...required, ...input,
         where: input.kind === 'media' ? "AND json_extract(payload,'$.packageKind') IS NULL " + (input.where ?? '') : input.where });
     return {
         mediaRepo: {
             async findById(input) { return (await read({ ...input, kind: 'media', schema: mediaRecord, where: 'AND record_key=$4' + published, values: [input.id] }))[0] ?? null; },
             async findBySlug(input) { return (await read({ ...input, kind: 'media', schema: mediaRecord, where: "AND json_extract(payload,'$.slug')=$4", values: [input.slug] }))[0] ?? null; },
             list: input => read({ ...input, kind: 'media', schema: mediaRecord, where: published }),
-            listBySource: ({ workspaceId, sha256 }) => read({ workspaceId, kind: 'media', schema: mediaRecord,
-                where: "AND json_extract(payload,'$.source.sha256')=$4" + published, values: [sha256] }),
+            async listPage({ workspaceId }, options) {
+                const items = await read({ workspaceId, kind: 'media', schema: mediaRecord, page: true,
+                    where: 'AND record_key>$4' + published, values: [options?.cursor ?? ''] });
+                return { items, nextCursor: items.length === 100 ? items.at(-1)!.id : null };
+            },
+            // Ownership includes unpublished uploads. Jini requires every row sharing this hash.
+            async listBySha256({ workspaceId, sha256 }) {
+                const rows = [];
+                let after = '';
+                for (;;) {
+                    const batch = await read({ workspaceId, kind: 'media', schema: mediaRecord, page: true,
+                        where: "AND json_extract(payload,'$.source.sha256')=$4 AND record_key>$5", values: [sha256, after] });
+                    rows.push(...batch);
+                    if (batch.length < 100) return rows;
+                    after = batch.at(-1)!.id;
+                }
+            },
             async save(record) {
                 const previous = (await read({ kind: 'media', workspaceId: record.workspaceId, schema: mediaRecord, where: 'AND record_key=$4', values: [record.id] }))[0];
                 if (previous && previous.source.sha256 !== record.source.sha256) throw new MediaConflictError({ message: 'Media source is immutable' });
@@ -96,9 +111,9 @@ export function catalogMediaRepos(required: MediaSql & { batchId?: string; publi
  * @throws On invalid stored JSON, foreign scope or a collection exceeding 1,000 records.
  * @complexity O(n) decoding with n <=1,001; no per-row I/O.
  */
-export async function readMediaRows<T>(required: MediaSql & { kind: MediaKind; workspaceId: string; schema: z.ZodType<T>; where?: string; values?: unknown[] }): Promise<T[]> {
+export async function readMediaRows<T>(required: MediaSql & { kind: MediaKind; workspaceId: string; schema: z.ZodType<T>; where?: string; values?: unknown[]; page?: boolean }): Promise<T[]> {
     checkMediaWorkspace(required);
-    const result = await required.db.query({ text: `SELECT json_remove(payload,'$.chatBatch') AS payload FROM server_media_record WHERE owner_id=$1 AND workspace_id=$2 AND kind=$3 ${required.where ?? ''} ORDER BY record_key LIMIT 1001`,
+    const result = await required.db.query({ text: `SELECT json_remove(payload,'$.chatBatch') AS payload FROM server_media_record WHERE owner_id=$1 AND workspace_id=$2 AND kind=$3 ${required.where ?? ''} ORDER BY record_key LIMIT ${required.page ? 100 : 1001}`,
         values: [required.context.scope.ownerId, required.workspaceId, required.kind, ...required.values ?? []] });
     if (result.rows.length > 1000) throw new MediaValidationError({ message: 'Media repository collection limit exceeded' });
     return result.rows.map(row => required.schema.parse(JSON.parse(z.string().max(100000).parse(row.payload))));

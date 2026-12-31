@@ -24,7 +24,7 @@ import { browserCredentialTool } from '../browser-credential-tool.js';
 import { createEgressLane } from './egress-lane.js';
 import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
 import { createIntegrationConnectionCard, createTokenPaste } from '../integration-connection-card.js';
-import { createCliProviderKeyTool, handleSavedCliKeys } from '../cli-provider-keys.js';
+import { createCliProviderKeyDeleteTool, createCliProviderKeyTool, handleCliKeySave, handleSavedCliKeys } from '../cli-provider-keys.js';
 import { declaredCliRuntimeIds } from '../cli-runtimes.js';
 import { savedCliKeysPath } from '@open-marketing/contracts';
 import { digestArguments } from '@open-marketing/safety';
@@ -336,6 +336,7 @@ function stopResources(required: { resources: BootResources }): Promise<Outcome<
 }
 
 type BootRequestInput = {
+    keyStore: Parameters<typeof handleCliKeySave>[0]['dependencies'];
     connectorRoutes: ReturnType<typeof composeBootConnectors>['routes'];
     providerSettings?: ProviderReaders;
     request: HttpRequest; auth: ReturnType<typeof createLocalAuth>; localAccess: LocalAccessSettings; listener: NodeHttpListener;
@@ -395,7 +396,7 @@ function isPublicPath({ path }: Pick<BootRequestInput['request'], 'path'>): bool
 
 function signedOwnerWrite({ request }: Pick<BootRequestInput, 'request'>): boolean {
     return request.method === 'POST' && (
-        [databaseBackupPath, diagnosticRetentionPath].includes(request.path)
+        ['/api/cli-provider-keys/save', databaseBackupPath, diagnosticRetentionPath].includes(request.path)
         || /^\/api\/safety\/approvals\/[^/]+\/answer$/.test(request.path)
     );
 }
@@ -413,6 +414,8 @@ async function handleAuthenticatedBootRequest(required: BootRequestInput & { ori
     if (bearerOnly) return handleExternalMcp(required);
     if (!required.request.path.startsWith('/api/')) return configuredStudioAsset(required);
     const context = ownerContext({ request: required.request, context: required.context, ids: required.ids });
+    if (matchesRoute({ request: required.request, route: 'POST /api/cli-provider-keys/save' }))
+        return handleCliKeySave({ request: required.request, context, dependencies: required.keyStore });
     return required.connectorRoutes.action({ request: required.request, context, tools: required.services.tools })
         ?? handleOwnerApi({ request: required.request, context, services: required.services, integrations: required.integrations, providerSettings: required.providerSettings,
             authenticatedOwner: required.auth.verifyStudio({ request: required.request, origin }) });
@@ -804,8 +807,11 @@ export async function bootServer(required: {
                     setupCheckTool({ repo: catalogScope.accountBindings, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
-                if (resources.addons) value.push(createCliProviderKeyTool({ integrations, frontend: resources.frontend!, surfaceExchanges,
-                    runtimeIds: input => declaredCliRuntimeIds({ ...input, addons: resources.addons }), inventory: input => resources.agent!.inventory(input) }));
+                if (resources.addons) {
+                    const keys: Parameters<typeof createCliProviderKeyTool>[0] = { integrations, frontend: resources.frontend!, surfaceExchanges,
+                        runtimeIds: input => declaredCliRuntimeIds({ ...input, addons: resources.addons }), inventory: input => resources.agent!.inventory(input) };
+                    value.push(createCliProviderKeyTool(keys), createCliProviderKeyDeleteTool(keys));
+                }
                 return withOptionalTools({ host: value, input, observer: required.observer, trace: traceWork,
                     refreshConnectors: async () => connectorFederation?.refresh({}),
                     shipped: [
@@ -831,7 +837,8 @@ export async function bootServer(required: {
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
         const agent = resources.agent;
         const bootContext = context;
-        const serve = withRouteFaults({ faults: toolFaults, handle: request => handleBootRequest({ request, auth, listener, localAccess, connectorRoutes: connectors.routes, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
+        const serve = withRouteFaults({ faults: toolFaults, handle: request => handleBootRequest({ request, auth, listener,
+            keyStore: { integrations, runtimeIds: input => declaredCliRuntimeIds({ ...input, addons: resources.addons }), inventory: input => agent.inventory(input) }, localAccess, connectorRoutes: connectors.routes, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
             studioRoot: assets.value, studioAsset: required.io.studioAsset, context: bootContext, services, integrations, ids: required.ids, publicServices, agent, model, clock: required.clock, observer: required.observer }) });
         resources.app = createServerApp({ listener, handle: request => timing.request({ request, run: async () => serve(request) }) });
         const runtime = await startBootRuntime({ app: resources.app, listener, agent, resources, setPhase: input => { phase = phases.enter({ name: input.phase }); },

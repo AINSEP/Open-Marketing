@@ -219,21 +219,17 @@ const studioDevUrl = !app.isPackaged && process.env.OM_STUDIO_DEV_URL ? process.
 const studioDevServer = () => studioDevUrl ? { OM_STUDIO_DEV_URL: studioDevUrl } : {};
 const serverDevLoader = studioDevUrl && process.env.OM_DEV_SERVER_LOADER;
 
-/** Source launches may opt into a full trace. Every other launch keeps the local metadata log. */
-function localTraceEnvironment() {
+/** Source launches may opt into a full trace. Otherwise the server keeps metadata beside the app DB.
+ * A full or read-only disk must not stop startup. The server handles that fallback too. */
+function localTraceEnvironment({ env }: { env: NodeJS.ProcessEnv }) {
+ const child = { ...env };
  const { OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV } = process.env;
- if (app.isPackaged || !OM_TRACE_PATH) {
-  // A full or read-only disk must not stop the app from starting.
-  try {
-   const directory = app.getPath("logs");
-   mkdirSync(directory, { recursive: true, mode: 0o700 });
-   return { OM_TRACE_PATH: join(directory, "trace.sqlite"), OM_TRACE_CAPTURE: "metadata" };
-  } catch {
-   log.error({ message: "The local trace log folder could not be created; starting without it" });
-   return {};
-  }
- }
- return { OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV: studioDevUrl ? 'development' : NODE_ENV };
+ delete child.OM_TRACE_PATH;
+ delete child.OM_TRACE_SCENARIO;
+ delete child.OM_TRACE_COMMIT;
+ delete child.OM_TRACE_CAPTURE;
+ if (app.isPackaged || !OM_TRACE_PATH) return child;
+ return { ...child, OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV: studioDevUrl ? 'development' : NODE_ENV };
 }
 
 function diagnosticStorageEnvironment() {
@@ -341,7 +337,7 @@ async function start(): Promise<void> {
   server: {
    platform: process.platform,
    spawn: required => spawn(required.nodeExecutable, serverDevLoader ? ["--import", serverDevLoader, required.serverEntry] : [required.serverEntry],
-    { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), OM_APP_VERSION: app.getVersion(), ...studioDevServer(), ...localTraceEnvironment(), ...diagnosticStorageEnvironment() }, shell: false, detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
+    { env: { ...hostLoginEnvironment(), ...localTraceEnvironment({ env: required.env }), OM_PORT: String(localServerPort), OM_APP_VERSION: app.getVersion(), ...studioDevServer(), ...diagnosticStorageEnvironment() }, shell: false, detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
    signalGroup: createSignalGroup({
     platform: process.platform,
     kill: required => { process.kill(required.pid, required.signal); },

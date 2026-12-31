@@ -67,6 +67,7 @@ function createRuntime(required: { env: Readonly<Record<string, string | undefin
         env: required.env, signal: required.signal, fetch, ids: { next: () => randomUUID() }, clock: { now: () => Date.now() },
         stdout: { write: ({ text }) => { process.stdout.write(text); } },
         stderr: { write: ({ text }) => { process.stderr.write(text); } },
+        stdinIsTerminal: process.stdin.isTTY,
         readPrompt: input => readPrompt({ ...input, signal: AbortSignal.any([input.signal, required.signal]), stdin: process.stdin }),
         addonFiles: createFolderReader({ fs }),
         confirm: ({ locale }) => confirmOwner({ input: process.stdin, output: process.stderr, locale }),

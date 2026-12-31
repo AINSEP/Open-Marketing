@@ -9,7 +9,7 @@ import type { CredentialSqlPort } from '@open-marketing/credentials';
 import type { CallContext, ObserverEvent } from '@open-marketing/contracts';
 import { createMemoryConfirmationExchange } from '@open-marketing/safety';
 import { createIntegrations } from '../src/integrations.js';
-import { createCliProviderKeyTool, handleSavedCliKeys } from '../src/cli-provider-keys.js';
+import { handleCliKeySave, createCliProviderKeyDeleteTool, createCliProviderKeyTool, handleSavedCliKeys } from '../src/cli-provider-keys.js';
 import { createFrontendSessions } from '../src/inbound/frontend.js';
 import { createOmTools } from '../src/om-tools.js';
 import { createMemoryToolOperationStore } from '../src/tool-operations.js';
@@ -51,11 +51,12 @@ async function fixture() {
     const integrations = createIntegrations({ repo, sealer, locks, audit, service, db, observer, oauthProviders: new Map(), broker: createCredentialBroker({ repo, sealer, locks, audit }) });
     const frontend = createFrontendSessions({ clock, ids, schedule, randomToken: () => 'fixture-binding', surfaceExchanges,
         authorize: () => ({ ok: true, value: undefined }), disconnected: async args => { await tools.cancel(args); } });
-    const definition = createCliProviderKeyTool({ integrations, frontend, surfaceExchanges, runtimeIds: async () => ['opencode'],
-        inventory: async () => ({ ok: true, value: { runtimes: [runtime({ runtimeId: 'opencode' }), runtime({ runtimeId: 'undeclared' })], launches: [] } }) });
+    const dependencies = { integrations, frontend, surfaceExchanges, runtimeIds: async () => ['opencode'],
+        inventory: async () => ({ ok: true as const, value: { runtimes: [runtime({ runtimeId: 'opencode' }), runtime({ runtimeId: 'undeclared' })], launches: [] } }) } as const;
+    const definition = createCliProviderKeyTool(dependencies);
     const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
     const operations = createMemoryToolOperationStore({});
-    const tools = createOmTools({ definitions: async () => ({ ok: true, value: [definition] }), confirmations, clock, observer, store: operations, authorize: () => ({ ok: true, value: undefined }) });
+    const tools = createOmTools({ definitions: async () => ({ ok: true, value: [definition, createCliProviderKeyDeleteTool(dependencies)] }), confirmations, clock, observer, store: operations, authorize: () => ({ ok: true, value: undefined }) });
     const attached = await frontend.handle({ context: owner, request: { method: 'GET', path: '/api/frontend-sessions/stream', query: { capabilities: 'page.find_elements' } } });
     const stream = attached.stream!.chunks[Symbol.asyncIterator]();
     async function next() { return JSON.parse(new TextDecoder().decode((await stream.next()).value).slice(6).trim()); }
@@ -65,7 +66,7 @@ async function fixture() {
     const read = (body: { agentId: string; names: string[] }, { authorized = true, method = 'POST' as 'GET' | 'POST' } = {}) => handleSavedCliKeys({ integrations, context: owner, authorized: () => authorized,
         request: { method, path: '/api/agent/v1/cli-provider-keys', body } });
     const answer = (params: Record<string, unknown>) => frontend.handle({ context: owner, request: { method: 'POST', path: '/api/frontend-sessions/mcp-ui/tool-calls', body: { toolName: definition.name, params } } });
-    return { tools, native, events, operations, next, read, answer, queries,
+    return { dependencies, confirmations, tools, native, events, operations, next, read, answer, queries,
         async dispose() { await tools.cancel({ context: owner, runId: 'run' }); await frontend.dispose({}); await tools.dispose({}); native.close(); } };
 }
 
@@ -117,6 +118,20 @@ it('saves each filled field of a provider that needs several, and leaves the emp
         const names = ['AWS_BEARER_TOKEN_BEDROCK', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_REGION'];
         expect(await f.read({ agentId: 'opencode', names })).toEqual({ status: 200, body: { ok: true, value: { values: {
             AWS_ACCESS_KEY_ID: fake + '-id', AWS_SECRET_ACCESS_KEY: fake, AWS_REGION: 'fixture-region' } } } });
+        const input = { target: 'opencode/amazon-bedrock' };
+        const name = 'om_cli_provider_key_delete';
+        expect(await f.tools.dispatch({ context: agent, call: { name, input, operationId: 'remove' } })).toMatchObject({ ok: true });
+        const cards = await f.confirmations.list({ context: owner, query: { limit: 10 } });
+        if (!cards.ok) throw new Error('Missing approval');
+        const card = cards.value.items[0]!;
+        expect(JSON.stringify(card)).toContain(input.target);
+        expect((await f.read({ agentId: 'opencode', names })).body).toMatchObject({ value: { values: { AWS_SECRET_ACCESS_KEY: fake } } });
+        expect(await f.tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
+            response: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).toMatchObject({ ok: true });
+        await vi.waitFor(async () => expect(await f.tools.operation({ context: owner, operationId: 'remove' }))
+            .toMatchObject({ value: { status: 'completed', output: { deleted: true } } }));
+        expect((await f.read({ agentId: 'opencode', names })).body).toEqual({ ok: true, value: { values: {} } });
+        expect(JSON.stringify(card)).not.toContain(fake);
         expect(JSON.stringify(f.events)).not.toContain(fake);
     } finally { await f.dispose(); }
 });
@@ -127,5 +142,21 @@ it('looks up a few hundred names with one database query', async () => {
         f.queries.length = 0;
         expect(await f.read({ agentId: 'opencode', names: catalogNames({ count: 318 }) })).toEqual({ status: 200, body: { ok: true, value: { values: {} } } });
         expect(f.queries).toHaveLength(1);
+    } finally { await f.dispose(); }
+});
+
+it('accepts a provider key only from the owner and lists known targets without the value', async () => {
+    const f = await fixture();
+    try {
+        const save = ({ context, target }: { context: CallContext; target: string }) => handleCliKeySave({ dependencies: f.dependencies, context,
+            request: { method: 'POST', path: '/api/cli-provider-keys/save', body: { target, key: fake } } });
+        expect((await save({ context: agent, target: call.target })).status).toBe(403);
+        const unknown = await save({ context: owner, target: 'missing/google' });
+        expect(unknown.status).toBe(400);
+        expect(JSON.stringify(unknown)).toContain(call.target);
+        const result = await save({ context: owner, target: call.target });
+        expect(result.status).toBe(200);
+        expect((await f.read({ agentId: 'opencode', names: [envName] })).body).toMatchObject({ value: { values: { [envName]: fake } } });
+        expect(JSON.stringify([result, unknown, f.events])).not.toContain(fake);
     } finally { await f.dispose(); }
 });
