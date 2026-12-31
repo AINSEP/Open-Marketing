@@ -7,6 +7,8 @@
     "om_contacts_resolve",
     "om_contacts_upsert",
     "om_contacts_merge",
+    "om_crm_sync_preview",
+    "om_crm_sync_apply",
     "om_privacy_request_erasure",
     "om_privacy_status"
   ],

@@ -110,6 +110,11 @@ export async function prepareCreation(required: { dependencies: Pick<GooglePlugi
   const identity = operationIdentity({ binding: dependencies.binding, operationId: call.arguments.operationId });
   return success({ value: { effect: effect.value, operations: createOperations({ customerId: dependencies.binding.customerId, plan: plan.value, marker: identity.marker, timezone: account.value.timezone, conversionGoals: goals.value }) } });
 }
+function spendOperations({ call, hierarchy }: { call: ToolCall; hierarchy: Hierarchy }) {
+  return call.name === "set_budget" && "averageDailyBudgetMicros" in call.arguments
+    ? budgetOperations({ hierarchy, averageDailyBudgetMicros: call.arguments.averageDailyBudgetMicros })
+    : statusOperations({ hierarchy, status: "ENABLED" });
+}
 async function prepareSpend(required: { dependencies: GooglePluginDependencies; context: CallContext; call: ToolCall; hierarchy: Hierarchy }): Promise<Outcome<Prepared>> {
   const { dependencies, call, hierarchy } = required;
   if (call.name === "activate") {
@@ -125,9 +130,7 @@ async function prepareSpend(required: { dependencies: GooglePluginDependencies; 
   if (!evidence.ok) return evidence;
   const effect = effectFor({ binding: dependencies.binding, call, hierarchy, evidence: evidence.value, now: dependencies.clock.now({}) });
   if (!effect.ok) return effect;
-  const operations = call.name === "set_budget" && "averageDailyBudgetMicros" in call.arguments
-    ? budgetOperations({ hierarchy, averageDailyBudgetMicros: call.arguments.averageDailyBudgetMicros })
-    : statusOperations({ hierarchy, status: "ENABLED" });
+  const operations = spendOperations({ call, hierarchy });
   return success({ value: { operations, effect: effect.value, hierarchy } });
 }
 /** Claim before send; concurrent duplicates return original status. Failed/unknown writes
