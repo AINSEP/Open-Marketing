@@ -820,7 +820,8 @@ it('passes on the native token counts and nothing about money', async () => {
   await f.emitNative({ event: 'agent', data: { type: 'usage', usage: { input_tokens: 12, output_tokens: 3 }, costUsd: 0.125 } } as Parameters<typeof f.emitNative>[0]);
   await f.emitText({ text: 'Done' }); await f.finish();
   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
-  expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3 }, cliRun: { stages: expect.any(Array) } });
+  expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3 }, cliRun: { stages: expect.any(Array),
+   nativeEvent: expect.objectContaining({ kind: 'end', eventId: expect.stringMatching(/:\d+$/) }) } });
  } finally { await f.close(); }
 });
 
@@ -835,7 +836,8 @@ it('passes on the CLI model and every token count the CLI reports', async () => 
   await f.emitText({ text: 'Done' }); await f.finish();
   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
   expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3, cacheReadTokens: 4,
-   cacheWriteTokens: 0, reasoningTokens: 2 }, cliRun: { model: 'fixture-concrete', stages: expect.any(Array) } });
+   cacheWriteTokens: 0, reasoningTokens: 2 }, cliRun: { model: 'fixture-concrete', stages: expect.any(Array),
+   nativeEvent: expect.objectContaining({ kind: 'end', eventId: expect.stringMatching(/:\d+$/) }) } });
  } finally { await f.close(); }
 });
 
@@ -863,7 +865,8 @@ it('keeps the reported token counts when a later usage report has none', async (
   await f.emitNative({ event: 'agent', data: { type: 'usage', costUsd: 0.125 } });
   await f.emitText({ text: 'Done' }); await f.finish();
   await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
-  expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3 }, cliRun: { stages: expect.any(Array) } });
+  expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 12, outputTokens: 3 }, cliRun: { stages: expect.any(Array),
+   nativeEvent: expect.objectContaining({ kind: 'end', eventId: expect.stringMatching(/:\d+$/) }) } });
  } finally { await f.close(); }
 });
 

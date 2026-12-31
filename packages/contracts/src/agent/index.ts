@@ -209,7 +209,10 @@ export const reportedUsageSchema = z.object({ inputTokens: reportedCount, output
 export type ReportedUsage = z.infer<typeof reportedUsageSchema>;
 
 /** What only the CLI runner knows about a turn: the model the CLI said it used, and how often it was started again. */
-export const cliRunSchema = z.object({ model: z.string().max(200).optional(), retries: z.number().int().min(1).max(100).optional(),
+export const cliRunSchema = z.object({
+ nativeEvent: z.object({ eventId: z.string().max(288).regex(/^[\w.:-]+:\d+$/), kind: z.enum(['end', 'error']),
+  status: z.enum(['succeeded', 'failed', 'canceled']).optional(), code: z.number().int().nullable().optional(),
+  reason: z.enum(['max_tool_turns', 'stop', 'length', 'cancelled', 'error']).optional() }).optional(), model: z.string().max(200).optional(), retries: z.number().int().min(1).max(100).optional(),
  /** When a CLI run first reached each point of its start (epoch ms), to explain the wait before an answer. */
  stages: z.array(z.object({ name: z.string().max(60), at: z.number().int().nonnegative() })).max(32).optional() });
 export type CliRunReport = z.infer<typeof cliRunSchema>;
