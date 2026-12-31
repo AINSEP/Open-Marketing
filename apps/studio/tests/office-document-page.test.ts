@@ -145,7 +145,7 @@ it('returns focus to Rename after keyboard dismissal and respects blur', () => {
         fireEvent.keyDown(edit(), { key: 'Escape' });
         expect(rename).not.toHaveBeenCalled();
         expect(document.activeElement === button()).toBe(true);
-        fireEvent.keyDown(edit(), { key: 'Enter' });
+        expect(fireEvent.keyDown(edit(), { key: 'Enter' })).toBe(false);
         expect(rename).toHaveBeenCalledWith({ title: 'New title' });
         expect(document.activeElement === button()).toBe(true);
         fireEvent.blur(edit());

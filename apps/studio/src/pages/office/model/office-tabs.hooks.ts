@@ -63,6 +63,8 @@ export function useOfficeFileBar({ piece, file, header }: { piece: OfficePiece; 
         /** Enter saves a changed name; Escape or leaving the field keeps the old one. */
         renameKey: (event: KeyboardEvent<HTMLInputElement>) => {
             if (event.key !== 'Escape' && event.key !== 'Enter') return;
+            // Enter would otherwise activate the newly focused Rename button again.
+            event.preventDefault();
             restoreRenameFocus.current = true;
             stopRename();
             if (event.key === 'Escape') return;
