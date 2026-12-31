@@ -13,8 +13,8 @@ const run: StartRunRequest = {
 };
 
 const name = 'fixture_read';
-function fixture({ drive, locale = 'en', output = 'ok' }: {
- drive(turn: ExternalDriverTurn): Promise<void>; locale?: Locale; output?: string;
+function fixture({ drive, reporter, locale = 'en', output = 'ok' }: {
+ reporter?: Parameters<typeof createModelRuntime>[0]['reporter']; drive(turn: ExternalDriverTurn): Promise<void>; locale?: Locale; output?: string;
 }) {
  const published: RunEvent[] = [];
  const inputs: unknown[] = [];
@@ -29,7 +29,7 @@ function fixture({ drive, locale = 'en', output = 'ok' }: {
   async executeTool({ call }) { inputs.push(call.input); return { ok: true, value: { status: 'completed', output } }; },
  };
  let sequence = 0;
- const runtime = createModelRuntime({ client, externalDriver: drive, clock: { now: () => 1000 }, ids: { next: () => 'event-' + ++sequence } });
+ const runtime = createModelRuntime({ reporter, client, externalDriver: drive, clock: { now: () => 1000 }, ids: { next: () => 'event-' + ++sequence } });
  return { runtime, published, inputs };
 }
 
@@ -109,3 +109,13 @@ it.each([
    return result.status === 'completed' && result.output === output;
   })).toBe(true);
  }, 15_000);
+
+it('reports the original model throw without changing the terminal reply', async () => {
+ const error = Object.assign(Error('private'), { code: 'ECONNRESET' });
+ const record = vi.fn(() => { throw Error('offline'); });
+ const events = await runToTerminal(fixture({ reporter: { record }, async drive() { throw error; } }));
+ expect(events.at(-1)).toMatchObject({ kind: 'error', payload: { code: 'unavailable' } });
+ expect(JSON.stringify(events)).not.toContain('private');
+ expect(record).toHaveBeenCalledWith(expect.objectContaining({ error, operation: 'agent.model', step: 'turn' }),
+  expect.objectContaining({ attributes: expect.objectContaining({ 'om.run_id': 'run' }) }));
+});

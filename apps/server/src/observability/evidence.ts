@@ -1,17 +1,7 @@
-import type { ErrorReporter } from '@jini-ai/core/errors/reporter';
+import type { FailureReporter as Reporter } from '@open-marketing/contracts';
+export { reportFailure as report, type FailureReporter as Reporter } from '@open-marketing/contracts';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { errorClass, keepError } from './errors.js';
-
-type Failure = Parameters<ErrorReporter['record']>[0];
-export type Reporter = { record(input: Failure, options?: Parameters<ErrorReporter['record']>[1]): void };
-
-export function report({ reporter, runId, ...input }: Failure & { reporter?: Reporter; runId?: string }): void {
-    try {
-        if (runId) reporter?.record(input, { attributes: { 'om.run_id': runId } });
-        else reporter?.record(input);
-    }
-    catch { /* Evidence cannot change the caller's result. */ }
-}
 
 // Identifiers from static application queries only. Never trust SQL supplied to prepare.
 const identifiers = new Set(['om_owner_settings', 'value_json', 'key', 'owner_id', 'workspace_id']);

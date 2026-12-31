@@ -44,3 +44,13 @@ it('forwards checked service failures from agent stderr', () => {
     expect(saved).toEqual([{ operation: 'agent.http.request', outcome: 'unavailable', vendorMessage: 'TypeError' },
         { operation: 'agent.cli.inventory', outcome: 'fallback', vendorMessage: 'discovery_pending' }]);
 });
+
+it('admits only fixed model cause facts with the exact run id', () => {
+ const stream = new PassThrough();
+ const service = vi.fn();
+ readCliDiagnostics({ stream, service, receive: vi.fn() });
+ const frame = { service: 'om-agent', operation: 'agent.model', runId: 'run', outcome: 'turn', vendorMessage: 'ECONNRESET' };
+ stream.write(JSON.stringify(frame) + '\n');
+ stream.write(JSON.stringify({ ...frame, vendorMessage: 'private' }) + '\n');
+ expect(service.mock.calls).toEqual([[{ operation: frame.operation, runId: 'run', outcome: 'turn', vendorMessage: 'ECONNRESET' }]]);
+});

@@ -335,7 +335,7 @@ export function createFormWorkers(required: {
     forms: Pick<ReturnType<typeof bindForms>, 'accept'>; schedule: SchedulerPort['schedule'];
     jobSpan?: Timing['job'];
 }) {
-    const registry = createJobHandlerRegistry({ maxHandlers: 12, maxActive: 1 });
+    const registry = createJobHandlerRegistry({ reporter: required.reporter, maxHandlers: 12, maxActive: 1 });
     const repo = createSqlJobRepo({ database: required.unit, clock: required.clock, ids: required.ids, retryPolicy: formRetryPolicy });
     const claims = noteClaims({ dispatcher: registry, clock: required.clock });
     registerWorkers({ ...required, registry, outbox: claims.noteOutbox({ outbox: repo.outbox }), claimOf: claims.claimOf });

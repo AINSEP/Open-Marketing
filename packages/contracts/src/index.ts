@@ -117,3 +117,5 @@ export type { DiagnosticRetentionSettings, DiagnosticRetentionView, RecordStorag
 
 export { assistantHelperStatusSchema, type AssistantHelperStatus } from "./api/index.js";
 export type { ContactSync, ContactSyncCall, ContactSyncHost, ContactSyncOperation } from './contact-sync.js';
+
+export { reportFailure, type FailureReporter } from './failure-reporter.js';

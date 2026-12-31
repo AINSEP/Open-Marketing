@@ -4,6 +4,8 @@ import { appErrorSchema, cliExitSchema, assistantFailureDetailMaxChars, idSchema
 import { redactFailureText } from '../failure-detail.js';
 
 const serviceFrame = z.discriminatedUnion('operation', [
+    z.object({ service: z.literal('om-agent'), operation: z.literal('agent.model'), runId: idSchema,
+        outcome: z.literal('turn'), vendorMessage: appErrorSchema.shape.cause.unwrap() }),
     z.object({ service: z.literal('om-agent'), operation: z.literal('agent.http.request'), outcome: z.literal('unavailable'),
         vendorMessage: appErrorSchema.shape.cause.unwrap() }),
     z.object({ service: z.literal('om-agent'), operation: z.literal('agent.cli.inventory'), outcome: z.literal('fallback'),
@@ -26,8 +28,8 @@ function readFrame({ line, receive, exactSecrets, service }: { line: string; ser
         const value: unknown = JSON.parse(line);
         const diagnostic = serviceFrame.safeParse(value);
         if (diagnostic.success) {
-            const { operation, outcome, vendorMessage } = diagnostic.data;
-            service?.({ operation, outcome, vendorMessage });
+            const { service: _service, ...facts } = diagnostic.data;
+            service?.(facts);
             return;
         }
         const parsed = frame.safeParse(value);
