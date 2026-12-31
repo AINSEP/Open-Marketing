@@ -29,7 +29,7 @@ export function useCampaignActivation(required: CampaignActivationProps) {
       if (result.value.status !== 'pending' || !result.value.cardId) return;
       const found = await api.approvalCard?.({ cardId: result.value.cardId, signal: controller.signal });
       if (!controller.signal.aborted && found?.ok && found.value.operationId === id) setCard(found.value);
-    } catch { if (!controller.signal.aborted) setOperationId(id); }
+    } catch { /* Keep the operation ID so the owner can recover the pending review. */ if (!controller.signal.aborted) setOperationId(id); }
     finally { active.current = null; if (!controller.signal.aborted) setBusy(false); }
   }
   return { card, error, busy, operationId, review };

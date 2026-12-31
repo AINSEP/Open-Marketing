@@ -194,7 +194,7 @@ const refusalReply = z.object({ vendorError: z.object({ httpStatus: z.number().i
  * by the transport) can be shown. An unreadable or unclear answer is returned unchanged. */
 function platformRefusal(reply: Extract<Outcome<unknown>, { ok: false }>): Extract<Outcome<unknown>, { ok: false }> {
   let body: unknown;
-  try { body = JSON.parse(reply.error.message); } catch { return reply; }
+  try { body = JSON.parse(reply.error.message); } catch { /* Preserve the original platform failure when it has no structured body. */ return reply; }
   const refusal = refusalReply.safeParse(body);
   if (!refusal.success) return reply;
   const { subcode, message } = refusal.data.vendorError;
@@ -444,7 +444,7 @@ async function checkpoint(required: { input: Checked & Pick<CampaignDeploymentRe
   const { input, step, phase, references } = required;
   const record = phase === "dispatch" ? dispatchRecord({ input, step }) : undefined;
   try { return (await input.checkpoint({ step: stepKey(step), phase, references: { ...references }, ...(record && { record }) })).ok; }
-  catch { return false; }
+  catch { /* Only a confirmed checkpoint permits the next deployment step. */ return false; }
 }
 function dispatchRecord({ input, step }: { input: Checked; step: Step }) {
   if (step.kind === "ad" && input.plan.ads) return { adIndex: step.index };

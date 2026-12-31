@@ -255,7 +255,7 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
 /** Rail preference is device-local, best effort; a malformed value means expanded. */
 function readRail(required: { storage: AppearanceHost["storage"] }): boolean {
   try { return required.storage?.getItem("om.sidebar-rail.v1") === "true"; }
-  catch { return false; }
+  catch { /* Blocked storage leaves the rail expanded. */ return false; }
 }
 
 /** A long menu on a short window leaves the current page's entry below the fold; bring it into view. */

@@ -40,7 +40,7 @@ export function useResultsOverview({ api, runtime }: Pick<MeasureProps, 'api' | 
       const overview = parsed.data;
       const sameWindow = overview?.window.start === input.window.start && overview.window.end === input.window.end;
       setState(sameWindow ? { kind: 'loaded', overview } : { kind: 'failed' });
-    } catch {
+    } catch { /* Only the current window can receive a failed overview state. */
       if (!signal.aborted) setState({ kind: 'failed' });
     }
   }

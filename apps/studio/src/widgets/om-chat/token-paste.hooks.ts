@@ -36,7 +36,7 @@ export function useTokenPaste(required: { session: ChatSession; panelRef: RefObj
     pending.current = true;
     void required.session.secureMessage({ text }).then(result => {
       if (result.ok) deliver({ textarea, text, next: result.value.text });
-    }).catch(() => { required.session.refuseSend({ message: SEND_BLOCKED }); }).finally(() => { pending.current = false; });
+    }).catch(() => { /* A failed paste must leave the send action refused. */ required.session.refuseSend({ message: SEND_BLOCKED }); }).finally(() => { pending.current = false; });
   };
   const click = (event: MouseEvent<HTMLElement>): void => {
     if ((event.target as Element).closest('button.jini-composer-send:not(.jini-composer-send--stop)')) submit(event);

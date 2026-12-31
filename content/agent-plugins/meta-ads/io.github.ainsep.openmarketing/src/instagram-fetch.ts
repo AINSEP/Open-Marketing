@@ -180,7 +180,7 @@ function usageHeader(required: { response: Response; name: string }): Usage[] {
     }
     const parsed = usageSchema.safeParse(value);
     return parsed.success ? [parsed.data] : [];
-  } catch { return []; }
+  } catch { /* Malformed usage data cannot establish a quota reading. */ return []; }
 }
 
 /** Combine all use cases and header types; regain is minutes, account reset is seconds. */
@@ -248,7 +248,7 @@ async function graphRejection(required: { status: number; token: string; require
   if (!required.clientError) return failure({ code: 'limit_exceeded', message: 'Meta asked OM to wait before another request' });
   const code = required.throttled ? 'limit_exceeded' : optional?.read ? readRefusal({ status, code: error?.code }) : 'invalid_input';
   const expired = error?.code === 190 && error.error_subcode === 463;
-  if (expired) await required.requireReconnect?.({}).catch(() => undefined);
+  if (expired) await required.requireReconnect?.({}).catch(() => /* A failed reconnect notice cannot change the expired session result. */ undefined);
   const message = error ? [error.message, error.error_user_title, error.error_user_msg].filter(Boolean).join(" - ") : "Meta request rejected";
   const vendorError = { httpStatus: status, code: error?.code, subcode: error?.error_subcode,
     message: expired ? "Reconnect Meta using the secure connection card"

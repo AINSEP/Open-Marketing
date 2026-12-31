@@ -81,7 +81,7 @@ export function jiniModelLookup(required: { now(): number; list?: List; load?: (
  // One public metadata download per interval, independent of the number of keys and model IDs.
  const metadata = cachedRead<Metadata>({ now: required.now, async load() {
   const observedOn = new Date(required.now()).toISOString().slice(0, 10);
-  const catalog = await (required.load ?? fetchModelCatalog)().catch(() => ({}));
+  const catalog = await (required.load ?? fetchModelCatalog)().catch(() => /* Model IDs remain usable without public price metadata. */ ({}));
   return { catalog, observedOn };
  } });
  return async ({ declaration: { protocol, endpoint, reasoning }, apiKey, pluginId }) => {
@@ -101,7 +101,7 @@ export function jiniModelLookup(required: { now(): number; list?: List; load?: (
   const entries = await Promise.all(ordered.map(async model => {
    const bare = { ...model, efforts: [] };
    if (!data) return bare;
-   return enrich({ model, protocol, metadata: data, reasoning }).catch(() => bare);
+   return enrich({ model, protocol, metadata: data, reasoning }).catch(() => /* A single missing description must not hide a listed model. */ bare);
   }));
   return entries.filter(model => model !== null).slice(0, 64);
  };
@@ -114,7 +114,7 @@ export function createModelDirectory(required: { now(): number; lookup: ModelLoo
    const service = { ...context, principal: { kind: 'service' as const, serviceId: modelBrokerServiceId } };
    const result = await required.integrations.access({ context: service, pluginId, connectionId });
    if (!result.ok || !result.value.accessToken) return [];
-   const models = await required.lookup({ pluginId, declaration, apiKey: result.value.accessToken }).catch(() => null);
+   const models = await required.lookup({ pluginId, declaration, apiKey: result.value.accessToken }).catch(() => /* A failed refresh keeps the last successful list for this connection. */ null);
    if (models?.length) last = models;
    return last;
   } });
@@ -131,7 +131,7 @@ export function createModelDirectory(required: { now(): number; lookup: ModelLoo
    const entry = slots.get(key) ?? slot(input);
    slots.set(key, entry);
    if (slots.size > 128) slots.delete(slots.keys().next().value!);
-   return [...await entry.cache().catch(() => [])];
+   return [...await entry.cache().catch(() => /* Discovery failure leaves the saved selection available. */ [])];
   },
  };
 }

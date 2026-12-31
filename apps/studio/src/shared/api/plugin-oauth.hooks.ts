@@ -193,7 +193,7 @@ function applyOAuthStatus(required: { status: OAuthStatus; setConfigured: Dispat
 /** Persist only the opaque receipt ID in this Studio tab, not the link, OAuth state, or secrets. */
 function loadHandoff(required: { pluginId: string }): string | null {
   try { return idSchema.safeParse(window.sessionStorage.getItem('om-oauth-handoff:' + required.pluginId)).data ?? null; }
-  catch { return null; }
+  catch { /* Without the receipt the tab cannot resume a handoff. */ return null; }
 }
 
 function storeHandoff(required: { pluginId: string; id: string | null }): void {

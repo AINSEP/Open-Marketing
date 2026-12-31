@@ -227,7 +227,7 @@ async function readBuildIdentity({ path }: { path: URL }) {
     try {
         const bytes = await readLocalFile({ fs, path: fileURLToPath(path), maxBytes: 16_384 });
         return buildIdentity.safeParse(JSON.parse(bytes.toString('utf8'))).data;
-    } catch { return undefined; }
+    } catch { /* Source checkouts can run without a packaged build identity. */ return undefined; }
 }
 
 /** Electron supplies its installed version. Browser launches use the same release manifest, including from source. */

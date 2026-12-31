@@ -231,7 +231,7 @@ function readReceipt(required: { storage: MeasureProps['storage']; connections: 
     if (!parsed.success) return null;
     const { pluginId, connectionId } = parsed.data.query;
     return required.connections.some(item => item.connectionId === connectionId && item.pluginId === pluginId) ? parsed.data : null;
-  } catch { return null; }
+  } catch { /* Malformed preferences cannot identify an active connection. */ return null; }
 }
 
 function initializeForm(input: { account: MeasureAccount | null; saved: ReturnType<typeof readReceipt>; connections: IntegrationSummary[] }) {

@@ -197,7 +197,7 @@ function ApprovalRecord({ active, cardId, host }: { active?: ConfirmationCard; c
       const checked = readApprovalCard({ input: result.ok ? result.value : null });
       if (checked.ok && checked.value.cardId === cardId) setSaved(checked.value);
       else setMissing(true);
-    }, () => { if (!controller.signal.aborted) setMissing(true); });
+    }, () => { /* Only the current transcript request can mark the chat missing. */ if (!controller.signal.aborted) setMissing(true); });
     return () => controller.abort();
   }, [active, cardId, host.sample, host.api, host.runtime, revision]);
   const card = saved?.decision ? saved : active ?? saved;

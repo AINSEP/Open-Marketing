@@ -170,7 +170,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     } catch (error) {
       release();
       // 0.6.23 skips DELETE when the first POST fails before an acknowledgement.
-      if (!uploader.cleanupAttempted.has(batchId)) await attachmentApi?.rollback?.({ batchId }).catch(() => undefined);
+      if (!uploader.cleanupAttempted.has(batchId)) await attachmentApi?.rollback?.({ batchId }).catch(() => /* Preserve the upload error if rollback also fails. */ undefined);
       throw error;
     } finally {
       signal.removeEventListener('abort', release);

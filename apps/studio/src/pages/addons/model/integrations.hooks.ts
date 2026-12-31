@@ -69,7 +69,7 @@ export function useMailProvider(required: IntegrationsPageProps) {
     lock.current = true; setBusy(true); setStatus('');
     const signal = controller.current?.signal;
     try { await input.work(); }
-    catch { if (!signal?.aborted) { setSelected(settings?.selected ?? ''); setAlertFrom(settings?.alertFrom ?? ''); setStatus(failure); } }
+    catch { /* Restore the last confirmed selection when the update fails. */ if (!signal?.aborted) { setSelected(settings?.selected ?? ''); setAlertFrom(settings?.alertFrom ?? ''); setStatus(failure); } }
     finally { if (!signal?.aborted) { lock.current = false; setBusy(false); } }
   };
   useEffect(() => { const active = required.runtime.abort(); controller.current = active; lock.current = false; void perform({ work: load }); return () => active.abort(); }, [required.api, required.runtime]);
@@ -288,7 +288,7 @@ export function usePluginSecret(required: IntegrationsPageProps & { pluginId: st
       if (signal?.aborted) return;
       if (!result?.ok) { setStatus(failure); return; }
       setStatus(result.value.configured ? 'Secret configured' : 'Secret not configured');
-    } catch { if (!signal?.aborted) setStatus(failure); }
+    } catch { /* Report the status failure without displaying secret details. */ if (!signal?.aborted) setStatus(failure); }
     finally { if (!signal?.aborted) { lock.current = false; setBusy(false); } }
   };
   useEffect(() => { const active = required.runtime.abort(); controller.current = active; lock.current = false; void perform({}); return () => active.abort(); }, [required.api, required.runtime, required.pluginId]);
@@ -360,7 +360,7 @@ export function useConversionSettings(required: IntegrationsPageProps & { plugin
       if (signal?.aborted) return;
       if (!result?.ok) { setStatus(failure); return; }
       setSettings(result.value); setStatus(input.request ? 'Saved' : '');
-    } catch { if (!signal?.aborted) setStatus(failure); }
+    } catch { /* Keep the previous settings until the request succeeds. */ if (!signal?.aborted) setStatus(failure); }
     finally { if (!signal?.aborted) { lock.current = false; setBusy(false); } }
   };
   useEffect(() => {

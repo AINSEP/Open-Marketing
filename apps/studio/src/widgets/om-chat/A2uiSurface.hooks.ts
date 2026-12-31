@@ -120,8 +120,7 @@ export function useA2uiSurface(required: { props: A2uiSurfaceProps; providers?: 
             if (!receipt) return;
             observer.disconnect();
             terminalInvocation.current = surface.invocationId;
-            void report({ result: receipt }).catch(function () {
-                const error: unknown = arguments[0];
+            void report({ result: receipt }).catch((error: unknown) => {
                 if (active) setNotice(error instanceof Error ? error.message : String(error));
             });
         };

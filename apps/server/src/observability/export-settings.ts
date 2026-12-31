@@ -45,14 +45,14 @@ function validAddress({ endpoint }: { endpoint: string }): boolean {
         const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) && url.protocol === 'http:';
         return (url.protocol === 'https:' || local) && !url.username && !url.password && !/[?#]/.test(endpoint)
             && redactSecrets({ input: url.pathname }) === url.pathname;
-    } catch { return false; }
+    } catch { /* An invalid endpoint cannot receive diagnostic data. */ return false; }
 }
 
 async function readStored(input: Input): Promise<DiagnosticExportSettings | undefined> {
     const row = await readOwnerSetting({ db: input.db, scope: input.context.scope, key });
     if (!row) return undefined;
     try { return diagnosticExportSettingsSchema.parse(JSON.parse(String(row.value_json))); }
-    catch { return off; }
+    catch { /* Unreadable settings provide no permission to export. */ return off; }
 }
 
 async function readCredential(input: Input & { endpoint: string; ref: string }): Promise<string | undefined> {

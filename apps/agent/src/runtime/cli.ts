@@ -208,7 +208,7 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   const pending = startCliDiscovery({ agentIds, preferredRuntimeId, detect: query => probe(query, { force }), boost: query => probe(query, {}) });
   pending.all.then(value => {
    if (detecting === pending) { detected = value; discoveryFailed = false; }
-  }, () => {
+  }, () => { /* Discard the failed scan so the next inventory request retries it. */
    if (detecting === pending) { discoveryFailed = true; scanPrint = ''; }
   }).finally(() => {
    if (detecting !== pending) return;
@@ -578,7 +578,7 @@ const subagentSafety = 'Subagents use the same tools and approvals; approval car
 export type CliLaunchEnvironment = CliHostEnvironment & Record<string, string | undefined>;
 async function nativeEnvironment({ deps, launch, providerValues }: { deps: Dependencies; launch: CliLaunch; providerValues: ProviderValues }): Promise<CliLaunchEnvironment> {
  const base = deps.native.hostEnv;
- const env = launch.nativeCapabilities.loginEnvironment ? await deps.loginEnvironment?.({ env: base }).catch(() => base) ?? base : base;
+ const env = launch.nativeCapabilities.loginEnvironment ? await deps.loginEnvironment?.({ env: base }).catch(() => /* The native environment remains available without login shell enrichment. */ base) ?? base : base;
  const flat = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, env[key]])));
  const extra = Object.entries(providerValues[launch.runtimeId] ?? {}).filter(([name]) => cliSavedKeyNameAllowed({ name }) && !(name in flat));
  return { ...flat, ...Object.fromEntries(extra) };

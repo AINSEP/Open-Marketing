@@ -62,6 +62,8 @@ async function waitForModelRelease({ signal }) {
   }
   await gate({ name: 'release-model', signal });
 }
+io.modelLookup = async ({ pluginId }) => pluginId === config.model.provider
+  ? [{ id: config.model.model, label: config.model.model, efforts: [] }] : [];
 io.modelUpstream = modelUpstream({ config, files, fault, release: waitForModelRelease });
 
 let scanned;

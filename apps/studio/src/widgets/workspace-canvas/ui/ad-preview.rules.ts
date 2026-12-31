@@ -20,5 +20,5 @@ export function callToActionOptions({ t }: { t: ButtonText }) {
 
 /** The short site name an ad shows under its picture; an unparsable link shows as written. */
 export function linkHost({ url }: { url: string }): string {
-  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { /* Keep the supplied text when there is no hostname to display. */ return url; }
 }

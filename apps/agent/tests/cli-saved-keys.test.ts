@@ -22,8 +22,8 @@ function server(required: { values: Record<string, string>; status?: number }) {
  return { requests, source: createSavedKeySource({ serverOrigin: 'http://127.0.0.1:31000', token: 'helper-token', fetch }) };
 }
 
-async function launch(required: { savedKeys: ReturnType<typeof server>['source'] }) {
- const f = await cliFixture({ adapter: 'structural', runtimeId: 'opencode', savedKeys: required.savedKeys, loginEnvironment: async () => ({ PATH: '/offline' }) });
+async function launch(required: { savedKeys: ReturnType<typeof server>['source']; shell?: Record<string, string> }) {
+ const f = await cliFixture({ adapter: 'structural', runtimeId: 'opencode', savedKeys: required.savedKeys, loginEnvironment: async () => ({ PATH: '/offline', ...required.shell }) });
  const capabilities = Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) as typeof f.context.cliLaunch.nativeCapabilities;
  Object.assign(f.context.cliLaunch, { permissionMode: 'bypass', nativeToolAccess: true, cliParity: true, settingSources: undefined,
   nativeCapabilities: capabilities });
@@ -100,4 +100,19 @@ it('reads a full saved-key reply beyond the ordinary callback limit', async () =
  const { source } = server({ values });
  const found = await source({ agentId: 'opencode', names }, { signal: new AbortController().signal });
  expect(Object.keys(found)).toHaveLength(128);
+});
+
+it('rereads saved keys after discovery and never substitutes an unselected shell key', async () => {
+ const values: Record<string, string> = { [envName]: fake };
+ const { source, requests } = server({ values });
+ const { f, detect } = await launch({ savedKeys: source, shell: { [envName]: fake + '-shell' } });
+ try {
+  await f.cli.inventory({ providerEnv: {} });
+  expect(JSON.stringify(detect.mock.calls).includes(JSON.stringify(fake))).toBe(true);
+  const before = requests.length;
+  delete values[envName];
+  await f.runtime.startRun(f.request); await f.entered;
+  expect(requests.length).toBeGreaterThan(before);
+  expect(f.launchEnvs[0]?.[envName] === undefined).toBe(true);
+ } finally { await f.close(); }
 });

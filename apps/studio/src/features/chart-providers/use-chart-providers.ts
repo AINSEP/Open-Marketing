@@ -33,7 +33,7 @@ export function useStudioChartProviders(required: { host: StudioChartHost; revis
             setSnapshot(result.ok ? { providers: result.value, error: null, revision: required.revision }
                 : { providers: createChartProviderRegistry({ providers: [] }), error: result.error, revision: required.revision });
         };
-        void load().catch(() => {
+        void load().catch(() => { /* Report provider failure only while this request owns the registry. */
             if (controller.signal.aborted) return;
             setSnapshot({ providers: createChartProviderRegistry({ providers: [] }),
                 revision: required.revision, error: { code: 'unavailable', message: 'Chart providers unavailable', retryable: false } });
