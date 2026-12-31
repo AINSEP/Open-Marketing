@@ -20,6 +20,7 @@ import { matchesRoute } from '../inbound/route-match.js';
 import { composeStudioContributions } from './studio-contributions.js';
 import { browserToolDefinitions, isBrowserControl } from '../browser-tools.js';
 import { buildUiToolDefinitions, targetsAssistantUi } from '../ui-tools.js';
+import { credentialTools } from '../credential-inventory.js';
 import { browserCredentialTool } from '../browser-credential-tool.js';
 import { createEgressLane } from './egress-lane.js';
 import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
@@ -88,7 +89,7 @@ import { bindBrowser } from './browser.js';
 import type { DesktopChannel } from './desktop-bridge.js';
 import { desktopReminderNotices } from './desktop-notices.js';
 import { modelProviderSchema } from '@open-marketing/contracts';
-import { createModelDirectory, jiniModelLookup, type ModelDirectory, type ModelLookup } from '../model-catalog.js';
+import { probeModelCredential, createModelDirectory, jiniModelLookup, type ModelDirectory, type ModelLookup } from '../model-catalog.js';
 import { readModelProviders, retainSelection, selectedModel } from '../model-providers.js';
 import { handleModelRequest, type ModelCredentials, type ModelUpstream } from '../inbound/model.js';
 import { createSqlMeasureRepo, createSqlTrackedLink, type MeasureSqlDatabase } from '@open-marketing/measure';
@@ -218,6 +219,7 @@ export interface ServerBootIo extends HttpEffects {
     readonly loadPluginModule?: (required: { moduleUrl: string }) => Promise<Record<string, unknown>>;
     readonly modelUpstream?: ModelUpstream;
     readonly modelLookup?: ModelLookup;
+    readonly credentialProbe?: Parameters<typeof credentialTools>[0]['probe'];
     readonly renderSandboxImage?: SandboxImageRenderer;
     readonly mediaHttpPorts?: CatalogMediaHttpPorts;
     readonly mediaSharePlugins?: (input: { env: Readonly<Record<string, string | undefined>> }) => Promise<ShareRuntime>;
@@ -590,7 +592,8 @@ export async function bootServer(required: {
             void resources.services?.refresh();
         };
         const syncProvider: SyncAddonOAuth = input => syncOAuthProvider({ ...input, providers, addons: resources.addons, observer: required.observer });
-        const integrations = withConnectionUsage({ track: usage.track, integrations: bindServerIntegrations({ db: campaignDb, clock: required.clock, ids: required.ids,
+        const credentialRepo = createSqlCredentialRepo({ db: campaignDb, clock: required.clock });
+        const integrations = withConnectionUsage({ track: usage.track, integrations: bindServerIntegrations({ credentialRepo, db: campaignDb, clock: required.clock, ids: required.ids,
             observer: required.observer, io: required.io, stateRoot: config.value.stateRoot, masterHex: required.env.OM_CREDENTIAL_KEY,
             providers,
             connected: input => enableConnectedPlugin({ ...input, addons: resources.addons?.addons }), connectionChanged: input => { directory.invalidate(input); addonsChanged(input); },
@@ -818,7 +821,12 @@ export async function bootServer(required: {
                 if (resources.addons) {
                     const keys: Parameters<typeof createCliProviderKeyTool>[0] = { integrations, frontend: resources.frontend!, surfaceExchanges,
                         runtimeIds: input => declaredCliRuntimeIds({ ...input, addons: resources.addons }), inventory: input => resources.agent!.inventory(input) };
-                    value.push(createCliProviderKeyTool(keys), createCliProviderKeyDeleteTool(keys));
+                    value.push(createCliProviderKeyTool(keys), createCliProviderKeyDeleteTool(keys),
+                        ...credentialTools({ keys, integrations, repo: credentialRepo, probe: required.io.credentialProbe ?? probeModelCredential,
+                            async provider({ context, pluginId }) {
+                                const providers = await readModelProviders({ context, addons: resources.addons });
+                                return providers.ok ? providers.value.find(entry => entry.id === pluginId)?.declaration : undefined;
+                            } }));
                 }
                 return withOptionalTools({ host: value, input, observer: required.observer, trace: traceWork,
                     refreshConnectors: async () => connectorFederation?.refresh({}),
@@ -1040,6 +1048,7 @@ export function bootFailureCause(required: { cause: unknown }): string {
  */
 export function bindServerIntegrations(required: {
     db: CampaignSqlPort; clock: ClockPort; ids: IdPort; observer: ObserverPort; io: ServerBootIo; stateRoot: string; masterHex?: string;
+    credentialRepo?: IntegrationDependencies['repo'];
     connected?: IntegrationDependencies['connected'];
     connectionChanged?: IntegrationDependencies['connectionChanged'];
     providers?: ReadonlyMap<string, IntegrationOAuthProvider> & Partial<Pick<OAuthProviderRegistry, 'generation' | 'syncing'>>; redirectUri?: () => string | null;
@@ -1057,7 +1066,7 @@ export function bindServerIntegrations(required: {
         return new Uint8Array(Buffer.from(hex, 'hex').subarray(0, size));
     } });
     const locks = createMemoryCredentialLock({});
-    const repo = createSqlCredentialRepo({ db: required.db, clock: required.clock });
+    const repo = required.credentialRepo ?? createSqlCredentialRepo({ db: required.db, clock: required.clock });
     const audit = createSqlCredentialAudit({ db: required.db, ids: required.ids, clock: required.clock });
     const providers: NonNullable<typeof required.providers> = required.providers ?? new Map<string, IntegrationOAuthProvider>();
     const randomBytesFn = ({ byteLength }: { byteLength: number }) => new Uint8Array(Buffer.from(z.string().regex(/^[a-f0-9]{64}$/).parse(required.io.randomToken({})), 'hex').subarray(0, byteLength));
