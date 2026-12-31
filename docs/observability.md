@@ -85,3 +85,9 @@ The local stack includes the causes of the error. An exported exception carries 
 `resource_samples` gets the server process's memory every 30 seconds and at assistant run and turn boundaries. The desktop app's own processes are not sampled.
 
 A crash that ends the server process is not kept: the store writes after the current turn of the event loop, which a dying process never reaches, and the port has no way to write at once.
+
+## Explain a failure
+
+From a checkout with dependencies installed, use `pnpm explain-failure observability.sqlite --trace ID`. Supply the path to the trace file and replace `--trace` with `--run` or `--job` to follow an exact run or job ID. The command opens the existing file read-only. It prints up to 500 ordered records and identifies missing evidence and incomplete reads. It respects `OM_TRACE=off`.
+
+A recovered error belongs to a step that finished successfully. A fallback means the operation used an alternative, such as the previous model list. An error with no matching outcome stays unclassified. Timestamps only control display order.
