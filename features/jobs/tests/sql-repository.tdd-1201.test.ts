@@ -241,3 +241,16 @@ describe("SQLite job repository contract", () => {
         expect(receipt).toEqual(expectedReceipt({ operationId: persisted.job.operationId }));
     });
 });
+
+it.each(['failed', 'cancelled'] as const)('keeps the terminal job reason for %s', async state => {
+ const { repo, native } = setup({ observe() { throw Error('offline'); } });
+ expect(await repo.enqueue(request)).toEqual(expectedReceipt());
+ const key = { id: 'db00001', tenantId };
+ if (state === 'failed') {
+  const { lease } = claimOf({ outcome: await repo.claim({ worker }) });
+  expect(await repo.outbox.complete({ ...key, token: lease.leaseToken!, now: 0 }, { state })).toBe(true);
+ } else expect(await repo.outbox.cancel({ ...key, now: 0 })).toBe(true);
+ expect(native.prepare('SELECT reason FROM job WHERE id=?').get(key.id)).toEqual({
+  reason: state === 'failed' ? 'handler_failed' : 'cancel_requested',
+ });
+});

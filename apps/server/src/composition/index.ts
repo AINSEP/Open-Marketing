@@ -785,7 +785,7 @@ export async function bootServer(required: {
             federation: resources.addons?.federation, deliverAuthUrl: resources.frontend.connectorSignIn });
         services.connectorGrantInstaller = connectors.grantInstaller;
         connectorFederation = connectors.federation;
-        resources.routines = await openBootRoutines({ bundled: required.io.routines, stateRoot: config.value.stateRoot,
+        resources.routines = await openBootRoutines({ reporter: resources.trace.reporter, bundled: required.io.routines, stateRoot: config.value.stateRoot,
             desktop: optional.desktop,
             fs: required.io.fs, openSqlite: required.io.openSqlite, context, unit: database.unit, runs: resources.agent.owner, clock: required.clock, ids: required.ids, observer: required.observer, timeZone: config.value.timezone, jobSpan: timing.job });
         const routines = bootRoutines({ routines: resources.routines, addons: resources.addons, reader: required.io.routines?.page, observer: required.observer });
