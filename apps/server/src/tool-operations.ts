@@ -10,7 +10,7 @@ export interface ToolOperationStore {
     save(required: { context: CallContext; operation: StoredToolOperation }): Promise<Outcome<void>>;
     /** Compact a terminal body, retaining scope, digest and exact outcome for replay. */
     archive(required: { context: CallContext; operation: StoredToolOperation }): Promise<Outcome<void>>;
-    /** Read one archived identity; it cannot supply dispatch or approval authority. */
+    /** Read one settled identity, including a result committed by another worker before archival; it cannot supply dispatch or approval authority. */
     replay(required: { context: CallContext; operationId: string }): Promise<Outcome<StoredToolOperation | null>>;
     /** Includes at most 256 full bodies, oldest first; archives are read individually. */
     loadOpen(required: { scope: Scope }): Promise<Outcome<readonly StoredToolOperation[]>>;
@@ -32,6 +32,13 @@ export function decodeToolOperation(required: { payload: unknown; scope: Scope; 
         || operation.call.operationId !== operation.state.operationId) throw new Error('Operation scope/identity mismatch');
     if (required.operationId && operation.call.operationId !== required.operationId) throw new Error('Operation key mismatch');
     return operation;
+}
+/** Other workers have no local copy. Return the same receipt before and after compaction. */
+function receipt(input: { payload: unknown; context: CallContext; operationId: string }): StoredToolOperation | null {
+    if (input.payload === undefined) return null;
+    const operation = decodeToolOperation({ ...input, scope: input.context.scope });
+    if (operation.executing || operation.state.status === 'pending') return null;
+    return compactToolOperation({ operation });
 }
 /** Storage errors never imply retry authority. @complexity O(1). */
 function unavailable<T>(): Outcome<T> {
@@ -91,10 +98,9 @@ export function createSqlToolOperationStore(required: { unit: UnitOfWork; clock?
             try {
                 scopeSchema.parse(input.context.scope); idSchema.parse(input.operationId);
                 return await required.unit.transaction<Outcome<StoredToolOperation | null>>({ work: async ({ session }) => {
-                    const result = await session.query({ text: "SELECT payload FROM om_retired_tool_operation WHERE owner_id=$1 AND workspace_id=$2 AND operation_id=$3 UNION ALL SELECT payload FROM server_tool_operations WHERE owner_id=$1 AND workspace_id=$2 AND operation_id=$3 AND status='replay'",
+                    const result = await session.query({ text: "SELECT payload FROM om_retired_tool_operation WHERE owner_id=$1 AND workspace_id=$2 AND operation_id=$3 UNION ALL SELECT payload FROM server_tool_operations WHERE owner_id=$1 AND workspace_id=$2 AND operation_id=$3 AND status NOT IN ('pending','dispatching')",
                         values: [input.context.scope.ownerId, input.context.scope.workspaceId, input.operationId] });
-                    if (!result.rows.length) return { ok: true, value: null };
-                    return { ok: true, value: compactToolOperation({ operation: decodeToolOperation({ payload: result.rows[0].payload, scope: input.context.scope, operationId: input.operationId }) }) };
+                    return { ok: true, value: receipt({ ...input, payload: result.rows[0]?.payload }) };
                 } });
             } catch { return unavailable(); }
         },
@@ -141,8 +147,7 @@ export function createMemoryToolOperationStore(_required: Record<string, never>)
             try {
                 scopeSchema.parse(input.context.scope); idSchema.parse(input.operationId);
                 const key = JSON.stringify([input.context.scope.ownerId, input.context.scope.workspaceId]) + input.operationId;
-                const payload = archives.get(key);
-                return { ok: true, value: payload ? decodeToolOperation({ payload, scope: input.context.scope, operationId: input.operationId }) : null };
+                return { ok: true, value: receipt({ ...input, payload: archives.get(key) ?? records.get(key) }) };
             } catch { return unavailable(); }
         },
         async loadOpen(input): Promise<Outcome<readonly StoredToolOperation[]>> {
