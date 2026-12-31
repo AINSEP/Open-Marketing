@@ -28,6 +28,7 @@ export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) 
    * @param {{ consume(input: DriveReply): Promise<T> }} options
    */
   async function request({ url, accessToken, signal: parent, trace, init }, { consume }) {
+    if (!accessToken?.trim()) throw new Error('Sharing access token required');
     const { signal, dispose } = createDeadlineSignal({ waitMs: 30_000 }, { signal: parent });
     try {
       const response = await fetch(url, {

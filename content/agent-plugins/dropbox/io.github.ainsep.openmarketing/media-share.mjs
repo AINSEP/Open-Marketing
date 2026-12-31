@@ -13,6 +13,7 @@ const chunkBytes = 8 * 1024 * 1024;
 
 export function createMediaShareProvider({ fetch, json, createDeadlineSignal }) {
   async function request({ accessToken, signal: parent, trace, route, metadata, bytes }, { consume }) {
+    if (!accessToken?.trim()) throw new Error('Sharing access token required');
     const binary = bytes !== undefined;
     const headers = { ...trace, authorization: 'Bearer ' + accessToken, 'content-type': binary ? 'application/octet-stream' : 'application/json' };
     if (binary) headers['Dropbox-API-Arg'] = asciiJson({ value: metadata });
