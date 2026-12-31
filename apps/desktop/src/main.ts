@@ -18,6 +18,7 @@ import { initialWindowBounds, type ElectronEffects } from "./electron-host.js";
 import { createSignalGroup } from "./process-group.js";
 import { buildMenuTemplate } from "./app-menu.js";
 import { spellCheckLabels } from "./spellcheck-labels.js";
+import { bindUpdateBridge } from "./update-bridge.js";
 import { createDesktopUpdates } from "./updates.js";
 import { localPortCandidates, localPortFirst, localPortRangeLabel, pickLocalPort } from "./local-port.js";
 import { showBootFailure } from "./boot-failure.js";
@@ -352,6 +353,7 @@ async function start(): Promise<void> {
   },
   electron: {
    pickFolder,
+   bindUpdates: required => { if (updates) bindUpdateBridge({ ...required, updates, app }); },
    screen,
    createSession: required => session.fromPartition(required.partition, { cache: false }),
    openExternal: ({ url }) => { void shell.openExternal(url); },
