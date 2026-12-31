@@ -87,7 +87,7 @@ async function respond({ request, response, turn, credential }: {
   const result = authorized
    ? await route({ request, turn }) : { status: 403, value: { error: 'Forbidden' } };
   response.writeHead(result.status, { 'content-type': 'application/json' }).end(JSON.stringify(result.value));
- } catch {
+ } catch { /* The HTTP error is sufficient for the caller and callback data may contain secrets. */
   if (!response.destroyed) response.writeHead(400, { 'content-type': 'application/json' }).end('{"error":"Delegated callback failed"}');
  }
 }

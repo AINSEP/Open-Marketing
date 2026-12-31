@@ -12,11 +12,11 @@ type Offered = { directory: string; skipped(input: { file?: string }): void };
 async function offeredConnectors({ directory, skipped }: Offered): Promise<ConnectorListing[]> {
     let files: string[];
     try { files = await readdir(directory); }
-    catch { skipped({}); return []; }
+    catch { /* The skip callback reports the unreadable directory to the catalog owner. */ skipped({}); return []; }
     const listings: ConnectorListing[] = [];
     for (const file of files.filter(name => name.endsWith('.json')).sort()) {
         try { listings.push(...curatedFromConfig({ entries: [JSON.parse(await readFile(join(directory, file), 'utf8'))] })); }
-        catch { skipped({ file }); }
+        catch { /* Report the skipped file while keeping other valid listings. */ skipped({ file }); }
     }
     return mergeCurated({ registry: [], curated: listings });
 }

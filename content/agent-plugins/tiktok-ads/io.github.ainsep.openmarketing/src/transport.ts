@@ -142,7 +142,7 @@ export async function requestTikTokRead(required: { fetch: typeof fetch; wire: E
   try {
     const response = await fetchOnce({ dependencies: { fetch: required.fetch }, wire: required.wire, token: required.token, signal });
     if (response.ok) return await readBody({ response });
-    await response.body?.cancel().catch(() => undefined);
+    await response.body?.cancel().catch(() => /* Stream cleanup cannot change the request outcome. */ undefined);
     switch (response.status) {
       case 400: return failure({ code: "invalid_input", message: "TikTok rejected the read request (HTTP 400)" });
       case 401: return failure({ code: "unauthenticated", message: "TikTok rejected the read credentials (HTTP 401)" });

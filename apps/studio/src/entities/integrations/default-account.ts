@@ -16,5 +16,5 @@ export async function readDefaultAccount(input: { api: StudioApiPort; runtime: S
     if (!result?.ok || result.value.status !== 'completed') return null;
     const account = defaultAccount.safeParse(result.value.output).data?.account;
     return account && saved.some(item => item.pluginId === account.pluginId && item.connectionId === account.connectionId) ? account : null;
-  } catch { return null; }
+  } catch { /* Without a verified saved account the owner must select one. */ return null; }
 }

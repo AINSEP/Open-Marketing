@@ -223,7 +223,7 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
             const loaded = await load({ context, pluginId: companionBackendId });
             if (!loaded.ok) return false;
             return browserCompanionInstallationSchema.safeParse(await loaded.value.probe?.({})).data === 'installed';
-        } catch { return false; }
+        } catch { /* Only a successful probe establishes installation. */ return false; }
     }
 
     async function companionReachable({ context }: { context: CallContext }, options: CallOptions): Promise<boolean> {
@@ -231,7 +231,7 @@ export function bindBrowser(required: { db: SqlSession; audit: Pick<AuditService
             if (!await companionInstalled({ context })) return false;
             const driver = await backends.port.resolve({ context, backendId: companionBackendId });
             return driver.ok && (await checkReadiness({ driver: driver.value }, options)).ok;
-        } catch { return false; }
+        } catch { /* A failed readiness check cannot establish browser availability. */ return false; }
     }
 
     /** The driver cannot abort while it is still connecting, so the ceiling is raced rather than only signalled. */

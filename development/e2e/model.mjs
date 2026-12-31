@@ -41,7 +41,7 @@ function requestDigest({ body }) {
 
 function decodeResult({ value }) {
   if (typeof value !== 'string') return value;
-  try { return JSON.parse(value); } catch { return value; }
+  try { return JSON.parse(value); } catch { /* The fixture also accepts plain text responses. */ return value; }
 }
 
 function resultName({ name, input }) {

@@ -1047,7 +1047,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
      * the rest of the catalog restore. Catalog and disable errors still propagate. */
     async function restore(input: { addon: AddonSummary }): Promise<void> {
         try { await packages[input.addon.kind].setEnabled({ context: required.context, ...input, enabled: input.addon.enabled }); }
-        catch {
+        catch { /* Keep the add-on disabled if its previous state cannot be restored. */
             await repo.save({ context: required.context, addon: { ...input.addon, enabled: false } });
             await packages[input.addon.kind].setEnabled({ context: required.context, addon: input.addon, enabled: false });
             reportRestore({ operation: 'addons.restore', outcome: 'package_disabled' });

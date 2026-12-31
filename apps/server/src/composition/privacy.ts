@@ -88,7 +88,7 @@ export function bindPrivacy(required: {
             const names = await namesOf(person);
             if (names.ok) await textErasure.remember({ ...person, names: names.value });
             return names.ok;
-        } catch { return false; }
+        } catch { /* Do not confirm erasure preparation without a successful name lookup. */ return false; }
     }
     const schedules = phaseParticipant({ id: 'schedules', phase: 'purgeLocal', async run(input) {
         const subjects = await subjectIds({ identity: required.identity, input });

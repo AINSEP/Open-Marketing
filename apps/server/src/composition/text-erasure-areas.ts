@@ -28,7 +28,7 @@ function cleanValue({ value, scrub, key = '' }: { value: unknown; scrub: Scrub; 
     return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, cleanValue({ value: item, scrub, key: name })]));
 }
 function parsed({ text }: { text: string }): unknown {
-    try { return JSON.parse(text); } catch { return undefined; }
+    try { return JSON.parse(text); } catch { /* Non-JSON text is scrubbed directly. */ return undefined; }
 }
 const plain: CleanText = ({ text, scrub }) => scrub({ text });
 /** Text that is not JSON is cleaned as it stands. */

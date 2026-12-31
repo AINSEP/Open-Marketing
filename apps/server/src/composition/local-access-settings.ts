@@ -49,7 +49,7 @@ function readMode({ raw, ...required }: Omit<Storage, 'db'> & { raw: unknown }):
         if (!stored.success) return 'locked';
         const expected = seal({ ...required, localAccess: stored.data.localAccess });
         return timingSafeEqual(Buffer.from(expected), Buffer.from(stored.data.seal)) ? stored.data.localAccess : 'locked';
-    } catch { return 'locked'; }
+    } catch { /* Unreadable settings must never open local access. */ return 'locked'; }
 }
 
 async function persist({ db, scope, ownerKey, localAccess }: Storage & { localAccess: LocalAccess }): Promise<void> {

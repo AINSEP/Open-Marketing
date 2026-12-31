@@ -160,7 +160,7 @@ export function parseLocalEnvironment(required: { env: Readonly<Record<string, s
 
 /** Owner allowance resets at local midnight; the executable supplies the host's IANA zone. */
 function isTimeZone({ value }: { value: string }): boolean {
-    try { new Intl.DateTimeFormat('en-US', { timeZone: value }); return true; } catch { return false; }
+    try { new Intl.DateTimeFormat('en-US', { timeZone: value }); return true; } catch { /* Intl rejects unsupported zones by throwing during construction. */ return false; }
 }
 
 function sameToken(required: { expected: string; candidate: string | undefined }): boolean {

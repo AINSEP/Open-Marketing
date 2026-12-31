@@ -40,7 +40,7 @@ export function isSafeUiValue(required: { value: unknown; maxCharacters: number 
     const serialized = JSON.stringify(required.value);
     if (!serialized || serialized.length > required.maxCharacters) return false;
     return inspectValue({ value: required.value, depth: 0 });
-  } catch { return false; }
+  } catch { /* Reject values whose serialized size cannot be checked. */ return false; }
 }
 function inspectValue(required: { value: unknown; depth: number }): boolean {
   if (required.depth > 16) return false;

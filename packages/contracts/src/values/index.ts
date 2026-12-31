@@ -46,7 +46,7 @@ export const timeWindowSchema = z.strictObject({ start: epochSchema.describe('St
 /** Check whether Intl accepts the timezone without reading the clock. */
 export function validTimezone({ value }: { value: string }): boolean {
   try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; }
-  catch { return false; }
+  catch { /* Intl throws when the supplied time zone is unsupported. */ return false; }
 }
 export const scopeSchema = z.strictObject({ ownerId: idSchema, workspaceId: idSchema });
 export const principalSchema = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("owner"), ownerId: idSchema }), z.strictObject({ kind: z.literal("agent"), agentInstanceId: idSchema, runId: idSchema }), z.strictObject({ kind: z.literal("service"), serviceId: idSchema })]);

@@ -13,7 +13,7 @@ function providerId({ value }: { value: string | null }): string {
 
 function readPreference({ storage }: { storage: PreferenceStorage }): string {
     try { return providerId({ value: storage?.getItem(storageKey) ?? null }); }
-    catch { return ''; }
+    catch { /* Blocked storage leaves chart provider selection automatic. */ return ''; }
 }
 
 /** Device preference follows Studio's existing injected Appearance storage. */

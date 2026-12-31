@@ -270,7 +270,7 @@ function bindRequestHandler(required: ListenerBinding): Parameters<typeof create
 /** An unavailable preferred port is the only reason to try one new ephemeral listener. */
 async function startListener({ listener }: { listener: NodeListener }): Promise<boolean> {
     try { await listener.start(); return listener.origin() !== null; }
-    catch { return false; }
+    catch { /* A failed bind leaves the caller free to try another listener. */ return false; }
 }
 
 /** Inert factory. Jini owns the loopback listener, response lifetime and graceful drain. */

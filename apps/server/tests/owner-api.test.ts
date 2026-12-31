@@ -950,7 +950,7 @@ it('queries a CSV from the previous turn with the installed Spreadsheets server'
                 clock: f.clock, grants: { verify: async () => ({ ok: true, value: grant }) }, tools });
             const body = response.body as { result: { content: { text: string }[] } };
             const text = body.result.content[0].text;
-            try { return JSON.parse(text); } catch { return text; }
+            try { return JSON.parse(text); } catch { /* The test client also receives non-JSON response bodies. */ return text; }
         };
         // The first catalog read can return a diagnostic placeholder while the local MCP handshake finishes.
         const spreadsheet = await vi.waitFor(async () => {

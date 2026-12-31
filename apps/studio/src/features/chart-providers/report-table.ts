@@ -40,7 +40,7 @@ function columnFormat({ spec, column }: { spec: ChartSpec; column: Column }) {
         ? { style: 'currency', currency } : { maximumFractionDigits: 12 };
     options.notation = format?.notation;
     try { return new Intl.NumberFormat(format?.locale ?? 'en-US', options); }
-    catch { return new Intl.NumberFormat('en-US', options); }
+    catch { /* Unsupported locales use the default number format. */ return new Intl.NumberFormat('en-US', options); }
 }
 
 function presentColumn({ spec, column, table, index }: {

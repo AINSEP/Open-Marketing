@@ -220,7 +220,7 @@ function validPackageBytes(input: { kind: 'zip' | 'files'; bytes: Uint8Array }):
     }
     if (input.bytes.byteLength > addonFolderJsonMaxBytes) return false;
     try { return addonUploadSchema.safeParse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(input.bytes))).data?.kind === 'files'; }
-    catch { return false; }
+    catch { /* Malformed uploads cannot establish a folder package. */ return false; }
 }
 
 /** Native adapters are constructed only by boot. Codec loading is lazy and absence fails closed.

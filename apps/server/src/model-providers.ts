@@ -23,7 +23,7 @@ export async function readProvider(required: { discovery: Pick<AgentPluginDiscov
   if (!state?.enabled || !Array.isArray(state.metadata.provides) || !state.metadata.provides.includes('model')) return undefined;
   const declaration = modelProviderSchema.safeParse(state.metadata.modelProvider);
   return declaration.success ? { id: required.pluginId, declaration: declaration.data } : undefined;
- } catch { return undefined; }
+ } catch { /* An unreadable declaration cannot advertise a model provider. */ return undefined; }
 }
 
 /** Explicit provider selection, or unique declared model identity for legacy rows. Never choose the first.

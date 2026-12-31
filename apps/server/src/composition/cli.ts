@@ -101,5 +101,5 @@ async function main(): Promise<void> {
 
 // Node 24.2's entry-point flag also works through the package's symlinked om bin.
 if (import.meta.main) {
-    void main().catch(() => { process.stderr.write('Owner CLI executable failed\n'); process.exitCode = 1; });
+    void main().catch(() => { /* The CLI reports a failing exit code without exposing command input. */ process.stderr.write('Owner CLI executable failed\n'); process.exitCode = 1; });
 }

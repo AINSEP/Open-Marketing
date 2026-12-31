@@ -22,7 +22,7 @@ export type SesMailRequest = z.infer<typeof sesMailRequestSchema>;
 const sendConfigurationSchema = z.object({ region: configurationSchema.shape.region.optional(),
   senderDomain: configurationSchema.shape.domainIdentity.optional() });
 const savedCredential = z.string().max(8192).transform((value): unknown => {
-  try { return JSON.parse(value); } catch { return undefined; }
+  try { return JSON.parse(value); } catch { /* Non-JSON input supplies no validated mail data. */ return undefined; }
 }).pipe(sesCredentialSchema);
 /** Trusted host configuration, standard AWS partition only. Quota is observed, never inferred. */
 export const sesMailConfigurationSchema = z.strictObject({ region: configurationSchema.shape.region,
@@ -251,7 +251,7 @@ function verified(required: FeedbackArgs & { rawBody: Uint8Array; now: number })
     const fields = ["Message", "MessageId", ...(e.Subject === undefined ? [] : ["Subject"]), "Timestamp", "TopicArn", "Type"] as const;
     const canonical = fields.map(key => key + "\n" + e[key as keyof SesSnsEnvelope] + "\n").join("");
     return verify(e.SignatureVersion === "2" ? "RSA-SHA256" : "RSA-SHA1", Buffer.from(canonical), cert.publicKey, Buffer.from(e.Signature, "base64")) ? e : null;
-  } catch { return null; }
+  } catch { /* Reject notifications whose signature cannot be verified. */ return null; }
 }
 /** Validate topic and exact regional AWS certificate origin/path before any network access. */
 function feedbackEnvelope(required: { args: ProviderArgs; rawBody: Uint8Array }): SesSnsEnvelope {

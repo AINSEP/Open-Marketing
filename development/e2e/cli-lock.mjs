@@ -50,7 +50,7 @@ function sqliteRootInside({ argv, store }) {
   }
   if (overrides.length !== 1 || mentions.length !== 1) return false;
   let root;
-  try { root = JSON.parse(overrides[0].slice('sqlite_home='.length)); } catch { return false; }
+  try { root = JSON.parse(overrides[0].slice('sqlite_home='.length)); } catch { /* Malformed lock metadata cannot prove ownership. */ return false; }
   return insideStore({ root, store });
 }
 

@@ -125,7 +125,7 @@ export async function ownerMediaResource(required: MediaInput): Promise<HttpResp
     }
 }
 function decodeSegment(required: { segment: string }): string {
-    try { return decodeURIComponent(required.segment); } catch { return ''; }
+    try { return decodeURIComponent(required.segment); } catch { /* Malformed escapes cannot identify a media resource. */ return ''; }
 }
 
 export const mediaActions = {

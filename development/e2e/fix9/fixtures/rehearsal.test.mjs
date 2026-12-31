@@ -25,7 +25,7 @@ function runRecordsSafe({ db }) {
       status, text, calls: calls.map(({ name, result }) => [name, result?.status, result?.error?.code]),
       last: events.slice(-2).map(({ kind, payload }) => [kind, payload?.code]),
     }));
-  } catch { return []; }
+  } catch { /* Diagnostic history may be unavailable during fixture startup. */ return []; }
 }
 
 async function startFixture({ t, prompt = '', turns = [], holdAck = false, probe = false, stall = false }) {

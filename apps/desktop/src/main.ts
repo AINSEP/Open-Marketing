@@ -58,7 +58,7 @@ const logTarget = {
  files: {
   makeDirectory: ({ path }) => { mkdirSync(path, { recursive: true, mode: 0o700 }); },
   append: ({ path, text }) => { appendFileSync(path, text, { mode: 0o600 }); },
-  size: ({ path }) => { try { return statSync(path).size; } catch { return 0; } },
+  size: ({ path }) => { try { return statSync(path).size; } catch { /* A missing log has no bytes to rotate. */ return 0; } },
   rename: ({ from, to }) => { renameSync(from, to); },
   remove: ({ path }) => { rmSync(path, { force: true }); },
  },
@@ -88,7 +88,7 @@ function showError(required: AppError): void {
 }
 
 const boundsStore = createBoundsStore({ files: {
- read: ({ path }) => { try { return readFileSync(path, "utf8"); } catch { return undefined; } },
+ read: ({ path }) => { try { return readFileSync(path, "utf8"); } catch { /* Without saved bounds the window opens at its default size. */ return undefined; } },
  write: ({ path, text }) => { writeFileSync(path, text, { mode: 0o600 }); },
 } });
 
@@ -292,7 +292,7 @@ function recordUncleanRuns(): void {
  const release = markRun({
   path: join(app.getPath("userData"), "running-marker"),
   files: {
-   read: ({ path }) => { try { return readFileSync(path, "utf8"); } catch { return undefined; } },
+   read: ({ path }) => { try { return readFileSync(path, "utf8"); } catch { /* An unreadable marker provides no evidence of a previous crash. */ return undefined; } },
    write: ({ path, text }) => { mkdirSync(app.getPath("userData"), { recursive: true }); writeFileSync(path, text, { mode: 0o600 }); },
    remove: ({ path }) => { rmSync(path, { force: true }); },
   },

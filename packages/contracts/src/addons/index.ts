@@ -138,7 +138,7 @@ const modelOrigin = urlWithProtocol({ allowed: ({ url }) => url.protocol === 'ht
 const assetPath = z.string().max(240).regex(/^io\.github\.ainsep\.openmarketing\/assets\/[A-Za-z0-9_-]+\.(svg|png|html|json)$/);
 /** An optional whole-value pattern, for an address or a key whose SDK would otherwise print a mistyped one. */
 const fieldPattern = z.string().min(3).max(512).refine(value => {
- try { return value.startsWith('^') && value.endsWith('$') && Boolean(new RegExp(value)); } catch { return false; }
+ try { return value.startsWith('^') && value.endsWith('$') && Boolean(new RegExp(value)); } catch { /* Invalid patterns cannot serve as add-on validators. */ return false; }
 }, 'Invalid field pattern');
 const choice = z.string().max(64);
 /** Jini's provider-setting shapes, so a card can carry a provider's own conditional requirements. */
@@ -206,7 +206,7 @@ export const cardSchema = z.object({
  additionalHosts: z.array(credentialOrigin).max(8).optional(), fields: z.array(field).max(16).optional(),
  secretFields: z.array(secretField).max(16).optional(),
  tokenPattern: z.string().min(3).max(512).refine(value => {
-  try { return value.startsWith("^") && value.endsWith("$") && Boolean(new RegExp(value)); } catch { return false; }
+  try { return value.startsWith("^") && value.endsWith("$") && Boolean(new RegExp(value)); } catch { /* Invalid patterns cannot serve as add-on validators. */ return false; }
  }, "Invalid token pattern").optional(),
  saveKind: credentialSaveKindSchema,
  saveTarget: idSchema.optional(), permissions: z.array(z.string().min(1).max(120)).max(16).optional(), icon: assetPath.optional(),

@@ -120,7 +120,7 @@ function comparable(required: { spend: z.infer<typeof spend> | null; currency: s
 export function accountLocalDay(required: { timezone: string; now: number }): string | null {
     try {
         return dayKey(calendarParts(required));
-    } catch { return null; }
+    } catch { /* No local day can be established for an invalid time zone. */ return null; }
 }
 
 /** Compare the evidence day using the same account-local date calculation. O(1). */

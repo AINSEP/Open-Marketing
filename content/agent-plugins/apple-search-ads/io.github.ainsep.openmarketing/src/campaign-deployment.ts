@@ -149,7 +149,7 @@ function decodeRow<T>(required: { body: unknown; schema: z.ZodType<T> }): Outcom
 /** Durable host callback receives isolated references; thrown or denied appends stop immediately. O(1). */
 async function checkpoint(required: { input: Checked & Pick<Input, "checkpoint">; step: Step; phase: "dispatch" | "acknowledged"; references: References }): Promise<boolean> {
   try { return (await required.input.checkpoint({ step: required.step, phase: required.phase, references: { ...required.references } })).ok; }
-  catch { return false; }
+  catch { /* An unconfirmed checkpoint cannot authorize the next deployment step. */ return false; }
 }
 
 /** Fresh credentials per request; reuse R1 bounds and host final egress fence, never a second policy/outbox. O(b). */
@@ -182,7 +182,7 @@ function dispatchAllowed(required: { input: Checked; request: AppleRequest; expi
 /** Reject stale schedules or clock faults before even the creative preflight. O(1), injected clock only. */
 function futureStart(required: { input: Checked }): boolean {
   try { const now = required.input.dependencies.clock.now({}); return epochSchema.safeParse(now).success && Date.parse(required.input.plan.campaign.startTime) > now; }
-  catch { return false; }
+  catch { /* An unreadable clock cannot establish a future start time. */ return false; }
 }
 
 /** Correlated, sanitized metadata; host owns durable egress audit. O(1). */

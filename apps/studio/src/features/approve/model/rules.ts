@@ -129,7 +129,7 @@ export function summaryMoney(required: { money: { currency: string; minorUnits: 
   try {
     const format = new Intl.NumberFormat(required.locale === 'en' ? 'en-US' : required.locale ?? 'en-US', { style: 'currency', currency: required.money.currency });
     return format.format(required.money.minorUnits / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));
-  } catch { const args = { amount: new Intl.NumberFormat(required.locale ?? 'en-US').format(required.money.minorUnits), currency: required.money.currency };
+  } catch { /* Unsupported currencies still need the original amount and currency displayed. */ const args = { amount: new Intl.NumberFormat(required.locale ?? 'en-US').format(required.money.minorUnits), currency: required.money.currency };
     const t = required.t ?? approvalTranslator({ locale: required.locale });
     return t('{amount} minor units {currency}', args); }
 }

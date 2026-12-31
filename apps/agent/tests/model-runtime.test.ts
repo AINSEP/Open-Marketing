@@ -75,7 +75,7 @@ async function gatewayRequest(required: { incoming: IncomingMessage; outgoing: S
             body: Buffer.concat(chunks).toString('utf8'), signal: controller.signal });
         required.outgoing.writeHead(response.status, { 'content-type': response.headers.get('content-type')! });
         required.outgoing.end(Buffer.from(await response.arrayBuffer()));
-    } catch { required.outgoing.destroy(); }
+    } catch { /* Destroying the socket simulates a failed model connection. */ required.outgoing.destroy(); }
 }
 
 /** Jini -> OM-shaped gateway fixture, with actual tool-result feedback and abort propagation. */

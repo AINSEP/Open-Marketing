@@ -44,7 +44,7 @@ const retentionChanged = Symbol('retention changed');
 
 function readForWrite<T>({ read, required, merge }: { read(): Promise<T>; required: boolean; merge: boolean }) {
     if (required) return read();
-    return merge ? read().catch(() => undefined) : undefined;
+    return merge ? read().catch(() => /* Only optional merges may proceed without previous settings. */ undefined) : undefined;
 }
 
 export type Schedule = (input: { delayMs: number; callback(): void }) => () => void;
