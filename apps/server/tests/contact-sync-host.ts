@@ -51,7 +51,7 @@ export async function openSync(options: Options) {
         jobs: bindAgentPluginJobs({ unit, clock, ids, observer }),
         addons: { async list() { return { ok: true, value: { items: [], cursor: null } }; } },
         state: async () => plugin.installed ? { enabled: plugin.enabled, admitted: true, bundled: false, revision: 'a'.repeat(64), entryUrl, metadata: {} } : null,
-        moduleDigest: async () => 'b'.repeat(64), loadModule: ({ moduleUrl }) => import(moduleUrl),
+        moduleDigest: async () => 'b'.repeat(64), loadModule: () => import('../../../content/agent-plugins/hubspot/io.github.ainsep.openmarketing/src/index.js'),
         integrations: { async access() { return { ok: true, value: { accessToken: fakeHubspotToken } }; } },
         accounts: { async find({ externalAccountId }) { return { ok: true, value: { id: 'account', scope: context.scope, connectionId: binding.connectionId, externalAccountId } }; } },
         egressLane: createEgressLane({ clock, wait: async () => ({ ok: true, value: undefined }) }),

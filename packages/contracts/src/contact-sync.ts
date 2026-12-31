@@ -1,4 +1,5 @@
-import type { CallContext, Outcome, UnitOfWork } from './index.js';
+import type { CallContext, Outcome } from './values/index.js';
+import type { UnitOfWork } from './sql.js';
 
 type Identifier = { kind: 'email' | 'phone'; raw: string };
 type Subject = { subjectId: string };
