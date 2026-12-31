@@ -71,6 +71,9 @@ it("keeps the failure window available after the local server crashes on Linux",
   const serverEnv = vi.mocked(spawn).mock.calls[0]?.[2]?.env;
   expect(serverEnv?.OM_DESKTOP_LOGS).toBe(process.cwd());
   expect(serverEnv).not.toHaveProperty("OM_TRACE_PATH");
+  const timing = JSON.parse(serverEnv?.OM_DESKTOP_STARTUP ?? "{}");
+  expect(timing).toEqual({ startedAt: expect.any(Number), endedAt: expect.any(Number) });
+  expect(timing.startedAt).toBeLessThanOrEqual(timing.endedAt);
   child.stderr.end();
   child.emit("exit", 1, null);
   await vi.waitFor(() => expect(windows[0].isDestroyed()).toBe(true));

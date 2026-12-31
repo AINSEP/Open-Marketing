@@ -337,7 +337,9 @@ async function start(): Promise<void> {
   server: {
    platform: process.platform,
    spawn: required => spawn(required.nodeExecutable, serverDevLoader ? ["--import", serverDevLoader, required.serverEntry] : [required.serverEntry],
-    { env: { ...hostLoginEnvironment(), ...localTraceEnvironment({ env: required.env }), OM_PORT: String(localServerPort), OM_APP_VERSION: app.getVersion(), ...studioDevServer(), ...diagnosticStorageEnvironment() }, shell: false, detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
+    { env: { ...hostLoginEnvironment(), ...localTraceEnvironment({ env: required.env }), OM_PORT: String(localServerPort), OM_APP_VERSION: app.getVersion(),
+      OM_DESKTOP_STARTUP: JSON.stringify({ startedAt: Math.round(performance.timeOrigin), endedAt: Date.now() }),
+      ...studioDevServer(), ...diagnosticStorageEnvironment() }, shell: false, detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
    signalGroup: createSignalGroup({
     platform: process.platform,
     kill: required => { process.kill(required.pid, required.signal); },

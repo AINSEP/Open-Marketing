@@ -1,5 +1,6 @@
 /** The rows behind the Jobs, Start-up and Pages tabs. The shared tabs read these from their own tables,
  * which only the store's signal sink writes; spans do not fill them. Names are fixed labels, never owner data. */
+import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import type { ObservabilitySignalSink } from '@jini-ai/core/contracts/observability-module';
 import type { BrowserSpan } from '@open-marketing/contracts';
@@ -40,6 +41,22 @@ export function jobSignals({ sink, run }: { sink?: ObservabilitySignalSink | und
                 errorCode: failed ? errorCodeOf({ result: optional.result }) : null } });
         },
     };
+}
+
+const desktopTiming = z.strictObject({ startedAt: z.int().nonnegative(), endedAt: z.int().nonnegative() });
+
+/** The local desktop measures process start through server spawn. Jini links both processes'
+ * steps to the server launch, which already holds the app version and machine details. */
+export function desktopStartup({ sink, timing, now }: { sink: ObservabilitySignalSink; timing?: string; now: number }): void {
+    if (!timing || timing.length > 128) return;
+    let value: unknown;
+    try { value = JSON.parse(timing); } catch { return; }
+    const times = desktopTiming.safeParse(value).data;
+    if (!times || times.endedAt > now) return;
+    const durationMs = times.endedAt - times.startedAt;
+    if (durationMs < 0 || durationMs > 3_600_000) return;
+    emit({ sink, signal: { kind: 'startup_step', step: 'desktop', name: 'Desktop initialization', role: 'main',
+        startedAt: times.startedAt, durationMs, outcome: 'ready', errorCode: null } });
 }
 
 export type StartupStep = { name: string; startedAt: number; endedAt: number; failed?: boolean | undefined };

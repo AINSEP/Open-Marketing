@@ -8,8 +8,8 @@ import Database from 'better-sqlite3';
 import { bindDiagnosticReads } from '../observability/read-routes.js';
 import { createTracker } from '@jini-ai/observability/node';
 import type { ObservabilityReader } from '@jini-ai/core/contracts/observability-module';
-import { createOutboundTiming, type OutboundTiming } from '../observability/outbound.js';
-import { createTraceReader, storeBytes } from '../observability/reader.js';
+import type { OutboundTiming } from '../observability/outbound.js';
+import { createTraceReader, storeBytes, type TraceReader } from '../observability/reader.js';
 import { createTiming } from '../observability/timing.js';
 import { createObservabilityService } from '../observability/service.js';
 import { bindDiagnosticExport } from '../observability/export-settings.js';
@@ -20,6 +20,7 @@ import { bindSqliteTrace, fanOut } from './sqlite-trace.js';
 import { bindRecordClear, type ClearTrace } from './trace-clear.js';
 import { appVersionFrom } from './app-version.js';
 import { bindProcessCrashes } from './crash-channel.js';
+import { desktopStartup } from '../observability/signals.js';
 import { namedSteps } from '../observability/named-reads.js';
 import { startProcessSamples, type AgentUsage } from '../observability/process-samples.js';
 
@@ -43,6 +44,16 @@ const openDiagnosticFile: OpenTraceReadConnection = ({ path }) => {
     };
 };
 
+function localReads({ stored, reader, clear, readProductUsage }: {
+    stored: ObservabilityReader; reader: TraceReader; clear?: ClearTrace; readProductUsage?: Input['readProductUsage'];
+}) {
+    return bindDiagnosticReads({ reader: { ...stored, readPagePaintTotals: reader.pageTotals,
+        ...(stored.readAiRuns && { readAiRuns: reader.aiRuns({ read: stored.readAiRuns }) }),
+        ...(stored.readStartupSteps && { readStartupSteps: reader.startup({ read: stored.readStartupSteps }) }),
+        ...(stored.readTraceSpans && { readTraceSpans: namedSteps({ read: stored.readTraceSpans, trace: reader.trace }) }),
+        ...(readProductUsage && { readProductUsage: readProductUsage }) } }, { clear, commits: reader.commits });
+}
+
 /** `tracker` is the caller's own when given (tests); request and job spans then go only there.
  * @example const observability = await bindObservability({ config, ...io }); */
 export async function bindObservability(required: Input, optional: { tracker?: Tracker } = {}) {
@@ -62,11 +73,9 @@ export async function bindObservability(required: Input, optional: { tracker?: T
     }) : undefined;
     const clear = trace && bindRecordClear({ stores: [trace.local.clear, required.clearProductUsage], crashFiles: required.crashFiles ?? [] });
     const stored = trace && createTraceObservabilityReader({ path: trace.local.path, now: () => required.clock.now({}), open: openDiagnosticFile });
-    const readDiagnostics = stored && bindDiagnosticReads({ reader: { ...stored, readPagePaintTotals: reader!.pageTotals,
-        ...(stored.readStartupSteps && { readStartupSteps: reader!.startup({ read: stored.readStartupSteps }) }),
-        ...(stored.readTraceSpans && { readTraceSpans: namedSteps({ read: stored.readTraceSpans, trace: reader!.trace }) }),
-        ...(required.readProductUsage && { readProductUsage: required.readProductUsage }) } }, { clear, commits: reader!.commits });
+    const readDiagnostics = stored && reader && localReads({ stored, reader, clear, readProductUsage: required.readProductUsage });
     const signals = trace?.local.signals;
+    if (signals) desktopStartup({ sink: signals, timing: required.env.OM_DESKTOP_STARTUP, now: required.clock.now({}) });
     const crashes = signals && bindProcessCrashes({ sink: signals, appVersion: appVersionFrom(required), now: () => required.clock.now({}), id: randomUUID });
     const stopSamples = signals && startProcessSamples({ sink: signals, agentUsage: required.agentUsage });
     const service = createObservabilityService({ timing, now: () => required.clock.now({}) }, { reader, exporting, readDiagnostics, exportSettings: managed, clear });
