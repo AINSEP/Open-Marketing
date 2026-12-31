@@ -15,13 +15,15 @@ import { serviceDefinition } from './service-definition.js';
  */
 export const savedResultsToolName = 'om_measure_results';
 const reportingQuerySchema = z.strictObject({ query: adResultsQuerySchema.partial({ vendorAdId: true }).extend({
-    grain: z.literal('ad').optional().describe('Request ad-day rows across this account. Omit for campaign totals.'),
+    grain: z.literal('ad').optional().describe('Select ad-level metrics across this account. Omit for campaign totals.'),
 }).describe('Reporting account, date interval and optional ad ID.') });
 
 /** Reading may omit the query, to ask which accounts cannot be fetched at all. */
 const readQuery = reportingQuerySchema.shape.query.extend({
-    offset: z.number().int().min(0).max(4999).optional().describe('Next offset from the previous page of ad days.'),
-}).refine(query => query.offset === undefined || (query.grain === 'ad' && !query.vendorAdId));
+    totalsOffset: z.number().int().nonnegative().optional().describe('Next offset for ad totals when the response is too large.'),
+    offset: z.number().int().nonnegative().optional().describe('Next offset from the previous page of ad days.'),
+}).refine(query => (query.offset === undefined && query.totalsOffset === undefined)
+    || (query.grain === 'ad' && !query.vendorAdId && (query.offset === undefined || query.totalsOffset === undefined)));
 const resultsReadSchema = z.strictObject({ query: readQuery.optional() });
 
 const reportActions = { export: false, schedule: false, share: false, browserImport: false } as const;
@@ -54,10 +56,10 @@ async function accountProblems(required: { reporting: Reporting; context: CallCo
 
 async function savedResults(required: { reporting: Reporting; context: CallContext; query: ResultsQuery }, options?: CallOptions): Promise<Outcome<object>> {
     const { context } = required;
-    const { vendorAdId, grain, offset, ...account } = required.query;
+    const { vendorAdId, grain, offset, totalsOffset, ...account } = required.query;
     if (vendorAdId !== undefined) return required.reporting.adResults?.({ context, query: { ...account, vendorAdId } }, options)
         ?? localFailure({ code: 'unavailable', message: 'Ad reporting unavailable' });
-    if (grain === 'ad') return required.reporting.adDays?.({ context, query: account, offset: offset ?? 0 }, options)
+    if (grain === 'ad') return required.reporting.adDays?.({ context, query: account, offset: offset ?? 0, totalsOffset }, options)
         ?? localFailure({ code: 'unavailable', message: 'Ad reporting unavailable' });
     const result = await required.reporting.results({ context, query: account }, options);
     if (!result.ok) return result;
@@ -80,8 +82,8 @@ export function savedResultsDefinition(required: { reporting: NonNullable<OmFeat
     return { ...serviceDefinition({ name: savedResultsToolName, capability: `Read campaign results with attributed and unattributed verified lead counts for enquiries.
 Use when: You need saved clicks, impressions, spend or verified leads for an account or ad.
 Don't use when: You want to fetch new numbers from the ad platform — use om_measure_refresh instead.
-Arguments: Use the account identifiers and local reporting days. Set grain to ad to compare saved daily metrics across ads. Follow nextOffset until null before comparing. Provide vendorAdId for one ad's saved metrics and deployment plan. Omit query to list every account whose results can't be fetched.
-Returns: syncProblem (or problems, without a query) when new results can't be fetched: tell the person the reason and since when, and that they can reconnect or disconnect it under Add-ons > Agent Plugins. Otherwise campaign results with observations, missingDays, and attributed and unattributed verified lead counts for enquiries, or the saved ad result. For one ad, verifiedLeads counts exact matches only (null means unavailable). Pass its evidence and leadWindow as evidence and createdAt to om_leads_verified_list. If evidence is not known, do not infer an ad from campaign totals. Each campaign row has cplMicros, the exact cost per verified lead in account-currency micros. Leads the owner entered by hand are not verified and are not counted; they stay in the lead inbox. Check coverage and provenance before reporting totals.
+Arguments: Use the account identifiers and local reporting days. Set grain to ad for totals across all saved days per ad on the first page. If nextTotalsOffset is non-null, pass it as totalsOffset for remaining ads. Use nextOffset as offset only for daily rows. Do not combine offsets. Provide vendorAdId for one ad's saved metrics and deployment plan. Omit query to list every account whose results can't be fetched.
+Returns: syncProblem (or problems, without a query) when new results can't be fetched: tell the person the reason and since when, and that they can reconnect or disconnect it under Add-ons > Agent Plugins. Otherwise campaign results with observations, missingDays, and attributed and unattributed verified lead counts for enquiries, or the saved ad result. Ad totals use saved metrics only. Null means unknown, including monetary values across currencies. For one ad, verifiedLeads counts exact matches only (null means unavailable). Pass its evidence and leadWindow as evidence and createdAt to om_leads_verified_list. If evidence is not known, do not infer an ad from campaign totals. Each campaign row has cplMicros, the exact cost per verified lead in account-currency micros. Leads the owner entered by hand are not verified and are not counted; they stay in the lead inbox. Check coverage and provenance before reporting totals.
 Side effects: None; read-only.
 Fails when: The reporting window or account inputs are invalid (invalid_input) or saved ad reporting is unavailable (unavailable)`, policy: 'read',
         schema: resultsReadSchema, outputSchema: z.union([resultsOutput, adOutput, adDaysSchema.extend({ syncProblem: syncProblemSchema.optional() }), syncProblemListSchema]),
