@@ -1,3 +1,6 @@
+import { createJiniMediaAdapter } from '@open-marketing/media-library';
+import { rollbackUploadedMedia } from '@jini-ai/cms/media';
+import { catalogMediaRepos } from '../src/composition/media-record-store.js';
 import { DEFAULT_GC_GRACE_MS } from '@jini-ai/cms/media';
 import { omInputExamples } from '../src/om-tools/input-examples.js';
 import { strToU8, zipSync } from 'fflate';
@@ -2413,5 +2416,73 @@ it('imports a verified XLSX worksheet and erases the local profile with its cont
         const list = await f.call({ name: 'om_leads_list', input: { query: { page: { limit: 50 } } } });
         expect(list).toMatchObject({ output: { items: [], cursor: null } });
         expect(JSON.stringify(list)).not.toContain('Cameron Doe');
+    } finally { await f.close(); }
+});
+
+function fillLibrary({ native }: Awaited<ReturnType<typeof fixture>>) {
+    native.exec(`WITH RECURSIVE nums(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM nums WHERE n<1001),
+        seed AS (SELECT * FROM server_media_record WHERE kind='media' LIMIT 1)
+        INSERT INTO server_media_record(owner_id, workspace_id, kind, record_key, payload)
+        SELECT owner_id, workspace_id, kind, printf('extra-%04d',n),
+            json_set(payload,'$.id',printf('extra-%04d',n),'$.slug',printf('extra-%04d',n),'$.title',printf('Photo %04d',n),'$.source.sha256',printf('%064x',n))
+        FROM seed, nums`);
+}
+
+it('purges and rolls back above 1000 rows while provisional uploads still own the bytes', async () => {
+    const f = await fixture();
+    try {
+        const context = f.owner, { workspaceId } = context.scope;
+        const upload = () => f.media.uploadLibraryFile({ context, bytes: imageBytes, filename: 'shared.png' });
+        const first = value({ result: await upload() }), second = value({ result: await upload() });
+        const sql = { context, db: f.database.workspace };
+        await catalogMediaRepos({ ...sql, batchId: 'pending' }).mediaRepo.save({ ...first.record, id: 'pending', slug: 'pending' });
+        fillLibrary(f);
+        const repos = catalogMediaRepos({ ...sql, publishedOnly: true });
+        await rollbackUploadedMedia({ input: { workspaceId, media: second.record }, deps: { ...repos, clock: { nowMs: () => f.clock.now({}) } } });
+        value({ result: await f.media.trash({ context, assetId: first.record.id }) });
+        value({ result: await f.media.purge({ context, assetId: first.record.id }) });
+        expect(await repos.blobRepo.findByHash({ workspaceId, sha256: first.blob.sha256 })).toMatchObject({ status: 'active' });
+        expect(await repos.mediaRepo.findById({ workspaceId, id: second.record.id })).toBeNull();
+    } finally { await f.close(); }
+});
+
+it('lists, searches and finds published content above 1000 rows', async () => {
+    const f = await fixture();
+    try {
+        const context = f.owner, scope = context.scope;
+        const { record } = value({ result: await f.media.uploadLibraryFile({ context, bytes: imageBytes, filename: 'published.png' }) });
+        fillLibrary(f);
+        const db = f.database.workspace;
+        const repos = catalogMediaRepos({ context, db, publishedOnly: true });
+        await catalogMediaRepos({ context, db, batchId: 'batch' }).mediaRepo.save({ ...record, id: '000', slug: 'provisional' });
+        const dependencies = { ...createCatalogMediaEffects(f), ...repos, clock: { nowMs: () => f.clock.now({}) }, idGen: { newId: () => f.ids.next({}) } };
+        const adapter = createJiniMediaAdapter({ dependencies, scope });
+        expect.soft(await adapter.findByDigest({ context, contentDigest: record.source.sha256 })).toMatchObject({ ok: true, value: { record: { id: record.id } } });
+        f.native.prepare("UPDATE server_media_record SET payload=json_set(payload,'$.source.sha256',?) WHERE record_key LIKE 'extra-%'").run(record.source.sha256);
+        expect.soft(await f.media.list({ context, query: { limit: 2 } })).toMatchObject({ ok: true, value: { items: [expect.anything(), expect.anything()] } });
+        const query = { query: 'pHoTo 100', limit: 1 };
+        expect.soft(await f.media.list({ context, query })).toMatchObject({ ok: true, value: { cursor: 'extra-1000', items: [{ record: { id: 'extra-1000' } }] } });
+        expect(await f.media.list({ context, query: { ...query, cursor: 'extra-1000' } }))
+            .toMatchObject({ ok: true, value: { cursor: null, items: [{ record: { id: 'extra-1001' } }] } });
+    } finally { await f.close(); }
+});
+
+it('keeps complete published image counts and pages Trash beyond 1000 rows', async () => {
+    const f = await fixture();
+    try {
+        const context = f.owner;
+        const { record } = value({ result: await f.media.uploadLibraryFile({ context, bytes: imageBytes, filename: 'seed.png' }) });
+        fillLibrary(f);
+        f.native.prepare("UPDATE server_media_record SET payload=json_set(payload,'$.source.sha256',?) WHERE record_key LIKE 'extra-%'").run(record.source.sha256);
+        expect(await f.media.listPublishedImages({ context })).toHaveLength(1002);
+        const { mediaRepo } = catalogMediaRepos({ context, db: f.database.workspace });
+        expect(await mediaRepo.listBySha256!({ workspaceId: context.scope.workspaceId, sha256: record.source.sha256 })).toHaveLength(1002);
+        f.native.exec("UPDATE server_media_record SET payload=json_set(payload,'$.status','trashed') WHERE record_key LIKE 'extra-%'");
+        const query = { status: 'trashed' as const, limit: 1, cursor: 'extra-0999' };
+        const page = value({ result: await f.media.list({ context, query }) });
+        expect(page.cursor).toBe('extra-1000');
+        expect(await f.media.list({ context, query: { ...query, cursor: page.cursor! } }))
+            .toMatchObject({ ok: true, value: { cursor: null, items: [{ record: { id: 'extra-1001' } }] } });
+        expect(await f.media.listPublishedImages({ context })).toHaveLength(1);
     } finally { await f.close(); }
 });

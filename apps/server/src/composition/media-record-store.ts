@@ -38,19 +38,24 @@ export type MediaSql = { db: CampaignSqlPort; context: CallContext };
 
 /** Host persistence for Jini's four public repository ABIs; no parallel domain services.
  * Save callbacks use Jini's record ABI. The SQL helper validates every stored payload.
- * @complexity Indexed key reads; list queries cap materialization at 1,001 rows.
+ * @complexity Indexed key reads; each SQL read returns at most one bounded batch.
  */
 export function catalogMediaRepos(required: MediaSql & { batchId?: string; publishedOnly?: boolean }): Pick<JiniMediaDependencies, 'mediaRepo' | 'blobRepo' | 'renditionRepo' | 'transformRepo'> {
     const published = required.publishedOnly ? " AND json_extract(payload,'$.chatBatch') IS NULL" : "";
-    const read = <T>(input: { kind: MediaKind; workspaceId: string; schema: z.ZodType<T>; where?: string; values?: unknown[] }) => readMediaRows({ ...required, ...input,
+    const read = <T>(input: RowQuery<T>) => readMediaRows({ ...required, ...input,
         where: input.kind === 'media' ? "AND json_extract(payload,'$.packageKind') IS NULL " + (input.where ?? '') : input.where });
     return {
         mediaRepo: {
             async findById(input) { return (await read({ ...input, kind: 'media', schema: mediaRecord, where: 'AND record_key=$4' + published, values: [input.id] }))[0] ?? null; },
             async findBySlug(input) { return (await read({ ...input, kind: 'media', schema: mediaRecord, where: "AND json_extract(payload,'$.slug')=$4", values: [input.slug] }))[0] ?? null; },
             list: input => read({ ...input, kind: 'media', schema: mediaRecord, where: published }),
-            listBySource: ({ workspaceId, sha256 }) => read({ workspaceId, kind: 'media', schema: mediaRecord,
-                where: "AND json_extract(payload,'$.source.sha256')=$4" + published, values: [sha256] }),
+            async listPage({ workspaceId }, options) {
+                const items = await read({ workspaceId, kind: 'media', schema: mediaRecord, where: published, page: { after: options?.cursor ?? '' } });
+                return { items, nextCursor: items.length === batchSize ? items.at(-1)!.id : null };
+            },
+            // Every owner counts, including provisional chat uploads and trashed media.
+            listBySha256: ({ workspaceId, sha256 }) => read({ workspaceId, kind: 'media', schema: mediaRecord,
+                where: "AND json_extract(payload,'$.source.sha256')=$4", values: [sha256] }),
             async save(record) {
                 const previous = (await read({ kind: 'media', workspaceId: record.workspaceId, schema: mediaRecord, where: 'AND record_key=$4', values: [record.id] }))[0];
                 if (previous && previous.source.sha256 !== record.source.sha256) throw new MediaConflictError({ message: 'Media source is immutable' });
@@ -92,16 +97,31 @@ export function catalogMediaRepos(required: MediaSql & { batchId?: string; publi
     };
 }
 
-/** Only fixed local SQL fragments reach this helper; no tool/model input is interpolated.
- * @throws On invalid stored JSON, foreign scope or a collection exceeding 1,000 records.
- * @complexity O(n) decoding with n <=1,001; no per-row I/O.
+const batchSize = 100;
+type RowQuery<T> = { kind: MediaKind; workspaceId: string; schema: z.ZodType<T>; where?: string; values?: unknown[]; page?: { after: string } };
+
+/** Only fixed local SQL fragments reach this helper. A page reads one batch. Array contracts
+ * (including shared-byte ownership and Office lists) require every match, in record key order.
  */
-export async function readMediaRows<T>(required: MediaSql & { kind: MediaKind; workspaceId: string; schema: z.ZodType<T>; where?: string; values?: unknown[] }): Promise<T[]> {
+export async function readMediaRows<T>(required: MediaSql & RowQuery<T>): Promise<T[]> {
     checkMediaWorkspace(required);
-    const result = await required.db.query({ text: `SELECT json_remove(payload,'$.chatBatch') AS payload FROM server_media_record WHERE owner_id=$1 AND workspace_id=$2 AND kind=$3 ${required.where ?? ''} ORDER BY record_key LIMIT 1001`,
-        values: [required.context.scope.ownerId, required.workspaceId, required.kind, ...required.values ?? []] });
-    if (result.rows.length > 1000) throw new MediaValidationError({ message: 'Media repository collection limit exceeded' });
-    return result.rows.map(row => required.schema.parse(JSON.parse(z.string().max(100000).parse(row.payload))));
+    const values = [required.context.scope.ownerId, required.workspaceId, required.kind, ...required.values ?? []];
+    const text = `SELECT record_key,json_remove(payload,'$.chatBatch') AS payload FROM server_media_record
+        WHERE owner_id=$1 AND workspace_id=$2 AND kind=$3 ${required.where ?? ''} AND record_key>$${values.length + 1}
+        ORDER BY record_key LIMIT ${batchSize}`;
+    const items: T[] = [];
+    let after = required.page?.after ?? '';
+    for (;;) {
+        const { rows } = await required.db.query({ text, values: [...values, after] });
+        if (rows.length > batchSize) throw new MediaValidationError({ message: 'Invalid media batch size' });
+        for (const row of rows) {
+            const item = required.schema.parse(JSON.parse(z.string().max(100000).parse(row.payload)));
+            if (required.page && mediaRecord.parse(item).id !== row.record_key) throw new MediaValidationError({ message: 'Media key mismatch' });
+            items.push(item);
+        }
+        if (required.page || rows.length < batchSize) return items;
+        after = z.string().min(1).parse(rows.at(-1)!.record_key);
+    }
 }
 function checkMediaWorkspace(required: { context: CallContext; workspaceId: string }): void {
     if (required.workspaceId !== required.context.scope.workspaceId) throw new MediaValidationError({ message: 'Media workspace differs from binding' });
