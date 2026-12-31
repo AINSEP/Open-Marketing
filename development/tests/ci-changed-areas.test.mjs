@@ -9,15 +9,16 @@ function jobs({ name }) {
 
 const tests = jobs({ name: 'tests' });
 function changed({ files }) {
-  const { run } = jobs({ name: 'changed-areas' }).diff.steps.find(step => step.id === 'paths');
+  const { run } = jobs({ name: 'changed-areas' }).diff.steps.find(({ id }) => id === 'paths');
   const script = run.slice(run.indexOf('const files ='), run.lastIndexOf('\nJS'));
   let output;
   runInNewContext(script, {
     process: { env: {} },
     execFileSync: () => files.join('\0'),
-    appendFileSync: (_path, text) => { output = text; },
+    // Node's (path, text) signature: read it from `arguments`.
+    appendFileSync: function () { output = arguments[1]; },
   });
-  return Object.fromEntries(output.trim().split('\n').map(line => line.split('=')));
+  return Object.fromEntries(Array.from(output.matchAll(/^([^=\n]+)=(.*)$/gm), ({ 1: key, 2: value }) => [key, value]));
 }
 
 it('selects the server and its disk-read catalog test for a shipped connector change', () => {
@@ -25,7 +26,7 @@ it('selects the server and its disk-read catalog test for a shipped connector ch
   expect(result.server).toBe('true');
   expect(JSON.parse(result.unit_dirs)).toEqual(['apps/server']);
   expect(result.connectors).toBe('true');
-  const catalog = tests.unit.steps.find(step => step.run?.includes('connectors-catalog.test.ts'));
+  const catalog = tests.unit.steps.find(({ run }) => run?.includes('connectors-catalog.test.ts'));
   expect(catalog.if).toContain('needs.changes.outputs.connectors');
   expect(catalog.run).not.toContain('--changed');
 });
@@ -36,12 +37,12 @@ it.each([
   ['unit', 'Test with coverage'],
   ['plugins', 'Agent plugin tests with coverage'],
 ])('%s still runs %s after an earlier step fails', (job, name) => {
-  const step = tests[job].steps.find(item => item.name === name);
+  const step = tests[job].steps.find(({ name: stepName }) => stepName === name);
   expect(step.if ?? '').toContain('!cancelled()');
   expect(step['continue-on-error']).toBeUndefined();
 });
 
 it('checks every selected package after the first type error', () => {
-  const step = tests.checks.steps.find(item => item.name === 'Typecheck changed packages');
+  const step = tests.checks.steps.find(({ name }) => name === 'Typecheck changed packages');
   expect(step.run).toContain('--no-bail');
 });
