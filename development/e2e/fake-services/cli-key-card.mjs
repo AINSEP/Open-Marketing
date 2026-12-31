@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
+import { openChat } from '../chat.mjs';
 import { checkCanary } from '../connection-witness.mjs';
 import { until } from '../environment.mjs';
 
@@ -34,6 +35,7 @@ export async function exerciseCliKeyCard({ ctx, name }) {
     return;
   }
   if (name === 'check-saved') {
+    await openChat(ctx.session);
     await ctx.session.page.getByText('Your key is saved for OpenCode.', { exact: true }).first().waitFor();
     const receipt = await ctx.api({ path: '/api/tools/call', body: { name: 'credential_list', operationId: randomUUID(),
       input: { kind: 'cli-provider-key', target: 'opencode/google' } } });
