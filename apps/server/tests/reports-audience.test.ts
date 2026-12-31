@@ -208,3 +208,26 @@ describe('audience segments', () => {
         expect(await audience.send({ context, value: { segmentId: 'seg', pluginId: 'p', connectionId: 'c', accountId: 'a', audienceId: 'x' } })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
     });
 });
+
+it.each([501, 450])('rejects unreadable campaign refreshes of %i rows before writing', async size => {
+    const campaigns = Array.from({ length: size }, () => ({ campaign: { vendorCampaignId: size === 501 ? 'x' : 'x'.repeat(100) },
+        metrics: {}, verifiedLeads: { status: 'unavailable' } }));
+    const reports = bindSavedReports({ unit: unit(), clock, results: async () => ({ ok: true, value: { campaigns } as unknown as CampaignResults }) });
+    ok(await reports.save({ context, operationId: 'r', value: { name: 'Live', spec, source } }));
+    expect(await reports.refresh({ context, operationId: 'update', value: { reportId: 'r', revision: 1 } }))
+        .toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    expect(ok(await reports.get({ context, value: { reportId: 'r' } }))).toMatchObject({ revision: 1, spec });
+});
+
+it('isolates a malformed stored chart and preserves paging', async () => {
+    const db = unit();
+    const reports = bindSavedReports({ unit: db, clock });
+    for (const operationId of ['a', 'b']) ok(await reports.save({ context, operationId, value: { name: 'Live', spec } }));
+    await db.transaction({ work: async ({ session }) => {
+        await session.query({ text: "UPDATE server_saved_report SET payload='{}' WHERE report_id='a'", values: [] });
+    } });
+    const first = ok(await reports.list({ context, limit: 1 }));
+    expect(first.cursor).toBeTruthy();
+    expect(ok(await reports.list({ context, cursor: first.cursor! })).items.map(item => item.reportId)).toEqual(['b']);
+    expect(await reports.get({ context, value: { reportId: 'a' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+});

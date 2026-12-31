@@ -1,4 +1,4 @@
-import { reportKey, saveInput, current, write, save, list, remove, stale, missing, type SavedReport } from './saved-reports-store.js';
+import { reportKey, saveInput, current, write, save, list, remove, stale, type SavedReport } from './saved-reports-store.js';
 export { refreshableReportKeys, reportSpecSchema, reportSourceSchema, type SavedReport } from './saved-reports-store.js';
 /** Saved reports: a chart made in chat, pinned by name, optionally refreshed from saved ad results.
  * Server-owned like email drafts. The chart spec is Jini's provider-neutral spec, so Studio draws it
@@ -46,14 +46,13 @@ async function refresh(input: Scope & { report: SavedReport; deps: SavedReportsD
     const results = await deps.results({ context: input.context, query: { ...account, days: rollingDays({ now, lastDays }) } }, { signal: input.signal });
     if (!results.ok) return results;
     const next = { ...report, spec: { ...report.spec, data: resultRows({ results: results.value }) }, refreshedAt: now, revision: report.revision + 1, updatedAt: now };
-    return input.deps.unit.transaction({ work: async ({ session }) => await write({ ...input, session, report: next, prior: report.revision }) ? { ok: true as const, value: next } : stale() });
+    return input.deps.unit.transaction({ work: ({ session }) => write({ ...input, session, report: next, prior: report.revision }) });
 }
 
 async function read(input: Scope & { value: z.infer<typeof getInput>; deps: SavedReportsDeps; signal?: AbortSignal }): Promise<Outcome<SavedReport>> {
     if (!getInput.safeParse(input.value).success) return localFailure({ code: 'invalid_input', message: 'Use the refresh operation to update a saved report.' });
     const report = await input.deps.unit.transaction({ work: ({ session }) => current({ ...input, session, reportId: input.value.reportId }) });
-    if (!report) return missing();
-    return { ok: true, value: report };
+    return report;
 }
 
 function reportColumns({ spec }: SavedReport) {
