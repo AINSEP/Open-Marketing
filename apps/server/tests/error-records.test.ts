@@ -148,3 +148,12 @@ it('traces the first 40 seconds from process start, including the time before th
         name: 'server.startup', startedAt: 1000, durationMs: 40_000, failed: false,
     }));
 });
+
+it('does not let an exporter acknowledge a refused local page error', async () => {
+ const local = { ...createNoopObservabilityPort({}), reportError: vi.fn(() => false) };
+ const port = { ...createNoopObservabilityPort({}), reportError: vi.fn(() => true) };
+ const event = { kind: 'error', name: 'studio.render_crash', at: 1, screen: 'settings', errorCode: 'render_crash' } as const;
+ expect(await keepPageError({ port, local, event })).toBe(false);
+ expect(local.reportError).toHaveBeenCalledTimes(1);
+ expect(port.reportError).toHaveBeenCalledTimes(1);
+});

@@ -58,14 +58,18 @@ export function raiseThrown<T>({ settled }: { settled: Settled<T> }): T {
 }
 
 /** The two page errors the browser sends: a class name, one code position and, when sent, what the error said. */
-export function keepPageError({ port, event }: { port: ObservabilityPort; event: CaptureEvent }): Promise<boolean> | undefined {
+export function keepPageError({ port, local, event }: { port: ObservabilityPort; local?: ObservabilityPort; event: CaptureEvent }): Promise<boolean> | undefined {
     if (event.name !== 'studio.render_crash' && event.name !== 'studio.uncaught_error') return;
     const name = event.errorName ?? 'Error';
     const detail = event.errorMessage ?? (event.location ? `${name} at ${event.location}` : name);
     const message = `${event.screen}: ${detail}`;
     // `page` is how the reads tell a browser error from a server one. The class and code keep different
     // errors apart; a screen given as the label would replace the class, so it is only an attribute.
-    return keepError({ port, operation: event.name, error: Object.assign(namedError({ name }, { message }), { code: event.errorCode }) }, { origin: 'page',
+    const failure = { operation: event.name, error: Object.assign(namedError({ name }, { message }), { code: event.errorCode }) };
+    const context: Kept = { origin: 'page',
         attributes: { 'om.code': event.errorCode, ...(event.screen ? { 'om.screen': event.screen } : {}),
-            ...(event.location ? { 'om.location': event.location } : {}) } });
+            ...(event.location ? { 'om.location': event.location } : {}) } };
+    const saved = keepError({ port: local ?? port, ...failure }, context);
+    if (local && port !== local) void keepError({ port, ...failure }, context);
+    return saved;
 }

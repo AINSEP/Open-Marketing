@@ -606,8 +606,9 @@ export async function bootServer(required: {
             diagnosticRetention: resources.diagnosticRetention,
             databaseBackup: resources.databaseBackup = required.io.databaseBackup?.({ appDb, native: resources.native, now: () => required.clock.now({}), schedule: required.io.schedule }),
             recentEvents: resources.recentEvents = createRecentEvents({}, { captured: ({ event }) => {
-                const saved = keepPageError({ port: resources.trace!.port, event });
-                trackRecentEvent({ event, track: usage.track });
+                const saved = keepPageError({ port: resources.trace!.pagePort, local: resources.trace!.localPort, event });
+                try { trackRecentEvent({ event, track: usage.track }); }
+                catch { /* A sink failure must not change the result after recording the event. */ }
                 return saved;
             } }),
             memory: createMemoryMonitor({ ports: { appPid: desktopPid({ env: required.env }), serverPid: process.pid, agentPid: () => resources.agent?.pid({}) ?? null,

@@ -62,6 +62,7 @@ export async function bindObservability(required: Input, optional: { tracker?: T
     const trace = await bindSqliteTrace({ ...required, fanOut: others, aiSink: required.connected?.aiSink });
     const port: ObservabilityPort = trace ? fanOut({ local: trace.local.port, others })
         : fanOut({ local: createNoopObservabilityPort({}), others });
+    const pagePort = trace && others.length ? fanOut({ local: createNoopObservabilityPort({}), others }) : port;
     const tracker = optional.tracker ?? trace?.tracker ?? createTracker({ observability: port });
     const timing = createTiming({ tracker, port, local: trace?.local });
     required.outbound?.bind({ port });
@@ -88,7 +89,7 @@ export async function bindObservability(required: Input, optional: { tracker?: T
         await managed?.close();
         await stopEnvironmentExport();
     }
-    return { reporter: evidence({ port }), tracker, timing, service, failureCounts: reader?.failureCounts, assistant: trace?.assistant, port, localPort: trace?.local.port, crashes,
+    return { reporter: evidence({ port }), pagePort, tracker, timing, service, failureCounts: reader?.failureCounts, assistant: trace?.assistant, port, localPort: trace?.local.port, crashes,
         dispose: (): Promise<void> => closed ??= close() };
 }
 /** A saved choice supersedes the launch environment, keeping one active exporter. */
