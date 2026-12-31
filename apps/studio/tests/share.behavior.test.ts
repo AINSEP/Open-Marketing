@@ -71,3 +71,26 @@ it.each([{ ...tab, active: false }, { ...tab, url: 'https://other.invalid' }])('
   expect(screen.getByRole('link').getAttribute('href')).toBe(authorizationUrl);
   expect(flow.tool).toHaveBeenCalledOnce();
 });
+
+it('closes the pending popup before reopening', () => {
+  const popup = { opener: {}, close: vi.fn() };
+  vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+  const first = setup();
+  fireEvent.click(screen.getByRole('button'));
+  first.unmount();
+  const second = setup();
+  expect(popup.close).toHaveBeenCalledOnce();
+  expect(second.pending()).toBe(0);
+});
+
+it('ignores a late tab after the challenge expires during a read', async () => {
+  vi.spyOn(window, 'open').mockReturnValue(null);
+  const flow = setup();
+  const read = Promise.withResolvers<unknown>();
+  flow.tool.mockReturnValueOnce(read.promise);
+  flow.update({ challenge: { authorizationUrl } });
+  flow.update({});
+  await act(async () => { read.resolve({ ok: true, value: { status: 'completed', output: { tabs: [tab] } } }); });
+  expect(flow.pending()).toBe(0);
+  expect(flow.tool).toHaveBeenCalledOnce();
+});

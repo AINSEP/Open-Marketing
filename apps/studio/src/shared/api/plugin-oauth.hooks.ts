@@ -10,7 +10,7 @@ import type { OAuthStatus, StudioApiPort, StudioRuntime } from './index.js';
 
 type OAuthPreflight = z.infer<typeof credentialPluginStatusSchema>['preflight'];
 type OAuthFlow = {
-  cards: CredentialCard[]; configured: boolean | null; guidance: string; notice: string; error: string; busy: boolean;
+  signal?: AbortSignal; cards: CredentialCard[]; configured: boolean | null; guidance: string; notice: string; error: string; busy: boolean;
   preflight: OAuthPreflight;
   card: ConfirmationCard | null; challenge: { transactionId: string; authorizationUrl: string; expiresAt: number } | null;
   requiresClient: boolean; canSignIn: boolean; awaitingOperation: boolean; connected: boolean;
@@ -55,6 +55,10 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
     if (!parsed.success || parsed.data.expiresAt <= required.runtime.clock.now({})) { remember({ id: null }); setCard(null); setError('Sign-in link unavailable or expired. Start a new sign-in.'); return; }
     setCard(null); setChallenge(parsed.data); setNotice('Sign-in pending. Open the secure sign-in link.');
     scheduleExpiry({ expiresAt: parsed.data.expiresAt, onExpire: () => {
+      controller.current?.abort();
+      controller.current = required.runtime.abort();
+      lock.current = false;
+      setBusy(false);
       reconcileTransaction.current = true;
       setChallenge(null); setNotice('Sign-in link expired. Check sign-in status before starting again.');
     } });
@@ -142,7 +146,7 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
     operationId.current = loadHandoff({ pluginId: required.pluginId });
     reconcileTransaction.current = operationId.current !== null;
     if (!required.deferStatus && (!required.initial || operationId.current)) void perform({ work: load });
-    return () => { active.abort(); required.runtime.timers.cancel({ handle: expiry.current }); };
+    return () => { controller.current?.abort(); required.runtime.timers.cancel({ handle: expiry.current }); };
   }, [required.api, required.runtime, required.pluginId, required.deferStatus]);
   /** The private save ingress keeps supplied fields out of operation records. */
   const setClient = (input: { client: unknown }): void => { void perform({ work: async () => {
@@ -179,7 +183,7 @@ export function usePluginOAuth(required: { api: StudioApiPort; runtime: StudioRu
     const copied = await copyToClipboard({ text: challenge.authorizationUrl });
     setNotice(copied ? 'Link copied. Open it in your browser, then return here to check sign-in status.' : 'Could not copy the sign-in link.');
   } }); };
-  return { cards, configured, guidance, notice, error, busy, card, challenge, requiresClient, canSignIn, preflight,
+  return { signal: controller.current?.signal, cards, configured, guidance, notice, error, busy, card, challenge, requiresClient, canSignIn, preflight,
     awaitingOperation: operationId.current !== null, clear, clearClient, saveClient: setClient, signIn, refresh, copyLink, connected };
 }
 /** Configuration and saved account status remain separate; neither claims a working vendor connection. */

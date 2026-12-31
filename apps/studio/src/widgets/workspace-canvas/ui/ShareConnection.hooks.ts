@@ -12,7 +12,7 @@ async function openBrowserSignIn(input: Pick<ShareDialogInput, 'api' | 'runtime'
     const { api, runtime, signal } = input;
     const opened = await api.tool?.({ call: { name: 'om_browser_tabs', operationId: runtime.ids.next({}),
         input: { op: 'open', url: input.url } }, signal });
-    if (!opened?.ok || opened.value.status !== 'completed') return false;
+    if (signal.aborted || !opened?.ok || opened.value.status !== 'completed') return false;
     const parsed = tabs.safeParse(opened.value.output);
     const tab = parsed.success && parsed.data.tabs.find(candidate => candidate.active);
     if (!tab || new URL(tab.url).origin !== new URL(input.url).origin) return false;
@@ -24,6 +24,11 @@ async function openBrowserSignIn(input: Pick<ShareDialogInput, 'api' | 'runtime'
 export function useShareConnection(input: ShareConnectionInput) {
     const flow = usePluginOAuth({ ...input, pluginId: input.provider.id });
     const popup = useRef<Window | null>(null);
+    function closePopup() {
+        popup.current?.close();
+        popup.current = null;
+    }
+    useEffect(() => closePopup, [input.provider.id]);
     const refresh = useRef(flow.refresh);
     const [browserError, setBrowserError] = useState(false);
     refresh.current = flow.refresh;
@@ -33,6 +38,8 @@ export function useShareConnection(input: ShareConnectionInput) {
     useEffect(() => {
         if (!flow.challenge) return;
         const controller = input.runtime.abort();
+        const cancel = () => controller.abort();
+        flow.signal?.addEventListener('abort', cancel, { once: true });
         const url = flow.challenge.authorizationUrl;
         if (popup.current && !popup.current.closed) popup.current.location.replace(url);
         else void openBrowserSignIn({ ...input, url, signal: controller.signal }).then(ready => {
@@ -44,10 +51,15 @@ export function useShareConnection(input: ShareConnectionInput) {
             next = input.runtime.timers.schedule({ delayMs: 1500, callback: poll });
         }
         next = input.runtime.timers.schedule({ delayMs: 1500, callback: poll });
-        return () => { controller.abort(); input.runtime.timers.cancel({ handle: next }); };
-    }, [flow.challenge, input.api, input.runtime]);
+        return () => {
+            flow.signal?.removeEventListener('abort', cancel);
+            cancel();
+            closePopup();
+            input.runtime.timers.cancel({ handle: next });
+        };
+    }, [flow.challenge, flow.signal, input.api, input.runtime]);
     useEffect(() => {
-        if (flow.error && !flow.challenge) popup.current?.close();
+        if (flow.error && !flow.challenge) closePopup();
     }, [flow.error, flow.challenge]);
     return { ...flow, browserError, signIn(event: MouseEvent<HTMLButtonElement>) {
         if (!flow.canSignIn || flow.awaitingOperation) return;
