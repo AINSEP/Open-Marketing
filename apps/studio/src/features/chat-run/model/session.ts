@@ -171,6 +171,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   let providerSelectionRevision = 0;
   const lifetime = required.runtime.abort();
   const cancelling = new Map<string, AbortController>();
+  const owners = new Map<string, string | null>();
   let lastRun: ActiveRun | null = null;
   let displayEvents: AgentEvent[] = [];
   let display: { handlers: RunHandlers; release: () => void } | null = null;
@@ -254,6 +255,13 @@ export function createChatSession(required: Dependencies): ChatSession {
   const listeners = new Set<() => void>();
   const update = (patch: Partial<ChatState>): void => {
     if (disposed) return;
+    if (patch.transcriptVersion !== undefined && patch.conversationId !== undefined) {
+      display?.release();
+      clearLocalRun();
+      lastRun = null;
+      displayEvents = []; heldEvents = []; holdRender = false; heldNotify = false;
+      extensionIds.clear(); mcpDocuments.clear();
+    }
     state = { ...state, ...(Object.hasOwn(patch, 'secureNotice') ? { secureNoticeVars: undefined } : {}),
       ...(patch.status && patch.status !== 'running' ? { waitingForProgress: false } : {}),
       ...(patch.status && patch.status !== state.status ? { cancellationNotice: undefined } : {}), ...patch };
@@ -416,12 +424,13 @@ export function createChatSession(required: Dependencies): ChatSession {
   const consume = async (input: { run: ActiveRun }): Promise<void> => {
     const run = input.run;
     for await (const event of required.api.events({ runId: run.receipt.runId, after: run.sequence, signal: run.controller.signal })) {
-      if (active !== run) break;
+      if (active !== run || owners.get(run.receipt.runId) !== state.conversationId) break;
       if (!event.ok) { update({ status: "unavailable", notice: "Run stream unavailable. External outcomes are unconfirmed." }); break; }
       holdRender ||= event.more === true;
       if (!await accept({ value: event.value, run })) break;
       if (!event.more) releaseRender();
     }
+    if (active !== run) return;
     releaseRender();
     await settleObservation({ run });
   };
@@ -429,9 +438,9 @@ export function createChatSession(required: Dependencies): ChatSession {
   async function readUsage(input: { run: ActiveRun }): Promise<void> {
     if (!['complete', 'cancelled'].includes(state.status)) return;
     const run = input.run;
-    const result = sample ? { ok: true as const, value: { usage: sampleReplyUsage } }
+    const result = sample ? { ok: true as const, value: { runId: run.receipt.runId, usage: sampleReplyUsage } }
       : await required.api.runStatus?.({ runId: run.receipt.runId, after: Math.max(0, run.sequence - 1), signal: run.controller.signal });
-    if (active !== run) return;
+    if (active !== run || (result?.ok && result.value.runId !== run.receipt.runId)) return;
     const usage = assistantUsageSchema.safeParse(result?.ok ? result.value.usage : undefined);
     if (!usage.success) return;
     for (const event of usageEvents({ usage: usage.data, sample })) emit(event);
@@ -814,6 +823,7 @@ export function createChatSession(required: Dependencies): ChatSession {
         navigation: frontendSessionId ? { handled: new Set() } : undefined };
       lastRun = active;
       const conversationId = result.value.conversationId ?? state.conversationId;
+      owners.set(result.value.runId, conversationId);
       update({ status: "running", conversationId, activeConversation: conversationId === state.conversationId ? state.activeConversation : null,
         mode: result.value.mode ?? null, notice: result.value.mode === 'sandbox' ? "Sandbox response · no model or vendor calls." : "Receiving a response…" });
       noteProgress({ run: active });
@@ -823,8 +833,8 @@ export function createChatSession(required: Dependencies): ChatSession {
     try { await consume(input); }
     catch (error) {
       reportStreamFailure({ error, run: input.run });
-      holdRender = false; heldEvents = []; // displayEvents keeps them for the terminal checkpoint below.
       if (active !== input.run) return;
+      holdRender = false; heldEvents = []; // displayEvents keeps them for the terminal checkpoint below.
       clearRun(); update({ status: 'unavailable', notice: 'Run stream interrupted. Saved work remains on the server.', cards: [], turnOutcome: { kind: 'failed' } }); finishDisplay();
     }
   }
@@ -877,6 +887,9 @@ export function createChatSession(required: Dependencies): ChatSession {
     async reattachRun(runId, handlers, options) {
       const known = lastRun?.receipt.runId === runId;
       if (disposed || !idSchema.safeParse(runId).success) throw new Error('Invalid run.');
+      if (owners.has(runId) && owners.get(runId) !== state.conversationId) throw new Error('Invalid run.');
+      if (!known && isActive({ status: state.status })) throw new Error('A reply is still running.');
+      owners.set(runId, state.conversationId);
       if (lastRun?.receipt.runId !== runId) {
         clearRun(); displayEvents = []; extensionIds.clear(); update({ turnOutcome: undefined });
         lastRun = { receipt: { runId, status: 'pending', expiresAt: required.runtime.clock.now({}) + reattachObservationMs }, controller: required.runtime.abort(), timer: null,
