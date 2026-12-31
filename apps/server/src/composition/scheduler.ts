@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { listRoutineOccurrences, type createRoutineCommands, type Routine, type RoutineJobHandler, type RoutineService } from '@jini-ai/daemon';
+import { listRoutineOccurrences, nextRunAtForSchedule, type createRoutineCommands, type Routine, type RoutineJobHandler, type RoutineService } from '@jini-ai/daemon';
 import { schedulerRefusalDetail, toolDescriptorSchema, type AppError, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { serviceDefinition } from '../om-tools/service-definition.js';
 import { fitsToolOutput } from '../om-tool-schema.js';
@@ -76,8 +76,12 @@ function howOften({ saved, now }: { saved: unknown; now: number }): string {
     // A week is only walked for schedules that run at most daily, so frequent ones stay cheap.
     // Plus one so the run exactly a day from now is counted.
     const daily = count({ to: now + day + 1 });
-    const rate = daily > 1 ? 'about ' + daily + ' runs a day' : 'about ' + count({ to: now + 7 * day }) + ' runs a week';
-    return ' Also say how often it runs and that this means ' + rate + ' on their AI account.';
+    if (daily > 1) return ' Also say how often it runs and that this means about ' + daily + ' runs a day on their AI account.';
+    // A week may contain zero or one monthly occurrence. Describe the actual slot instead of extrapolating.
+    const weekly = count({ to: now + 7 * day });
+    if (weekly > 1) return ' Also say this means ' + weekly + ' runs in the next seven days on their AI account.';
+    const next = routine.nextRunAt == null ? nextRunAtForSchedule({ schedule: routine.schedule }, { now: new Date(now) }) : new Date(routine.nextRunAt);
+    return next ? ' Also say when the next run on their AI account is due. Convert ' + next.toISOString() + ' to the schedule time zone.' : '';
 }
 
 /** The assistant and the owner only see failure text that carries a declared marker; without it the reason is replaced. */
