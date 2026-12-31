@@ -121,6 +121,7 @@ export function createTiming(required: Sinks) {
             const ids = parseTraceparent({ value: span.traceparent })!;
             const label = span.name === 'api.call' ? routeLabel(splitRoute({ route: span.label })) : span.label;
             const attributes = { ...spanLabel({ label }), ...(span.parentSpanId ? { 'om.parent_span_id': span.parentSpanId } : {}),
+                ...(span.name === 'studio.dropped' ? { 'om.dropped': span.count } : {}),
                 ...(span.name === 'page.open' ? vitalAttributes(span.vitals) : {}) };
             outside(() => record({ port: local.port, name: span.name, attributes, failed: span.outcome === 'error' || span.outcome === 'timeout' },
                 { overrides: local.overrides, times: [span.startedAt, span.startedAt + Math.round(span.durationMs)], ...ids, outcome: span.outcome }));
