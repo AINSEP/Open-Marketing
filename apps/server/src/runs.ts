@@ -13,7 +13,7 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import type { MediaLibrary } from '@open-marketing/media-library';
 import { addonZipExtension, chatDocumentMaxBytes, chatAttachmentSchema, chatAttachmentsSchema, chatImageMaxBytes, chatImagesMaxBytes, chatMaxAttachmentBytes, chatMaxImages, assistantHistoryBytes, modelBrokerMaxBytes, assistantContextSchema, callContextSchema, chatFailureSchema, idSchema, parseBoundary, runEventSchema } from '@open-marketing/contracts';
-import type { AssistantRunSurface, ChatAttachmentRef, AssistantContext, CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
+import type { AssistantUsage, AssistantRunSurface, ChatAttachmentRef, AssistantContext, CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import type { Conversations } from './conversations.js';
 import { conversationBoundary, nameConversation, savedFailureLabel } from './conversations.js';
 import { conversationCliSessions, publicAssistantEvent } from './conversation-cli-sessions.js';
@@ -613,18 +613,32 @@ async function projectMessage(required: { deps: Dependencies; context: CallConte
  const mode = assistantContextSchema.parse(JSON.parse(required.row.settings_json)).settings.mode;
  const usage = await runUsage({ ...required, mode, runId: required.row.run_id });
  if (!usage.ok) throw new Error('Model usage storage unavailable');
- const durationMs = Math.max(0, required.deps.clock.now({}) - (saved.message.startedAt ?? saved.message.createdAt ?? required.deps.clock.now({})));
+ const endedAt = required.deps.clock.now({});
+ const durationMs = Math.max(0, endedAt - (saved.message.startedAt ?? saved.message.createdAt ?? endedAt));
  const events = [...(saved.message.events ?? []).filter(event => event.kind !== 'usage'), ...(usage.value ? [{ ...usage.value, durationMs }] : []),
   ...failureEvents({ event: required.event })];
  const ref = { conversationId: required.row.conversation_id, messageId: required.row.message_id, runId: required.row.run_id };
  if (required.status !== 'running') {
-  await required.deps.ledger.settle({ ...ref, content, events, status: required.status === 'completed' ? 'succeeded' : required.status === 'cancelled' ? 'canceled' : 'failed', endedAt: required.deps.clock.now({}) });
+  await required.deps.ledger.settle({ ...ref, content, events, status: required.status === 'completed' ? 'succeeded' : required.status === 'cancelled' ? 'canceled' : 'failed', endedAt });
+  await saveTurnUsage({ kernel: required.deps.kernel, runId: ref.runId, durationMs, usage: usage.value });
   required.deps.observeRun?.({ runId: required.row.run_id, status: required.status });
   return;
  }
  await required.deps.ledger.unlessSettled({ run: ref, write: async () => {
   await store.appendMessage({ conversationId: ref.conversationId, message: { ...saved.message, content, events, runStatus: 'running' } });
  } });
+}
+// Settle within the event transaction. A failed projection rolls back the ledger and
+// event together. Late model completions still flow through the 0020 request trigger.
+async function saveTurnUsage({ kernel, runId, durationMs, usage }: {
+ kernel: Pick<KyselyKernel<unknown>, 'query'>; runId: string; durationMs: number; usage: AssistantUsage | undefined;
+}) {
+ if (!usage) return;
+ const saved = await kernel.query(sql`UPDATE om_chat_turns SET duration_ms=${durationMs},
+  input_tokens=CASE WHEN mode='cli' THEN ${usage.inputTokens ?? null} ELSE input_tokens END,
+  output_tokens=CASE WHEN mode='cli' THEN ${usage.outputTokens ?? null} ELSE output_tokens END
+  WHERE run_id=${runId} AND status<>'running' RETURNING run_id`);
+ if (!saved.length) throw new Error('Missing settled chat turn');
 }
 /** The saved reply keeps why it failed: history reads it back onto the message. */
 function failureEvents({ event }: { event: RunEvent }) {

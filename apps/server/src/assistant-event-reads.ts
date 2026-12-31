@@ -108,7 +108,7 @@ export function bindAssistantEventReads(required: { kernel: Pick<KyselyKernel<un
    return rows.reverse().map(row => ({ call: JSON.parse(row.call) as unknown, result: JSON.parse(row.result) as unknown }));
   },
   usageEvidence: required => kernel.query(sql<Record<string, unknown>>`SELECT r.run_id, r.mode, r.input_tokens, r.output_tokens,
- m.ended_at-COALESCE(m.started_at,m.created_at) AS duration,
+ COALESCE(r.duration_ms,m.ended_at-COALESCE(m.started_at,m.created_at)) AS duration,
  (SELECT e.data FROM om_chat_turn_events e WHERE e.run_id=r.run_id AND e.event IN ('ended','cancelled','error') ORDER BY e.cursor DESC LIMIT 1) AS terminal
  FROM om_chat_turns r LEFT JOIN ai_chat_messages m ON m.id=r.message_id
  WHERE r.run_id=${required.runId} AND r.owner_id=${required.ownerId} AND r.workspace_id=${required.workspaceId}`),

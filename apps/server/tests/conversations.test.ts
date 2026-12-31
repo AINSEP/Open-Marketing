@@ -833,6 +833,7 @@ it('freezes one provider connection at acceptance, persists usage, and excludes 
   expect(usage).toEqual({ kind: 'usage', inputTokens: 20, outputTokens: 10, durationMs: 8000 });
   const second = value({ result: await f.runs.start({ context, prompt: 'next', conversationId: first.conversationId, async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
   const history = value({ result: await f.conversations.read({ context, conversationId: first.conversationId!, query: { limit: 1 } }) });
+  expect(history.usageTotals).toEqual({ runs: 1, inputTokens: 20, outputTokens: 10, durationMs: 8000 });
   expect(history.messages.length).toBe(1);
   const next = value({ result: await f.conversations.read({ context, conversationId: first.conversationId!, query: { limit: 1, cursor: history.cursor! } }) });
   expect(next.messages[0].usage).toMatchObject({ inputTokens: 20, outputTokens: 10 });
@@ -863,6 +864,13 @@ it('rolls back a terminal event when usage storage fails and permits the same ev
   expect(f.native.prepare('SELECT cursor FROM jini_event_log_entries WHERE run_id=?').all(receipt.runId)).toEqual([]);
   expect(f.native.prepare('SELECT next_cursor FROM jini_event_log_runs WHERE run_id=?').all(receipt.runId)).toEqual([]);
   f.eventReads.usageEvidence = usageEvidence;
+  f.native.exec("CREATE TRIGGER fail_projection BEFORE UPDATE OF duration_ms ON om_chat_turns BEGIN SELECT RAISE(ABORT,'projection failed'); END");
+  expect(await f.runs.record({ context, event: ended })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+  expect(f.native.prepare('SELECT COUNT(*) FROM om_chat_usage_totals').pluck().get()).toBe(0);
+  f.native.exec('DROP TRIGGER fail_projection');
+  value({ result: await f.runs.record({ context, event: ended }) });
+  expect(f.native.prepare('SELECT runs,input_tokens,output_tokens FROM om_chat_usage_totals').get())
+   .toEqual({ runs: 1, input_tokens: null, output_tokens: null });
   value({ result: await f.runs.record({ context, event: ended }) });
   expect(value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) }))
    .toMatchObject({ status: 'completed', events: [ended], usage: { kind: 'usage' } });
@@ -1508,6 +1516,13 @@ it('reports each turn\'s own token counts and leaves unreported ones absent', as
   await appendUsage({ ...request, kind: 'completion', usage: { ...emptyUsage(), input: 10, output: 5, stopped: true } });
   value({ result: await f.runs.record({ context, event: event({ runId: third.runId, sequence: 1, kind: 'ended' }) }) });
   expect(value({ result: await f.conversations.usage({ context, runId: third.runId }) })).toMatchObject({ inputTokens: 10, outputTokens: 5 });
+  const read = async () => value({ result: await f.conversations.read({ context, conversationId: first.conversationId!, query: { limit: 1 } }) });
+  const totals = { runs: 3, inputTokens: 38, outputTokens: 12 };
+  expect(await read()).toMatchObject({ usageTotals: totals });
+  for (let pass = 0; pass < 2; pass++) {
+   f.native.exec('DELETE FROM jini_event_log_entries; DELETE FROM jini_event_log_runs; DELETE FROM om_model_usage; DELETE FROM om_assistant_runs;');
+   expect(await read()).toMatchObject({ usageTotals: totals });
+  }
   expect(await store.get({ id: first.conversationId! })).toBeTruthy();
  } finally { f.close(); }
 });
