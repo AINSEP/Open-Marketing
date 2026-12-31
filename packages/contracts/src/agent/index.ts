@@ -98,6 +98,8 @@ export const toolFailureDetails = {
 export const unsentRequestDetail = 'Open Marketing did not send this request.';
 export const schedulerRefusalDetail = 'The scheduler refused this request.';
 export const calendarRefusalDetail = 'The calendar refused this request.';
+/** The tool ran and its reply failed our check. The field after it holds names and indexes only. */
+export const toolResultInvalidDetail = 'The tool ran, but its result was not valid. Changing the arguments will not fix this; check the current state before calling again. Field: ';
 export const browserDownloadMessage = 'This link starts a file download. Open the browser Downloads folder and attach the file to this chat. Download is starting.';
 /** Refusals of a local file import. Only listed text reaches the user, so the tool sends these exact strings. */
 export const localImportFailureText = {
@@ -142,6 +144,7 @@ export const toolFailureDetailSchema = z.union([
  z.templateLiteral([`${unsentRequestDetail} `, failureLine]),
  z.templateLiteral([`${schedulerRefusalDetail} `, failureLine]),
  z.templateLiteral([`${calendarRefusalDetail} `, failureLine]),
+ z.templateLiteral([toolResultInvalidDetail, failureField]),
 ]);
 
 export const toolResultPayloadSchema = z.strictObject({
