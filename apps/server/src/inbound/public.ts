@@ -234,8 +234,8 @@ async function landingProperties(required: PublicInput & { properties: z.infer<t
         if (!found.ok) return found;
         if (!found.value) return localFailure({ code: 'forbidden', message: 'Campaign unavailable in scope' });
     }
-    const { utm_source, utm_medium, om_a, utm_id, gclid, gbraid, wbraid, fbclid } = required.properties;
-    const metadata = Object.fromEntries(Object.entries({ utm_source, utm_medium, om_a, utm_id, gclid, gbraid, wbraid, fbclid }).filter((entry): entry is [string, string] => entry[1] !== undefined));
+    const { utm_source, utm_medium, om_a, utm_id, om_ad, gclid, gbraid, wbraid, fbclid } = required.properties;
+    const metadata = Object.fromEntries(Object.entries({ utm_source, utm_medium, om_a, utm_id, om_ad, gclid, gbraid, wbraid, fbclid }).filter((entry): entry is [string, string] => entry[1] !== undefined));
     return { ok: true, value: { ...metadata, ...heartbeatProperties(required), ...userAgentProperty(required), ...(linkId ? { linkId } : {}), ...(campaign ? { campaignId: campaign } : {}) } };
 }
 /** Server-captured only after the consent gate; a browser-supplied client_user_agent is rejected by landingSchema. */

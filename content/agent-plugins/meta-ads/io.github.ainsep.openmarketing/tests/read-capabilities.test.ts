@@ -138,6 +138,7 @@ for (const real of [false, true]) describe(real ? "real bounded Graph fetch" : "
     expect(tag.snippet).toBe('<script>fixturePixel("701")</script>');
     const url = new URL(tag.campaignUrlTemplate);
     expect(url.searchParams.get("existing")).toBe("one two"); expect(url.hash).toBe("#details");
+    expect(tag.campaignUrlTemplate).toContain("om_ad={{ad.id}}");
     expect(url.searchParams.getAll("utm_id")).toEqual(["{{campaign.id}}"]);
     expect(url.searchParams.get("utm_source")).toBe("meta-ads"); expect(url.searchParams.get("om_a")).toBe(binding.accountId);
     expect(tag.campaignUrlTemplate).toContain("utm_id={{campaign.id}}"); expect(fixture.requests).toHaveLength(2);
