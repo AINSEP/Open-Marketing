@@ -9,12 +9,21 @@ import { localFailure } from './local-auth.js';
 
 const footer = '\nReply STOP to opt out.';
 const request = z.strictObject({
-    pluginId: idSchema, connectionId: idSchema, accountId: idSchema, channel: z.literal('sms'),
-    tag: leadTagSchema.optional(), segmentId: idSchema.optional(), content: z.string().trim().min(1).max(1600),
-    maxCost: moneySchema.extend({ currency: z.literal('USD') }).describe('Maximum USD cents per recipient.'),
+    pluginId: idSchema.describe('Messaging plugin ID from om_message_connections.'),
+    connectionId: idSchema.describe('Saved messaging connection ID.'),
+    accountId: idSchema.describe('Sending account on this connection.'),
+    channel: z.literal('sms').describe('SMS delivery channel.'),
+    tag: leadTagSchema.optional().describe('Exact lead tag. Supply either tag or segmentId.'),
+    segmentId: idSchema.optional().describe('Saved audience segment ID when selecting by segment.'),
+    content: z.string().trim().min(1).max(1600).describe('Message text including space for the opt-out footer.'),
+    maxCost: moneySchema.extend({ currency: z.literal('USD').describe('Currency for the per-recipient cost ceiling.') }).describe('Maximum USD cents per recipient.'),
 });
-const approved = request.extend({ operationId: idSchema, recipients: z.int().min(1).max(100), excluded: z.int().min(0).max(500),
-    audienceDigest: digestSchema, maximumTotalCents: z.int().nonnegative() });
+const approved = request.extend({
+    operationId: idSchema, recipients: z.int().min(1).max(100).describe('Eligible recipient count from preparation.'),
+    excluded: z.int().min(0).max(500).describe('Count excluded from this audience during preparation.'),
+    audienceDigest: digestSchema.describe('Exact prepared recipient digest.'),
+    maximumTotalCents: z.int().nonnegative().describe('Prepared maximum total cost in USD cents.'),
+});
 type Draft = z.infer<typeof request>;
 type Target = { subjectId: string; recipient: string; identifierDigest: string };
 type Call = { context: CallContext; signal?: AbortSignal; input: Draft };
@@ -86,7 +95,10 @@ async function send(call: Call & { input: z.infer<typeof approved> }, deps: Depe
 export function audienceMessageDefinitions(deps: Dependencies): OmToolDefinition[] {
     return [{
         name: 'om_audience_message_prepare', effects: ['read'], policy: 'read', revision: '1', capability: 'Prepare segment or tag SMS',
-        description: 'Prepare an SMS for one tag or segmentId. Checks marketing consent, adds opt-out text and counts recipients and exclusions. Pass the result unchanged to om_audience_message_send for approval.',
+        description: `Prepare a marketing SMS for one saved segment or lead tag.
+Use when: Check consent, opt-out text and cost before requesting approval.
+Returns: Message with footer, recipient and exclusion counts, digest and maximum cost. If eligible recipients exist, pass the result unchanged to om_audience_message_send.
+Fails when: The selection, connection or text is invalid or more than 100 recipients qualify.`,
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(request)),
         parse: ({ input }) => parseBoundary({ schema: request, input }),
         async invoke({ context, input, signal }) {
@@ -97,7 +109,10 @@ export function audienceMessageDefinitions(deps: Dependencies): OmToolDefinition
         },
     }, {
         name: 'om_audience_message_send', policy: 'write', revision: '1', ownerOnly: true, effects: ['send'], bindOperationId: true,
-        capability: 'Send approved segment or tag SMS', description: 'Use the exact om_audience_message_prepare result. Owner approval required. Recheck consent for each SMS. Reconcile unknown outcomes before further action.',
+        capability: 'Send approved segment or tag SMS', description: `Send an audience SMS after exact owner approval.
+Use when: Submit the unchanged om_audience_message_prepare result for approval and recheck eligibility.
+Returns: Accepted, failed, unknown and remaining counts. Reconcile unknown outcomes before further action.
+Fails when: The approved audience, consent, message or cost has changed. Prepare again.`,
         inputSchema: toolDescriptorSchema.shape.inputSchema.parse(z.toJSONSchema(approved)),
         parse: ({ input }) => parseBoundary({ schema: approved, input }),
         async invoke({ context, input, signal }) {
