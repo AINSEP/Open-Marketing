@@ -344,7 +344,8 @@ it('previews, checkpoints and reconciles CRM contacts without overwriting two-si
     try {
         const local = value({ result: await f.identity.contacts.upsert({ context, identifiers: [{ kind: 'email', raw: 'local@example.test' }] }) });
         const inbound = await preview();
-        expect(inbound).toMatchObject({ imports: 2, exports: 0, more: true });
+        expect(inbound).toMatchObject({ imports: 2, exports: 0, more: true,
+            changes: [{ fields: ['email'] }, { fields: ['email'] }] });
         await apply({ review: inbound });
         const outbound = await preview();
         expect(outbound).toMatchObject({ exports: 1, more: false });

@@ -131,8 +131,7 @@ function summary(run: Run, page: Page) {
         const ref = { ...(subjectId && { subjectId }), ...(remoteId && { remoteId }) };
         if (action === 'skip') skipped++;
         else if (action === 'conflict') conflicts.push(ref);
-        else changes.push({ ...ref, action, fields: [...(local?.email !== remote?.email ? ['email' as const] : []),
-            ...(local?.phone !== remote?.phone ? ['phone' as const] : [])] });
+        else changes.push({ ...ref, action, fields: (['email', 'phone'] as const).filter(field => local?.[field] !== remote?.[field]) });
     }
     return { ...run.binding, changes, conflicts, skipped, more: page.next.phase !== 'remote' || page.next.position !== null,
         imports: changes.filter(({ action }) => action === 'import').length, exports: changes.filter(({ action }) => action === 'export').length,
