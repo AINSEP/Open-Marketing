@@ -1,5 +1,5 @@
 import { readToolPage, type ToolPage } from '../../../shared/api/tool-pages.js';
-import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { formatDateTime } from '../../../shared/ui/format-date.js';
 import { z } from 'zod';
 import { confirmationCardSchema, idSchema, type ConfirmationCard, type ToolCall } from '@open-marketing/contracts';
@@ -86,6 +86,7 @@ export function useDraftsAndReviews(props: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const lifecycle = useRef<AbortController | null>(null);
+  const source = useMemo(() => ({ api: props.api, runtime: props.runtime }), [props.api, props.runtime]);
   const writing = useRef(false);
 
   function refresh() {
@@ -96,11 +97,11 @@ export function useDraftsAndReviews(props: Props) {
   }
   const reload = useEffectEvent(refresh);
   useEffect(() => {
-    const active = props.runtime.abort();
+    const active = source.runtime.abort();
     lifecycle.current = active;
     reload();
     return () => active.abort();
-  }, [props.api, props.runtime]);
+  }, [source]);
   useEffect(() => {
     if (!social.result.page?.items.some(post => isPendingPost(post.state))) return;
     const timer = props.runtime.timers.schedule({ delayMs: 2_000, callback: () => reload() });

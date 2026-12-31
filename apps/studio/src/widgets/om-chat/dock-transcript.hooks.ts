@@ -111,12 +111,15 @@ interface TranscriptHost {
 
 /** Renderers are scoped to one dock and unregister on teardown and provider changes. */
 export function useDockRegistry(required: TranscriptHost & { providers?: ChartProviderRegistry }) {
+  const { api, runtime, sample, session, watch, resolveName, chartsLoading, siteProvider, providers } = required;
+  const host = useMemo(() => ({ api, runtime, sample, session, watch, resolveName, chartsLoading, siteProvider }),
+    [api, runtime, sample, session, watch, resolveName, chartsLoading, siteProvider]);
   const registry = useMemo(() => {
     const owned = createExtEventRendererRegistry({});
-    registerRenderers({ registry: owned, host: required, providers: required.providers });
+    registerRenderers({ registry: owned, host, providers });
     return owned;
-  }, [required.api, required.runtime, required.sample, required.session, required.providers, required.chartsLoading, required.siteProvider, required.resolveName]);
-  useLayoutEffect(() => registerRenderers({ registry, host: required, providers: required.providers }), [registry, required.api, required.runtime, required.sample, required.session, required.providers, required.chartsLoading, required.siteProvider, required.resolveName]);
+  }, [host, providers]);
+  useLayoutEffect(() => registerRenderers({ registry, host, providers }), [registry, host, providers]);
   return registry;
 }
 
