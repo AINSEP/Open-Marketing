@@ -70,12 +70,22 @@ export function scopeKey(required: { context: CallContext }): string {
     return createHash('sha256').update(JSON.stringify([required.context.scope.ownerId, required.context.scope.workspaceId])).digest('hex');
 }
 
+// The shared tool result must be strict JSON. Host points can carry an explicit undefined end.
+function calendarOutput(result: Record<string, unknown>) {
+    if (!Array.isArray(result.events)) return result;
+    const events = result.events.map(event => {
+        if (!event || typeof event !== 'object' || Array.isArray(event)) return event;
+        return Object.fromEntries(Object.entries(event).filter(([, value]) => value !== undefined));
+    });
+    return { ...result, events };
+}
+
 /** Map a plugin result to an Outcome. Plugin refusals carry only reviewed codes; any other code is shown as received.
  * @complexity O(result bytes) validation. */
 function toOutcome(required: { result: unknown; missingIsEmpty?: boolean }): Outcome<unknown> {
     const parsed = resultSchema.safeParse(required.result);
     if (!parsed.success) return localFailure({ message: 'The calendar plugin returned an unexpected result (CALENDAR_RESULT_INVALID).' });
-    if (typeof parsed.data.error !== 'string') return { ok: true, value: parsed.data };
+    if (typeof parsed.data.error !== 'string') return { ok: true, value: calendarOutput(parsed.data) };
     if (parsed.data.error === 'NOT_FOUND' && required.missingIsEmpty) return { ok: true, value: { found: false } };
     const code = /^[A-Z_]{1,40}$/.test(parsed.data.error) ? parsed.data.error : 'CALENDAR_UNAVAILABLE';
     const refusal = refusals[code] ?? { code: 'invalid_input' as const, message: 'The input is not valid (' + code + '). See the calendar skill for time, range and recurrence rules.' };

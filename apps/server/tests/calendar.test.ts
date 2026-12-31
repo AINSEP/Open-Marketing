@@ -4,7 +4,7 @@
  * and the owner-only page route that serves only the fragment's declared assets. */
 import Database from 'better-sqlite3';
 import { describe, expect, it, vi } from 'vitest';
-import { toolFailureDetailSchema, type CallContext } from '@open-marketing/contracts';
+import { toolResultOutputSchema, toolFailureDetailSchema, type CallContext } from '@open-marketing/contracts';
 import { bindCalendarTools, type CalendarPlugin } from '../src/composition/calendar.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { calendarDeclarationPath, loadBundledCalendar } from '../src/composition/calendar-package.js';
@@ -46,8 +46,8 @@ function pluginFixture(required: { native: Database.Database }) {
     return { plugin, stores };
 }
 
-function bound(required: { plugin?: (input: CalendarPlugin) => CalendarPlugin } = {}) {
-    const native = new Database(':memory:');
+function bound(required: { filename?: string; plugin?: (input: CalendarPlugin) => CalendarPlugin } = {}) {
+    const native = new Database(required.filename ?? ':memory:');
     const fixture = pluginFixture({ native });
     const plugin = required.plugin ? required.plugin(fixture.plugin) : fixture.plugin;
     const database = bindServerDatabase({ native, context, observer });
@@ -272,7 +272,7 @@ import { bundledCalendar } from '../src/composition/serve.js';
 
 it('lists private schedules as read-only points across the DST fold, scoped and end-exclusive', async () => {
     const calendar = await bundledCalendar({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)) });
-    const { native, tools } = bound({ plugin: () => calendar!.plugin });
+    const { native, tools } = bound({ filename: '', plugin: () => calendar!.plugin });
     const list = tool({ tools, name: 'om_calendar_list_events' });
     const range = { start: '2026-11-01T05:30:00.000Z', end: '2026-11-01T07:00:00.000Z' };
     const read = () => list.invoke({ context, input: { range } });
@@ -292,6 +292,7 @@ it('lists private schedules as read-only points across the DST fold, scoped and 
         { id: 'second', start: second, readOnly: true },
     ] } });
     expect(JSON.stringify(result)).not.toContain('private-body');
+    expect(result.ok && toolResultOutputSchema.safeParse(result.value).success).toBe(true);
     native.exec("UPDATE server_organic_schedule SET state='cancelled' WHERE schedule_id='second'");
     native.prepare("UPDATE server_organic_schedule SET payload=? WHERE schedule_id='first'").run(payload({ start: second }));
     expect(await read()).toMatchObject({ value: { events: [{ id: 'first', start: second }] } });
