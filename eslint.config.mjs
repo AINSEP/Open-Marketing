@@ -9,6 +9,6 @@ export default [
     languageOptions: { parser, parserOptions: { ecmaVersion: 'latest', sourceType: 'module', ecmaFeatures: { jsx: true } } },
     linterOptions: { noInlineConfig: true, reportUnusedDisableDirectives: 'error' },
     plugins: { sonarjs, om },
-    rules: { complexity: 'off', 'sonarjs/cognitive-complexity': ['error', 10], 'max-depth': ['error', 3], 'om/control-depth': 'error', 'om/two-object-arguments': 'error', 'om/no-functions-in-component-body': 'error' },
+    rules: { complexity: 'off', 'sonarjs/cognitive-complexity': ['error', 10], 'max-depth': ['error', 3], 'om/no-silent-catch': 'error', 'om/control-depth': 'error', 'om/two-object-arguments': 'error', 'om/no-functions-in-component-body': 'error' },
   },
 ];

@@ -1,3 +1,4 @@
+import silentCatch from './no-silent-catch.mjs';
 /** OM syntax rules. ESLint/SonarJS remain the metric analyzers. */
 import { createSignatureAnalyzer } from './signature-types.mjs';
 const signatureTypes = createSignatureAnalyzer({ root: process.cwd() });
@@ -55,6 +56,7 @@ function checkComponent({ node, context }) {
   }
 }
 export default { rules: {
+  'no-silent-catch': silentCatch,
   'two-object-arguments': signatureRule,
   'control-depth': nestingRule,
   'no-functions-in-component-body': { meta: { type: 'problem', schema: [] }, create({ report, filename }) {
