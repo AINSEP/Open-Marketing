@@ -72,7 +72,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
         if: env.FULL == 'true' || env.LINT_DIRS != '[]' || env.TOOLING == 'true'
       - name: Lint changed packages
-        if: env.FULL != 'true' && (env.LINT_DIRS != '[]' || env.TOOLING == 'true')
+        if: ${{ !cancelled() && (env.FULL != 'true' && (env.LINT_DIRS != '[]' || env.TOOLING == 'true')) }}
         run: |
           mapfile -t dirs < <(jq -r '.[]' <<< "$LINT_DIRS")
           if [[ "$TOOLING" == true ]]; then dirs+=(development); fi
@@ -83,7 +83,7 @@ jobs:
           if (( ${#existing[@]} )); then pnpm lint:ox --no-error-on-unmatched-pattern "${existing[@]}" 2>&1 | tee lint.log; fi
       # pnpm om:lint is this plus the step below; each is its own step so one failure cannot hide the other.
       - name: Lint
-        if: env.FULL == 'true'
+        if: ${{ !cancelled() && (env.FULL == 'true') }}
         run: pnpm lint:ox 2>&1 | tee lint.log
       - name: Source integrity and complexity
         if: ${{ !cancelled() && (env.FULL == 'true' || env.SOURCE_CHECKS == 'true') }}
@@ -113,7 +113,7 @@ jobs:
         run: |
           filters=()
           while IFS= read -r dir; do filters+=(--filter "./$dir"); done < <(jq -r '.[]' <<< "$UNIT_DIRS")
-          pnpm "${filters[@]}" run typecheck 2>&1 | tee typecheck.log
+          pnpm "${filters[@]}" --no-bail run typecheck 2>&1 | tee typecheck.log
       - name: i18n dictionary parity
         if: ${{ !cancelled() && (env.FULL == 'true' || needs.changes.outputs.studio == 'true') }}
         shell: bash
@@ -194,7 +194,7 @@ jobs:
         timeout-minutes: 16
         run: bash development/e2e/install-chromium.sh
       - name: Test with coverage
-        if: env.SELECTED == 'true'
+        if: ${{ !cancelled() && (env.SELECTED == 'true') }}
         env:
           # The server catalog boot tests add to the retained coverage data.
           NODE_OPTIONS: ${{ matrix.project.name == 'server' && '--max-old-space-size=8192' || '' }}
@@ -203,6 +203,7 @@ jobs:
           related=()
           if [[ "$FULL" != true ]]; then
             filters=()
+            : "${DIRS:?Missing changed package selection}"
             while IFS= read -r dir; do filters+=(--filter "./$dir"); done < <(jq -r '.[]' <<< "$DIRS")
             related=(--changed="$BASE" --passWithNoTests)
           fi
@@ -211,6 +212,10 @@ jobs:
             --coverage.reporter=json --coverage.reporter=json-summary --coverage.reporter=text-summary \
             --reporter=default --reporter=json --outputFile.json=test-results/ci-cases.json \
             2>&1 | tee test.log
+      # The catalog reads these files from disk, outside Vitest's import graph.
+      - name: Test shipped connector listings
+        if: ${{ !cancelled() && env.FULL != 'true' && matrix.project.name == 'server' && needs.changes.outputs.connectors == 'true' }}
+        run: pnpm --filter @open-marketing/server exec vitest run tests/connectors-catalog.test.ts
       - name: Watch the saved-results regression
         if: ${{ !cancelled() && env.FULL == 'true' && matrix.project.name == 'server' }}
         run: |
@@ -315,6 +320,7 @@ jobs:
           test -x "$electron"
           echo "OM_INAPP_BROWSER_E2E=$electron" >> "$GITHUB_ENV"
       - name: Agent plugin tests with coverage
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           VITEST_MAX_FORKS: '2'

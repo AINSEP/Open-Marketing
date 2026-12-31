@@ -70,3 +70,16 @@ it.each(all)('%s: sends no top-level combinator for the tools a model turn reall
     const described = sent[tools.findIndex(tool => tool.name === 'describe_tool')];
     expect(Object.keys(described.properties as Schema)).toEqual(['id', 'toolId', 'tool_id', 'name']);
 });
+
+it.each(all)('%s: keeps unconditional requirements and resolves root references', protocol => {
+    const schema = {
+        $defs: { base: { type: 'object', properties: { account: { type: 'string' } }, required: ['account'] } },
+        allOf: [{ $ref: '#/$defs/base' }],
+        oneOf: ['email', 'phone'].map(name => ({
+            properties: { channel: { const: name }, [name]: { type: 'string' } }, required: ['channel', name],
+        })),
+    };
+    const [sent] = upstreamSchemas({ protocol, tools: [{ name: 'contact', schema }] });
+    expect(sent.required).toEqual(['account', 'channel']);
+    expect(sent.properties).toMatchObject({ account: { type: 'string' }, email: {}, phone: {} });
+});
