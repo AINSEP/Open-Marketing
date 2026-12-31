@@ -185,7 +185,7 @@ export async function draftProblem(input: Parameters<typeof readDraft>[0] & { re
     // A link made after the review was read has not been checked yet.
     const reviewed = input.reviewed?.scheduleId === linked.scheduleId && input.reviewed.revision === linked.revision ? input.reviewed.state : undefined;
     if (linked.state === 'awaiting_approval') return queuedProblem({ state: reviewed ?? 'status_unavailable' });
-    if (linked.state === 'scheduled' && reviewed === 'cancelled') return undefined;
+    if (linked.state === 'scheduled' && reviewed) return queuedProblem({ state: reviewed });
     return queuedProblem({ state: linked.state });
 }
 
@@ -336,12 +336,15 @@ export function bindOrganicSchedules(deps: Dependencies) {
 async function withReviewStatus(input: ScopeInput & { row: Parameters<typeof publicSchedule>[0]['row']; deps: Dependencies }) {
     const { row, context, deps } = input;
     const item = publicSchedule({ row });
-    if (item.state === 'scheduled') return scheduledJobStatus({ context, deps, item, jobId: row.jobId });
-    if (item.state !== 'awaiting_approval') return item;
+    if (item.state === 'scheduled') {
+        const state = await scheduledJobStatus({ context, deps, jobId: row.jobId });
+        if (state !== 'reconcile') return { ...item, state };
+    } else if (item.state !== 'awaiting_approval') return item;
+    // A crash can leave a committed receipt or card ahead of the schedule row. Never redispatch here.
     const result = await deps.operation({ context, operationId: item.reviewOperationId });
-    if (!result.ok) return { ...item, state: 'status_unavailable' };
+    if (!result.ok) return { ...item, state: item.state === 'scheduled' ? 'unknown' : 'status_unavailable' };
     switch (result.value.status) {
-        case 'pending': return waiting({ item, cardId: result.value.cardId });
+        case 'pending': return waiting({ item: { ...item, state: 'awaiting_approval' }, cardId: result.value.cardId });
         case 'cancelled': return { ...item, state: 'declined' };
         case 'failed':
         case 'interrupted': return { ...item, state: 'review_unavailable' };
@@ -350,12 +353,17 @@ async function withReviewStatus(input: ScopeInput & { row: Parameters<typeof pub
     }
 }
 
-async function scheduledJobStatus({ context, deps, item, jobId }: ScopeInput & {
-    deps: Dependencies; item: ReturnType<typeof publicSchedule>; jobId: string;
-}) {
+async function scheduledJobStatus({ context, deps, jobId }: ScopeInput & { deps: Dependencies; jobId: string }) {
     const job = await createSqlScopedJobs({ ...deps, database: deps.unit }).get({ context, jobId });
-    if (!job.ok) return { ...item, state: 'status_unavailable' };
-    return job.value?.state === 'cancelled' ? { ...item, state: 'cancelled' } : item;
+    if (!job.ok || !job.value) return 'status_unavailable';
+    switch (job.value.state) {
+        case 'cancelled': return 'cancelled';
+        case 'failed':
+        case 'denied': return 'review_unavailable';
+        case 'reconcile':
+        case 'succeeded': return 'reconcile';
+        default: return 'scheduled';
+    }
 }
 
 function completedPostStatus({ data, output }: { data: ScheduleData; output: unknown }): string {
