@@ -237,10 +237,11 @@ async function collectPage({ scope, query, deps }: Listing): Promise<Outcome<Med
     const page = await deps.mediaRepo.listPage!({ workspaceId: scope.workspaceId }, { cursor });
     const records = recordSchema.array().max(1000).parse(page.items);
     if (records.some(row => row.workspaceId !== scope.workspaceId)) return fail({ code: 'forbidden', message: 'Canonical scope mismatch' });
-    for (const record of records) {
+    const hasMore = records.some(record => {
       if (matchesQuery({ record, query })) selected.push(record);
-      if (selected.length > query.limit) return success({ value: selected });
-    }
+      return selected.length > query.limit;
+    });
+    if (hasMore) return success({ value: selected });
     if (page.nextCursor && page.nextCursor === cursor) return fail({ code: 'unavailable', message: 'Media page did not advance' });
     cursor = page.nextCursor;
   } while (cursor);

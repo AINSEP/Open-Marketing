@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { expect, it, vi } from "vitest";
@@ -7,13 +8,11 @@ const child = Object.assign(new EventEmitter(), {
  pid: undefined, exitCode: null, signalCode: null, stdout: new PassThrough(), stderr: new PassThrough(),
 });
 
-let serverEnv: NodeJS.ProcessEnv;
 vi.mock("node:child_process", () => ({
- spawn: (_file: string, _args: string[], options: { env: NodeJS.ProcessEnv }) => {
-  serverEnv = options.env;
+ spawn: vi.fn(() => {
   queueMicrotask(() => child.stdout.write('OM_READY {"studioUrl":"http://127.0.0.1:43120/"}\n'));
   return child;
- },
+ }),
  spawnSync: vi.fn(),
 }));
 vi.mock("../src/desktop-log.js", () => ({ createDesktopLog: () => ({ info: vi.fn(), error: vi.fn() }) }));
@@ -69,7 +68,8 @@ it("keeps the failure window available after the local server crashes on Linux",
   await import("../src/main.js");
   await vi.waitFor(() => expect(windows[0]?.show).toHaveBeenCalledOnce());
 
-  expect(serverEnv.OM_DESKTOP_LOGS).toBe(process.cwd());
+  const serverEnv = vi.mocked(spawn).mock.calls[0]?.[2]?.env;
+  expect(serverEnv?.OM_DESKTOP_LOGS).toBe(process.cwd());
   expect(serverEnv).not.toHaveProperty("OM_TRACE_PATH");
   child.stderr.end();
   child.emit("exit", 1, null);

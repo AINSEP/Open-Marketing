@@ -148,13 +148,13 @@ it('looks up a few hundred names with one database query', async () => {
 it('accepts a provider key only from the owner and lists known targets without the value', async () => {
     const f = await fixture();
     try {
-        const save = (context: CallContext, target: string) => handleCliKeySave({ dependencies: f.dependencies, context,
+        const save = ({ context, target }: { context: CallContext; target: string }) => handleCliKeySave({ dependencies: f.dependencies, context,
             request: { method: 'POST', path: '/api/cli-provider-keys/save', body: { target, key: fake } } });
-        expect((await save(agent, call.target)).status).toBe(403);
-        const unknown = await save(owner, 'missing/google');
+        expect((await save({ context: agent, target: call.target })).status).toBe(403);
+        const unknown = await save({ context: owner, target: 'missing/google' });
         expect(unknown.status).toBe(400);
         expect(JSON.stringify(unknown)).toContain(call.target);
-        const result = await save(owner, call.target);
+        const result = await save({ context: owner, target: call.target });
         expect(result.status).toBe(200);
         expect((await f.read({ agentId: 'opencode', names: [envName] })).body).toMatchObject({ value: { values: { [envName]: fake } } });
         expect(JSON.stringify([result, unknown, f.events])).not.toContain(fake);
