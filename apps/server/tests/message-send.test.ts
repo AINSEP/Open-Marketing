@@ -113,6 +113,22 @@ it('shows recipient, exact message and USD maximum on an owner-only Allow/Cancel
         expect(f.sendMessage).not.toHaveBeenCalled(); expect(f.reserve).not.toHaveBeenCalled();
     } finally { await f.close(); }
 });
+it('keeps a cancelled send out of the outbox when a late Allow arrives for the same card', async () => {
+    const f = await fixture();
+    try {
+        const { cardId, operationId, argumentsDigest } = await f.card();
+        const response = { cardId, operationId, argumentsDigest };
+        value({ result: await f.tools.answer({ context, approver, response: { ...response, choice: 'cancel' } }) });
+        expect(await f.tools.answer({ context, approver, response: { ...response, choice: 'allow' } }))
+            .toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(await f.tools.operation({ context, operationId })).toMatchObject({ value: { status: 'cancelled' } });
+        expect(f.job()).toBeUndefined();
+        expect(f.reserve).not.toHaveBeenCalled();
+        expect(f.sendMessage).not.toHaveBeenCalled();
+        expect(f.execute).not.toHaveBeenCalled();
+    } finally { await f.close(); }
+});
+
 it('uses the same exact approval and paid-send reservation on the local host', async () => {
     const f = await fixture({ mode: 'paused_campaigns' });
     try {
