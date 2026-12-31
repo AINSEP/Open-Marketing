@@ -191,19 +191,19 @@ export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies,
     }
     let after = '', copyAfter = '';
     return async function collectMediaBlobs({ reporter }: { reporter?: Reporter } = {}): Promise<void> {
-        async function phase<T>(step: string, work: () => Promise<T>) {
+        async function phase<T>({ step, work }: { step: string; work: () => Promise<T> }) {
             try { return await work(); }
             catch (error) { report({ reporter, operation: 'media.cleanup', step, error }); throw error; }
         }
-        await phase('revive', () => reviveOwnedBlobs(required));
-        const copies = await phase('list copies', () => tombstonePurgedCopies({ ...required, reporter, blobRepo, after: copyAfter }));
+        await phase({ step: 'revive', work: () => reviveOwnedBlobs(required) });
+        const copies = await phase({ step: 'list copies', work: () => tombstonePurgedCopies({ ...required, reporter, blobRepo, after: copyAfter }) });
         copyAfter = copies.next;
         const cutoff = new Date(clock.nowMs() - DEFAULT_GC_GRACE_MS).toISOString();
-        const candidates = await phase('list due', () => dueBlobs({ ...required, cutoff, after }));
+        const candidates = await phase({ step: 'list due', work: () => dueBlobs({ ...required, cutoff, after }) });
         after = candidates.length === batchSize ? candidates.at(-1)! : '';
         const deletes = await eachIsolated({ items: candidates, reporter, step: 'delete', run: ({ item: sha256 }) =>
             runBlobGcDeletePass({ input: { workspaceId, sha256 }, deps: { blobRepo, journalRepo, clock, idGen, referenceProbes, mediaRepo } }) });
-        const entries = await phase('list journal', async () => entrySchema.array().parse(await journalRepo.list({ workspaceId })));
+        const entries = await phase({ step: 'list journal', work: async () => entrySchema.array().parse(await journalRepo.list({ workspaceId })) });
         const failures = [...copies.failures, ...deletes, ...await eachIsolated({ items: entries, reporter, step: 'unlink', run: input => unlink({ ...input, reporter }) })];
         if (failures.length) throw failures[0].error;
     };

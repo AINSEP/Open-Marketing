@@ -38,9 +38,9 @@ export function createRecentEvents(_required: Record<string, never>, optional: {
     }
     function save({ event, id }: { event: CaptureEvent; id?: string }): Receipt | Promise<Receipt> {
         const result = optional.captured?.({ event });
-        const finish = (ok: boolean | void) => ok === false ? unavailable() : append({ event, id });
-        if (!(result instanceof Promise)) return finish(result);
-        const work = result.then(finish, error => failedWithCause({ outcome: unavailable(), error }))
+        const finish = ({ ok }: { ok: boolean | void }) => ok === false ? unavailable() : append({ event, id });
+        if (!(result instanceof Promise)) return finish({ ok: result });
+        const work = result.then(ok => finish({ ok }), error => failedWithCause({ outcome: unavailable(), error }))
             .finally(() => { if (id) pending.delete(id); });
         if (id) pending.set(id, work);
         return work;
