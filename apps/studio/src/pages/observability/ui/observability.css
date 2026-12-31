@@ -35,7 +35,7 @@
 .observability-page .om-tabs .om-tabs-strip .om-tab { padding:var(--jini-space-1, 4px) var(--jini-space-3, 12px); border:var(--jini-border-width, 1px) solid transparent; border-radius:var(--jini-radius-sm); background:transparent; box-shadow:none }
 /* Raised above the track: white in light themes, a lighter grey in dark ones. */
 .observability-module .jini-obs .jini-obs-tabs.jini-obs-tabs--second > button[aria-selected="true"],
-.observability-page .om-tabs .om-tabs-strip .om-tab.om-tab--active { border-color:var(--jini-border); background:light-dark(var(--jini-bg), color-mix(in srgb, var(--jini-text) 22%, var(--jini-bg))); box-shadow:0 1px 2px rgb(0 0 0 / .14); color:var(--jini-text) }
+.observability-page .om-tabs .om-tabs-strip .om-tab.om-tab--active { border-color:var(--jini-border); background:light-dark(var(--jini-bg), color-mix(in srgb, var(--jini-text) 22%, var(--jini-bg))); box-shadow:var(--jini-card-shadow, var(--jini-panel-shadow)); color:var(--jini-text) }
 /* The Details views and the time range share one row. */
 .observability-page .om-tabs { display:grid; grid-template-columns:minmax(0, 1fr) auto; align-items:center; margin:0 }
 /* Views that do not fit start a new line, so none is cut off. */

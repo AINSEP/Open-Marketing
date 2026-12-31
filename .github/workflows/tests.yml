@@ -1,5 +1,6 @@
 # Ready PRs run related unit tests in changed packages and scoped lint and checks.
-# CSS, docs, Markdown and asset-only PRs skip unit and browser e2e tests.
+# Docs, Markdown and asset-only PRs skip unit and browser e2e tests.
+# CSS-only PRs run unit tests, because studio tests read stylesheets, and skip browser e2e.
 # Browser source changes run scripted e2e because scenarios span product areas.
 # One build job serves every job here, e2e.yml (called below) included, and publishes desktop-dist-<sha>
 # for pushes to main and desktop or packaging changes.
