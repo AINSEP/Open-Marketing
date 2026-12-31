@@ -266,3 +266,34 @@ describe('bundled calendar loader', () => {
         await expect(loadBundledCalendar(input)).rejects.toThrow();
     });
 });
+
+import { fileURLToPath } from 'node:url';
+import { bundledCalendar } from '../src/composition/serve.js';
+
+it('lists private schedules as read-only points across the DST fold, scoped and end-exclusive', async () => {
+    const calendar = await bundledCalendar({ projectRoot: fileURLToPath(new URL('../../../', import.meta.url)) });
+    const { native, tools } = bound({ plugin: () => calendar!.plugin });
+    const list = tool({ tools, name: 'om_calendar_list_events' });
+    const range = { start: '2026-11-01T05:30:00.000Z', end: '2026-11-01T07:00:00.000Z' };
+    const read = () => list.invoke({ context, input: { range } });
+    expect(await read()).toMatchObject({ ok: true, value: { unavailableSources: ['scheduled-posts'] } });
+    native.exec('CREATE TABLE server_organic_schedule(owner_id,workspace_id,schedule_id,state,payload)');
+    const insert = native.prepare("INSERT INTO server_organic_schedule VALUES('calendar-owner',?,?,?,?)");
+    const timeZone = 'America/New_York';
+    const payload = ({ start }: { start: string }) => JSON.stringify({ scheduledAt: Date.parse(start), timeZone, publisher: 'private-body' });
+    const second = '2026-11-01T06:30:00.000Z';
+    insert.run('workspace-a', 'first', 'scheduled', payload(range));
+    insert.run('workspace-a', 'second', 'scheduled', payload({ start: second }));
+    insert.run('workspace-a', 'edge', 'scheduled', payload({ start: range.end }));
+    insert.run('workspace-b', 'foreign', 'scheduled', payload(range));
+    const result = await read();
+    expect(result).toMatchObject({ ok: true, value: { events: [
+        { id: 'first', sourceId: 'scheduled-posts', start: range.start, timeZone, readOnly: true },
+        { id: 'second', start: second, readOnly: true },
+    ] } });
+    expect(JSON.stringify(result)).not.toContain('private-body');
+    native.exec("UPDATE server_organic_schedule SET state='cancelled' WHERE schedule_id='second'");
+    native.prepare("UPDATE server_organic_schedule SET payload=? WHERE schedule_id='first'").run(payload({ start: second }));
+    expect(await read()).toMatchObject({ value: { events: [{ id: 'first', start: second }] } });
+    native.close();
+});

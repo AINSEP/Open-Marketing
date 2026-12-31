@@ -453,7 +453,10 @@ it('reads saved tool steps after the engine event records are removed', async ()
   value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: 1, kind: 'tool_requested' }),
    payload: { type: 'tool_requested', call: { operationId, name: 'read_records', input: {} } } } }) });
   value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: 2, kind: 'tool_result' }),
-   payload: { type: 'tool_result', operationId, result: { status: 'completed', output: {} } } } }) });
+   payload: { type: 'tool_result', operationId, result: { status: 'completed', output: {
+    rows: [{ spend: 4, password: 'private', body: 'private' }], csv: 'private'.repeat(2000),
+    files: [{ libraryId: 'asset', name: 'chart.csv', reference: 'LIB:asset', path: '/api/media/asset/content' },
+     { name: 'private', url: 'https://example.com' }] } } } } }) });
   value({ result: await f.runs.record({ context, event: event({ runId, sequence: 3, kind: 'ended' }) }) });
   f.native.prepare('DELETE FROM jini_event_log_entries WHERE run_id = ?').run(runId);
   f.native.prepare('DELETE FROM jini_event_log_runs WHERE run_id = ?').run(runId);
@@ -461,8 +464,10 @@ it('reads saved tool steps after the engine event records are removed', async ()
   const history = value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 10 } }) });
   expect(history.messages.at(-1)).toMatchObject({ toolSteps: [
    { kind: 'request', operationId, name: 'read_records' },
-   { kind: 'result', operationId, status: 'completed' },
+   { kind: 'result', operationId, status: 'completed', preview: {
+    columns: ['spend'], rows: [{ spend: 4 }], files: [{ name: 'chart.csv', url: '/api/media/asset/content' }] } },
   ] });
+  expect(JSON.stringify(history.messages)).not.toContain('private');
  } finally { f.close(); }
 });
 it('restores all 30 charts of a long chat', async () => {

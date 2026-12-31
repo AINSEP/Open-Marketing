@@ -1,7 +1,7 @@
 import type { CallContext, SqlSession } from '@open-marketing/contracts';
 import { idSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
-import { scheduleData, scheduleKey, scheduleState, type ScheduleData, type ScheduleKey, type ScheduleState } from './organic-schedule-types.js';
+import { reviewTime, scheduleData, scheduleKey, scheduleState, type ScheduleData, type ScheduleKey, type ScheduleState } from './organic-schedule-types.js';
 
 type Scoped = { session: SqlSession; context: CallContext };
 const rowSchema = scheduleKey.extend({ jobId: idSchema, state: scheduleState, payload: z.string().max(32_000) });
@@ -40,4 +40,19 @@ export async function replaceSchedule(input: Scoped & ScheduleRow) {
 export async function settleSchedule(input: Scoped & { key: ScheduleKey; state: ScheduleState }) {
     await input.session.query({ text: "UPDATE server_organic_schedule SET state=$4 WHERE owner_id=$1 AND workspace_id=$2 AND schedule_id=$3 AND state='scheduled' AND revision=$5",
         values: [...scope(input), input.key.scheduleId, input.state, input.key.revision] });
+}
+
+const calendarRow = z.object({ scheduleId: idSchema, ...reviewTime });
+
+/** Calendar accepts windows of at most 50 days and displays up to 200 matches.
+ * Bound the candidate set before Calendar applies its own search and merge. */
+export async function scheduleRange(input: Scoped & { start: number; end: number }) {
+    const duration = input.end - input.start;
+    if (!(duration > 0 && duration <= 50 * 86_400_000)) throw new RangeError('Invalid schedule range');
+    const result = await input.session.query({ text: `SELECT schedule_id AS scheduleId,
+        json_extract(payload,'$.scheduledAt') AS scheduledAt, json_extract(payload,'$.timeZone') AS timeZone
+        FROM server_organic_schedule WHERE owner_id=$1 AND workspace_id=$2 AND state='scheduled'
+        AND json_extract(payload,'$.scheduledAt') >= $3 AND json_extract(payload,'$.scheduledAt') < $4
+        ORDER BY scheduledAt, schedule_id LIMIT 200`, values: [...scope(input), input.start, input.end] });
+    return result.rows.map(row => calendarRow.parse(row));
 }

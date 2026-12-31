@@ -51,8 +51,8 @@ Fails when: The report is missing (unavailable), has no refresh source (invalid_
 Use when: You want the chart rows in a spreadsheet-friendly format.
 Don't use when: You want the report and its chart configuration — use om_reports_get instead.
 Arguments: Use reportId from om_reports_list. Set refresh true only if you want a sourced report refreshed before export.
-Returns: An object with filename, csv and rows. The category column comes first, then the chart series. Formula-like cells are neutralized.
-Side effects: Normally reads saved rows. Refreshing updates the local saved copy before export and does not contact the ad platform.
+Returns: An object with filename, csv, row count (rows) and Library files. The category column comes first, then the chart series. Formula-like cells are neutralized.
+Side effects: Saves a CSV in the workspace Library. Refreshing updates the local saved copy before export and does not contact the ad platform.
 Fails when: The saved report is unavailable (unavailable), or you requested refresh without a saved source (invalid_input)`,
             invoke: ({ context, value, signal }) => reports.exportCsv({ context, value }, { signal }) }),
             search: { keywords: ['export a report as CSV download comma-separated data', 'spreadsheet copy', 'table export'],

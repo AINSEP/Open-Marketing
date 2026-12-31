@@ -1,16 +1,28 @@
 import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { z } from 'zod';
-import { calendarRefusalDetail, toolDescriptorSchema, type AppError, type CallContext, type Outcome, type UnitOfWork } from '@open-marketing/contracts';
+import { calendarRefusalDetail, toolDescriptorSchema, type AppError, type CallContext, type Outcome, type SqlSession, type UnitOfWork } from '@open-marketing/contracts';
 import { serviceDefinition, workspaceItemReview } from '../om-tools/service-definition.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
+import { scheduleRange } from './organic-schedule-store.js';
 import { localFailure } from './local-auth.js';
+
+function scheduledPosts(scope: { context: CallContext; session: SqlSession }) {
+    return { id: 'scheduled-posts', label: 'Scheduled posts',
+        async list({ start, end, signal }: { start: string; end: string; signal: AbortSignal }) {
+            signal.throwIfAborted();
+            const rows = await scheduleRange({ ...scope, start: Date.parse(start), end: Date.parse(end) });
+            return rows.map(({ scheduleId, scheduledAt, timeZone }) => ({
+                id: scheduleId, title: 'Scheduled post', start: new Date(scheduledAt).toISOString(), timeZone, allDay: false,
+            }));
+        } };
+}
 
 /** The synchronous better-sqlite3 subset the Jini calendar store prepares its statements on. */
 export type CalendarSqlite = Pick<Database.Database, 'exec' | 'prepare'>;
 type CalendarInvocation = { invoke(required: { input: unknown; signal?: AbortSignal }): Promise<unknown> };
 /** A calendar tool module's default export: unbound, it refuses; bound, it reads and writes one workspace store. */
-export type CalendarToolModule = { withWorkspace(required: { store: unknown; timeZone: string }): CalendarInvocation };
+export type CalendarToolModule = { withWorkspace(required: { store: unknown; timeZone: string; eventSources: ReturnType<typeof scheduledPosts>[] }): CalendarInvocation };
 
 /** The Jini Calendar agent plugin as Open Marketing consumes it. `manifest` is the plugin's own
  * jini-agent-tools.json, `modules` maps each manifest `module` path to that file's default export,
@@ -98,8 +110,8 @@ export function bindCalendarTools(required: { plugin: CalendarPlugin; db: Calend
         if (stores.size > storesMax && oldest !== undefined) stores.delete(oldest);
         return store;
     };
-    const call = (input: { entry: ToolEntry; context: CallContext; value: unknown; signal?: AbortSignal; missingIsEmpty?: boolean }) => required.unit.transaction({ work: async () => {
-        const bound = required.plugin.modules[input.entry.module]!.withWorkspace({ store: storeFor(input), timeZone: required.timeZone });
+    const call = (input: { entry: ToolEntry; context: CallContext; value: unknown; signal?: AbortSignal; missingIsEmpty?: boolean }) => required.unit.transaction({ work: async ({ session }) => {
+        const bound = required.plugin.modules[input.entry.module]!.withWorkspace({ store: storeFor(input), eventSources: [scheduledPosts({ context: input.context, session })], timeZone: required.timeZone });
         return toOutcome({ result: await bound.invoke({ input: input.value, signal: input.signal }), missingIsEmpty: input.missingIsEmpty });
     } });
     const getEntry = manifest.data.tools.find(entry => entry.name === 'calendar_get_event');

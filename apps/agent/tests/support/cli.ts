@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createAgentRuntimeBindings, createNativeAgentRuntime } from '@jini-ai/agent-runtime';
+import { stageCliImages, createAgentRuntimeBindings, createNativeAgentRuntime } from '@jini-ai/agent-runtime';
 import { concreteModelOptions } from '@jini-ai/agent-runtime/model-selection';
 import type { DetectedAgent } from '@jini-ai/agent-runtime';
 import { createAgentExecutor, createInMemoryEventLog, createRunLifecycle } from '@jini-ai/daemon';
@@ -185,7 +185,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; liv
  });
  const cli = createCliRuntime({ native, lifecycle, retainFailureSecrets, agentIds: required.agentIds ?? [runtimeId], observer: required.observer, loginEnvironment: required.loginEnvironment, providerEnvSource: required.providerEnvSource, savedKeys: required.savedKeys,
   exitDeadline: required.exitDeadline ?? (() => ({ signal: AbortSignal.timeout(5000), dispose() {} })),
-  attachmentFiles: { mkdir, mkdtemp, writeFile, rm }, cwd: required.cwd ?? root, system: 'Use OM tools.', executors,
+  stageImages: stageCliImages, attachmentFiles: { mkdir, mkdtemp, writeFile }, cwd: required.cwd ?? root, system: 'Use OM tools.', executors,
   stdioRegistration: stdio?.registration,
   async prepareBridge(input) { prepared++; if (required.bridgeFails) throw new Error('private bridge failure'); return (stdio?.prepareBridge ?? required.prepareBridge)?.(input) ?? bridge; },
  });
