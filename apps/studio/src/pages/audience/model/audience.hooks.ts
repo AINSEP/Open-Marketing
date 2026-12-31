@@ -139,18 +139,22 @@ export function useAudience(required: AudienceProps) {
   const retry = async () => { if (active.current && !busy) await load({ signal: active.current.signal, retry: true }); };
   async function changeTag(input: { lead: AudienceLead; tag: string; present: boolean }) {
     const controller = active.current;
-    if (busy || !controller || !input.tag) return;
+    if (busy || !controller || !input.tag) return false;
     setBusy(true); setError('');
     const receipt = await call({ api, runtime, name: input.present ? 'om_leads_tag_add' : 'om_leads_tag_remove', input: { leadIds: [input.lead.leadId], tag: input.tag, changeId: runtime.ids.next({}) },
       schema: tagReceipt, signal: controller.signal });
-    if (controller.signal.aborted) return;
-    if (!receipt) { setBusy(false); setError('Could not change the tag.'); return; }
+    if (controller.signal.aborted) return false;
+    if (!receipt) { setBusy(false); setError('Could not change the tag.'); return false; }
     await load({ signal: controller.signal });
+    return true;
   }
   function addTag({ event, lead }: { event: FormEvent<HTMLFormElement>; lead: AudienceLead }) {
     event.preventDefault();
     const form = event.currentTarget;
-    void changeTag({ lead, tag: field({ form, name: 'tag' }), present: true }).then(() => form.reset());
+    const tag = field({ form, name: 'tag' });
+    void changeTag({ lead, tag, present: true }).then(saved => {
+      if (saved && field({ form, name: 'tag' }) === tag) form.reset();
+    });
   }
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
