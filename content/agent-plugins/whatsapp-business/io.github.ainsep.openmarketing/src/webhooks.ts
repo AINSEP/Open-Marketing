@@ -78,7 +78,7 @@ export async function verifyWebhookChallenge(required: { dependencies: PluginCap
     const received = createHash("sha256").update(query.data["hub.verify_token"]).digest();
     if (!timingSafeEqual(expected, received)) return refusal;
     return { ok: true, value: { body: query.data["hub.challenge"] } };
-  } catch { return refusal; }
+  } catch { /* Unverifiable webhook input must be refused. */ return refusal; }
 }
 
 /** WABA/phone facts and webhook secrets come from the credential.

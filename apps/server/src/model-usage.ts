@@ -34,7 +34,7 @@ function cliUsage(required: { terminal: unknown }): z.infer<typeof reportedUsage
   if (typeof required.terminal !== 'string' || required.terminal.length > 65536) return {};
   const envelope = z.object({ payload: z.object({ usage: reportedUsageSchema.optional() }) }).safeParse(JSON.parse(required.terminal));
   return envelope.success ? envelope.data.payload.usage ?? {} : {};
- } catch { return {}; }
+ } catch { /* Missing usage metadata must not invalidate a terminal response. */ return {}; }
 }
 function modelUsage(required: { row: Record<string, unknown> }): z.infer<typeof reportedUsageSchema> {
  const { row } = required;

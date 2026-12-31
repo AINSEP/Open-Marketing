@@ -121,7 +121,7 @@ async function readCsv(input: Request & { name: string; bytes: Uint8Array }, opt
 function decodeText({ bytes }: { bytes: Uint8Array }) {
     try {
         return new TextDecoder(detectUnicodeEncoding({ bytes }), { fatal: true }).decode(bytes);
-    } catch {
+    } catch { /* Invalid text must take the import validation path. */
         return undefined;
     }
 }

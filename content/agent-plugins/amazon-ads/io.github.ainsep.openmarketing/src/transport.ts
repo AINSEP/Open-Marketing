@@ -91,7 +91,7 @@ async function exchange(required: { dependencies: AmazonDependencies; input: Ama
     const decoded = body.ok ? await decode({ dependencies, credential, command, body: body.value }, optional) : body;
     if (!decoded.ok) return uncertainResponse({ input, result: decoded });
     return { ok: true, value: { operationId: input.operationId, status: command.kind === "request_report" ? "acknowledged" : "succeeded", observedState: "unknown", data: decoded.value } };
-  } catch { return uncertainResponse({ input, result: failure({ code: optional?.signal?.aborted ? "cancelled" : "unavailable" }) }); }
+  } catch { /* A transport failure leaves dispatch uncertain until reconciled. */ return uncertainResponse({ input, result: failure({ code: optional?.signal?.aborted ? "cancelled" : "unavailable" }) }); }
 }
 
 /** Parse only the plugin's sealed JSON, honoring broker and pasted expiry. @complexity O(b), <=16KiB. */
@@ -135,7 +135,7 @@ function signal(required: { dependencies: AmazonDependencies }, optional?: CallO
 /** Only documented 200 responses accepted; 207 item-level outcomes fail closed. @complexity O(1). */
 function rejection(required: { response: Response }): Outcome<never> | null {
   if (required.response.status === 200) return null;
-  void required.response.body?.cancel().catch(() => undefined);
+  void required.response.body?.cancel().catch(() => /* Stream cleanup cannot change the request outcome. */ undefined);
   switch (required.response.status) {
     case 401: return failure({ code: "unauthenticated" });
     case 403: return failure({ code: "forbidden" });

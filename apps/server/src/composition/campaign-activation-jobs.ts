@@ -82,7 +82,7 @@ export function bindCampaignActivationJobs(required: { unit: UnitOfWork; clock: 
             const parsed = capability.output.safeParse(result.ok ? result.value : null);
             const active = egress.complete() && parsed.success && parsed.data.status === 'active' && observe({ intent, entities: parsed.data.entities }) === 'active';
             return finishActivation({ ...input, result, observed: active && parsed.data ? parsed.data : undefined, fence, attempted: egress.attempted() });
-        } catch { return activationOutcomeUnknown; }
+        } catch { /* A rejected activation may already have reached the platform. */ return activationOutcomeUnknown; }
     }
 
     async function finishActivation(input: Attempt & { result: Outcome<unknown>; observed?: z.infer<typeof capability.output>;
@@ -152,7 +152,7 @@ export function bindCampaignActivationJobs(required: { unit: UnitOfWork; clock: 
             if (!saved.ok) return saved;
             if (!saved.value) return null;
             const intent = intentSchema.parse(saved.value.request.payload);
-            const result = await optional?.read({ ...input, intent }).catch(() => undefined);
+            const result = await optional?.read({ ...input, intent }).catch(() => /* Missing readback leaves the claim unknown for reconciliation. */ undefined);
             const observation = result?.ok ? observe({ intent, entities: result.value }) : 'unknown';
             const recorded = await audit({ ...input, intent, event: 'activation_reconciliation', kind: 'outcome' });
             if (!recorded.ok) return recorded;

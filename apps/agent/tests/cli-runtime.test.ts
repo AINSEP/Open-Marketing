@@ -1129,7 +1129,7 @@ describe('owner-selected provider keys', () => {
   try {
    await f.cli.inventory({ providerEnv: subq });
    failed.reject(new Error('private discovery failure'));
-   await failed.promise.catch(() => {});
+   await failed.promise.catch(() => { /* The fixture deliberately rejects discovery to exercise recovery. */ });
    await f.cli.inventory({});
    expect(detect).toHaveBeenCalledTimes(2);
    expect(detect).toHaveBeenLastCalledWith({ agentIds: ['opencode'] }, { force: true, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } });

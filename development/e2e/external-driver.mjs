@@ -91,7 +91,7 @@ async function main() {
   process.stdout.write(JSON.stringify(result) + '\n');
 }
 
-if (import.meta.main) main().catch(() => {
+if (import.meta.main) main().catch(() => { /* The command reports failure without printing private driver input. */
   process.stderr.write('External driver command failed\n');
   process.exitCode = 1;
 });

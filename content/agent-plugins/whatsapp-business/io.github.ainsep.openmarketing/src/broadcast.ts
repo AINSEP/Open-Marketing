@@ -81,7 +81,7 @@ async function authorize(required: { dependencies: WhatsAppMessageDependencies; 
         executed = true;
         return submit({ dependencies: d, input, request, credential: credential.value, quoteExpiresAt: quote.value.expiresAt }, optional);
       } }, optional);
-  } catch { return executed ? unknown({ deliveryId: input.deliveryId }) : failure({ code: "unavailable" }); }
+  } catch { /* Once dispatched the write may have succeeded and must not be retried blindly. */ return executed ? unknown({ deliveryId: input.deliveryId }) : failure({ code: "unavailable" }); }
 }
 /** Account currency and an exact approved template are evidence, never caller configuration.
  * @complexity Exactly two bounded GETs, <=100 templates; no pagination or retries.
@@ -140,7 +140,7 @@ async function submit(required: { dependencies: WhatsAppMessageDependencies; inp
     const response = await d.fetch(request.url, { method: request.method, body: request.body, redirect: "error", signal,
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + required.credential.accessToken } });
     return await receipt({ response, input, signal });
-  } catch { return attempted ? unknown({ deliveryId: input.deliveryId }) : failure({ code: "cancelled" }); }
+  } catch { /* Once dispatched the write may have succeeded and must not be retried blindly. */ return attempted ? unknown({ deliveryId: input.deliveryId }) : failure({ code: "cancelled" }); }
 }
 async function receipt(required: { response: Response; input: WhatsAppMessage; signal: AbortSignal }): Promise<Outcome<WhatsAppDeliveryReceipt>> {
   const { response, input } = required;

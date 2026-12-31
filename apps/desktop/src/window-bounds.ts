@@ -14,7 +14,7 @@ export function createBoundsStore(required: { files: BoundsFiles }): BoundsStore
   read: ({ key }) => {
    const text = required.files.read({ path: key });
    if (text === undefined) return undefined;
-   try { return JSON.parse(text) as unknown; } catch { return undefined; }
+   try { return JSON.parse(text) as unknown; } catch { /* Corrupt saved geometry must not prevent opening the window. */ return undefined; }
   },
   write: ({ key, bounds }) => required.files.write({ path: key, text: JSON.stringify(bounds) }),
  };

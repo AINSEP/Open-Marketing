@@ -32,7 +32,7 @@ function savedFailure({ message }: { message: { events?: readonly unknown[] } })
  const event = message.events?.map(value => saved.safeParse(value).data).find(Boolean);
  if (!event) return {};
  let value: unknown;
- try { value = JSON.parse(event.detail); } catch { return {}; }
+ try { value = JSON.parse(event.detail); } catch { /* Malformed event detail contributes no conversation metadata. */ return {}; }
  const failure = helperFailureForChat({ failure: chatFailureSchema.safeParse(value).data });
  return failure ? { failure } : {};
 }
@@ -198,9 +198,9 @@ export function createConversations(required: Dependencies): Conversations {
  }
   /** Best effort: a failed restore never masks the save outcome or the original write error. */
   async function restoreAgentSelection(input: { context: CallContext; discovery: AgentPluginDiscovery; fallback: AssistantSettings }): Promise<void> {
-   const fresh = await readStoredSettings({ context: input.context, db: required.db }).catch(() => null);
+   const fresh = await readStoredSettings({ context: input.context, db: required.db }).catch(() => /* Keep the existing settings snapshot when refresh is unavailable. */ null);
    const settings = fresh?.ok ? fresh.value.settings : input.fallback;
-   await readCliRuntimes({ ...input, settings, inventory: required.cliInventory }).catch(() => undefined);
+   await readCliRuntimes({ ...input, settings, inventory: required.cliInventory }).catch(() => /* Runtime discovery is optional for an existing conversation. */ undefined);
   }
   /** Persist the merged settings row; a failed write puts the agent back on the stored selection. */
   async function writeSettings(input: { context: CallContext; discovery: AgentPluginDiscovery; settings: AssistantSettings; stored?: Record<string, string[] | null>; patch?: Record<string, string[] | null>; ifUnset?: boolean; fallback: AssistantSettings }): Promise<void> {

@@ -103,7 +103,7 @@ async function createStep(required: { input: Checked; step: Step; references: Re
 /** Copy references across the host boundary, redact thrown storage faults. O(1), one append. */
 async function checkpoint(required: { checkpoint: YandexDeploymentInput["checkpoint"]; step: Step; phase: "dispatch" | "acknowledged"; references: References }): Promise<boolean> {
   try { return (await required.checkpoint({ step: required.step, phase: required.phase, references: { ...required.references } })).ok; }
-  catch { return false; }
+  catch { /* An unconfirmed checkpoint cannot authorize the next deployment step. */ return false; }
 }
 /** Substitute only acknowledged parents; all other approved bytes stay fixed. O(1), pure. */
 function payload(required: { input: Checked; step: Step; references: References }): object {

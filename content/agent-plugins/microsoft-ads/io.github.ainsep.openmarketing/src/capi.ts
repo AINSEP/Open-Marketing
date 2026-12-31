@@ -154,7 +154,7 @@ async function dispatch(required: { dependencies: Dependencies; prepared: Prepar
         return { ok: true, value: { status: "delivered" } };
       } finally { dispose(); }
     } }, optional);
-  } catch { return sent ? unknown() : failure({ code: "forbidden" }); }
+  } catch { /* Once dispatched the write may have succeeded and must not be retried blindly. */ return sent ? unknown() : failure({ code: "forbidden" }); }
 }
 /** Reconciliation has no documented email-only lookup/deduplication; do not make a vendor call. */
 function unknown(): Outcome<MicrosoftAdsConversionOutcome> { return { ok: true, value: { status: "unknown" } }; }

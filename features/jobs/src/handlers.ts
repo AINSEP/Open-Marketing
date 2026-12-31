@@ -115,7 +115,7 @@ async function dispatchBinding(required: { binding: Binding; input: { context: C
     try {
         const result = parseTransportResult({ value: await required.binding.handler.handle(required.input, required.optional) });
         return { ok: true, value: { kind: "completed", jobId: operationId, state: handlerState({ result }) } };
-    } catch {
+    } catch { /* The handler may have performed the write and needs reconciliation. */
         return { ok: true, value: { kind: "completed", jobId: operationId, state: "reconcile" } };
     }
 }

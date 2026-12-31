@@ -25,7 +25,7 @@ function rotate(required: { files: LogFiles; path: string; keep: number }): void
  const stem = path.replace(/\.log$/, "");
  files.remove({ path: `${stem}.${keep}.log` });
  for (let index = keep - 1; index >= 1; index--) {
-  try { files.rename({ from: `${stem}.${index}.log`, to: `${stem}.${index + 1}.log` }); } catch { /* absent */ }
+  try { files.rename({ from: `${stem}.${index}.log`, to: `${stem}.${index + 1}.log` }); } catch { /* Earlier rotations may not have created this log yet. */ }
  }
  files.rename({ from: path, to: `${stem}.1.log` });
 }

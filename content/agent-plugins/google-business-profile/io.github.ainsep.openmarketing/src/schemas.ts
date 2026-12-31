@@ -46,5 +46,5 @@ export function googleDay({ date }: { date: z.infer<typeof rawDateSchema> }): st
 /** Validate host timezone metadata without reading time. Constant bounded work, no effects. */
 function validTimezone({ value }: { value: string }): boolean {
   try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; }
-  catch { return false; }
+  catch { /* Intl throws on unsupported time zones. */ return false; }
 }

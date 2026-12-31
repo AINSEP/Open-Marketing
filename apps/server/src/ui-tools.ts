@@ -312,7 +312,7 @@ export function confirmChartRender<T>({ result, components }: { result: Outcome<
 
 function isAllowanceProposal({ text }: { text: unknown }): boolean {
     if (typeof text !== 'string' || text.length > 120) return false;
-    try { return allowanceProposalSchema.safeParse(JSON.parse(text)).success; } catch { return false; }
+    try { return allowanceProposalSchema.safeParse(JSON.parse(text)).success; } catch { /* Malformed JSON cannot establish a valid allowance proposal. */ return false; }
 }
 
 function componentSummary(required: { id: string }) {

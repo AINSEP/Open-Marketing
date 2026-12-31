@@ -23,7 +23,7 @@ async function readReference({ read, id, file }: { read: Read; id: SiteGuideTopi
  * an unknown one reads them all, so the guide can answer with the topics that exist.
  * A broken file drops its own topic, never the whole guide, and is reported by topic id. */
 export async function readSiteGuideReferences({ read, topic, unreadable }: { read: Read; topic?: SiteGuideTopic; unreadable?: (input: { id: SiteGuideTopic }) => void }): Promise<unknown> {
-    const index = await readIndex({ read }).catch(() => undefined);
+    const index = await readIndex({ read }).catch(() => /* The caller reports a missing index through the unreadable callback. */ undefined);
     if (!index) { unreadable?.({ id: 'index' }); return undefined; }
     const known = Object.entries(index);
     const asked = known.filter(([id]) => id === topic);

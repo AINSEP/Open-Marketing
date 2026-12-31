@@ -175,7 +175,7 @@ export async function requestSnapchat(required: { fetch: typeof fetch; credentia
   try {
     const response = await required.fetch(url.href, { method: required.request.method, body: required.request.body, headers, signal, redirect: "error" });
     if (required.rejectReadErrors && response.status !== 200) {
-      void response.body?.cancel().catch(() => undefined);
+      void response.body?.cancel().catch(() => /* Stream cleanup cannot change the request outcome. */ undefined);
       return rejection({ status: response.status });
     }
     const body = await readBody({ response, exactMetrics: required.exactMetrics });

@@ -155,5 +155,5 @@ function guardStdioReply(required: { state: WireCall; message: string }): { mess
 function readMethod(required: { message: string }): { hasMethod: boolean } {
   if (required.message.length > remoteWireMaxBytes) return { hasMethod: false };
   try { return { hasMethod: typeof (JSON.parse(required.message) as { method?: unknown })?.method === "string" }; }
-  catch { return { hasMethod: false }; }
+  catch { /* Malformed wire data cannot establish a method call. */ return { hasMethod: false }; }
 }

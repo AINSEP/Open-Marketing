@@ -179,7 +179,7 @@ async function dispatch(required: { dependencies: LinkedInCapiDependencies; prep
       if (!response.ok) return response.error.code === "unavailable" ? unknown() : response;
       return { ok: true, value: { status: response.value.response.status === 201 ? "delivered" : "unknown" } };
     } }, optional);
-  } catch { return sent ? unknown() : failure({ code: "unavailable" }); }
+  } catch { /* Once dispatched the write may have succeeded and must not be retried blindly. */ return sent ? unknown() : failure({ code: "unavailable" }); }
 }
 function unknown(): Outcome<LinkedInConversionOutcome> { return { ok: true, value: { status: "unknown" } }; }
 

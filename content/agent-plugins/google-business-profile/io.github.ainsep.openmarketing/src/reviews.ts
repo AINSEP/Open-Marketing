@@ -196,7 +196,7 @@ async function sendOnce({ session, url, text }: { session: Session; url: URL; te
       return changedReview();
     }
     return reviewFailure({ response, url }) ?? invalidReview();
-  } catch { return { ok: true, value: undefined }; }
+  } catch { /* Only readback can confirm an ambiguous reply without repeating the write. */ return { ok: true, value: undefined }; }
 }
 
 async function verifyReply({ session, url, id, text }: { session: Session; url: URL; id: string; text: string }): Promise<Outcome<unknown>> {

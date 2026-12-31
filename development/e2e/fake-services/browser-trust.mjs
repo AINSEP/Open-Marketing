@@ -59,7 +59,7 @@ export function browserTrustSite({ contacts }) {
     if (request.method === 'GET' && url.pathname === '/browser-trust/edit') return sendForm({ response, body: fix8Form });
     if (request.method === 'GET' && url.pathname === '/browser-trust/session') return readSession({ request, response });
     if (request.method !== 'POST' || url.pathname !== '/browser-trust/submitted') return false;
-    void submitWithReadback({ request, response, path: url.pathname }).catch(() => { response.writeHead(400).end(); });
+    void submitWithReadback({ request, response, path: url.pathname }).catch(() => { /* The fixture reports failure over HTTP to its test client. */ response.writeHead(400).end(); });
     return true;
   }
 

@@ -32,7 +32,7 @@ function validPlan(value: { profile: { currency: string; timezone: string }; cam
     new Intl.DateTimeFormat("en", { timeZone: value.profile.timezone });
     const exponent = new Intl.NumberFormat("en", { style: "currency", currency: value.profile.currency }).resolvedOptions().maximumFractionDigits!;
     return value.campaign.startDate <= value.campaign.endDate && [value.campaign.budget.budget, value.group.defaultBid].every(amount => Number(amount.toFixed(exponent)) === amount);
-  } catch { return false; }
+  } catch { /* Reject the plan when its monetary precision cannot be verified. */ return false; }
 }
 
 /** Validate the exact marketplace/product/bid binding without inventing calendar semantics.

@@ -16,7 +16,7 @@ export function reportWindowValid(required: { command: ReportCommand; timezone: 
   try {
     const format = new Intl.DateTimeFormat("en-GB", { timeZone: required.timezone, hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" });
     return [required.command.window.start, required.command.window.end].every(value => format.format(new Date(value)) === "00:00:00" && new Date(value).getUTCMilliseconds() === 0);
-  } catch { return false; }
+  } catch { /* Reject windows whose local midnight boundaries cannot be verified. */ return false; }
 }
 /** Validate one TOTAL entity atomically; no summing, FX, inferred zeros or finalization claim.
  * @complexity O(b) validation, b<=1MiB; at most one aggregate, no I/O. */

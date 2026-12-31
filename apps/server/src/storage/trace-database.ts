@@ -6,12 +6,12 @@ function canonicalPath({ path }: { path: string }): string {
     try { return realpathSync(path); }
     catch { /* The trace file may not exist yet. Resolve aliases in its parent too. */ }
     try { return join(realpathSync(dirname(path)), basename(path)); }
-    catch { return resolve(path); }
+    catch { /* A missing database may not have a real path yet. */ return resolve(path); }
 }
 
 function fileIdentity({ path }: { path: string }) {
     try { return statSync(path, { bigint: true, throwIfNoEntry: false }); }
-    catch { return undefined; }
+    catch { /* An unreadable file cannot establish shared identity. */ return undefined; }
 }
 
 export function sameDatabaseFile({ path, appDb }: { path: string; appDb: string }): boolean {

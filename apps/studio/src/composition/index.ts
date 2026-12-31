@@ -151,7 +151,7 @@ export function createStudioApp(required: StudioAppDependencies) {
           const initialLocale = result?.ok ? result.value.locale : 'en';
           await words.load({ locale: initialLocale });
           language = { initialLocale, languageUnavailable: result?.ok === false };
-        } catch { language = { initialLocale: 'en', languageUnavailable: true }; }
+        } catch { /* Keep the built-in language available while signalling the failed load. */ language = { initialLocale: 'en', languageUnavailable: true }; }
         paint();
       }
       stopCurrent = () => { mounted = false; connection.dispose(); controller.abort(); toolOperations.dispose(); bridge?.close(); unsubscribeWatch(); watch?.dispose(); page?.dispose(); required.root.unmount(); packs?.clearPaint(); session.dispose(); stopTelemetry(); stopErrors(); navigation.dispose(); };

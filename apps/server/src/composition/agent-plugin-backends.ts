@@ -439,7 +439,7 @@ async function callMessage(required: MessageCall & { execution: Execution }): Pr
         const timer = new AbortController(), deadline = new AbortController();
         timers.push(timer);
         void required.dependencies.wait({ milliseconds: timeoutMs }, { signal: timer.signal }).then(
-            () => { if (!timer.signal.aborted) deadline.abort(); }, () => { if (!timer.signal.aborted) deadline.abort(); });
+            () => { if (!timer.signal.aborted) deadline.abort(); }, () => { /* Timer failure must enforce the deadline too. */ if (!timer.signal.aborted) deadline.abort(); });
         return deadline.signal;
     };
     try {

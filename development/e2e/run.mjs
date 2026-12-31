@@ -386,7 +386,7 @@ async function exerciseAndVerify({ ctx, options }) {
 async function failureSnapshot({ page, destination }) {
   if (!page) return;
   await page.screenshot({ path: join(destination, 'failure.png'), timeout: 10_000 }).catch(() => { /* Failure evidence is optional. Keep the original scenario error. */ return undefined; });
-  const text = await page.locator('body').innerText({ timeout: 5_000 }).catch(() => '');
+  const text = await page.locator('body').innerText({ timeout: 5_000 }).catch(() => /* A missing page body provides no diagnostic text. */ '');
   if (text) await writeFile(join(destination, 'failure-page.txt'), text + '\n', { mode: 0o600 });
 }
 

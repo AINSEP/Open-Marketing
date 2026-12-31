@@ -46,7 +46,7 @@ async function pluginDeclarations(required: { discovery: AgentPluginDiscovery; p
   const entries: unknown = state.metadata.cliRuntimes ?? [];
   // Each entry stands alone: one malformed runtime no longer hides the plugin's valid ones.
   return (Array.isArray(entries) ? entries.slice(0, 8) : []).flatMap(item => declarationEntry({ item, pluginId: required.pluginId, revision: state.revision }));
- } catch { return []; }
+ } catch { /* Unreadable declarations cannot contribute trustworthy runtime entries. */ return []; }
 }
 function declarationEntry(required: { item: unknown; pluginId: string; revision: string }): Entry[] {
  const parsed = cliDeclarationSchema.safeParse(required.item);
@@ -140,7 +140,7 @@ export async function readCliRuntimes(required: { context: CallContext; addons?:
  const providerEnv = required.settings ? selectedProviderEnvByRuntime({ settings: required.settings, entries: declared }) : undefined;
  const preferredRuntimeId = required.prefer ?? (required.settings?.mode === 'cli' ? required.settings.runtimeId : undefined);
  const asked = { refresh: required.refresh, ...(providerEnv ? { providerEnv } : {}), ...(preferredRuntimeId ? { preferredRuntimeId } : {}) };
- const found = await required.inventory?.(asked).catch(() => undefined);
+ const found = await required.inventory?.(asked).catch(() => /* Discovery is optional and the declared runtimes remain available. */ undefined);
  const state = required.helperState?.();
  const helperIssue = state && state !== 'running' ? helperUnavailable({ state }) : undefined;
  const parsed = found?.ok && !helperIssue ? cliInventorySchema.safeParse(found.value) : undefined;

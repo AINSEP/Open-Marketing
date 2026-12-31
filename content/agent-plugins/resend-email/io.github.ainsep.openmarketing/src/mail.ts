@@ -27,7 +27,7 @@ const credentialBundle = z.strictObject({ token: bearerToken, webhookSecret: z.s
 const credential = z.object({ token: z.preprocess(value => {
   // The host places sealed application plaintext in the credential token field.
   if (typeof value !== "string" || value.length > 65536 || !value.trimStart().startsWith("{")) return value;
-  try { return credentialBundle.parse(JSON.parse(value)).token; } catch { return undefined; }
+  try { return credentialBundle.parse(JSON.parse(value)).token; } catch { /* Invalid credentials cannot provide a mail token. */ return undefined; }
 }, bearerToken) });
 type CreateContext = Parameters<MailProviderModule["create"]>[0];
 /** Server holds the subject lane and rechecks current consent, suppression, grant/caps and
@@ -199,7 +199,7 @@ async function readNamedDomain({ ctx, name }: { ctx: MailProviderCallContext; na
     const parsed = domainList.safeParse(JSON.parse(response.bodyText));
     const rows = parsed.success ? parsed.data.data.filter(row => row.name.toLowerCase() === name.toLowerCase()) : [];
     return rows.length === 1 ? readDomain({ ctx, name, domainId: rows[0]!.id }) : unknown;
-  } catch { return unknown; }
+  } catch { /* A failed lookup cannot establish domain verification. */ return unknown; }
 }
 function qualify(required: { name: string; domain: string }): string {
   if (required.name === "" || required.name === "@") return required.domain;
@@ -216,7 +216,7 @@ function feedback(): MailFeedbackParser {
       if (input.secrets.length === 0 || input.secrets.length > 10) return false;
       const signed = Buffer.concat([Buffer.from(h["svix-id"] + "." + h["svix-timestamp"] + "."), input.rawBody]);
       return input.secrets.some(secret => matches({ secret, signed, signature: h["svix-signature"] }));
-    } catch { return false; }
+    } catch { /* Reject webhooks when verification cannot complete. */ return false; }
   }, parse(input) {
     try {
       if (input.rawBody.byteLength > 262144) return { error: "body_too_large" };
