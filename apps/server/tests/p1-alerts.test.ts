@@ -1,4 +1,5 @@
 /** B1 regressions, written only: real local persistence, fixture evidence, no vendor I/O. */
+import { sesFetch } from '../../../development/e2e/fake-services/messaging.mjs';
 import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
@@ -71,7 +72,7 @@ it.each([
         metadata: manifest.extensions['io.github.ainsep.openmarketing'],
     } : null;
     const wait = async () => ({ ok: true as const, value: undefined });
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ MessageId: 'accepted-alert' }));
+    const fetch = vi.fn(sesFetch);
     const addons = { async list() { return { ok: true as const, value: { items: [{ id: pluginId, kind: 'agent-plugin' as const,
         name: 'Fixture mail', description: '', version: '1', revision: 'a'.repeat(64), enabled: true }], cursor: null } }; } };
     const connectionId = 'fixture-sender';
