@@ -130,3 +130,4 @@ export { diagnosticRetentionPath, diagnosticRetentionSettingsSchema, diagnosticR
 export type { DiagnosticRetentionSettings, DiagnosticRetentionView, RecordStorageView, RetentionTable } from './api/diagnostic-retention.js';
 
 export { assistantHelperStatusSchema, type AssistantHelperStatus } from "./api/index.js";
+export type { ContactSync, ContactSyncCall, ContactSyncHost, ContactSyncOperation } from './contact-sync.js';
