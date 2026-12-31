@@ -29,7 +29,7 @@ import type { ConversionDeliveryOutcome, ConversionDeliveryPort } from '@open-ma
 import { dispatchDecision } from '@open-marketing/policy';
 import type { PolicyService } from '@open-marketing/policy';
 import type { MediaLibrary } from '@open-marketing/media-library';
-import type { ContactService } from '@open-marketing/contacts';
+import { createSqlContactRepo, normalizeEmail, normalizePhoneE164, type ContactService } from '@open-marketing/contacts';
 import type { PaidSendingAllowances } from '@open-marketing/safety';
 import type { Addons, AgentPluginState } from '../addons.js';
 import { pluginBackendCredentialServiceId } from '../integrations.js';
@@ -54,7 +54,8 @@ import { bindCatalogAudit } from './catalog.js';
 import { bindCampaignActivationJobs, pluginOperationKey, type ActivationIntent, type ActivationReadback } from './campaign-activation-jobs.js';
 
 export type { AgentPluginState } from '../addons.js';
-import { contactSyncDefinitions, type SyncRequest } from './contact-sync.js';
+import type { ContactSync, ContactSyncCall, ContactSyncOperation } from '@open-marketing/contracts';
+import { contactSyncDefinitions } from './contact-sync.js';
 import { audienceMessageDefinitions } from './audience-messages.js';
 import type { Audience } from './audience-segments.js';
 import { changedExclusion, matchesAudienceSelection } from './audience-segments.js';
@@ -195,8 +196,7 @@ export function bindAgentPluginBackends(required: Dependencies) {
             if (required.unit) definitions.push(...emailDefinitions({ dependencies: required, unit: required.unit }));
             definitions.push(...segmentMessages(required));
             if (required.unit && required.crmContacts && required.mode !== 'read_only')
-                definitions.push(...contactSyncDefinitions({ unit: required.unit, contacts: required.crmContacts, digest: canonicalDigest,
-                    invoke: (input: SyncRequest) => invokeContactSync(input, required) }));
+                definitions.push(...contactSyncDefinitions({ run: call => runContactSync(call, required) }));
             definitions.push(campaignReconciliation({ dependencies: required, activationReadback: activation?.readback }), messageSendDefinition({ dependencies: required }),
                 messageConnectionsDefinition({ dependencies: required }), messagePreviewDefinition({ dependencies: required }));
             return { ok: true, value: definitions };
@@ -2039,21 +2039,38 @@ export function jobCompletion(required: { result: Outcome<unknown> }): { state: 
     return { state: 'succeeded' };
 }
 
-const syncCommand = z.strictObject({ name: idSchema, args: z.record(z.string(), boundedJsonSchema) });
+const syncCommand = z.strictObject({ effect: z.enum(['read', 'write']), operationId: idSchema, name: idSchema, args: z.record(z.string(), boundedJsonSchema) });
 
-/** The plugin maps contact data to a declared CRM tool. Keep raw addresses out of the job payload. */
-async function invokeContactSync(request: SyncRequest, dependencies: Dependencies): Promise<Outcome<unknown>> {
-    const { command, context, operationId, signal, binding: { pluginId, connectionId, accountId } } = request;
-    const read = command.action !== 'save';
-    const effects = read ? ['read'] : ['write'];
-    const execution = await pluginExecution({ dependencies, context, pluginId, connection: { connectionId, accountId }, effects }, { signal });
-    if (!execution) return localFailure({ code: 'forbidden', message: 'CRM account unavailable' });
+async function runContactSync(call: ContactSyncCall, dependencies: Dependencies): Promise<Outcome<unknown>> {
+    const { context, signal, binding: { pluginId, connectionId, accountId } } = call;
+    const { unit, crmContacts: contacts } = dependencies;
+    const execution = await pluginExecution({ dependencies, context, pluginId, connection: { connectionId, accountId }, effects: ['read'] }, { signal });
+    if (!execution || !unit || !contacts) return localFailure({ code: 'forbidden', message: 'CRM account unavailable' });
     execution.module = { ...await dependencies.loadModule({ moduleUrl: pluginModuleUrl(execution) + '?revision=' + execution.state.revision }) };
-    const encode = exported<(input: SyncRequest['command']) => unknown>({ module: execution.module, name: 'contactSyncCommand' });
-    const { name, args } = syncCommand.parse(encode(command));
+    if (typeof execution.module.synchronizeContacts !== 'function') return localFailure({ message: 'Contact sync unavailable' });
+    const sync = exported<ContactSync>({ module: execution.module, name: 'synchronizeContacts' });
+    const repo = createSqlContactRepo({ uow: unit });
+    const denied = () => localFailure<never>({ code: 'forbidden', message: 'CRM write unavailable' });
+    const writable = async () => Boolean(call.review) && await bindingCurrent(execution);
+    return sync(call, {
+        unit, digest: canonicalDigest, normalizeEmail, normalizePhoneE164,
+        identifiersFor: input => repo.identifiersFor({ ...input, context }),
+        resolve: input => contacts.resolve({ ...input, context }),
+        list: input => contacts.list({ ...input, context }),
+        upsert: async input => await writable() ? contacts.upsert({ ...input, context }) : denied(),
+        editAddress: async input => await writable() ? contacts.editAddress({ ...input, context }) : denied(),
+        invoke: async input => input.effect === 'write' && !await writable() ? denied() : invokeContactSync(input, { ...execution }),
+    });
+}
+
+/** Keep addresses out of job payloads and dispatch through the declared account capability. */
+async function invokeContactSync(request: ContactSyncOperation, execution: Execution): Promise<Outcome<unknown>> {
+    const { name, args, operationId, effect } = syncCommand.parse(request);
+    const { dependencies, context, pluginId, input: { connectionId, accountId } } = execution;
+    const read = effect === 'read';
     const capability = read ? 'crm.records-read.v1' : 'crm.records-write.v1';
     const tool = contributions(execution).find(({ name: key, capabilityId }) => key === name && capabilityId === capability);
-    if (!tool || tool.effects.join() !== effects.join()) return localFailure({ code: 'forbidden', message: 'Missing CRM capability' });
+    if (!tool || tool.effects.join() !== effect) return localFailure({ code: 'forbidden', message: 'Missing CRM capability' });
     const parsed = tool.parse({ input: args });
     if (!parsed.ok) return parsed;
     execution.contribution = tool;
