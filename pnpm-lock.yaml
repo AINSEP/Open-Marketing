@@ -195,9 +195,6 @@ importers:
       '@jini-ai/agent-plugins':
         specifier: 0.7.69
         version: 0.7.69(@e965/xlsx@0.20.3)(@jini-ai/core@0.7.69)(better-sqlite3@13.2.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      '@jini-ai/agent-runtime':
-        specifier: 0.7.69
-        version: 0.7.69(better-sqlite3@13.2.0)(kysely@0.29.9)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@jini-ai/agentic':
         specifier: 0.7.69
         version: 0.7.69(@jini-ai/core@0.7.69)(react@19.3.1)

@@ -38,6 +38,13 @@
       ],
       "modelProvider": {
         "protocol": "google",
+        "reasoning": {
+          "effortPath": ["generationConfig", "thinkingConfig", "thinkingLevel"],
+          "budget": {
+            "path": ["generationConfig", "thinkingConfig", "thinkingBudget"],
+            "tokens": { "low": 1024, "medium": 2048, "high": 3072 }
+          }
+        },
         "endpoint": "https://generativelanguage.googleapis.com",
         "label": "Google AI"
       }

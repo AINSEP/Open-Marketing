@@ -39,6 +39,7 @@
       ],
       "modelProvider": {
         "protocol": "anthropic",
+        "reasoning": { "effortPath": ["output_config", "effort"] },
         "endpoint": "https://api.anthropic.com",
         "label": "Anthropic"
       }

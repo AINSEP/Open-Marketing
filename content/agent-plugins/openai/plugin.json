@@ -47,6 +47,7 @@
       ],
       "modelProvider": {
         "protocol": "openai",
+        "reasoning": { "effortPath": ["reasoning_effort"] },
         "endpoint": "https://api.openai.com",
         "label": "OpenAI"
       }
