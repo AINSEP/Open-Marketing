@@ -24,7 +24,7 @@ export function instrumentStudioApi(required: { api: StudioApiPort; runtime: Stu
       if (!event.success || event.data.kind === 'trace' || !required.api.captureEvent || inFlight >= 4) return;
       const result = required.api.captureEvent({ event: event.data });
       inFlight++;
-      void Promise.resolve(result).then(release, release);
+      void Promise.resolve(result).then(release, release); // A failed diagnostic still frees its slot without retrying capture.
     } });
   };
   const track: StudioTrack = ({ name }, { properties }) => {

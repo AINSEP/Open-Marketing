@@ -44,7 +44,7 @@ export function createTools(required: PluginCapabilityDependencies<PluginConfigu
         const timer = new AbortController(), deadline = new AbortController();
         timers.push(timer);
         const expire = () => { if (!timer.signal.aborted) deadline.abort(); };
-        void required.wait({ milliseconds: timeoutMs }, { signal: timer.signal }).then(expire, expire);
+        void required.wait({ milliseconds: timeoutMs }, { signal: timer.signal }).then(expire, expire); // A failed timer must still enforce the send deadline.
         return deadline.signal;
       },
     };
