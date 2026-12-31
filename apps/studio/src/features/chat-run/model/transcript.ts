@@ -78,7 +78,8 @@ function withSavedFailure({ message, events }: { message: ChatState['messages'][
   if (!message.failure) return events;
   const notice = failureNotice({ payload: { code: 'unavailable', ...message.failure } });
   if (!readableFailure({ notice })) return events;
-  return [...(events ?? [{ kind: 'text', text: message.text }]), failureReplyEvent({ notice: t ? localizeChatRunNotice({ message: notice, t }) : notice })];
+  const prior: AgentEvent[] = events ?? (message.text ? [{ kind: 'text', text: message.text }] : []);
+  return [...prior, failureReplyEvent({ notice: t ? localizeChatRunNotice({ message: notice, t }) : notice })];
 }
 /** Sample presentation evidence is confined to sample mode; it never enters a server request. */
 function sampleUsage(required: { sample?: boolean; message: { role: string; text: string } }): AgentEvent[] | undefined {
