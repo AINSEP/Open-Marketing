@@ -4,7 +4,7 @@ import type { useChatPane } from '@jini-ai/chat/react';
 import { useComposerVoiceInput } from '@jini-ai/voice/react';
 import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
 import type { ChatState } from '../../features/chat-run/index.js';
-import { idSchema, mayHoldToken } from '@open-marketing/contracts';
+import { chatAttachmentsSchema, chatMaxImages, idSchema, mayHoldToken } from '@open-marketing/contracts';
 import { isSafeUiValue, type StudioRuntime } from '../../shared/api/index.js';
 import { z } from 'zod';
 
@@ -171,8 +171,8 @@ function syncDraft({ storage, slot, text, previous, setDraft }: {
 
 /** Keep safe drafts per chat and workspace. The unbound slot survives a reload that reattaches a run
  * before its chat ID is known, and moves into that chat once the ID arrives. */
-export function useConversationDraft({ storage: host, workspace, conversationId, draft, setDraft }: {
-  storage?: DraftStorage; workspace?: string; conversationId: string | null; draft: string; setDraft: SetDraft;
+export function useConversationDraft({ storage: host, workspace, conversationId, draft, setDraft, files }: {
+  storage?: DraftStorage; workspace?: string; conversationId: string | null; draft: string; setDraft: SetDraft; files?: DraftFiles;
 }) {
   const storage = useMemo(() => {
     if (!host || !workspace) return host;
@@ -185,6 +185,7 @@ export function useConversationDraft({ storage: host, workspace, conversationId,
   }, [host, workspace]);
   const last = useRef<DraftVisit | null>(null);
   const slot = draftSlot({ conversationId });
+  useDraftFiles({ storage, slot, files });
   useLayoutEffect(() => {
     if (!storage || slot === undefined) return;
     const previous = last.current?.storage === storage ? last.current : null;
@@ -195,3 +196,45 @@ export function useConversationDraft({ storage: host, workspace, conversationId,
   }, [storage, slot, draft, setDraft]);
 }
 
+
+type Composer = ReturnType<typeof useChatPane>['composer'];
+type DraftFiles = Pick<Composer, 'attachments' | 'addAttachment'> & {
+  reserve(input: { attachments: Composer['attachments'] }): void;
+};
+const fileKey = 'om.chat-draft-files.v1';
+const fileDrafts = z.record(z.string(), chatAttachmentsSchema);
+
+/** Store only the server references, under the same workspace and chat keys as the text.
+ * The server still checks the files on send. No file bytes or browser paths are retained. */
+function syncDraftFiles({ storage, slot, files, entering }: {
+  storage: DraftStorage; slot: string; files: DraftFiles; entering: boolean;
+}) {
+  const parsed = fileDrafts.safeParse(readDraftJson({ storage, key: fileKey, limit: maxDrafts * maxEncodedDraftLength }));
+  const drafts = parsed.data ?? {};
+  if (entering && !files.attachments.length) {
+    const attachments = drafts[slot];
+    if (!attachments?.length || attachments.filter(file => file.kind === 'image').length > chatMaxImages) return;
+    files.reserve({ attachments });
+    for (const attachment of attachments) files.addAttachment(attachment);
+    return;
+  }
+  delete drafts[slot];
+  const staged = chatAttachmentsSchema.safeParse(files.attachments);
+  if (staged.success && staged.data.length && staged.data.every(file => safeDraft({ value: file.name }))) drafts[slot] = staged.data;
+  const entries = Object.entries(drafts).slice(-maxDrafts);
+  if (entries.length) storage.setItem(fileKey, JSON.stringify(Object.fromEntries(entries)));
+  else storage.removeItem(fileKey);
+}
+
+function useDraftFiles({ storage, slot, files }: { storage?: DraftStorage; slot?: string; files?: DraftFiles }) {
+  const last = useRef<{ storage: DraftStorage; slot: string; attachments: Composer['attachments'] } | null>(null);
+  useLayoutEffect(() => {
+    if (!storage || !slot || !files) return;
+    const previous = last.current;
+    const entering = previous?.storage !== storage || previous.slot !== slot;
+    if (!entering && previous.attachments === files.attachments) return;
+    last.current = { storage, slot, attachments: files.attachments };
+    try { syncDraftFiles({ storage, slot, files, entering }); }
+    catch { /* Storage may be unavailable. Keep the staged files in the mounted composer. */ }
+  }, [storage, slot, files]);
+}

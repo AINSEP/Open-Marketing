@@ -257,6 +257,11 @@ function observeBoot(required: { observer: ObserverPort; context: CallContext; o
     catch { /* Observer failure cannot change committed work or readiness. */ }
 }
 
+function observeBootStorage(required: { observer: ObserverPort; context: CallContext; env: Readonly<Record<string, string | undefined>> }): void {
+    observeBoot({ ...required, operation: 'server.boot.database', outcome: 'ready' });
+    if (required.env.OM_TRACE === 'off') observeBoot({ ...required, operation: 'server.boot.trace', outcome: 'disabled_by_configuration' });
+}
+
 /** Recovery is best effort: retain pending evidence and let the bounded worker retry after readiness.
  * @complexity One recovery call; failed projection never closes otherwise healthy server resources.
  */
@@ -538,7 +543,7 @@ export async function bootServer(required: {
         // Add-ons and connections are bound later; the host reads them when it refreshes.
         const usage = resources.usage = await bindProductUsage({ db: database.workspace, context, ids: required.ids, env: required.env,
             loadModule: required.io.loadPluginModule, trace, sources: () => providerSources({ addons: resources.addons, integrations }) });
-        observeBoot({ ...required, context, operation: 'server.boot.database', outcome: 'ready' });
+        observeBootStorage({ observer: required.observer, context, env: required.env });
         phase = phases.enter({ name: 'local access settings' });
         const sealFile = localAccessSealFile({ fs: required.io.fs, stateRoot: config.value.stateRoot, randomToken: required.io.randomToken,
             write: input => writeJsonFileAtomicAsync(input, { mode: 0o600, refuseSymlink: true, verifyOwnerOnly: true }) });
@@ -699,7 +704,7 @@ export async function bootServer(required: {
             // A reload or closed tab is not an answer. Stop and revocation still cancel cards through onRevoked below.
             disconnected: async input => { await resources.tools?.cancel(input, { keepWaitingCards: true }); } });
         services.ui = { runtime: { clock: required.clock, ids: required.ids }, frontend: resources.frontend.frontend, sessions: resources.frontend };
-        resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ projectRoot: required.io.projectRoot,
+        resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ observer: required.observer, projectRoot: required.io.projectRoot,
             stateRoot: config.value.stateRoot, ids: required.ids, hostEnvironment: required.env,
             recordCrash: createAgentCrashRecorder({ stateRoot: config.value.stateRoot, clock: required.clock, local: resources.trace.localPort, crashes: resources.trace.crashes }) }),
             clock: required.clock, ids: required.ids, observer: required.observer, randomToken: required.io.randomToken, persistence,

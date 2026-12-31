@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { failureCause, failedWithCause } from "@open-marketing/contracts";
 import { COMMAND_SURFACE_GUIDANCE, META_TOOLS } from '@jini-ai/mcp';
 import { z } from 'zod';
@@ -246,9 +247,21 @@ async function modelRequest<T>(required: {
   catch { /* Diagnostics cannot replace the callback outcome. */ }
  }
 }
+/** Both callback transports use the same logical run as parent. Preserve legacy opaque IDs separately. */
+export function callbackTrace({ run }: { run: StartRunRequest }): Record<string, string> {
+ const { traceId, correlationId } = run.context;
+ const headers = { 'x-correlation-id': correlationId, 'x-trace-id': traceId };
+ try {
+  const compact = traceId.replaceAll('-', '').toLowerCase();
+  const trace = /^(?!0{32})[a-f0-9]{32}$/.test(compact) ? compact : createHash('sha256').update(traceId).digest('hex').slice(0, 32);
+  const parent = createHash('sha256').update(run.runId).digest('hex').slice(0, 16);
+  return { ...headers, traceparent: '00-' + trace + '-' + parent + '-01' };
+ } catch { /* A diagnostic failure must not interrupt the callback. */ return headers; }
+}
+
 function callbackHeaders(required: { run: StartRunRequest }): Record<string, string> {
  return { authorization: 'Bearer ' + required.run.runBearer, 'content-type': 'application/json',
-  'x-correlation-id': required.run.context.correlationId, 'x-trace-id': required.run.context.traceId };
+  ...callbackTrace(required) };
 }
 
 /** The bounded raw callback carries bytes separately from the validated JSON context. */

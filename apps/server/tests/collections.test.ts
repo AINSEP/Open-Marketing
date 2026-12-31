@@ -1,3 +1,5 @@
+import { SqlContentTypeRepo } from '@jini-ai/cms/content-types/sql';
+import { createSqliteCollectionIndexProvisioner } from '../src/collections/indexes.js';
 /** Collections: Jini's content-type and entry tools bound to one workspace, with an OM-owned
  * reviewed entry deletion. */
 import { readFileSync } from 'node:fs';
@@ -129,4 +131,44 @@ it('persists collections across host instances and isolates workspaces', async (
         const events = await fixture.database.transaction({ work: ({ session }) => session.query({ text: 'SELECT name FROM om_collection_events ORDER BY seq' }) });
         expect(events.rows.map(row => row.name)).toEqual(expect.arrayContaining(['entry.created']));
     } finally { fixture.close(); }
+});
+
+it('rebuilds only queryable field indexes and removes them on teardown', async () => {
+    const migration = readFileSync(new URL('../migrations/0012_collections.sql', import.meta.url), 'utf8');
+    const fixture = createSqliteFixture({ migrations: [migration] });
+    const { kernel, native } = fixture;
+    try {
+        const collections = createSqlCollectionsHost({ kernel, workspaceId, ...counters() });
+        expect(await defineInfluencers(collections)).toMatchObject({ ok: true });
+        const contentTypes = new SqlContentTypeRepo({ kernel,
+            tables: { contentTypes: 'om_content_types', revisions: 'om_content_type_revisions' }, declaredOwners: {} });
+        const indexes = createSqliteCollectionIndexProvisioner({ kernel, contentTypes, entriesTable: 'om_collection_entries' });
+        const scope = { workspaceId, contentTypeKey: 'influencers' };
+        const fields = () => native.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND sql LIKE '%json_extract%'").pluck().all();
+        expect(fields()).toEqual([expect.stringContaining('$.ext.site.name')]);
+        await indexes.applyFieldIndexTransitions({ ...scope, transitions: [{ action: 'teardown', fieldName: 'name' }] });
+        expect(fields()).toEqual([]);
+        await indexes.applyFieldIndexTransitions({ ...scope, transitions: [
+            { action: 'reprovision', fieldName: 'name' }, { action: 'provision', fieldName: 'handle' },
+        ] });
+        expect(fields()).toEqual([expect.stringContaining('$.ext.site.name')]);
+        await indexes.tearDownAllIndexesForContentType(scope);
+        expect(fields()).toEqual([]);
+    } finally { fixture.close(); }
+});
+
+it('reviews only the current entry and rejects an obsolete delete revision', async () => {
+    const collections = createMemoryCollectionsHost({ workspaceId, ...counters() });
+    expect(await defineInfluencers(collections)).toMatchObject({ ok: true });
+    const created = await tool({ host: collections, name: 'collections_entry_create' })
+        .invoke({ context, input: entryInput({ slug: 'sample', name: 'Sample', handle: '@sample' }) });
+    if (!created.ok) throw new Error(created.error.message);
+    const { entry } = created.value as { entry: { id: string; version: number } };
+    const remove = collectionsDefinitions({ collections }).find(item => item.name === 'collections_entry_delete')!;
+    const request = { context, input: { id: entry.id, expectedVersion: entry.version } };
+    expect(await remove.prepareReview?.({ context, input: {} })).toMatchObject({ error: { code: 'invalid_input' } });
+    expect(await remove.prepareReview?.(request)).toMatchObject({ value: { reviewFacts: expect.arrayContaining([{ label: 'Name', value: 'Sample' }]) } });
+    expect(await remove.invoke({ context, input: { id: entry.id, expectedVersion: entry.version + 1 } })).toMatchObject({ error: { code: 'conflict' } });
+    expect(await remove.invoke(request)).toMatchObject({ value: { id: entry.id, deleted: true } });
+    expect(await remove.prepareReview?.(request)).toMatchObject({ ok: false });
 });

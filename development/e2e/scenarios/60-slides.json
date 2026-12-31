@@ -86,7 +86,8 @@
       "save": "draft",
       "input": {"title": "Outline draft", "slides": [{"title": "Outline", "layout": "bullets", "notes": "", "bullets": ["Orders", "Channels"]}]}
     },
-    {"do": "tool", "name": "om_deck_apply_theme", "save": "themed", "input": {"id": "{{draft.id}}", "revision": "{{draft.revision}}", "theme": "fern"}}
+    {"do": "tool", "name": "om_deck_apply_theme", "save": "themed", "input": {"id": "{{draft.id}}", "revision": "{{draft.revision}}", "theme": "fern"}},
+    {"do": "tool", "name": "om_deck_export", "save": "outlineFile", "input": {"id": "{{draft.id}}", "revision": "{{themed.revision}}", "format": "pptx"}}
   ],
   "steps": [
     {
@@ -182,7 +183,8 @@
       },
       {"name": "om_deck_set_style", "state": {"status": "completed", "output": {"id": "{{created.id}}", "revision": 9}}},
       {"name": "om_deck_rename", "state": {"status": "completed", "output": {"id": "{{created.id}}", "revision": 10, "title": "November results"}}},
-      {"name": "om_deck_apply_theme", "state": {"status": "completed", "output": {"id": "{{draft.id}}", "revision": 2, "theme": "fern"}}}
+      {"name": "om_deck_apply_theme", "state": {"status": "completed", "output": {"id": "{{draft.id}}", "revision": 2, "theme": "fern"}}},
+      {"name": "om_deck_export", "input": {"id": "{{draft.id}}", "revision": 2, "format": "pptx"}, "state": {"status": "completed", "output": {"name": "Outline draft.pptx", "revision": 2}}}
     ],
     "calls": [
       {

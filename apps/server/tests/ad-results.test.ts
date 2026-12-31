@@ -1,3 +1,5 @@
+import { leadEditDefinitions } from '../src/om-tools/lead-edit.js';
+import { leadTagDefinitions } from '../src/om-tools/lead-tags.js';
 import { expect, it, vi } from 'vitest';
 import { encodeCampaignKey } from '@open-marketing/contracts';
 import { createLeadsService, createMemoryLeadsRepo } from '@open-marketing/leads';
@@ -63,6 +65,9 @@ it('links saved ad evidence to only its own new lead and rechecks it before qual
     expect(await list.invoke({ context, input: { evidence, page } }))
         .toMatchObject({ ok: true, value: { items: [{ leadId: 'id-3', revision: 1, evidence }], grain: 'ad' } });
     const input = { evidence, leadId: 'id-3', expectedRevision: 1 };
+    expect(await qualify.invoke({ context, input })).toMatchObject({ error: { code: 'invalid_input' } });
+    expect(await qualify.invoke({ context, input: { ...input, createdAt: { start: 0, end: 200 } }, operationId: 'outside' }))
+        .toMatchObject({ error: { code: 'forbidden' } });
     for (const mismatch of [{ ...input, leadId: 'id-1' }, { ...input, evidence: { ...evidence, adId: 'other' } },
         { ...input, evidence: { ...evidence, campaign: { ...campaign, accountId: 'other' } } }]) {
         expect(await qualify.invoke({ context, operationId: 'deny', input: mismatch })).toMatchObject({ ok: false });
@@ -174,4 +179,26 @@ it('compares ten ads over 31 days in one response while retaining the first dail
         totals: Array.from({ length: 10 }, (_, index) => ({ evidence: { adId: 'ad-' + index }, metrics: { clicks: '62' } })) } });
     expect(result.ok && result.value).toHaveProperty('rows.length', 20);
     expect(result.ok && fitsToolOutput(result)).toBe(true);
+});
+
+it('uses the saved lead identity for tag replay and deletion review after a rename', async () => {
+    let sequence = 0;
+    const leads = createLeadsService({ repo: createMemoryLeadsRepo({}), ids: { next: () => 'lead-' + ++sequence }, clock: { now: () => 200 } });
+    const captured = await leads.capture({ context, source: { kind: 'manual', ref: 'enquiry' }, subjectId: 'subject', occurredAt: 100,
+        manual: { name: 'Lee', source: 'Expo', consent: 'unknown' },
+        attribution: { campaign: null, touchId: null, touchedAt: null, modelVersion: 'last_paid_touch_30d.v1' } });
+    if (!captured.ok) throw new Error(captured.error.message);
+    const { leadId } = captured.value;
+    const [rename, remove] = leadEditDefinitions({ leads }, {});
+    const [add, , undo] = leadTagDefinitions({ leads });
+    const input = { leadIds: [leadId], tag: 'Hot & new' };
+    expect(await add.invoke({ context, input })).toMatchObject({ error: { code: 'invalid_input' } });
+    expect(await add.invoke({ context, input, operationId: 'label' })).toMatchObject({ value: { href: '#activity?tab=leads&tag=Hot+%26+new' } });
+    expect(await undo.invoke({ context, input: { changeId: 'label' }, operationId: 'reverse' })).toMatchObject({ ok: true });
+    expect(await rename.invoke({ context, input: { leadId, name: 'Lee Smith' } })).toMatchObject({ ok: true });
+    const request = { context, input: { leadId } };
+    expect(remove.policy).toBe('destructive');
+    expect(await remove.prepareReview?.(request)).toMatchObject({ value: { reviewFacts: expect.arrayContaining([{ label: 'Name', value: 'Lee Smith' }]) } });
+    expect(await remove.invoke(request)).toEqual({ ok: true, value: { leadId, deleted: true } });
+    expect(await remove.prepareReview?.(request)).toMatchObject({ ok: false });
 });

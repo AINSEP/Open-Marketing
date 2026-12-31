@@ -1491,3 +1491,54 @@ it('uses the built-in live plugin strip and sends its exclusion only for the sam
     await waitFor(() => expect(starts).toEqual([undefined, ['fixture-guide'], undefined]));
   } finally { host.dispose(); }
 });
+
+it('restores staged files only in their workspace and remembers removal without uploading again', async () => {
+  const host = testStudio();
+  const user = userEvent.setup();
+  const upload = vi.fn(async (input: { file: File }) => ({ ok: true as const, value: attachmentReference(input) }));
+  host.props.api.attachments = { upload };
+  const runtime = { ...host.props.runtime, draftStorage: localStorage };
+  const mount = ({ workspace }: { workspace: string }) => render(createElement(OMChatPane, {
+    ...host.props, workspace, runtime, sample: false, available: true, open: true, toggle() {},
+  }), { wrapper: TestChatProviders });
+  const remove = () => screen.queryByRole('button', { name: 'Remove notes.txt' });
+  try {
+    await host.props.session.refresh();
+    const initial = mount({ workspace: 'first' });
+    await user.upload(screen.getByTestId('composer-attachment-input'), new File(['draft attachment'], 'notes.txt'));
+    await screen.findByRole('button', { name: 'Remove notes.txt' });
+    initial.unmount();
+    const other = mount({ workspace: 'second' });
+    expect(remove()).toBeNull();
+    other.unmount();
+    const reopened = mount({ workspace: 'first' });
+    expect(remove()).not.toBeNull();
+    await user.click(remove()!);
+    reopened.unmount();
+    mount({ workspace: 'first' });
+    expect(remove()).toBeNull();
+    expect(upload).toHaveBeenCalledOnce();
+  } finally { host.dispose(); }
+});
+
+it('returns focus to the actual agent picker opener on Escape', async () => {
+  const host = testStudio();
+  host.props.api.settings = async () => ({ ok: true, value: {
+    settings: { mode: 'sandbox', model: 'sandbox', connectionId: null }, ready: true, status: 'sandbox', runtimes: [],
+  } });
+  try {
+    await host.props.session.refresh();
+    render(createElement(OMChatPane, { ...host.props, sample: false, available: true, open: true, toggle() {} }), { wrapper: TestChatProviders });
+    const user = userEvent.setup();
+    for (const name of ['Set up AI', 'Choose agent']) {
+      const opener = screen.getByRole('button', { name });
+      opener.focus();
+      await user.keyboard('{Enter}');
+      const dialog = await screen.findByRole('dialog', { name: 'Choose agent' });
+      await user.keyboard('{Escape}');
+      host.timer.advance({ ms: 0 });
+      expect(dialog.isConnected).toBe(false);
+      expect(document.activeElement).toBe(opener);
+    }
+  } finally { host.dispose(); }
+});

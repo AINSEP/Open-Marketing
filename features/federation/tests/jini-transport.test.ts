@@ -329,3 +329,23 @@ describe("Published Jini transport safety and lifecycle", () => {
     } finally { await port.dispose({ connectionId: "fixture" }); }
   });
 });
+
+it("keeps a timed out stdio call uncertain and cancels the dispatched request once", async () => {
+  vi.useFakeTimers();
+  const reached = latch();
+  const channel = new ScriptedMcpStdioChannel({ messages: defaultFederationMessages, respond: ({ message }) => {
+    if (message.method === "tools/call") { reached.release(); return undefined; }
+    return protocolReply({ request: message as Parameters<typeof protocolReply>[0]["request"] }) ?? undefined;
+  } });
+  const port = createJiniStdioMcpTransport({ ...binding, timeoutMs: 20, openChannel: async () => channel });
+  try {
+    const pending = port.invoke(outbound({}));
+    await reached.wait();
+    await vi.advanceTimersByTimeAsync(21);
+    expect(await pending).toEqual({ ok: true, value: { operationId: "operation", status: "unknown", content: [] } });
+    const calls = channel.sent.filter(frame => frame.method === "tools/call");
+    expect(calls).toHaveLength(1);
+    expect(channel.sent.filter(frame => frame.method === "notifications/cancelled"))
+      .toMatchObject([{ params: { requestId: calls[0].id } }]);
+  } finally { await port.dispose({ connectionId: "fixture" }); vi.useRealTimers(); }
+});

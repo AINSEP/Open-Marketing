@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { HeaderActionsMenu, Icon, useT, type IconName } from '@jini-ai/ui';
 import { TabStrip } from '@jini-ai/ui/tab-strip';
 import '@jini-ai/ui/styles/header-actions-menu.css';
@@ -22,7 +23,7 @@ export function OfficeFileBar({ piece, file, header }: { piece: OfficePiece; fil
     {header && bar.renaming && <input className="om-office__rename" name="title" aria-label={t('Document title')} defaultValue={header.title}
       maxLength={200} autoFocus onKeyDown={bar.renameKey} onBlur={bar.stopRename} />}
     {header && !bar.renaming && <div className="om-office__actions">
-      {header.rename && <BarButton icon="pencil" label={t('Rename')} run={bar.startRename} />}
+      {header.rename && <BarButton ref={bar.renameButton} icon="pencil" label={t('Rename')} run={bar.startRename} />}
       {header.icons.map(barButton)}
       <HeaderActionsMenu label={t('More actions')} groups={[header.menu.map(menuAction)]} />
     </div>}
@@ -45,6 +46,6 @@ function TabLabel({ icon, text }: { icon: IconName; text: string }) {
   return <><Icon name={icon} size={15} /><span>{text}</span></>;
 }
 
-function BarButton({ icon, label, run, disabled }: { icon: OfficeHeaderAction['icon']; label: string; run(): void; disabled?: boolean }) {
-  return <button type="button" className="om-office__action" title={label} aria-label={label} disabled={disabled} onClick={run}><Icon name={icon} size={16} /></button>;
+function BarButton({ ref, icon, label, run, disabled }: { ref?: Ref<HTMLButtonElement>; icon: OfficeHeaderAction['icon']; label: string; run(): void; disabled?: boolean }) {
+  return <button ref={ref} type="button" className="om-office__action" title={label} aria-label={label} disabled={disabled} onClick={run}><Icon name={icon} size={16} /></button>;
 }

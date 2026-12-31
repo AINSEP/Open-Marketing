@@ -77,7 +77,7 @@ async function listAction({ connection, name, input }: { connection: PieceConnec
     if (name === 'doc_rename') return tools.run({ name: 'rename', input: { id, revision, title } });
     if (name === 'doc_duplicate') {
         const original = documentSnapshot.parse(await tools.open({ ref: id }));
-        return tools.run({ name: 'duplicate', input: { id, title: original.title.slice(0, 195) + ' copy' } });
+        return tools.run({ name: 'duplicate', input: { id, title: original.title.slice(0, 195).replace(/[\uD800-\uDBFF]$/u, '') + ' copy' } });
     }
     return tools.run({ name: trashed ? 'trash' : 'restore', input: { id, revision } });
 }

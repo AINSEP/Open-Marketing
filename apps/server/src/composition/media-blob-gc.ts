@@ -2,7 +2,7 @@ import {
     computeBlobStorageKey, DEFAULT_GC_GRACE_MS, runBlobGcDeletePass, runBlobGcUnlinkPass, withSha256Lock,
     type BlobGcJournalRepoPort,
 } from '@jini-ai/cms/media';
-import { digestSchema, idSchema } from '@open-marketing/contracts';
+import { type ObserverPort, digestSchema, idSchema } from '@open-marketing/contracts';
 import type { JiniMediaDependencies } from '@open-marketing/media-library';
 import { z } from 'zod';
 import { catalogMediaRepos, type MediaSql } from './media-record-store.js';
@@ -120,7 +120,7 @@ async function purgedIds(required: MediaSql & { sha256: string }): Promise<strin
 }
 
 /** True when the bytes must stay. A source that cannot be read throws, which also keeps them. */
-function bindUseCheck(required: MediaSql & Pick<JiniMediaDependencies, 'clock'> & { uses: readonly MediaUseSource[] }) {
+function bindUseCheck(required: MediaSql & Pick<JiniMediaDependencies, 'clock'> & { uses: readonly MediaUseSource[]; observer: ObserverPort }) {
     const sources = [databaseUses({ query: statement => required.db.query(statement) }), ...required.uses];
     const keptUntil = new Map<string, number>();
     async function mentioned({ ids }: { ids: readonly string[] }): Promise<boolean> {
@@ -131,7 +131,13 @@ function bindUseCheck(required: MediaSql & Pick<JiniMediaDependencies, 'clock'> 
         if ((keptUntil.get(sha256) ?? 0) > required.clock.nowMs()) return true;
         const ids = await purgedIds({ ...required, sha256 });
         const used = !ids || await mentioned({ ids });
-        if (used) keptUntil.set(sha256, required.clock.nowMs() + useRecheckMs);
+        if (used) {
+            keptUntil.set(sha256, required.clock.nowMs() + useRecheckMs);
+            const { traceId, correlationId } = required.context;
+            try { required.observer.observe({ operation: 'server.media.cleanup', traceId, correlationId,
+                outcome: ids ? 'still_referenced' : 'unknown_ownership' }); }
+            catch { /* The retention decision stands even without a record. */ }
+        }
         return used;
     };
 }
@@ -139,7 +145,7 @@ function bindUseCheck(required: MediaSql & Pick<JiniMediaDependencies, 'clock'> 
 /** Run the two CMS passes against the complete workspace inventory, including unpublished attachments.
  * Jini serializes both passes with uploads/renditions on the same hash. OM's package writes use that lock too.
  */
-export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies, 'blobStore' | 'clock' | 'idGen'> & { uses: readonly MediaUseSource[] }) {
+export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies, 'blobStore' | 'clock' | 'idGen'> & { uses: readonly MediaUseSource[]; observer: ObserverPort }) {
     const { context, clock, idGen, blobStore } = required;
     const { workspaceId } = context.scope;
     const { mediaRepo, blobRepo } = catalogMediaRepos(required);

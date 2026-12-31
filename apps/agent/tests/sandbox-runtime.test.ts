@@ -1,10 +1,11 @@
+import { EventEmitter } from 'node:events';
 /** Written-only I4 runtime/control coverage. Coordinator builds before executing. */
 import { createServer } from 'node:http';
 import { expect, it, describe, vi } from 'vitest';
 import type { ClockPort, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
 import { createSandboxRuntime, type SandboxContextClient } from '../src/runtime/sandbox.js';
 import { createAgentApp } from '../src/composition/index.js';
-import { parseAgentEnvironment } from '../src/composition/serve.js';
+import { parseAgentEnvironment, serveAgent } from '../src/composition/serve.js';
 import { createAgentHttpListener } from '../src/inbound/http.js';
 import { handleControl } from '../src/inbound/control.js';
 import type { HttpRequest } from '../src/ports.js';
@@ -247,3 +248,39 @@ it('keeps a sandbox failure terminal while its publication is in flight', async 
         expect(events.map(({ kind }) => kind)).toEqual(['started', 'error']);
     } finally { acknowledged.resolve(); await runtime.dispose({}); }
 });
+
+it('boots a private control listener and delivers sandbox events through the assigned grant', async () => {
+    const instance = 'd1b7e940-4ead-4e2f-aaba-ecfaad60f301';
+    const env = { OM_MODE: 'local-sandbox', OM_AGENT_CONTROL_TOKEN: 'a'.repeat(64), OM_AGENT_GRANT_KEY: 'b'.repeat(64),
+        OM_AGENT_INSTANCE_ID: instance, OM_AGENT_SERVER_URL: 'http://127.0.0.1:32000', OM_AGENT_CODEX_STORE: process.cwd() };
+    const stdout = { write: vi.fn((_line: unknown) => true) };
+    const host = Object.assign(new EventEmitter(), { env, stdout, stderr: { write: vi.fn(() => true) }, exitCode: 0 });
+    const callback = vi.fn<typeof fetch>(async (_url, init) => Response.json({ ok: true, value:
+        init?.method === 'GET' ? { mode: 'local-sandbox' } : { recorded: true } }));
+    await serveAgent({ host, fetch: callback });
+    try {
+        const ready = String(stdout.write.mock.calls[0][0]);
+        expect(ready).toMatch(/^OM_AGENT_READY /);
+        const { origin } = JSON.parse(ready.slice('OM_AGENT_READY '.length));
+        const url = origin + '/internal/v1/runs';
+        expect((await fetch(url, { method: 'POST', body: '{}' })).status).toBe(401);
+        const request = run({ expiresAt: Date.now() + 60000 });
+        const post = (body: StartRunRequest) => fetch(url, { method: 'POST', body: JSON.stringify(body),
+            headers: { authorization: 'Bearer ' + env.OM_AGENT_CONTROL_TOKEN, 'content-type': 'application/json' } });
+        expect(await (await post(request)).json()).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        request.agentInstanceId = instance;
+        request.grant.agentInstanceId = instance;
+        request.context.principal = { kind: 'agent', agentInstanceId: instance, runId: request.runId };
+        expect(await (await post(request)).json()).toMatchObject({ ok: true, value: { runId: 'run' } });
+        await vi.waitFor(() => expect(callback).toHaveBeenCalledTimes(4));
+        expect(callback).toHaveBeenCalledWith(env.OM_AGENT_SERVER_URL + '/api/agent/v1/runs/run/context',
+            expect.objectContaining({ method: 'GET', redirect: 'error', headers: expect.objectContaining({
+                authorization: expect.stringMatching(/^Bearer [0-9a-f]{64}$/), 'x-trace-id': 'trace' }) }));
+        expect(callback.mock.calls.filter(([, init]) => init?.method === 'POST')
+            .map(([, init]) => JSON.parse(String(init?.body)).kind)).toEqual(['started', 'delta', 'ended']);
+    } finally {
+        host.emit('SIGTERM');
+        await vi.waitFor(() => expect(host.listenerCount('SIGINT')).toBe(0));
+        expect(host.exitCode).toBe(0);
+    }
+}, 15000);

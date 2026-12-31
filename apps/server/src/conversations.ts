@@ -373,9 +373,16 @@ export async function warmCliDiscovery({ cliInventory, ...required }: Parameters
  await cliInventory(mode === 'cli' && runtimeId ? { preferredRuntimeId: runtimeId } : {});
 }
 /** Load the saved setting at startup without discovering CLI runtimes or checking integrations. */
-export async function compactChatHistoryOnStartup(required: Parameters<typeof readStoredSettings>[0]): Promise<Outcome<boolean>> {
+export async function compactChatHistoryOnStartup(required: Parameters<typeof readStoredSettings>[0] & { observer?: ObserverPort }): Promise<Outcome<boolean>> {
  const settings = await readStoredSettings(required);
- return settings.ok ? { ok: true, value: settings.value.settings.chatBehavior?.compactHistory !== false } : settings;
+ if (!settings.ok) return settings;
+ const enabled = settings.value.settings.chatBehavior?.compactHistory !== false;
+ if (!enabled) {
+  const { traceId, correlationId } = required.context;
+  try { required.observer?.observe({ operation: 'server.boot.chat_history_compaction', outcome: 'disabled_by_setting', traceId, correlationId }); }
+  catch { /* Keep the saved preference. */ }
+ }
+ return { ok: true, value: enabled };
 }
 
 /** The owner table needs the saved preference without checking model or runtime availability. */

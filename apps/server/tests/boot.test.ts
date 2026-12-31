@@ -199,12 +199,16 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
             { version: 52, feature: 'safety', local: 3, path: 'features/safety/migrations/0003_paid_sending_settled.sql' },
             { version: 53, feature: 'server', local: 24, path: 'apps/server/migrations/0024_media_blob_gc.sql' },
             { version: 54, feature: 'server', local: 25, path: 'apps/server/migrations/0025_media_purged_copy.sql' },
-            { version: 55, feature: 'server', local: 26, path: 'apps/server/migrations/0026_contact_sync.sql' },
+            { version: 55, feature: 'server', local: 26, historical: true, path: 'apps/server/migrations/0026_contact_sync.sql' },
             { version: 56, feature: 'server', local: 27, path: 'apps/server/migrations/0027_chat_usage.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
         expect(native.prepare('SELECT id FROM om_connector_vault_migrations').all()).toEqual([{ id: '0000_secrets_vault_schema' }]);
-        for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current', 'server_media_share', 'server_organic_schedule', 'lead_tag_event', 'server_email_draft', 'server_saved_report', 'server_audience_segment', 'server_alert_redaction', 'server_text_erasure', 'server_contact_sync_map', 'server_contact_sync_cursor']) {
+        // The historical ledger step still runs. Only an active CRM initializes the two tables.
+        for (const table of ['server_contact_sync_map', 'server_contact_sync_cursor']) {
+            expect(native.prepare('SELECT name FROM sqlite_master WHERE name=?').get(table)).toBeUndefined();
+        }
+        for (const table of ['contact_subject', 'web_event', 'privacy_request', 'lead', 'lead_stage_event', 'server_alert_notice', 'server_alert_ack', 'measure_metrics_partition', 'measure_metrics_reach', 'brand_revision', 'brand_current', 'server_media_share', 'server_organic_schedule', 'lead_tag_event', 'server_email_draft', 'server_saved_report', 'server_audience_segment', 'server_alert_redaction', 'server_text_erasure']) {
             expect(native.prepare('SELECT name FROM sqlite_master WHERE name=?').get(table)).toEqual({ name: table });
         }
         expect((await fetch(origin + '/health')).status).toBe(200);
@@ -1216,4 +1220,12 @@ it('reports a build identity that changes only when Studio is rebuilt', async ()
         await fs.appendFile(join(studioRoot, 'index.html'), '<!-- newer build -->');
         expect(await read()).not.toEqual(first);
     } finally { await fixture.close(); }
+});
+
+it('explains an explicitly disabled trace store at startup', async () => {
+    const f = await createFixture({});
+    try {
+        expect(await f.start({ env: { OM_TRACE: 'off' } })).toMatchObject({ ok: true });
+        expect(f.events).toContainEqual(expect.objectContaining({ operation: 'server.boot.trace', outcome: 'disabled_by_configuration' }));
+    } finally { await f.close(); }
 });

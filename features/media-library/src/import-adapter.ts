@@ -19,8 +19,13 @@ import { checkContext, fail, importSchema, localMediaHost, success } from './val
 export type JiniAssetImportDependencies = { scope: Scope; dependencies: JiniMediaDependencies; inspection: ImageInspectionPort;
   httpClient: FetchImageRequired['httpClient']; outboundGuard: FetchImageRequired['outboundGuard']; localClient?(required: { url: URL; host: string }): FetchImageRequired['httpClient'] };
 type ImportOptions = { observer?: ObserverPort; maxBytes?: number; timeoutMs?: number; imageLimits?: ImageInspectionLimits };
-const uploadSchema = z.object({ bytes: z.instanceof(Uint8Array).refine(bytes => bytes.byteLength > 0),
-  filename: chatAttachmentSchema.shape.name, contentTypes: z.array(z.enum(IMAGE_CONTENT_TYPES)).min(1).max(5), kind: z.enum(['media', 'document']).optional() });
+const uploadFile = z.object({ bytes: z.instanceof(Uint8Array).refine(bytes => bytes.byteLength > 0),
+  filename: chatAttachmentSchema.shape.name });
+// Documents derive their type from the validated filename and bytes in uploadCanonical.
+const uploadSchema = z.discriminatedUnion('kind', [
+  uploadFile.extend({ kind: z.literal('document') }),
+  uploadFile.extend({ kind: z.literal('media').optional(), contentTypes: z.array(z.enum(IMAGE_CONTENT_TYPES)).min(1).max(5) }),
+]);
 const configurationSchema = z.strictObject({ maxBytes: z.number().int().min(1).max(25_000_000), timeoutMs: z.number().int().min(1).max(20_000) });
 const responseSchema = z.object({ status: z.number().int().min(100).max(599), headers: z.record(z.string().max(256), z.string().max(8192)),
   bodyText: z.string().max(75_000_000), bodyBytes: z.instanceof(Uint8Array).optional(), bodyTruncated: z.boolean().optional(),

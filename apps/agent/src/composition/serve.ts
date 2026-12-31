@@ -22,7 +22,7 @@ import { prepareCliBridge } from '../runtime/cli-bridge.js';
 import { createCliStdioRegistration } from '../runtime/cli-stdio-registration.js';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { createModelRuntime } from '../runtime/model.js';
-import { createOmModelClient, createSavedKeySource, readCallbackResponse } from '../om-client/index.js';
+import { callbackTrace, createOmModelClient, createSavedKeySource, readCallbackResponse } from '../om-client/index.js';
 import { createServer } from 'node:http';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
@@ -57,7 +57,7 @@ export function parseAgentEnvironment(required: { env: Readonly<Record<string, s
 /** Callback token is derived per server-issued grant, never serialized into events/receipts.
  * Two fixed routes, 5s deadlines, no redirects/retries or arbitrary URL selection.
  */
-function createContextClient(required: { config: Configuration; fetch: typeof fetch; observer: ObserverPort }): SandboxContextClient {
+export function createContextClient(required: { config: Configuration; fetch: typeof fetch; observer: ObserverPort }): SandboxContextClient {
     async function call<T>(input: { run: StartRunRequest; operation: 'context' | 'events'; body?: unknown; signal: AbortSignal; schema: z.ZodType<T> }): Promise<Outcome<T>> {
         const authorization = 'Bearer ' + createHmac('sha256', required.config.OM_AGENT_GRANT_KEY).update(input.run.grant.grantId).digest('hex');
         let outcome = 'unavailable';
@@ -65,7 +65,7 @@ function createContextClient(required: { config: Configuration; fetch: typeof fe
         try {
             const response = await required.fetch(required.config.OM_AGENT_SERVER_URL + '/api/agent/v1/runs/' + encodeURIComponent(input.run.runId) + '/' + input.operation, {
                 method: input.operation === 'context' ? 'GET' : 'POST', redirect: 'error',
-                headers: { authorization, 'content-type': 'application/json', 'x-correlation-id': input.run.context.correlationId, 'x-trace-id': input.run.context.traceId },
+                headers: { authorization, 'content-type': 'application/json', ...callbackTrace(input) },
                 body: input.body === undefined ? undefined : JSON.stringify(input.body), signal: AbortSignal.any([input.signal, AbortSignal.timeout(5000)]),
             });
             const result = await readCallbackResponse({ response, schema: input.schema, maxResponseBytes: 16384, envelope: 'outcome' });
@@ -104,14 +104,20 @@ export function createNodeCliExecutorPorts(required: { hostEnv: NodeJS.ProcessEn
 }
 
 /** Compose one sandbox instance, verify the assigned instance on every run, and reap on signals. */
-async function main(): Promise<void> {
-    const config = parseAgentEnvironment({ env: process.env });
-    if (!config.ok) { process.stderr.write(config.error.code + ': ' + config.error.message + '\n'); process.exitCode = 1; return; }
+export async function serveAgent({ host, fetch }: {
+    host: Pick<NodeJS.Process, 'env' | 'exitCode'> & {
+        stdout: Pick<NodeJS.WriteStream, 'write'>; stderr: Pick<NodeJS.WriteStream, 'write'>;
+        on: NodeJS.EventEmitter['on']; off: NodeJS.EventEmitter['off'];
+    };
+    fetch: typeof globalThis.fetch;
+}): Promise<void> {
+    const config = parseAgentEnvironment({ env: host.env });
+    if (!config.ok) { host.stderr.write(config.error.code + ': ' + config.error.message + '\n'); host.exitCode = 1; return; }
     const clock: ClockPort = { now: () => Date.now() };
-    const observer: ObserverPort = { observe(event) { process.stderr.write(JSON.stringify({ service: 'om-agent', ...event }) + '\n'); } };
+    const observer: ObserverPort = { observe(event) { host.stderr.write(JSON.stringify({ service: 'om-agent', ...event }) + '\n'); } };
     const sandbox = createSandboxRuntime({ clock, ids: { next: () => randomUUID() }, contextClient: createContextClient({ config: config.value, fetch, observer }) }, { observer });
-    const providerEnvSource = takeProviderEnvironment({ env: process.env });
-    const hostEnv = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, process.env[key]])));
+    const providerEnvSource = takeProviderEnvironment({ env: host.env });
+    const hostEnv = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, host.env[key]])));
     const driverDirectory = config.value.OM_AGENT_EXTERNAL_DRIVER_DIR;
     const driverEnv = driverDirectory ? { JINI_EXTERNAL_DRIVER: '1', JINI_DRIVER_DIR: driverDirectory } : {};
     const native = createNativeAgentRuntime({ env: { ...hostEnv, ...driverEnv } }, {
@@ -136,8 +142,8 @@ async function main(): Promise<void> {
         command: process.execPath, entry: fileURLToPath(new URL('./cli-stdio-entry.js', import.meta.url)), electron: Boolean(process.versions.electron),
         install: installOwnedJsonAgent, files: { fileLock: executorRuntime.fileLock, writer: executorRuntime.writer } });
     const executors = createCliExecutors({ native, lifecycle, createExecutor: createAgentExecutor, agentRuntime, executorRuntime, stdioRegistration,
-        injectRunStop: process.env.OM_AGENT_FAULT === 'run-stop' });
-    const cli = createCliRuntime({ native, lifecycle, retainFailureSecrets, stageImages: stageCliImages, attachmentFiles: files, cwd: join(dirname(config.value.OM_AGENT_CODEX_STORE), 'cli-workspaces'), system: modelClient.system,
+        injectRunStop: host.env.OM_AGENT_FAULT === 'run-stop' });
+    const cli = createCliRuntime({ now: () => clock.now({}), native, lifecycle, retainFailureSecrets, stageImages: stageCliImages, attachmentFiles: files, cwd: join(dirname(config.value.OM_AGENT_CODEX_STORE), 'cli-workspaces'), system: modelClient.system,
         observer, exitDeadline: modelClient.deadline, executors, stdioRegistration,
         loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
         providerEnvSource,
@@ -161,7 +167,7 @@ async function main(): Promise<void> {
                 finally { await native.dispose({}); }
             } },
     };
-    const listener = createAgentHttpListener({ createServer, token: config.value.OM_AGENT_CONTROL_TOKEN });
+    const listener = createAgentHttpListener({ createServer, observer, token: config.value.OM_AGENT_CONTROL_TOKEN });
     const credential = { kind: 'service-control' as const, bearer: config.value.OM_AGENT_CONTROL_TOKEN };
     const app = createAgentApp({ listener, runtime: {
         startRun: run => run.agentInstanceId === config.value.OM_AGENT_INSTANCE_ID ? runtime.startRun(run) : Promise.resolve({ ok: false, error: { code: 'forbidden', message: 'Agent instance mismatch', retryable: false } }),
@@ -181,24 +187,24 @@ async function main(): Promise<void> {
         stopping ??= (async () => {
             try { await runtime.dispose({}); }
             finally {
-                process.off('SIGTERM', stop);
-                process.off('SIGINT', stop);
+                host.off('SIGTERM', stop);
+                host.off('SIGINT', stop);
                 const stopped = await app.stop({});
                 if (!stopped.ok) {
-                    process.stderr.write(stopped.error.message + '\n');
-                    process.exitCode = 1;
+                    host.stderr.write(stopped.error.message + '\n');
+                    host.exitCode = 1;
                 }
             }
         })().catch((error: unknown) => {
-            process.stderr.write(bootFailureLine({ label: 'Sandbox agent shutdown failed', error }));
-            process.exitCode = 1;
+            host.stderr.write(bootFailureLine({ label: 'Sandbox agent shutdown failed', error }));
+            host.exitCode = 1;
         });
     }
-    process.on('SIGTERM', stop); process.on('SIGINT', stop);
+    host.on('SIGTERM', stop); host.on('SIGINT', stop);
     const started = await app.start({});
-    if (!started.ok) { process.stderr.write(started.error.code + ': ' + started.error.message + '\n'); stop(); await stopping; process.exitCode = 1; return; }
+    if (!started.ok) { host.stderr.write(started.error.code + ': ' + started.error.message + '\n'); stop(); await stopping; host.exitCode = 1; return; }
     if (stopping) { await stopping; return; }
-    process.stdout.write('OM_AGENT_READY ' + JSON.stringify({ origin: listener.origin({}), pid: process.pid }) + '\n');
+    host.stdout.write('OM_AGENT_READY ' + JSON.stringify({ origin: listener.origin({}), pid: process.pid }) + '\n');
 }
 
-if (import.meta.main) void main().catch((error: unknown) => { process.stderr.write(bootFailureLine({ label: 'Sandbox agent failed', error })); process.exitCode = 1; });
+if (import.meta.main) void serveAgent({ host: process, fetch }).catch((error: unknown) => { process.stderr.write(bootFailureLine({ label: 'Sandbox agent failed', error })); process.exitCode = 1; });

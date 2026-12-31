@@ -150,3 +150,17 @@ it('keeps the reviewed caption and local image together without a publishing des
         { draftId: 'image-draft', text: 'Reviewed caption', mediaAssetIds: ['saved-image'] },
     ] } });
 });
+
+it('names the exact saved caption on the removal card and refuses review after removal', async () => {
+    const definitions = postDraftDefinitions({ postDrafts: fixture() });
+    const save = definitions.find(item => item.name === 'om_posts_draft_save')!;
+    const remove = definitions.find(item => item.name === 'om_posts_draft_delete')!;
+    const text = 'a'.repeat(81);
+    expect(await save.invoke({ context, input: { text } })).toMatchObject({ error: { code: 'invalid_input' } });
+    expect(await save.invoke({ context, input: { text }, operationId: 'caption' })).toMatchObject({ value: { revision: 1 } });
+    const request = { context, input: { draftId: 'caption', revision: 1 } };
+    expect(remove.policy).toBe('destructive');
+    expect(await remove.prepareReview?.(request)).toMatchObject({ value: { reviewFacts: expect.arrayContaining([{ label: 'Name', value: text.slice(0, 80) }]) } });
+    expect(await remove.invoke(request)).toMatchObject({ ok: true });
+    expect(await remove.prepareReview?.(request)).toMatchObject({ ok: false });
+});

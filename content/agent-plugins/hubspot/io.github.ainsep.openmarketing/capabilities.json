@@ -6,7 +6,7 @@
       "capabilityId": "crm.records-read.v1",
       "version": 1,
       "pluginId": "hubspot",
-      "schemaFingerprint": "f7b992188dc515e8245a85ec42df222a4fb71029329d95d01ed2e6c324b76e6b",
+      "schemaFingerprint": "e8102abcdbc885258074a3cf8160a0c9d06b453618836a5e87f00ff0982a71f1",
       "admitted": true,
       "effects": [
         "read"
@@ -16,7 +16,7 @@
       "capabilityId": "crm.records-write.v1",
       "version": 1,
       "pluginId": "hubspot",
-      "schemaFingerprint": "f7b992188dc515e8245a85ec42df222a4fb71029329d95d01ed2e6c324b76e6b",
+      "schemaFingerprint": "e8102abcdbc885258074a3cf8160a0c9d06b453618836a5e87f00ff0982a71f1",
       "admitted": true,
       "effects": [
         "write"
@@ -26,7 +26,7 @@
       "capabilityId": "crm.records-delete.v1",
       "version": 1,
       "pluginId": "hubspot",
-      "schemaFingerprint": "f7b992188dc515e8245a85ec42df222a4fb71029329d95d01ed2e6c324b76e6b",
+      "schemaFingerprint": "e8102abcdbc885258074a3cf8160a0c9d06b453618836a5e87f00ff0982a71f1",
       "admitted": true,
       "effects": [
         "destructive"
@@ -36,7 +36,7 @@
       "capabilityId": "crm.records-bulk-write.v1",
       "version": 1,
       "pluginId": "hubspot",
-      "schemaFingerprint": "f7b992188dc515e8245a85ec42df222a4fb71029329d95d01ed2e6c324b76e6b",
+      "schemaFingerprint": "e8102abcdbc885258074a3cf8160a0c9d06b453618836a5e87f00ff0982a71f1",
       "admitted": true,
       "effects": [
         "write"

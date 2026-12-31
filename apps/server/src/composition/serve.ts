@@ -238,7 +238,9 @@ async function appBuildEnvironment({ env }: { env: NodeJS.ProcessEnv }): Promise
     return { ...env, OM_APP_VERSION: version, OM_TRACE_COMMIT: env.OM_TRACE_COMMIT ?? build?.commit };
 }
 
-async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.ProcessEnv; startedAt: number }): Promise<void> {
+export async function serveLocal({ clock, env, startedAt, process, boot }: {
+    clock: ClockPort; env: NodeJS.ProcessEnv; startedAt: number; process: NodeJS.Process; boot: typeof bootServer;
+}): Promise<void> {
     const ids = { next: () => randomUUID() };
     const outbound = createOutboundTiming();
     // The desktop app keeps stderr as its server log; everywhere else log services read stdout.
@@ -267,7 +269,7 @@ async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.P
     }
     const launcher = process.env.OM_SIGNIN_CHANNEL === 'launcher';
     const devUrl = studioDevUrl({ env: process.env });
-    if (!devUrl.ok) { process.stderr.write(devUrl.error.message + '\n'); process.exitCode = 1; return; }
+    if (!devUrl.ok) { stopListening(); process.stderr.write(devUrl.error.message + '\n'); process.exitCode = 1; return; }
     const io = createNodeBootIo({ projectRoot: fileURLToPath(new URL('../../../../', import.meta.url)),
         studioRoot: fileURLToPath(new URL('../../../studio/dist/', import.meta.url)), ready(value) {
             if (stopping) throw new Error('Startup cancelled');
@@ -277,7 +279,7 @@ async function main({ clock, env, startedAt }: { clock: ClockPort; env: NodeJS.P
     // The browser launcher uses the channel for sign-in links only; it has no in-app browser to drive.
     const desktop = launcher ? undefined : channel;
     stopDesktopRequests = stopOnDesktopRequest({ channel: desktop, stop: onSignal });
-    const result = await bootServer({ env: await appBuildEnvironment({ env }), io: { ...io, databaseBackup: createDatabaseBackup,
+    const result = await boot({ env: await appBuildEnvironment({ env }), io: { ...io, databaseBackup: createDatabaseBackup,
         diagnosticRetention: input => createDiagnosticRetention({ ...input, desktop: desktopDiagnosticPaths({ env }),
             reportError: ({ policyId }) => { logs.write('Local storage cleanup could not complete (' + (policyId ?? 'pass') + ')\n'); } }),
         calendar: await bundledCalendar({ projectRoot: io.projectRoot }), routines: await bundledScheduler({ projectRoot: io.projectRoot }), office: await bundledOffice({ projectRoot: io.projectRoot }) }, clock, ids, observer },
@@ -314,7 +316,7 @@ if (import.meta.main) {
         OM_TIMEZONE: process.env.OM_TIMEZONE ?? Intl.DateTimeFormat().resolvedOptions().timeZone };
     const local = parseLocalEnvironment({ env });
     const crash = local.ok ? installServerCrashRecorder({ clock, monitor: nodeCrashMonitor({ process }), stateRoot: local.value.stateRoot, uptimeMs }) : undefined;
-    void main({ clock, env, startedAt }).catch((error: unknown) => {
+    void serveLocal({ clock, env, startedAt, process, boot: bootServer }).catch((error: unknown) => {
         crash?.record({ origin: 'startup_exception' });
         process.stderr.write('Local server executable failed (' + failureCause({ error }) + ')\n');
         process.exitCode = 1;

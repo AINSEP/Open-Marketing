@@ -16,7 +16,7 @@ export type { NavigationTarget, NavigationAction, NavigationResult, Confirmation
 export { effectCategorySchema, moneyExposureSchema, dailyLimitRequirementSchema, effectEnvelopeSchema, capabilityEnvelopeSchema, generationCostQuoteSchema, generationAllowanceSettingsSchema, paidSendingAllowanceSchema, DEFAULT_GENERATION_ALLOWANCE, generationApprovalRequirementSchema, haltStopRequestSchema, measurementGrantSchema } from "./capabilities/index.js";
 export type { EffectCategory, MoneyExposure, DailyLimitRequirement, EffectEnvelope, CapabilityEnvelope, GenerationCostQuote, GenerationAllowanceSettings, PaidSendingAllowance, GenerationApprovalRequirement, HaltStopRequest, HaltStopPermit, MeasurementGrant } from "./capabilities/index.js";
 export { idSchema, epochSchema, digestSchema, moneySchema, timeWindowSchema, validTimezone, scopeSchema, principalSchema, appErrorSchema, callContextSchema, pageQuerySchema, notImplemented, parseBoundary } from "./values/index.js";
-export { failedWithCause, failureCause } from "./values/index.js";
+export { cliExitSchema, failedWithCause, failureCause } from "./values/index.js";
 export type { AppError, Outcome, Scope, Principal, Money, TimeWindow, OperationId, CallContext, ServiceContext, CallOptions, ClockPort, IdPort, ObserverEvent, ObserverPort, PageQuery, Page } from "./values/index.js";
 export { assistantRunFieldMessage, assistantRunRequestError } from './api/run-request-error.js';
 export { localeSchema, OM_LOCALES, supportedLocales, workspaceLanguagePath, workspaceLanguageSchema, type Locale } from "./values/index.js";
@@ -44,21 +44,7 @@ export type { MailProviderSelection, MailProviderSettings } from "./addons/index
 export { conversionSettingsDeclarationSchema, conversionSettingsValuesSchema, setConversionSettingsSchema, conversionSettingsStatusSchema } from "./addons/index.js";
 export type { ConversionSettingsDeclaration, ConversionSettingsValues, ConversionSettingsStatus } from "./addons/index.js";
 
-/** One explicit transaction owner. Root work rolls back on a throw or returned {ok:false}.
- * Pass its session to every participating repository; session transactions join the root.
- * Callers must await all work and stop using the session when root work returns.
- * @example await pool.transaction({ work: ({ session }) => session.query({ text: 'SELECT 1' }) });
- */
-export interface UnitOfWork {
-  transaction<T>(required: { work: (required: { session: SqlSession }) => Promise<T> }): Promise<T>;
-}
-/** Request-bound SQL access; implementations reject use after the root transaction ends. */
-export interface SqlSession extends UnitOfWork {
-  query<Row extends Record<string, unknown> = Record<string, unknown>>(required: {
-    text: string;
-    values?: unknown[];
-  }): Promise<{ rows: Row[]; rowCount: number | null }>;
-}
+export type { UnitOfWork, SqlSession } from './sql.js';
 
 export { mediaStatusSchema, mediaItemSchema, mediaPageSchema, mediaDetailsSchema } from './api/index.js';
 export { assistantContextMaxBytes, assistantHistoryBytes, assistantHistoryMessages, addonPackageMaxBytes, addonZipExtension, chatAttachmentsSchema, chatDocumentExtension, chatDocumentMaxBytes, uploadRequestMaxMs, chatImageMaxBytes, chatImagesMaxBytes, chatMaxAttachments, chatMaxAttachmentBytes, chatMaxImages, chatUploadKind, modelBrokerMaxBytes } from './api/index.js';
@@ -130,3 +116,4 @@ export { diagnosticRetentionPath, diagnosticRetentionSettingsSchema, diagnosticR
 export type { DiagnosticRetentionSettings, DiagnosticRetentionView, RecordStorageView, RetentionTable } from './api/diagnostic-retention.js';
 
 export { assistantHelperStatusSchema, type AssistantHelperStatus } from "./api/index.js";
+export type { ContactSync, ContactSyncCall, ContactSyncHost, ContactSyncOperation } from './contact-sync.js';
