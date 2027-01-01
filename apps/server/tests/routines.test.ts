@@ -1,3 +1,4 @@
+import { createRoutineRuns } from '../src/composition/routine-runs.js';
 /** Reminders and recurring runs through the bundled Jini Scheduler: real plugin, store and timer service; fake time only. */
 import * as filesystem from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -311,4 +312,18 @@ it.each(['2027-01-04T08:00:00Z', '2027-01-31T08:00:00Z'])('describes a monthly a
         expect(created.tellOwner).not.toContain('runs a week');
         expect(created.tellOwner).toContain('2027-02-01T00:00:00.000Z');
     } finally { await routines.stop({}); }
+});
+
+it.each(['shutdown', undefined])('keeps the optional source of cancellation %s without changing the result', async source => {
+ const observer = { observe() {} };
+ const record = vi.fn(() => { throw Error('offline'); });
+ const runs = fakeRuns({ lasts: 1000 });
+ const agent = createRoutineRuns({ runs: runs.port, context, unit: bindServerDatabase({ native, context, observer }).unit,
+  reporter: { record }, clock: { now: Date.now }, ids: { next: () => String(++sequence) } });
+ const reason = Object.assign(Error('private'), { cancelSource: source });
+ const job = agent.start({ runId: 'routine-1', signal: AbortSignal.abort(reason), routine: { id: 'test', name: 'test' },
+  input: { prompt: 'test' }, catchUp: false, slotAt: null });
+ expect(await job.completion).toMatchObject({ status: 'failed' });
+ expect(record).toHaveBeenCalledWith({ error: reason, operation: 'routine.cancel', step: source ?? 'unknown' },
+  { attributes: { 'om.run_id': 'routine-1' } });
 });

@@ -115,7 +115,7 @@ describe('trusted migration scripts and catalogue', () => {
             [36, 'leads-3'], [37, 'server-11'], [38, 'server-12'], [39, 'server-13'], [40, 'server-14'], [41, 'server-15'],
             [42, 'server-16'], [43, 'leads-4'], [44, 'workspaces-2'], [45, 'server-17'], [46, 'server-18'], [47, 'server-19'],
             [48, 'server-20'], [49, 'server-21'], [50, 'server-22'], [51, 'server-23'], [52, 'safety-3'], [53, 'server-24'], [54, 'server-25'],
-            [55, 'server-26'], [56, 'server-27'],
+            [55, 'server-26'], [56, 'server-27'], [57, 'jobs-2'],
         ]);
         expect(paths).toEqual(migrationManifest.map(item => item.path));
         expect(paths.join(' ')).not.toContain('spine');

@@ -3,7 +3,8 @@
  * A file that cannot be read answers as not recording; the file is left as it is. */
 import { statSync } from 'node:fs';
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
-import type Database from 'better-sqlite3';
+import Database from 'better-sqlite3';
+import { explainSteps, type Lookup } from './explain.js';
 import type { AppStartupStepRow, ObservabilityReader, PagePaintFigure, PagePaintTotalsRow } from '@jini-ai/core/contracts/observability-module';
 import { TraceTimingError } from '@jini-ai/provider-plugins/observability-sqlite-trace/reader';
 import { assistantFailureDetailMaxChars } from '@open-marketing/contracts';
@@ -186,7 +187,7 @@ export function createTraceReader(required: { open: () => Database.Database; now
         const table = connection.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='spans'").get();
         // The indexes only speed reads up, so a file that refuses writes is still read.
         try {
-            if (table) connection.exec(`CREATE INDEX IF NOT EXISTS om_spans_by_time ON spans (started_at);
+            if (table && !connection.readonly) connection.exec(`CREATE INDEX IF NOT EXISTS om_spans_by_time ON spans (started_at);
                 CREATE INDEX IF NOT EXISTS om_spans_by_trace ON spans (trace_id, started_at)`);
         }
         catch { /* Read without them. */ }
@@ -394,7 +395,17 @@ export function createTraceReader(required: { open: () => Database.Database; now
         };
     }
 
-    return { summary, trace, failureCounts, pageTotals, commits, aiRuns, startup, close };
+    function explain(key: Lookup): string {
+        try {
+            const db = database();
+            return db ? explainSteps({ db, key }) : 'store unreadable';
+        } catch (error) {
+            unreadable({ error });
+            return 'store unreadable';
+        }
+    }
+
+    return { explain, summary, trace, failureCounts, pageTotals, commits, aiRuns, startup, close };
 }
 export type TraceReader = ReturnType<typeof createTraceReader>;
 
@@ -406,4 +417,11 @@ function traceSpan(row: DetailRow): TraceSpan {
     return { spanId: row.span_id, parentSpanId: row.parent_span_id ?? (typeof linked === 'string' ? linked : null),
         ...spanKey({ kind: row.kind, name: row.name, attributes }), startedAt: row.started_at,
         durationMs: typeof measured === 'number' ? measured : elapsed, outcome: row.outcome, failed: row.failed !== 0 && !wasLeft(row), attributes };
+}
+
+export function explainFailure(input: Lookup & { path: string; recording?: boolean }): string {
+    if (input.recording === false) return 'recording off';
+    const reader = createTraceReader({ now: Date.now, open: () => new Database(input.path, { readonly: true, fileMustExist: true }) });
+    try { return reader.explain(input); }
+    finally { reader.close(); }
 }

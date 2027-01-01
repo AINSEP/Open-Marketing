@@ -409,6 +409,13 @@ function exitReporter(required: ActiveAttempt) {
 function observeNativeChild(required: ActiveAttempt & { child: ChildProcess; audit: CliLaunchAudit }): void {
  const { child, signal } = required;
  const reportExit = exitReporter(required);
+ let pending: Parameters<typeof reportExit>[0] | undefined;
+ const drained = () => {
+  if (!pending) return;
+  const exit = pending;
+  pending = undefined;
+  reportExit(exit);
+ };
  const spawned = () => {
   traceCli({ ...required, outcome: 'child_spawned' });
   required.launches.push(required.audit);
@@ -417,7 +424,8 @@ function observeNativeChild(required: ActiveAttempt & { child: ChildProcess; aud
  // Retain Node's event ABI at the listener boundary.
  const exited: Parameters<EventEmitter['once']>[1] = (code: number | null, signal: NodeJS.Signals | null) => {
   required.process.exited({ code, signal });
-  reportExit({ code, signal });
+  pending = { code, signal };
+  child.once('close', drained);
   waitForNativeTerminal(required);
  };
  const failed = (error: Error) => {
@@ -427,6 +435,8 @@ function observeNativeChild(required: ActiveAttempt & { child: ChildProcess; aud
  const releaseStderr = captureStderr({ child, process: required.process });
  const detach = () => {
   child.off('spawn', spawned); child.off('exit', exited); child.off('error', failed);
+  child.off('close', drained);
+  drained();
   releaseStderr();
  };
  signal.addEventListener('abort', detach, { once: true });

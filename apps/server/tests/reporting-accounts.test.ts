@@ -53,8 +53,19 @@ it('joins ad receipts only to their scoped paused plan and rejects ambiguous cla
         save({ campaignId: 'plan' });
         expect(await readAdPlan(lookup)).toEqual({ ok: true, value: { campaignId: 'plan', deploymentOperationId: 'deploy' } });
         expect(await readAdPlan({ ...lookup, accountId: 'other' })).toEqual({ ok: true, value: null });
+        const insert = f.native.prepare('INSERT INTO job_attempt VALUES (?,?,?,?)');
+        const outcome = { operationId: 'call', result: { ok: true, value: {
+            status: 'acknowledged', state: 'paused', references: { campaign: 'campaign', ad: 'second' }, entityIds: ['second'],
+        } } };
+        const second = { ...lookup, vendorAdId: 'second' };
+        expect(await readAdPlan(second)).toEqual({ ok: true, value: null });
+        insert.run('plan', tenant, 'campaign_outcome', JSON.stringify(outcome));
+        expect.soft(await readAdPlan(second)).toEqual({ ok: true, value: { campaignId: 'plan', deploymentOperationId: 'deploy' } });
+        expect(await readAdPlan({ ...second, accountId: 'other' })).toEqual({ ok: true, value: null });
         save({ campaignId: 'other-plan' });
         expect(await readAdPlan(lookup)).toMatchObject({ error: { code: 'conflict' } });
+        insert.run('plan', tenant, 'campaign_result', JSON.stringify({ version: 999, operationId: 'call', result: {} }));
+        expect.soft(await readAdPlan({ ...lookup, vendorAdId: 'unknown' })).toMatchObject({ error: { code: 'unavailable' } });
         expect(await readAdPlan(lookup, { signal: AbortSignal.abort() })).toMatchObject({ error: { code: 'cancelled' } });
     } finally { f.close(); }
 });

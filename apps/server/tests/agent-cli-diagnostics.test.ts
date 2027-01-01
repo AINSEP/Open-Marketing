@@ -44,3 +44,44 @@ it('forwards checked service failures from agent stderr', () => {
     expect(saved).toEqual([{ operation: 'agent.http.request', outcome: 'unavailable', vendorMessage: 'TypeError' },
         { operation: 'agent.cli.inventory', outcome: 'fallback', vendorMessage: 'discovery_pending' }]);
 });
+
+it('drains a final split frame without a trailing newline', async () => {
+    const stream = new PassThrough();
+    const receive = vi.fn();
+    readCliDiagnostics({ stream, receive });
+    const frame = JSON.stringify({ service: 'om-agent', operation: 'agent.cli.progress', runId: 'fixture', outcome: 'child_exited' });
+    stream.write(frame.slice(0, 10));
+    stream.end(frame.slice(10));
+    await new Promise<void>(resolve => stream.once('end', resolve));
+    expect(receive).toHaveBeenCalledOnce();
+});
+
+it('admits only fixed model cause facts with the exact run id', () => {
+ const stream = new PassThrough();
+ const service = vi.fn();
+ readCliDiagnostics({ stream, service, receive: vi.fn() });
+ const frame = { service: 'om-agent', operation: 'agent.model', runId: 'run', outcome: 'turn', vendorMessage: 'ECONNRESET' };
+ stream.write(JSON.stringify(frame) + '\n');
+ stream.write(JSON.stringify({ ...frame, vendorMessage: 'private' }) + '\n');
+ expect(service.mock.calls).toEqual([[{ operation: frame.operation, runId: 'run', outcome: 'turn', vendorMessage: 'ECONNRESET' }]]);
+});
+
+it('links a checked model failure to its run in local evidence', () => {
+ const stream = new PassThrough();
+ const record = vi.fn();
+ readCliDiagnostics({ stream, receive: vi.fn(), reporter: { record } });
+ stream.write(JSON.stringify({ service: 'om-agent', operation: 'agent.model', runId: 'fixture-run',
+  outcome: 'turn', vendorMessage: 'ECONNRESET' }) + '\n');
+ expect(record).toHaveBeenCalledWith(expect.objectContaining({ operation: 'agent.model', step: 'turn ECONNRESET' }),
+  { attributes: { 'om.run_id': 'fixture-run' } });
+});
+
+it('links a model failure on a final line without a newline to its run', async () => {
+ const stream = new PassThrough();
+ const record = vi.fn();
+ readCliDiagnostics({ stream, receive: vi.fn(), reporter: { record } });
+ stream.end(JSON.stringify({ service: 'om-agent', operation: 'agent.model', runId: 'last-run',
+  outcome: 'turn', vendorMessage: 'ECONNRESET' }));
+ await new Promise<void>(resolve => stream.once('end', resolve));
+ expect(record).toHaveBeenCalledOnce();
+});

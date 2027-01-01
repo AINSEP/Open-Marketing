@@ -15,6 +15,8 @@
     "om_usage_sharing_get",
     "om_usage_sharing_set",
     "om_dev_events_list",
+    "om_database_backup_get",
+    "om_database_backup_set",
     "om_diagnostics_memory_get",
     "om_observability_summary",
     "page.navigate",

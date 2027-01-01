@@ -39,6 +39,8 @@ import type { OwnerServices } from '../src/inbound/owner.js';
 import { handleOmRequest } from '../src/inbound/om.js';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
 import { bundledCalendar, bundledOffice, bundledScheduler, createNodeBootIo } from '../src/composition/serve.js';
+import { createDatabaseBackup } from '../src/composition/database-backup.js';
+import { createDiagnosticRetention } from '../src/composition/diagnostic-retention.js';
 import { runOmCli, type CliRuntime } from '../src/cli/index.js';
 import { createContactService, createMemoryContactRepo } from '@open-marketing/contacts';
 import type { AddonToolDependencies } from '../src/addon-tools.js';
@@ -1222,7 +1224,8 @@ it('checks guide references and composed catalog coverage in both directions', a
         const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
         const catalog: { name: string; packageId?: string }[] = [];
         const io = { ...createNodeBootIo({ projectRoot, studioRoot, ready() {} }), calendar: await bundledCalendar({ projectRoot }), office: await bundledOffice({ projectRoot }),
-            routines: await bundledScheduler({ projectRoot }), async catalogEvidence({ rows }) { catalog.push(...rows); } } satisfies Parameters<typeof bootServer>[0]['io'];
+            routines: await bundledScheduler({ projectRoot }), databaseBackup: createDatabaseBackup, diagnosticRetention: createDiagnosticRetention,
+            async catalogEvidence({ rows }) { catalog.push(...rows); } } satisfies Parameters<typeof bootServer>[0]['io'];
         server = value({ result: await bootServer({ env: { OM_STATE_ROOT: join(directory, 'state') }, io,
             clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} } }) });
         const bootstrap = await fetch(server.studioUrl, { redirect: 'manual' });

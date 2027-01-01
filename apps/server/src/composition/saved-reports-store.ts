@@ -38,7 +38,7 @@ const invalid = () => localFailure<never>({ code: 'invalid_input', message: 'The
 
 function decode({ value }: { value: unknown }) {
     try { return readRow({ value }); }
-    catch { /* An unreadable row becomes an explicit invalid or unavailable result at each caller. */ return undefined; }
+    catch { /* Ignoring this is safe because every caller reports an unreadable row as invalid or unavailable. */ return undefined; }
 }
 
 function readRow({ value }: { value: unknown }): SavedReport {

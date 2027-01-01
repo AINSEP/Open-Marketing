@@ -1,9 +1,11 @@
 import type { Readable } from 'node:stream';
 import { z } from 'zod';
-import { appErrorSchema, cliExitSchema, assistantFailureDetailMaxChars, idSchema } from '@open-marketing/contracts';
+import { reportFailure, type FailureReporter, appErrorSchema, cliExitSchema, assistantFailureDetailMaxChars, idSchema } from '@open-marketing/contracts';
 import { redactFailureText } from '../failure-detail.js';
 
 const serviceFrame = z.discriminatedUnion('operation', [
+    z.object({ service: z.literal('om-agent'), operation: z.literal('agent.model'), runId: idSchema,
+        outcome: z.literal('turn'), vendorMessage: appErrorSchema.shape.cause.unwrap() }),
     z.object({ service: z.literal('om-agent'), operation: z.literal('agent.http.request'), outcome: z.literal('unavailable'),
         vendorMessage: appErrorSchema.shape.cause.unwrap() }),
     z.object({ service: z.literal('om-agent'), operation: z.literal('agent.cli.inventory'), outcome: z.literal('fallback'),
@@ -21,13 +23,15 @@ const frame = z.object({
 export type CliDiagnostic = Pick<z.infer<typeof frame>, 'runId' | 'outcome' | 'vendorMessage' | 'process'>;
 const maxLine = 2048;
 
-function readFrame({ line, receive, exactSecrets, service }: { line: string; service?: ServiceSink; receive(value: CliDiagnostic): void; exactSecrets?: readonly string[] }): void {
+function readFrame({ line, receive, exactSecrets, service, reporter }: { reporter?: FailureReporter; line: string; service?: ServiceSink; receive(value: CliDiagnostic): void; exactSecrets?: readonly string[] }): void {
     try {
         const value: unknown = JSON.parse(line);
         const diagnostic = serviceFrame.safeParse(value);
         if (diagnostic.success) {
-            const { operation, outcome, vendorMessage } = diagnostic.data;
-            service?.({ operation, outcome, vendorMessage });
+            const { service: _service, ...facts } = diagnostic.data;
+            if (facts.operation === 'agent.model') reportFailure({ reporter, runId: facts.runId,
+                operation: facts.operation, step: facts.outcome + ' ' + facts.vendorMessage, error: facts.vendorMessage });
+            service?.(facts);
             return;
         }
         const parsed = frame.safeParse(value);
@@ -41,15 +45,18 @@ function readFrame({ line, receive, exactSecrets, service }: { line: string; ser
 /** Drain the owned agent pipe. Only fixed facts, a run lookup key and a redacted native error cross this boundary.
  * @complexity O(chunk length) with at most 2,048 characters retained, even for a missing newline.
  */
-export function readCliDiagnostics({ stream, receive, exactSecrets, service }: { service?: ServiceSink; stream?: Readable | null; receive?(value: CliDiagnostic): void; exactSecrets?: readonly string[] }): void {
+export function readCliDiagnostics({ stream, receive, exactSecrets, service, reporter }: { reporter?: FailureReporter; service?: ServiceSink; stream?: Readable | null; receive?(value: CliDiagnostic): void; exactSecrets?: readonly string[] }): void {
     if (!receive) { stream?.resume(); return; }
     let line: string | null = '';
+    stream?.once('end', () => {
+        if (line) readFrame({ line, receive, exactSecrets, service, reporter });
+    });
     stream?.setEncoding('utf8').on('data', (chunk: string) => {
         const parts = chunk.split('\n');
         const tail = parts.pop() ?? '';
         for (const part of parts) {
             const joined = appendLine({ line, part });
-            if (joined !== null) readFrame({ line: joined, receive, exactSecrets, service });
+            if (joined !== null) readFrame({ line: joined, receive, exactSecrets, service, reporter });
             line = '';
         }
         line = appendLine({ line, part: tail });

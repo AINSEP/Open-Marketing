@@ -171,7 +171,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
         expect(native.pragma('journal_mode', { simple: true })).toBe('wal');
         expect(native.pragma('foreign_keys', { simple: true })).toBe(1);
         expect(native.pragma('busy_timeout', { simple: true })).toBe(5000);
-        expect(migrationManifest.slice(-29)).toEqual([
+        expect(migrationManifest.slice(-30)).toEqual([
             { version: 28, feature: 'measure', local: 5, path: 'features/measure/migrations/0005_measurement_grants.sql' },
             { version: 29, feature: 'measure', local: 6, path: 'features/measure/migrations/0006_metrics_partition.sql' },
             { version: 30, feature: 'server', local: 7, path: 'apps/server/migrations/0007_workspace_account_identity.sql' },
@@ -201,6 +201,7 @@ it('boots on SQLite, serves built studio, publishes desktop readiness and shares
             { version: 54, feature: 'server', local: 25, path: 'apps/server/migrations/0025_media_purged_copy.sql' },
             { version: 55, feature: 'server', local: 26, historical: true, path: 'apps/server/migrations/0026_contact_sync.sql' },
             { version: 56, feature: 'server', local: 27, path: 'apps/server/migrations/0027_chat_usage.sql' },
+            { version: 57, feature: 'jobs', local: 2, path: 'features/jobs/migrations/0002_terminal_reason.sql' },
         ]);
         expect(native.prepare('SELECT version FROM om_schema_migrations ORDER BY version').all()).toEqual(migrationManifest.map(({ version }) => ({ version })));
         expect(native.prepare('SELECT id FROM om_connector_vault_migrations').all()).toEqual([{ id: '0000_secrets_vault_schema' }]);

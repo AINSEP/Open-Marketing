@@ -150,7 +150,10 @@ export async function serveAgent({ host, fetch }: {
         savedKeys: createSavedKeySource({ serverOrigin: config.value.OM_AGENT_SERVER_URL, fetch,
             token: createHmac('sha256', config.value.OM_AGENT_GRANT_KEY).update(savedCliKeysTokenLabel).digest('hex') }),
         prepareBridge: input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch }) });
-    const model = createModelRuntime({ clock, ids: { next: () => randomUUID() }, client: modelClient, localHome: homedir(), adapters: providerTurnAdapters, cli, externalDriver });
+    const model = createModelRuntime({ reporter: { record({ error, operation, step }, options) {
+        const runId = options?.attributes?.['om.run_id'];
+        if (typeof runId === 'string') observer.observe({ operation, outcome: step, runId, traceId: runId, correlationId: runId, vendorMessage: failureCause({ error }) });
+    } }, clock, ids: { next: () => randomUUID() }, client: modelClient, localHome: homedir(), adapters: providerTurnAdapters, cli, externalDriver });
     const runtimeFor = (input: { runId: string }) => model.hasRun(input) ? model : sandbox;
     const runtime = {
         async startRun(run: StartRunRequest) {

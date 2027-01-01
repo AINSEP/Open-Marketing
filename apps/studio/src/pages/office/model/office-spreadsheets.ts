@@ -1,3 +1,4 @@
+import { captureOfficeSave } from './office-save-guard.js';
 import { z } from 'zod';
 import type { SheetPatch } from '@jini-ai/office/spreadsheets';
 import type { mountSheetGrid } from '@jini-ai/office/spreadsheets/univer';
@@ -34,7 +35,7 @@ export async function connectSpreadsheets(connection: PieceConnection) {
             const port = spreadsheetBindings({ ...connection, signal: scope.signal, root: scope.root, ref: scope.route.params?.ref });
             const page = createSpreadsheetPageAdapter({ ...port, ...editorAdditions({ connection, scope }) });
             const controls = scope.route.view === 'editor' ? undefined : await importControls({ scope, connection });
-            const release = await page.mount({ ...scope, ...navigation });
+            const release = await page.mount({ ...scope, ...navigation, ...captureOfficeSave(scope) });
             if (scope.route.view === 'editor') return editorRelease({ scope, connection, release });
             if (controls) scope.root.prepend(controls);
             const unwatch = watchChatWrites({ session: connection.session, changes: sheetWrites, refresh: () => reloadList({ root: scope.root }) });

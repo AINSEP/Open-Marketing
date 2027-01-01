@@ -1,3 +1,4 @@
+import { captureOfficeSave } from './office-save-guard.js';
 import { z } from 'zod';
 import { watchChatWrites } from '../../../shared/api/plugin-page.js';
 import { withDocsIcons } from './docs-icons.js';
@@ -50,7 +51,7 @@ export async function connectDocs(connection: PieceConnection) {
                 },
                 delivery: { download: z.function({ input: [z.unknown()] }).implement(file => downloadOfficeFile({ file, root: scope.root })) },
             });
-            const release = await page.mount({ ...scope, ...navigation });
+            const release = await page.mount({ ...scope, ...navigation, ...captureOfficeSave(scope) });
             if (controls) scope.root.prepend(controls);
             if (!ref) return release;
             // Jini's page keeps unsaved typing and offers the newer revision instead of replacing it.

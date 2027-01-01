@@ -64,3 +64,24 @@ it('dismisses a retried command once and allows a new failure with the same text
   rerender({ problem: { ...problem } });
   await waitFor(() => expect(result.current.problem?.message).toBe(problem.message));
 });
+
+it('retires recovery when a save clears its error code or the file closes', async () => {
+  const root = document.createElement('div');
+  document.body.append(root);
+  root.innerHTML = '<div class="jini-office-spreadsheets"><button data-action="retry"></button><p class="jini-office-spreadsheets__message">detail</p></div>';
+  const retry = vi.fn();
+  root.querySelector('button')!.onclick = retry;
+  const row = root.querySelector('p')!;
+  const container = { current: root };
+  const reopen = vi.fn();
+  const { result, unmount } = renderHook(() => useOfficeProblem({ container, address: 'one', header: null, reopen }));
+  await act(async () => { row.dataset.code = 'failed'; });
+  const run = result.current.problem?.run;
+  run?.();
+  expect(retry).toHaveBeenCalledOnce();
+  await act(async () => { delete row.dataset.code; });
+  expect.soft(result.current.problem).toBeNull();
+  unmount();
+  run?.();
+  expect(retry).toHaveBeenCalledOnce();
+});

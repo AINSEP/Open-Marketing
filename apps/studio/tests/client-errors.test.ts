@@ -34,3 +34,12 @@ it('reports each uncaught error once, stops at 20 and stops when told to', () =>
   raise({ lineno: 99 });
   expect(reports).toHaveLength(20);
 });
+
+it('counts suppressed and undeliverable page errors without interrupting the page', () => {
+ let dropped = 0;
+ const stop = watchUncaughtErrors({ host: window, report() { throw Error('offline'); },
+  dropped() { dropped++; throw Error('metrics unavailable'); } });
+ for (let i = 0; i < 2; i++) window.dispatchEvent(new ErrorEvent('error', { filename: 'app.js', lineno: 2, colno: 1 }));
+ stop();
+ expect(dropped).toBe(2);
+});

@@ -39,7 +39,9 @@ export function createSampleStudioApi(required: { runtime: StudioRuntime }): Stu
       if (!event.ok) return event;
       if (event.value.kind === 'trace') return unavailable();
       if (recent.length === 100) recent.shift();
-      recent.push(event.value);
+      const listed = event.value;
+      if ('eventId' in listed) delete listed.eventId;
+      recent.push(listed);
       return { ok: true, value: { status: 'recorded' } };
     },
     async recentEvents() { return parseBoundary({ schema: recentEventsSchema, input: { items: recent } }); },

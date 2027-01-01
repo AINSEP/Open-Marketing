@@ -1,3 +1,4 @@
+import type { FailureReporter } from '@open-marketing/contracts';
 import type { AgentCrash } from './crash-channel.js';
 import { observeFailureCause } from '../failure-detail.js';
 /** Independent agent process and scoped authority; optional Jini persistence owns durable observation. */
@@ -124,7 +125,7 @@ async function stopChild(required: { child: ChildProcess; runtime: HttpRuntime }
  * store path, sandbox configuration and validated host login identity. No server keys, DB path or owner token.
  * @example const effects = createNodeAgentEffects({ projectRoot, stateRoot, ids });
  */
-export function createNodeAgentEffects(required: { observer?: ObserverPort; projectRoot: string; stateRoot: string; ids: IdPort; hostEnvironment?: Readonly<Record<string, string | undefined>>; externalDriverDirectory?: string; recordCrash?(input: AgentCrash): void }): AgentEffects {
+export function createNodeAgentEffects(required: { reporter?: FailureReporter; observer?: ObserverPort; projectRoot: string; stateRoot: string; ids: IdPort; hostEnvironment?: Readonly<Record<string, string | undefined>>; externalDriverDirectory?: string; recordCrash?(input: AgentCrash): void }): AgentEffects {
     if (required.externalDriverDirectory && (process.env.NODE_ENV === 'production' || process.env.JINI_PACKAGED === '1' || process.versions.electron))
         throw new Error('External driver requires an unpackaged fixture host');
     const hostEnvironment = { ...agentProviderEnvironment({ env: required.hostEnvironment ?? {} }), ...agentHostEnvironment({ env: required.hostEnvironment ?? {} }),
@@ -133,7 +134,7 @@ export function createNodeAgentEffects(required: { observer?: ObserverPort; proj
         const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), timeoutMs);
         return { signal: controller.signal, dispose: () => clearTimeout(timer) };
     } } };
-    return { runtime, launch: input => launchOwnedAgent({ runtime, observer: required.observer, input, stateRoot: required.stateRoot, recordCrash: required.recordCrash, spawnAgent: ({ directory }) =>
+    return { runtime, launch: input => launchOwnedAgent({ runtime, reporter: required.reporter, observer: required.observer, input, stateRoot: required.stateRoot, recordCrash: required.recordCrash, spawnAgent: ({ directory }) =>
         spawn(process.execPath, [join(required.projectRoot, 'apps/agent/dist/composition/serve.js')], {
             cwd: directory, env: { ...hostEnvironment, OM_MODE: 'local-sandbox', OM_AGENT_SERVER_URL: input.serverUrl,
                 OM_AGENT_CODEX_STORE: join(required.stateRoot, 'codex-state'),
@@ -144,11 +145,11 @@ export function createNodeAgentEffects(required: { observer?: ObserverPort; proj
         }) }) };
 }
 
-type OwnedLaunch = { observer?: ObserverPort; runtime: HttpRuntime; stateRoot: string; input: Parameters<AgentEffects['launch']>[0];
+type OwnedLaunch = { reporter?: FailureReporter; observer?: ObserverPort; runtime: HttpRuntime; stateRoot: string; input: Parameters<AgentEffects['launch']>[0];
     spawnAgent(input: { directory: string }): ChildProcess; recordCrash?(input: AgentCrash): void };
 
 /** The app's temporary-root lock spans the full owned process lifetime, including failed startup. */
-async function launchOwnedAgent({ runtime, observer, stateRoot, input, spawnAgent, recordCrash }: OwnedLaunch): Promise<Outcome<AgentChild>> {
+async function launchOwnedAgent({ runtime, reporter, observer, stateRoot, input, spawnAgent, recordCrash }: OwnedLaunch): Promise<Outcome<AgentChild>> {
     const started = Promise.withResolvers<Outcome<AgentChild>>();
     const report = ({ error }: { error: unknown }) => {
         if (observer) observeFailureCause({ observer, operation: 'server.agent.launch', error,
@@ -166,7 +167,7 @@ async function launchOwnedAgent({ runtime, observer, stateRoot, input, spawnAgen
                 };
                 let stopping: Promise<Outcome<void>> | undefined;
                 const stop = () => stopping ??= stopOwnedAgent({ stopChildExpected, cleanup: () => cleanup, failed: () => cleanupFailed });
-                const ready = await prepareOwnedAgent({ child, runtime, input, observer, stopChildExpected }).catch(async error => {
+                const ready = await prepareOwnedAgent({ child, runtime, input, reporter, observer, stopChildExpected }).catch(async error => {
                     report({ error });
                     await stopChildExpected();
                     return failure<never>({ code: 'unavailable', message: 'Sandbox agent launch failed' });
@@ -206,10 +207,10 @@ function watchAgentExit({ child, input, recordCrash }: Pick<OwnedLaunch, 'input'
     return { ended: ended.promise, expectStop: () => { expected = true; } };
 }
 
-async function prepareOwnedAgent({ child, runtime, input, observer, stopChildExpected }: Pick<OwnedLaunch, 'runtime' | 'input' | 'observer'> & {
+async function prepareOwnedAgent({ child, runtime, input, reporter, observer, stopChildExpected }: Pick<OwnedLaunch, 'runtime' | 'input' | 'observer' | 'reporter'> & {
     child: ChildProcess; stopChildExpected(): Promise<Outcome<void>>;
 }) {
-    readCliDiagnostics({ stream: child.stderr, receive: input.cliDiagnostic,
+    readCliDiagnostics({ reporter, stream: child.stderr, receive: input.cliDiagnostic,
         service: event => observer?.observe({ ...event, traceId: input.instanceId, correlationId: input.instanceId }), exactSecrets: [input.controlToken, input.grantKey] });
     const ready = await awaitReadiness({ child, runtime });
     child.stdout?.resume();
