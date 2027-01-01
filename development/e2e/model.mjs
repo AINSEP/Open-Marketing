@@ -20,17 +20,20 @@ function upstreamUrl({ model }) {
   return model.endpoint + prefixes[model.protocol];
 }
 
+/** The embedded engine offers the app's tools under its server name. Scripts use the app's own names. */
+const appTool = ({ name }) => name?.replace(/^open-marketing_/, '');
+
 function partShape({ part }) {
-  if (part.functionCall) return ['call', part.functionCall.name];
-  if (part.functionResponse) return ['result', part.functionResponse.name];
-  if (part.type === 'tool_use') return ['call', part.name];
+  if (part.functionCall) return ['call', appTool(part.functionCall)];
+  if (part.functionResponse) return ['result', appTool(part.functionResponse)];
+  if (part.type === 'tool_use') return ['call', appTool(part)];
   return [part.type ?? 'text'];
 }
 
 function projectMessages({ body }) {
   return (body.messages ?? body.contents).map(({ role, tool_calls: calls, parts, content }) => ({
     role,
-    tools: (calls ?? []).map(({ function: called }) => called.name),
+    tools: (calls ?? []).map(({ function: called }) => appTool(called)),
     parts: (parts ?? (Array.isArray(content) ? content : [])).map(({ ...part }) => partShape({ part })),
   }));
 }
@@ -44,7 +47,8 @@ function decodeResult({ value }) {
   try { return JSON.parse(value); } catch { /* The fixture also accepts plain text responses. */ return value; }
 }
 
-function resultName({ name, input }) {
+function resultName({ name: offered, input }) {
+  const name = appTool({ name: offered });
   return name === META_TOOLS.execute || name === META_TOOLS.executeReadonly ? input?.toolId : name;
 }
 
@@ -77,7 +81,7 @@ function activePrompt({ messages }) {
 function toolResults({ body }) {
   if (body.contents) return body.contents.flatMap(({ parts }) => parts ?? [])
     .filter(({ functionResponse }) => functionResponse).map(({ functionResponse: result }) =>
-      ({ name: result.name, value: decodeResult({ value: result.response?.content }) }));
+      ({ name: appTool(result), value: decodeResult({ value: result.response?.content }) }));
   const messages = body.messages ?? [];
   return messages.some(({ role }) => role === 'tool') ? openAiResults({ messages }) : anthropicResults({ messages });
 }
@@ -136,11 +140,12 @@ function scriptedFrames({ turn, body, index, config }) {
   }
   /** @type {Array<{ name: string, input: unknown }>} */
   const calls = turn.calls ?? [];
+  const advertised = body.tools?.map(({ function: declared }) => declared.name) ?? [];
+  const offered = ({ name }) => advertised.find(tool => appTool({ name: tool }) === name) ?? name;
   const toolCalls = calls.map(({ name, input }, position) => ({
     index: position, id: 'e2e_' + index + '_' + position, type: 'function',
-    function: { name: substitute({ value: name, lookup }), arguments: JSON.stringify(substitute({ value: input, lookup })) },
+    function: { name: offered({ name: substitute({ value: name, lookup }) }), arguments: JSON.stringify(substitute({ value: input, lookup })) },
   }));
-  const advertised = body.tools?.map(({ function: declared }) => declared.name) ?? [];
   assert(toolCalls.every(({ function: called }) => advertised.includes(called.name)), 'Scripted tool absent from provider request');
   const frame = ({ delta, finish = null }) => JSON.stringify({ id: 'e2e-' + index, model: body.model,
     object: 'chat.completion.chunk', created: 1, choices: [{ index: 0, delta, finish_reason: finish }] });
@@ -314,7 +319,12 @@ export function modelUpstream({ config, files, fault, release }) {
     index += 1;
     return streamFrames({ frames: scriptedFrames({ turn, body, index, config }), signal, release });
   }
+  /** The engine names a new chat in a request of its own, without tools. It is no step of a scripted turn. */
+  function title({ body, signal }) {
+    return streamFrames({ frames: scriptedFrames({ turn: { text: ['Fixture title'] }, body, index: 0, config }), signal, release });
+  }
   async function scripted({ body, digest, signal }) {
+    if (!body.tools?.length && JSON.stringify(body.messages?.[0]).includes('title generator')) return title({ body, signal });
     if (config.byPrompt) return chosen({ body, signal });
     const turn = config.turns[index];
     const replay = config.replay?.[index];

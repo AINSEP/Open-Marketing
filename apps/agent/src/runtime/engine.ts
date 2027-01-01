@@ -32,8 +32,11 @@ const appServer = 'open-marketing';
 const maxSteps = 100;
 /** The harness's own cards are off because every call outside the app goes to the app's approval gate instead. */
 const gateDecides = { deletion: false, spending: false, outbound: false, access: false, toolChanges: false, browserActions: false };
-/** Without this the engine introduces itself as a command-line coding tool and keeps answers to a few lines. */
-const engineSettings = JSON.stringify({ agent: { build: { prompt: 'Follow the assistant instructions below. Use your tools to do the work.' } } });
+/** The prompt replaces one that introduces a command-line coding tool and keeps answers to a few lines.
+ * JINI gap: the harness sets these two rules on the main session only. Here they reach subagents too, so every shell command
+ * and file edit goes through the harness, which asks before a delete. */
+const engineSettings = JSON.stringify({ permission: { bash: 'ask', edit: 'ask' },
+ agent: { build: { prompt: 'Follow the assistant instructions below. Use your tools to do the work.' } } });
 
 /** Construction performs no I/O. @example createBuiltInEngine({ loadHarness, prepareBridge, environment, fs, fetch, workspaceRoot, sessionDirectory }) */
 export function createBuiltInEngine(deps: Dependencies): ModelEngine {
