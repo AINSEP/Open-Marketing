@@ -164,6 +164,11 @@ export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies,
             values: assetKey({ ...required, sha256 }) });
         return true;
     }
+    /** A deferral that also fails is recorded, and the unlink failure still propagates. */
+    async function requeue({ defer }: { defer: () => Promise<unknown> }, { reporter }: { reporter?: Reporter } = {}): Promise<void> {
+        try { await defer(); }
+        catch (failure) { report({ reporter, error: failure, operation: 'media.cleanup', step: 'defer' }); }
+    }
     /** Unlink one journalled key. A failed entry moves behind the others so it cannot fill the batch for good. */
     async function unlink({ item: entry, reporter }: { reporter?: Reporter; item: z.infer<typeof entrySchema> }): Promise<void> {
         const sha256 = digestSchema.parse(entry.sha256);
@@ -184,8 +189,7 @@ export function bindMediaBlobGc(required: MediaSql & Pick<JiniMediaDependencies,
             // Jini reports a refused removal here instead of throwing.
             if (refused) throw cause ? cause.error : new Error(refused.error);
         } catch (error) {
-            try { await defer(); }
-            catch (failure) { report({ reporter, error: failure, operation: 'media.cleanup', step: 'defer' }); }
+            await requeue({ defer }, { reporter });
             throw error;
         }
     }

@@ -78,7 +78,7 @@ export default {
   meta: { type: 'problem', schema: [] },
   create({ sourceCode, report, filename, settings }) {
     const ranges = settings?.changedCatches?.[filename] ?? [];
-    const changed = ({ node }) => ranges.some(([first, last]) => first <= node.loc.end.line && last >= node.loc.start.line);
+    const changed = ({ node }) => ranges.some(({ 0: first, 1: last }) => first <= node.loc.end.line && last >= node.loc.start.line);
     function check({ node }) {
       const strict = changed({ node });
       if (usesCause({ node, sourceCode }) || (!strict && handlesFailure({ body: node.body }))) return;
