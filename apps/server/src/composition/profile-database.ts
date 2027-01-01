@@ -17,11 +17,11 @@ export async function profileDatabase({ fs, appDb, stateRoot }: {
     fs: LocalFilesystem; appDb: string; stateRoot: string;
 }) {
     if (await present({ fs, path: appDb })) return 'existing';
-    const has = (name: string) => present({ fs, path: join(stateRoot, name) });
+    const has = ({ name }: { name: string }) => present({ fs, path: join(stateRoot, name) });
     const markers = ['om.sqlite-wal', 'om.sqlite-shm', 'om.sqlite-journal', 'addons', 'database-backups',
         'product-usage.sqlite', 'routines.sqlite'];
     for (const marker of markers) {
-        if (await has(marker)) return 'missing';
+        if (await has({ name: marker })) return 'missing';
     }
-    return await has('owner.json') && await has('server.json') ? 'missing' : 'fresh';
+    return await has({ name: 'owner.json' }) && await has({ name: 'server.json' }) ? 'missing' : 'fresh';
 }

@@ -56,10 +56,10 @@ function fieldPath({ parts }: { parts: readonly PropertyKey[] }): string {
  * and everything past the envelope depth limit intact for the original validator. */
 function omitAbsentFields({ value, depth }: { value: unknown; depth: number }): unknown {
     if (depth >= 16 || value === null || typeof value !== 'object') return value;
-    const visit = (entry: unknown) => omitAbsentFields({ value: entry, depth: depth + 1 });
-    if (Array.isArray(value)) return value.map(visit);
+    const visit = ({ entry }: { entry: unknown }) => omitAbsentFields({ value: entry, depth: depth + 1 });
+    if (Array.isArray(value)) return value.map(entry => visit({ entry }));
     const prototype: unknown = Object.getPrototypeOf(value);
     if (prototype !== null && prototype !== Object.prototype) return value;
     return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)
-        .map(([key, entry]) => [key, visit(entry)]));
+        .map(([key, entry]) => [key, visit({ entry })]));
 }

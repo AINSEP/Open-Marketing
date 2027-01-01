@@ -5,7 +5,7 @@ import ts from 'typescript';
 import { expect, it } from 'vitest';
 import { createFixture } from './boot-fixture.js';
 
-const portable = (path: string) => path.split(sep).join('/');
+const portable = ({ path }: { path: string }) => path.split(sep).join('/');
 
 function sourcePages({ projectRoot }: { projectRoot: string }) {
     const cwd = join(projectRoot, 'content/agent-plugins');
@@ -17,7 +17,7 @@ function sourcePages({ projectRoot }: { projectRoot: string }) {
         const root = basename(source) === 'plugin.json' ? dirname(source)
             : dirname(registry.resolve(JSON.parse(readFileSync(source, 'utf8')).registryPackage));
         for (const file of globSync('**/*.html', { cwd: root })) {
-            if (readFileSync(join(root, file), 'utf8').includes('data-assets=')) expected.add(id + '/' + portable(file));
+            if (readFileSync(join(root, file), 'utf8').includes('data-assets=')) expected.add(id + '/' + portable({ path: file }));
         }
     }
     return expected;
@@ -25,7 +25,7 @@ function sourcePages({ projectRoot }: { projectRoot: string }) {
 
 function checkAssets({ root, html }: { root: string; html: string }) {
     const files = new Set(globSync('**/*', { cwd: root, withFileTypes: true })
-        .filter(entry => entry.isFile()).map(entry => portable(relative(root, join(entry.parentPath, entry.name)))));
+        .filter(entry => entry.isFile()).map(entry => portable({ path: relative(root, join(entry.parentPath, entry.name)) })));
     const pending = new Set<string>();
     for (const match of html.matchAll(/\bdata-assets\s*=\s*["']([^"']+)["']/g)) {
         for (const asset of match[1].trim().split(/\s+/)) pending.add(asset);
@@ -54,8 +54,8 @@ it('installs every bundled page asset and its transitive relative imports', asyn
             for (const page of globSync('**/*.html', { cwd: root })) {
                 const html = readFileSync(join(root, page), 'utf8');
                 if (!html.includes('data-assets')) continue;
-                checked.add(portable(page));
-                missing.delete(name + '/' + portable(page));
+                checked.add(portable({ path: page }));
+                missing.delete(name + '/' + portable({ path: page }));
                 checkAssets({ root, html });
             }
         }

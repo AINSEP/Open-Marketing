@@ -1,27 +1,27 @@
 import { globSync, readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { diskCommands, selectDiskTests } from '../scripts/disk-tests.mjs';
 import inventory from '../disk-tests.json' with { type: 'json' };
 
-const jobs = name => parse(readFileSync(new URL('../../.github/workflows/' + name + '.yml', import.meta.url), 'utf8')).jobs;
-const step = jobs('changed-areas').diff.steps.find(entry => entry.id === 'paths');
+const jobs = ({ name }) => parse(readFileSync(new URL('../../.github/workflows/' + name + '.yml', import.meta.url), 'utf8')).jobs;
+const step = jobs({ name: 'changed-areas' }).diff.steps.find(entry => entry.id === 'paths');
 
-function changed(files, disk = []) {
+function changed({ files, disk = [] }) {
   const script = step.run.slice(step.run.indexOf('const files ='), step.run.lastIndexOf('\nJS'));
-  let output;
+  const appendFileSync = vi.fn();
   runInNewContext(script, {
     process: { env: { DISK_TESTS: JSON.stringify(disk) } },
     execFileSync: () => files.join('\0'),
-    appendFileSync(_path, result) { output = result; },
+    appendFileSync,
   });
-  return Object.fromEntries(output.trim().split('\n').map(line => line.split('=')));
+  return Object.fromEntries(appendFileSync.mock.calls[0][1].trim().split('\n').map(line => line.split('=')));
 }
 
 it('selects the server and Studio for playbook data outside the import graph', () => {
   const paths = ['apps/server/tests/site-guide.test.ts', 'apps/studio/tests/playbook-route-references.test.ts'];
-  const result = changed(['content/agent-plugins/om-playbook/skills/om-playbook/references/index.json'], paths);
+  const result = changed({ files: ['content/agent-plugins/om-playbook/skills/om-playbook/references/index.json'], disk: paths });
   expect(result.server).toBe('true');
   expect(result.studio).toBe('true');
   expect(JSON.parse(result.unit_dirs)).toEqual(['apps/server', 'apps/studio']);
@@ -29,7 +29,7 @@ it('selects the server and Studio for playbook data outside the import graph', (
 });
 
 it('runs selected files independently of changed-only filtering', () => {
-  const workflow = jobs('tests');
+  const workflow = jobs({ name: 'tests' });
   for (const job of ['unit', 'plugins', 'checks', 'charts']) {
     const run = workflow[job].steps.find(entry => entry.run?.includes('disk-tests.mjs'));
     expect(run?.if).toContain('!cancelled()');
@@ -53,7 +53,7 @@ it.each([
   ['development/app-weight-limits.json', 'checks', '.', 'development/tests/app-weight.test.mjs'],
 ])('selects %s for %s', (file, job, cwd, test) => {
   const files = [file];
-  const result = changed(files, selectDiskTests({ files }));
+  const result = changed({ files, disk: selectDiskTests({ files }) });
   const commands = diskCommands({ job, tests: JSON.parse(result.disk_tests) });
   expect(commands.find(command => command.cwd === cwd)?.args).toContain(test);
   if (job === 'charts') expect(JSON.parse(result.chart_dirs)).toContain(cwd);
