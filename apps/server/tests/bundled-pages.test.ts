@@ -1,11 +1,31 @@
 import { globSync, readFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { basename, dirname, join, posix, relative, sep } from 'node:path';
 import ts from 'typescript';
 import { expect, it } from 'vitest';
 import { createFixture } from './boot-fixture.js';
 
-function checkAssets(root: string, html: string) {
-    const files = new Set(globSync('**/*', { cwd: root, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => relative(root, join(entry.parentPath, entry.name))));
+const portable = (path: string) => path.split(sep).join('/');
+
+function sourcePages({ projectRoot }: { projectRoot: string }) {
+    const cwd = join(projectRoot, 'content/agent-plugins');
+    const registry = createRequire(import.meta.url);
+    const expected = new Set<string>();
+    for (const manifest of globSync('*/{plugin,package-source}.json', { cwd })) {
+        const id = dirname(manifest);
+        const source = join(cwd, manifest);
+        const root = basename(source) === 'plugin.json' ? dirname(source)
+            : dirname(registry.resolve(JSON.parse(readFileSync(source, 'utf8')).registryPackage));
+        for (const file of globSync('**/*.html', { cwd: root })) {
+            if (readFileSync(join(root, file), 'utf8').includes('data-assets=')) expected.add(id + '/' + portable(file));
+        }
+    }
+    return expected;
+}
+
+function checkAssets({ root, html }: { root: string; html: string }) {
+    const files = new Set(globSync('**/*', { cwd: root, withFileTypes: true })
+        .filter(entry => entry.isFile()).map(entry => portable(relative(root, join(entry.parentPath, entry.name)))));
     const pending = new Set<string>();
     for (const match of html.matchAll(/\bdata-assets\s*=\s*["']([^"']+)["']/g)) {
         for (const asset of match[1].trim().split(/\s+/)) pending.add(asset);
@@ -16,7 +36,7 @@ function checkAssets(root: string, html: string) {
         const path = join(root, file);
         const imports = ts.preProcessFile(readFileSync(path, 'utf8'), true, true).importedFiles;
         for (const { fileName } of imports) {
-            if (fileName.startsWith('.')) pending.add(relative(root, resolve(dirname(path), fileName)));
+            if (fileName.startsWith('.')) pending.add(posix.join(posix.dirname(file), fileName));
         }
     }
 }
@@ -26,16 +46,20 @@ it('installs every bundled page asset and its transitive relative imports', asyn
     try {
         expect(await fixture.start({})).toMatchObject({ ok: true });
         const manifests = globSync('addons/**/plugin.json', { cwd: fixture.stateRoot });
+        const missing = sourcePages(fixture.io);
         const checked = new Set<string>();
         for (const manifest of manifests) {
             const root = dirname(join(fixture.stateRoot, manifest));
+            const { name } = JSON.parse(readFileSync(join(root, 'plugin.json'), 'utf8'));
             for (const page of globSync('**/*.html', { cwd: root })) {
                 const html = readFileSync(join(root, page), 'utf8');
                 if (!html.includes('data-assets')) continue;
-                checked.add(page);
-                checkAssets(root, html);
+                checked.add(portable(page));
+                missing.delete(name + '/' + portable(page));
+                checkAssets({ root, html });
             }
         }
+        expect([...missing]).toEqual([]);
         expect([...checked]).toContain('ui/calendar.html');
     } finally {
         await fixture.close();
