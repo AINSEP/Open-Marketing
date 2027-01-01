@@ -1,4 +1,5 @@
-import type { AgentPluginUsageItem, AssistantContext, ToolDescriptor, ToolCall, ToolResult, ToolOperation, ConfirmationCard, Outcome, StartRunRequest, CancelRunRequest, RunReceipt, CancellationReceipt, EventSubscription, RunEvent } from "@open-marketing/contracts";
+import type { ProviderToolCall, ProviderToolResult } from "@jini-ai/agent-runtime/providers/tool-turn";
+import type { AgentPluginUsageItem, AssistantContext, ToolDescriptor, ToolCall, ToolResult, ToolOperation, ConfirmationCard, ModelProtocol, Outcome, StartRunRequest, CancelRunRequest, RunReceipt, CancellationReceipt, EventSubscription, RunEvent } from "@open-marketing/contracts";
 /** Host-owned resources. Construction/import is inert; start/stop are explicit. */
 export interface LifecyclePort { start(required: Record<string, never>): Promise<Outcome<void>>; stop(required: Record<string, never>): Promise<Outcome<void>> }
 export interface HttpRequest { readonly path: string; readonly method: "GET" | "POST"; readonly authorization?: string; readonly body?: unknown; readonly query?: unknown }
@@ -10,6 +11,25 @@ export interface JiniRuntimePort {
  startRun(required: StartRunRequest): Promise<Outcome<RunReceipt>>;
  cancelRun(required: CancelRunRequest): Promise<Outcome<CancellationReceipt>>;
  events(required: EventSubscription): Promise<Outcome<readonly RunEvent[]>>;
+}
+
+/** One API-key turn on an embedded coding agent. It answers through the callbacks and holds only the run token. */
+export interface ModelEngineTurn {
+ run: StartRunRequest; protocol: ModelProtocol; model: string;
+ /** The model broker's address for the chosen provider. */
+ brokerUrl: string;
+ system: string; prompt: string; context: Pick<AssistantContext, 'messages' | 'earlierOmitted'>;
+ /** Said once to a new engine session that starts from a shortened chat. */
+ historyNote: string;
+ images: NonNullable<AssistantContext['images']>; tools: readonly ToolDescriptor[]; signal: AbortSignal;
+ executeTool(required: { call: ProviderToolCall; signal?: AbortSignal }): Promise<ProviderToolResult>;
+ onText(required: { text: string; exactSecrets?: readonly string[] }): void; onTextBoundary(): void;
+}
+export interface ModelEngine {
+ /** @throws With words for the person when the engine or the model service fails. */
+ run(required: ModelEngineTurn): Promise<{ stopReason: string }>;
+ /** Forget a deleted chat. */
+ closeChat(required: { chatId: string; principalId: string }): Promise<void>;
 }
 
 export type RunDocument = { name: string; bytes: Uint8Array };

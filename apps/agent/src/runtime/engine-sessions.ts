@@ -1,0 +1,80 @@
+/** Lets a chat keep one engine session while Open Marketing owns what the chat says.
+ * JINI gap: the harness compares its own record with the host's history word for word. Each turn here also carries
+ * the time and screen, and long chats send only their newest part, so that comparison would fail every time. This
+ * keeps what the engine was sent beside a fingerprint of what the chat showed. A host-supplied "continues" answer replaces it. */
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { deleteAgentHarnessSession } from '@jini-ai/agent-harness';
+import { redactSecrets } from '@jini-ai/core/redaction';
+import type { AssistantContext } from '@open-marketing/contracts';
+import { z } from 'zod';
+
+export type SessionFiles = Pick<typeof import('node:fs/promises'), 'access' | 'mkdir' | 'readFile' | 'readdir' | 'rm' | 'stat' | 'writeFile'>;
+const historySchema = z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string() }));
+type History = z.infer<typeof historySchema>;
+const recordSchema = z.object({ shown: z.array(z.string()), sent: historySchema });
+type Shown = Pick<AssistantContext, 'messages' | 'earlierOmitted'>;
+type Chat = { directory: string; chatId: string };
+type Owned = Chat & { fs: SessionFiles };
+
+/** Chats with a stored session. An older one starts again from the saved chat, so losing it only costs a longer first request. */
+const keptChats = 200;
+const recordSuffix = '.chat.json';
+
+function recordFile({ directory, chatId }: Chat): string {
+ return join(directory, createHash('sha256').update(chatId).digest('hex') + recordSuffix);
+}
+
+/** An edit or a regenerate changes the person's messages or how many there are. Replies are never edited alone. */
+function fingerprint({ messages }: { messages: readonly { role: string; text: string }[] }): string[] {
+ return messages.map(({ role, text }) => role === 'user' ? createHash('sha256').update(text).digest('hex') : role);
+}
+
+function continues({ shown, context }: { shown: string[]; context: Shown }): boolean {
+ const now = fingerprint(context);
+ if (!context.earlierOmitted && now.length !== shown.length) return false;
+ return now.length > 0 && now.length <= shown.length && now.every((entry, index) => entry === shown[shown.length - now.length + index]);
+}
+
+async function readRecord(required: Owned) {
+ try { return recordSchema.safeParse(JSON.parse(await required.fs.readFile(recordFile(required), 'utf8'))).data; }
+ catch { /* A missing or damaged record starts the session again from the saved chat. */ return undefined; }
+}
+
+/** The history to give the engine, and how to store this turn once the engine has answered.
+ * @example const chat = await openEngineChat({ fs, directory, chatId, context, note }); await chat.save({ ... });
+ */
+export async function openEngineChat(required: Owned & { context: Shown; note: string }) {
+ const { fs, directory, context, note } = required;
+ const record = await readRecord(required);
+ const resumed = record && continues({ shown: record.shown, context });
+ const seed: History = [...(note ? [{ role: 'user' as const, content: note }] : []), ...context.messages.map(({ role, text }) => ({ role, content: text }))];
+ const history = resumed ? record.sent : seed;
+ const shown = resumed ? record.shown : fingerprint(context);
+ const file = recordFile(required);
+ await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+ // An empty record until the turn is stored. If the chat is deleted meanwhile, the file is gone and nothing is written back.
+ await fs.writeFile(file, '{}', { mode: 0o600 });
+ return { history, async save({ text, prompt, reply, exactSecrets }: { text: string; prompt: string; reply: string; exactSecrets: readonly string[] }): Promise<void> {
+  if (!await fs.access(file).then(() => true, () => /* The chat was deleted during the turn. */ false)) return;
+  const next = { shown: [...shown, ...fingerprint({ messages: [{ role: 'user', text }, { role: 'assistant', text: '' }] })],
+   sent: [...history, { role: 'user', content: prompt }, { role: 'assistant', content: reply }] };
+  await fs.writeFile(file, redactSecrets({ input: JSON.stringify(next) }, { policy: 'exact-only', exactSecrets }), { mode: 0o600 });
+  await removeOldChats(required);
+ } };
+}
+
+export async function deleteEngineChat(required: Owned): Promise<void> {
+ await Promise.all([required.fs.rm(recordFile(required), { force: true }),
+  deleteAgentHarnessSession({ sessionDirectory: required.directory, chatId: required.chatId })]);
+}
+
+/** Every file of a chat starts with the same digest. @complexity O(files) once per answered turn, at most a few hundred. */
+async function removeOldChats({ fs, directory }: Owned): Promise<void> {
+ const names = await fs.readdir(directory);
+ const records = names.filter(name => name.endsWith(recordSuffix));
+ if (records.length <= keptChats) return;
+ const dated = await Promise.all(records.map(async name => ({ name, at: (await fs.stat(join(directory, name))).mtimeMs })));
+ const old = new Set(dated.toSorted((a, b) => b.at - a.at).slice(keptChats).map(({ name }) => name.slice(0, -recordSuffix.length)));
+ await Promise.all(names.filter(name => old.has(name.slice(0, 64))).map(name => fs.rm(join(directory, name), { force: true })));
+}

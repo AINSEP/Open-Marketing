@@ -16,12 +16,13 @@ import { listProcessSnapshots, stopProcesses, waitForProcessExit } from '@jini-a
 import { readLoginShellEnvironment } from '@jini-ai/platform/child-environment';
 import { installOwnedJsonAgent, startMcpHttpToolServer } from '@jini-ai/mcp';
 import { createExternalDriverTurn } from './external-driver.js';
-import { createCliExecutors, createCliRuntime } from '../runtime/cli.js';
+import { createCliExecutors, createCliRuntime, hostEnvironment } from '../runtime/cli.js';
 import { redactCliDetail } from '../runtime/cli-failure.js';
 import { prepareCliBridge } from '../runtime/cli-bridge.js';
 import { createCliStdioRegistration } from '../runtime/cli-stdio-registration.js';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { createModelRuntime } from '../runtime/model.js';
+import { createBuiltInEngine } from '../runtime/engine.js';
 import { callbackTrace, createOmModelClient, createSavedKeySource, readCallbackResponse } from '../om-client/index.js';
 import { createServer } from 'node:http';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
@@ -143,17 +144,26 @@ export async function serveAgent({ host, fetch }: {
         install: installOwnedJsonAgent, files: { fileLock: executorRuntime.fileLock, writer: executorRuntime.writer } });
     const executors = createCliExecutors({ native, lifecycle, createExecutor: createAgentExecutor, agentRuntime, executorRuntime, stdioRegistration,
         injectRunStop: host.env.OM_AGENT_FAULT === 'run-stop' });
-    const cli = createCliRuntime({ now: () => clock.now({}), native, lifecycle, retainFailureSecrets, stageImages: stageCliImages, attachmentFiles: files, cwd: join(dirname(config.value.OM_AGENT_CODEX_STORE), 'cli-workspaces'), system: modelClient.system,
+    const stateRoot = dirname(config.value.OM_AGENT_CODEX_STORE);
+    const loginEnvironment: NonNullable<Parameters<typeof createCliRuntime>[0]['loginEnvironment']> = ({ env }) =>
+        readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] });
+    const prepareBridge: Parameters<typeof createCliRuntime>[0]['prepareBridge'] = input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch });
+    const cli = createCliRuntime({ now: () => clock.now({}), native, lifecycle, retainFailureSecrets, stageImages: stageCliImages, attachmentFiles: files, cwd: join(stateRoot, 'cli-workspaces'), system: modelClient.system,
         observer, exitDeadline: modelClient.deadline, executors, stdioRegistration,
-        loginEnvironment: ({ env }) => readLoginShellEnvironment({ baseEnv: env, excludedPrefixes: ['OM_', 'JINI_'], excludedKeys: ['DATABASE_URL'], excludedSuffixes: ['_ROOT_KEY'] }),
+        loginEnvironment,
         providerEnvSource,
         savedKeys: createSavedKeySource({ serverOrigin: config.value.OM_AGENT_SERVER_URL, fetch,
             token: createHmac('sha256', config.value.OM_AGENT_GRANT_KEY).update(savedCliKeysTokenLabel).digest('hex') }),
-        prepareBridge: input => prepareCliBridge({ ...input, startHttp: startMcpHttpToolServer, fetch }) });
+        prepareBridge });
+    const engine = createBuiltInEngine({ loadHarness: () => import('@jini-ai/agent-harness/opencode'), prepareBridge, fs: files, fetch,
+        environment: () => hostEnvironment({ base: native.hostEnv, loginEnvironment }),
+        workspaceRoot: join(stateRoot, 'cli-workspaces'), sessionDirectory: join(stateRoot, 'engine-sessions') });
     const model = createModelRuntime({ reporter: { record({ error, operation, step }, options) {
         const runId = options?.attributes?.['om.run_id'];
         if (typeof runId === 'string') observer.observe({ operation, outcome: step, runId, traceId: runId, correlationId: runId, vendorMessage: failureCause({ error }) });
-    } }, clock, ids: { next: () => randomUUID() }, client: modelClient, localHome: homedir(), adapters: providerTurnAdapters, cli, externalDriver });
+    } }, clock, ids: { next: () => randomUUID() }, client: modelClient, localHome: homedir(), adapters: providerTurnAdapters, cli, externalDriver,
+        // Remove this line to answer "Use API" turns with Jini's provider loop again.
+        engine });
     const runtimeFor = (input: { runId: string }) => model.hasRun(input) ? model : sandbox;
     const runtime = {
         async startRun(run: StartRunRequest) {
@@ -176,7 +186,7 @@ export async function serveAgent({ host, fetch }: {
         startRun: run => run.agentInstanceId === config.value.OM_AGENT_INSTANCE_ID ? runtime.startRun(run) : Promise.resolve({ ok: false, error: { code: 'forbidden', message: 'Agent instance mismatch', retryable: false } }),
         inventory: input => cli.inventory(input),
         async closeLiveChat(input) {
-            await executors.closeLiveChats(input);
+            await Promise.all([executors.closeLiveChats(input), engine.closeChat(input)]);
             return { ok: true, value: { closed: true } };
         },
         cancelRun: input => runtime.cancelRun(input), events: input => runtime.events(input),

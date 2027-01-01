@@ -13,7 +13,7 @@ import { savedToolRequest, savedToolResult } from './saved-tool-result.js';
 import { createReplyFilter } from './reply-filter.js';
 import { createReplyLimit, outputLimitNotice, replyCharacterLimit, toolStepLimitNotice, toolStepLimitReason } from './reply-limit.js';
 import { missingChartNotice, toolDrewChart } from './chart-claim.js';
-import type { JiniRuntimePort, ModelClient, RunDocument } from '../ports.js';
+import type { JiniRuntimePort, ModelClient, ModelEngine, RunDocument } from '../ports.js';
 
 export type { ModelClient } from '../ports.js';
 
@@ -40,7 +40,9 @@ export interface CliTurnRunner {
 }
 export type ExternalDriverTurn = Pick<Parameters<CliTurnRunner['run']>[0], 'tools' | 'signal' | 'executeTool' | 'onText'>
  & { runId: string; system?: string; prompt: string };
-interface ModelDependencies { reporter?: FailureReporter; localHome?: string; externalDriver?: (turn: ExternalDriverTurn) => Promise<void>; clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
+interface ModelDependencies { reporter?: FailureReporter; localHome?: string; externalDriver?: (turn: ExternalDriverTurn) => Promise<void>; clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner;
+ /** The embedded coding agent. Without it a turn runs on Jini's own provider loop. */
+ engine?: ModelEngine }
 
 function failure<T>(required: { code: AppError['code'] }): Outcome<T> {
     return { ok: false, error: { code: required.code, message: 'Model run unavailable', retryable: false } };
@@ -357,7 +359,9 @@ async function performModelTurn(required: Turn): Promise<void> {
     const current = { role: 'user' as const, content: run.prompt + workspaceTimePrompt(required.context) + studioScreenPrompt({ run }) + studioDrawingPrompt({ run }) + attachmentPrompt({ context: required.context }), ...(required.context.images?.length ? { images: required.context.images } : {}) };
     const messages = [...required.context.messages.map(message => ({ role: message.role, content: message.text })), current];
     const tools = state.tools.map(tool => ({ id: tool.name, description: tool.description, inputSchema: tool.inputSchema }));
-    const system = [deps.client.system, ...replyGuidance({ locale: required.context.locale, replyLength: run.replyLength }), earlierHistoryNote({ context: required.context })].filter(Boolean).join('\n\n');
+    const instructions = [deps.client.system, ...replyGuidance({ locale: required.context.locale, replyLength: run.replyLength })];
+    const historyNote = earlierHistoryNote({ context: required.context });
+    const system = [...instructions, historyNote].filter(Boolean).join('\n\n');
     if (required.documents?.length) {
         const budget = modelBrokerMaxBytes - 256 * 1024 - Buffer.byteLength(JSON.stringify({ messages, tools, system }));
         current.content += inlineDocuments({ documents: required.documents, budget });
@@ -371,6 +375,10 @@ async function performModelTurn(required: Turn): Promise<void> {
         });
         return;
     }
+    if (deps.engine) {
+        const stopReason = await performEngineTurn({ ...required, engine: deps.engine, system: instructions.join('\n\n'), prompt: current.content, historyNote });
+        return finishModelTurn({ ...required, stopReason });
+    }
     if (!deps.adapters) throw new Error('Model adapters unavailable');
     const { workspaceTime } = required.context;
     const datePrompt = workspaceTime && { now: () => new Date(workspaceTime.nowEpochMs), timeZone: workspaceTime.timeZone };
@@ -378,19 +386,41 @@ async function performModelTurn(required: Turn): Promise<void> {
         model: required.context.settings.model, system, messages, tools,
         executeTool: call => callOmTool({ call, state, deps }), onEvent: event => providerEvent({ event, ...required }),
     }, { baseUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(required.context.settings.provider), maxTokens: 16384, signal: state.signal, datePrompt });
+    finishModelTurn({ ...required, stopReason: result.stopReason });
+}
+
+/** Answer on the embedded coding agent. Its failures reach the chat the way a provider's do. */
+async function performEngineTurn(required: Turn & { engine: ModelEngine; system: string; prompt: string; historyNote: string }): Promise<string> {
+    const { state, deps, context, engine, system, prompt, historyNote } = required;
+    try {
+        const result = await engine.run({ run: state.request, protocol: context.protocol!, model: context.settings.model, system, prompt, historyNote, context,
+            brokerUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(context.settings.provider!), images: context.images ?? [], tools: state.tools, signal: state.signal,
+            executeTool: input => callOmTool({ ...required, ...input }),
+            onText: ({ text, exactSecrets }) => providerEvent({ ...required, exactSecrets, event: { type: 'text_delta', delta: text } }),
+            onTextBoundary: () => markTextBoundary(required) });
+        return result.stopReason;
+    } catch (error) {
+        const message = error instanceof Error ? error.message : 'The built-in assistant failed.';
+        providerEvent({ ...required, event: { type: 'error', message } });
+        throw error;
+    }
+}
+
+function finishModelTurn(required: Turn & { stopReason: string | null }): void {
+    const { stopReason } = required;
     if (!active(required)) throw new Error('Model run interrupted');
     // The answer so far is real; say it is incomplete instead of reporting a failed run.
-    if (result.stopReason === 'output_limit') {
+    if (stopReason === 'output_limit') {
         flushRedactor(required);
         appendText({ ...required, text: outputLimitNotice });
         return;
     }
-    if (result.stopReason === toolStepLimitReason) {
+    if (stopReason === toolStepLimitReason) {
         markTextBoundary(required);
         providerEvent({ ...required, event: { type: 'text_delta', delta: toolStepLimitNotice } });
         return;
     }
-    if (result.stopReason !== 'stop') throw new Error('Model turn interrupted');
+    if (stopReason !== 'stop') throw new Error('Model turn interrupted');
 }
 
 /** Tell the model when it sees only the newer part of a chat. */
