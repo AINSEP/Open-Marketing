@@ -380,14 +380,20 @@ async function connectHostedPlugin(required: { dependencies: AddonToolDependenci
     const verified = current ? await verifySavedOAuth({ dependencies, context, pluginId, connectionId: current.connectionId }, optional) : undefined;
     if (verified?.ok) return { ok: true, value: { status: verified.value, nextStep: 'Run one scoped read-only vendor check.' } };
     if (verified && !['unauthenticated', 'expired'].includes(verified.error.code)) return verified;
+    return startSignIn({ dependencies, context, pluginId, saved: Boolean(current) }, optional);
+}
+
+/** Verification may already have enabled a saved connection's plugin, so only a first sign-in can say
+ * nothing was sent; the copied failure drops any unsent mark it arrived with. */
+async function startSignIn(required: { dependencies: AddonToolDependencies; context: CallContext; pluginId: string; saved: boolean }, optional?: CallOptions): Promise<Outcome<unknown>> {
+    const { dependencies, context, pluginId, saved } = required;
     const started = await dependencies.integrations.startOAuth?.({ context, request: { pluginId } }, optional);
     if (!started) {
         const result = addonFailure({ code: 'unavailable' });
-        return current ? result : unsentRefusal({ result });
+        return saved ? result : unsentRefusal({ result });
     }
-    // Verification may already have enabled the plugin before this second sign-in attempt.
-    if (current && !started.ok) return { ...started };
-    return started.ok ? { ok: true, value: { status: 'waiting-for-sign-in', ...started.value } } : started;
+    if (started.ok) return { ok: true, value: { status: 'waiting-for-sign-in', ...started.value } };
+    return saved ? { ...started } : started;
 }
 
 /** Enabling refreshes persisted MCP bindings; the host then verifies the saved connection. */
