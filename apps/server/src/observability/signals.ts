@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import type { ObservabilitySignalSink } from '@jini-ai/core/contracts/observability-module';
 import type { BrowserSpan } from '@open-marketing/contracts';
+import { failureOf } from './errors.js';
 
 type Signal = Parameters<ObservabilitySignalSink['record']>[0];
 /** This server runs as one background process. */
@@ -14,11 +15,10 @@ function emit({ sink, signal }: { sink?: ObservabilitySignalSink | undefined; si
     catch { /* A failing sink must not fail the work it records. */ }
 }
 
-/** The code of a failed result, which OM's job handlers carry as `error.code`. */
-function errorCodeOf({ result }: { result: unknown }): string | null {
-    const code = (result as { error?: { code?: unknown } } | null | undefined)?.error?.code;
-    return typeof code === 'string' ? code : null;
-}
+/** How one try of a job ended. `limited` is a run stopped at its own cap. */
+export type JobOutcome = 'succeeded' | 'failed' | 'cancelled' | 'limited';
+/** The jobs table has no state for a run stopped at its cap; its error code says so. */
+const jobStates = { succeeded: 'succeeded', failed: 'failed', cancelled: 'canceled', limited: 'failed' } as const satisfies Record<JobOutcome, string>;
 
 export type JobRun = { kind: string; jobId?: string | undefined; waitMs?: number | undefined; attempt?: number | undefined };
 
@@ -35,10 +35,10 @@ export function jobSignals({ sink, run }: { sink?: ObservabilitySignalSink | und
             trace = optional.traceId ? { traceId: optional.traceId } : {};
             emit({ sink, signal: { ...shared, ...trace, at: startedAt, state: 'running', endedAt: null, errorCode: null } });
         },
-        ended({ failed }: { failed: boolean }, optional: { result?: unknown } = {}): void {
+        ended({ outcome }: { outcome: JobOutcome }, optional: { result?: unknown } = {}): void {
             const endedAt = Date.now();
-            emit({ sink, signal: { ...shared, ...trace, at: endedAt, endedAt, state: failed ? 'failed' : 'succeeded',
-                errorCode: failed ? errorCodeOf({ result: optional.result }) : null } });
+            emit({ sink, signal: { ...shared, ...trace, at: endedAt, endedAt, state: jobStates[outcome],
+                errorCode: outcome === 'succeeded' ? null : failureOf({ reply: optional.result }).code ?? null } });
         },
     };
 }

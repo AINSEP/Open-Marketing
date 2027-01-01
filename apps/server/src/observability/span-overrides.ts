@@ -4,7 +4,7 @@
 import { randomBytes } from 'node:crypto';
 
 export function createSpanOverrides(optional: { now?: () => number } = {}) {
-    const next: { traceId?: string; spanId?: string; times: number[] } = { times: [] };
+    let next: { traceId?: string; spanId?: string; times: number[] } = { times: [] };
     const take = ({ key }: { key: 'traceId' | 'spanId' }): string | undefined => {
         const value = next[key];
         next[key] = undefined;
@@ -15,13 +15,13 @@ export function createSpanOverrides(optional: { now?: () => number } = {}) {
             now: (): number => next.times.shift() ?? (optional.now ?? Date.now)(),
             mintId: ({ bytes }: { bytes: number }): string => take({ key: bytes === 16 ? 'traceId' : 'spanId' }) ?? randomBytes(bytes).toString('hex'),
         },
-        /** `times` are read in order: start, then end. Whatever the call leaves is dropped. */
+        /** `times` are read in order: start, then end. Whatever the call leaves is dropped, and the values
+         * of an enclosing call, used or not, are as they were. */
         with<T>({ work }: { work: () => T }, given: { traceId?: string; spanId?: string; times?: readonly number[] } = {}): T {
-            next.traceId = given.traceId;
-            next.spanId = given.spanId;
-            next.times = [...given.times ?? []];
+            const enclosing = next;
+            next = { traceId: given.traceId, spanId: given.spanId, times: [...given.times ?? []] };
             try { return work(); }
-            finally { next.traceId = undefined; next.spanId = undefined; next.times = []; }
+            finally { next = enclosing; }
         },
     };
 }

@@ -12,8 +12,11 @@ import { createMemoryConfirmationExchange } from '@open-marketing/safety';
 import { createOmTools } from '../src/om-tools.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { openRoutines } from '../src/composition/routines.js';
+import { openRecorder } from './recorder.fixture.js';
 import { bundledScheduler } from '../src/composition/serve.js';
+import { timedRoutine } from '../src/observability/jobs.js';
 import type { OwnerRunPort } from '../src/ports.js';
+import { runDeadlineMs } from '../src/run-limits.js';
 
 const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' },
     principal: { kind: 'owner', ownerId: 'owner' }, correlationId: 'routines', traceId: 'routines-trace' };
@@ -53,11 +56,12 @@ function fakeRuns(required: { lasts: number; events?: RunEvent[]; unreadable?: b
     return { port, started, cancelled };
 }
 
-async function open(required: { runs: OwnerRunPort; notify?: Parameters<typeof openRoutines>[0]['notify']; leaseTtlMs?: number } = { runs: fakeRuns({ lasts: 0 }).port }) {
+type RoutineInput = Parameters<typeof openRoutines>[0];
+async function open(required: { runs: OwnerRunPort; leaseTtlMs?: number } & Pick<RoutineInput, 'notify' | 'jobSpan' | 'reporter'> = { runs: fakeRuns({ lasts: 0 }).port }) {
     const bundled = await bundledScheduler({ projectRoot: fileURLToPath(new URL('../../..', import.meta.url)) });
     const observer = { observe() {} };
     const routines = await openRoutines({ runs: required.runs, notify: required.notify, plugin: bundled!.plugin, stateRoot, fs: filesystem, context, observer,
-        leaseTtlMs: required.leaseTtlMs,
+        leaseTtlMs: required.leaseTtlMs, jobSpan: required.jobSpan, reporter: required.reporter,
         openSqlite: ({ path }) => new Database(path),
         unit: bindServerDatabase({ native, context, observer }).unit, timeZone: 'Europe/Berlin',
         clock: { now: () => Date.now() }, ids: { next: () => 'routine-test-' + String(++sequence).padStart(4, '0') } });
@@ -326,4 +330,69 @@ it.each(['shutdown', undefined])('keeps the optional source of cancellation %s w
  expect(await job.completion).toMatchObject({ status: 'failed' });
  expect(record).toHaveBeenCalledWith({ error: reason, operation: 'routine.cancel', step: source ?? 'unknown' },
   { attributes: { 'om.run_id': 'routine-1' } });
+});
+
+/** One scheduled assistant run, ended by `act`, as the local store holds it. */
+async function recordedRun({ runs, act }: { runs: ReturnType<typeof fakeRuns>; act?: (required: { routines: Awaited<ReturnType<typeof open>>; id: string }) => Promise<void> }) {
+    const recorder = await openRecorder();
+    // The store reads a jump of its clock as a process that died, so this clock starts now.
+    vi.useFakeTimers({ now: Date.now() });
+    try {
+        const { timing, reporter, port } = recorder.observability;
+        let startedIn: string | undefined;
+        const start = runs.port.start.bind(runs.port);
+        runs.port.start = (...args) => { startedIn = port.activeTraceIds?.()?.traceId; return start(...args); };
+        const routines = await open({ runs: runs.port, jobSpan: timing.job, reporter });
+        const { saved } = await call({ routines, name: 'om_scheduler_create', input: assistantRun({ name: 'Recorded',
+            schedule: { kind: 'once', at: Date.now() + 60_000, timezone: 'UTC' } }) });
+        await vi.advanceTimersByTimeAsync(90_000);
+        await act?.({ routines, id: saved.id });
+        await vi.advanceTimersByTimeAsync(120_000);
+        await routines.stop({});
+        vi.useRealTimers();
+        const spans = await recorder.spans({ name: 'job.run' });
+        expect(spans).toHaveLength(1);
+        // The run belongs to the job that started it.
+        expect(startedIn).toBe(spans[0]!.traceId);
+        return { span: [spans[0]!.outcome, spans[0]!.failed], jobs: (await recorder.jobs({})).map(row => [row.state, row.code]),
+            errors: (await recorder.errors({})).map(row => [row.operation, row.message]) };
+    } finally { vi.useRealTimers(); await recorder.close({}); }
+}
+const longRun = () => fakeRuns({ lasts: 3_600_000 });
+
+it('records a scheduled run that finished as succeeded', async () => {
+    expect(await recordedRun({ runs: fakeRuns({ lasts: 1000 }) })).toEqual({ span: ['ok', 0], jobs: [['succeeded', null]], errors: [] });
+});
+
+it('records a scheduled run somebody stopped as cancelled, not failed', async () => {
+    const record = await recordedRun({ runs: longRun(), act: async ({ routines, id }) => {
+        const history = await call({ routines, name: 'om_scheduler_history', input: { id } }) as unknown as { runId: string }[];
+        await call({ routines, name: 'om_scheduler_cancel', input: { id, runId: history[0]!.runId } });
+    } });
+    expect(record).toMatchObject({ span: ['cancelled', 0], jobs: [['canceled', 'cancelled']] });
+    expect(record.errors.map(([operation]) => operation)).toEqual(['routine.cancel']);
+});
+
+it('records a scheduled run that reached its own time cap as limited', async () => {
+    const record = await recordedRun({ runs: longRun(), act: async () => { await vi.advanceTimersByTimeAsync(runDeadlineMs); } });
+    expect(record).toMatchObject({ span: ['limited', 1], jobs: [['failed', 'limit_exceeded']] });
+    expect(record.errors).toEqual(expect.arrayContaining([['job.run', expect.stringContaining('time cap')], ['routine.cancel', expect.stringMatching(/^limit:/)]]));
+});
+
+it('records a scheduled run that could not start as failed', async () => {
+    const runs = fakeRuns({ lasts: 0 });
+    runs.port.start = async () => ({ ok: false, error: { code: 'unavailable', message: 'No assistant', retryable: true } });
+    expect(await recordedRun({ runs })).toEqual({ span: ['error', 1], jobs: [['failed', 'routine_run_not_started']],
+        errors: [['job.run', 'ROUTINE_RUN_NOT_STARTED: No assistant']] });
+});
+
+it('records a handler that throws while it starts', async () => {
+    const recorder = await openRecorder();
+    try {
+        const thrown = new TypeError('no starter');
+        const handler = timedRoutine({ handler: { kind: 'agent-run', start() { throw thrown; } } as never }, { job: recorder.observability.timing.job });
+        await expect(handler.start({} as never).completion).rejects.toBe(thrown);
+        expect(await recorder.jobs({})).toEqual([expect.objectContaining({ name: 'agent-run', state: 'failed' })]);
+        expect(await recorder.errors({})).toEqual([expect.objectContaining({ operation: 'job.run', message: 'no starter' })]);
+    } finally { await recorder.close({}); }
 });

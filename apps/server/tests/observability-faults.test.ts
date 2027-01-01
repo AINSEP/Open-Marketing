@@ -1,7 +1,7 @@
 /** What the Observability reads answer for faults seen in real use: crashes, browser errors, releases,
  * process load and errors that must stay apart. */
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,8 +11,20 @@ import { createAgentCrashRecorder, keepDesktopCrashes } from '../src/composition
 import { bindObservability } from '../src/composition/observability.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { keepError, keepPageError } from '../src/observability/errors.js';
-
+import type { CallContext } from '@open-marketing/contracts';
+import { createSqlJobRepo } from '@open-marketing/jobs';
 import Database from 'better-sqlite3';
+import { alertEvaluationJob } from '../src/alerts/index.js';
+import { bindServerDatabase } from '../src/composition/database.js';
+import { loadMigrations, migrateConnectorVault } from '../src/composition/migrations.js';
+import { formRetryPolicy } from '../src/composition/forms.js';
+import { createRoutineRuns } from '../src/composition/routine-runs.js';
+import { createFormWorkers } from '../src/composition/workers.js';
+import { timedRoutine } from '../src/observability/jobs.js';
+import { explainFailure } from '../src/observability/reader.js';
+import { runMigrations } from '../src/platform/jini-compat/db/src/index.js';
+import type { OwnerRunPort } from '../src/ports.js';
+import { createRecentEvents } from '../src/recent-events.js';
 import { bindOwnerLanguage } from '../src/owner-language.js';
 import { createModelDirectory } from '../src/model-catalog.js';
 import { installedProvider } from './model-provider.fixture.js';
@@ -136,65 +148,118 @@ it('keeps distinct messages apart when the class and operation match and there i
     } });
 });
 
-async function databaseFaults({ observability }: Awaited<ReturnType<typeof observe>>) {
+type Fixture = Awaited<ReturnType<typeof observe>>;
+const context: CallContext = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner', ownerId: 'owner' },
+    correlationId: 'fixture', traceId: 'fixture' };
+const scope = context.scope;
+const email = 'person@example.test';
+
+/** The server's own tables, with the timing the running server puts on its handle. */
+async function appDatabase({ observability }: Fixture) {
     const native = new Database(':memory:');
+    cleanups.push(async () => native.close());
     timeDatabase({ native, sink: observability.timing.query, reporter: observability.reporter });
-    try {
-        expect(() => native.prepare('SELECT key FROM om_owner_settings')).toThrow();
-        native.exec('CREATE TABLE om_owner_settings (key TEXT UNIQUE)');
-        expect(() => native.prepare('SELECT value_json FROM om_owner_settings')).toThrow();
-        const insert = native.prepare('INSERT INTO om_owner_settings (key) VALUES (?)');
-        insert.run('private-value');
-        expect(() => insert.run('private-value')).toThrow();
-    } finally { native.close(); }
-    const db = { query: async () => { throw Object.assign(Error('private-value'), { code: 'SQLITE_BUSY' }); } };
-    const language = bindOwnerLanguage({ db, reporter: observability.reporter });
-    const scope = { ownerId: 'owner', workspaceId: 'workspace' };
-    await language.read({ scope });
-    await language.write({ scope, locale: 'en' });
+    const database = bindServerDatabase({ native, context, observer: { observe() {} } });
+    await migrateConnectorVault({ kernel: database.kernel, clock: { now: Date.now } });
+    await runMigrations({ pool: database.pool, migrations: await loadMigrations({ readSql: ({ path }) => readFile(new URL('../../../' + path, import.meta.url), 'utf8') }) });
+    return { native, database };
 }
 
-async function modelFault({ observability }: Awaited<ReturnType<typeof observe>>) {
+/** The workspace language is saved and read by the code the server uses, over a table that has changed under it. */
+async function databaseFaults({ fixture, native, database }: Awaited<ReturnType<typeof appDatabase>> & { fixture: Fixture }) {
+    const language = bindOwnerLanguage({ db: database.workspace, reporter: fixture.observability.reporter });
+    expect(await language.write({ scope, locale: 'en' })).toMatchObject({ ok: true });
+    expect(await language.read({ scope })).toEqual({ ok: true, value: 'en' });
+    expect(() => native.prepare('INSERT INTO om_owner_settings(owner_id, workspace_id, key, value_json) SELECT owner_id, workspace_id, key, ? FROM om_owner_settings')
+        .run(JSON.stringify(email))).toThrow(/UNIQUE/);
+    native.exec('ALTER TABLE om_owner_settings RENAME COLUMN value_json TO renamed');
+    expect((await language.read({ scope })).ok).toBe(false);
+    native.exec('DROP TABLE om_owner_settings');
+    expect((await language.write({ scope, locale: 'en' })).ok).toBe(false);
+}
+
+async function modelFault({ observability }: Fixture) {
     let now = 0;
     const directory = createModelDirectory({ now: () => now, reporter: observability.reporter,
-        integrations: { access: vi.fn().mockResolvedValue({ ok: true, value: { accessToken: 'private-value' } }) },
-        lookup: vi.fn().mockResolvedValueOnce([{ id: 'old', label: 'Old', efforts: [] }]).mockRejectedValue(new TypeError('private-value')) });
-    const context = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner' as const, ownerId: 'owner' },
-        traceId: 'fixture', correlationId: 'fixture' };
+        integrations: { access: vi.fn().mockResolvedValue({ ok: true, value: { accessToken: 'fixture-token' } }) },
+        lookup: vi.fn().mockResolvedValueOnce([{ id: 'old', label: 'Old', efforts: [] }]).mockRejectedValue(new TypeError('no answer for ' + email)) });
     const input = { context, pluginId: 'openai', connectionId: 'one', declaration: installedProvider({ provider: 'openai' }) };
     await directory.read(input);
     now = 300_000;
     expect(await directory.read(input)).toMatchObject([{ id: 'old' }]);
 }
 
-it('explains ten planted failures from saved records', async () => {
-    const root = await directory();
-    const fixture = await observe({ root });
-    const { timing, port } = fixture.observability;
+/** A queued weekly report that is not due, run by the server's worker from its real outbox. */
+async function workerFault({ fixture, database }: Pick<Awaited<ReturnType<typeof appDatabase>>, 'database'> & { fixture: Fixture }) {
+    const clock = { now: Date.now };
+    let sequence = 0;
+    const ids = { next: () => 'fault-' + String(++sequence).padStart(4, '0') };
+    const worker = createFormWorkers({ context, clock, ids, observer: { observe() {} }, unit: database.unit, jobSpan: fixture.observability.timing.job,
+        forms: { async accept() { throw new Error('Unexpected submission'); } }, schedule() { throw new Error('Unexpected worker scheduling'); },
+        alerts: { async sources() { throw new Error('Unexpected sources'); } } });
+    const job = alertEvaluationJob({ context, slot: 4_000_000_000 });
+    expect(await createSqlJobRepo({ database: database.unit, clock, ids, retryPolicy: formRetryPolicy }).enqueue({ context, job })).toMatchObject({ ok: true });
+    expect(await worker.processOne()).toMatchObject({ kind: 'completed' });
+    await worker.stop({});
+}
+
+/** A scheduled assistant run the scheduler stopped. */
+async function scheduledRunFault({ fixture, database }: Pick<Awaited<ReturnType<typeof appDatabase>>, 'database'> & { fixture: Fixture }) {
+    const { timing, reporter } = fixture.observability;
+    const stopping = new AbortController();
+    const runs = { start: async () => ({ ok: true, value: { runId: 'run', status: 'pending', conversationId: 'chat' } }),
+        events: async () => { stopping.abort(Object.assign(new Error('lease moved for ' + email), { cancelSource: 'lease_lost' })); return { ok: true, value: { runId: 'run', status: 'running', events: [] } }; },
+        cancel: async () => ({ ok: true, value: {} }) } as unknown as OwnerRunPort;
+    const agent = createRoutineRuns({ runs, context, unit: database.unit, reporter, clock: { now: Date.now }, ids: { next: () => 'routine-notice' } });
+    const handler = timedRoutine({ handler: { kind: 'agent-run', start: agent.start } as never }, { job: timing.job });
+    await handler.start({ routine: { id: 'daily', name: 'Daily' }, runId: 'routine-fixture', input: { prompt: 'Check', notifyWhen: 'always' }, catchUp: false, slotAt: null,
+        signal: stopping.signal } as never).completion;
+}
+
+const requestFaults = async ({ observability: { timing, port, localPort } }: Fixture) => {
     const request = { method: 'GET' as const, path: '/api/assistant/settings' };
     const fault = withRouteFaults({ handle: vi.fn(), faults: new Map([['http.modelCatalog', 'unavailable']]) });
-    await timing.job({ kind: 'sync', failed: () => true, run: async () => {
-        await databaseFaults(fixture);
+    await timing.request({ request, run: () => fault(request) });
+    await timing.request({ request: { method: 'POST', path: '/api/runs/fixture/navigation' }, run: async () => ({ status: 403, rule: 'sandbox_navigation', body: {} }) });
+    const events = createRecentEvents({}, { captured: ({ event }) => keepPageError({ port, local: localPort, event }) });
+    events.capture({ event: { kind: 'error', name: 'studio.uncaught_error', at: Date.now(), screen: 'observability',
+        errorCode: 'unhandled_rejection', errorName: 'RangeError', location: 'index.js:9:1' } });
+};
+
+it('explains planted failures of the server\'s own work from saved records alone', async () => {
+    const root = await directory();
+    const fixture = await observe({ root });
+    const app = await appDatabase(fixture);
+    const { database } = app;
+    await fixture.observability.timing.request({ request: { method: 'POST', path: '/api/workspace/language' }, run: async () => {
+        await databaseFaults({ fixture, ...app });
         await modelFault(fixture);
-        await timing.request({ request, run: () => fault(request) });
-        await timing.request({ request: { method: 'POST', path: '/api/runs/fixture/navigation' },
-            run: async () => ({ status: 403, rule: 'sandbox_navigation', body: {} }) });
-        await keepPageError({ port, event: { kind: 'error', name: 'studio.uncaught_error', at: Date.now(), screen: 'observability',
-            errorCode: 'unhandled_rejection', errorName: 'RangeError', location: 'index.js:9:1' } });
-        return { error: { code: 'forbidden', message: 'Fixture refusal' } };
-    } }, { claim: { jobId: 'fixture-job', waitMs: 1, attempt: 1 } });
-    fixture.observability.reporter.record({ operation: 'routine.cancel', step: 'lease_lost', error: Error('private-value') },
-        { attributes: { 'om.run_id': 'routine-fixture' } });
+        return { status: 200, body: {} };
+    } });
+    await requestFaults(fixture);
+    await workerFault({ fixture, database });
+    await scheduledRunFault({ fixture, database });
     await fixture.observability.dispose();
+
+    const path = join(root, 'observability.sqlite');
+    const db = new Database(path, { readonly: true });
+    const traces = db.prepare<[], { trace_id: string }>('SELECT trace_id FROM errors WHERE trace_id IS NOT NULL GROUP BY trace_id ORDER BY min(occurred_at)').all();
+    const jobId = db.prepare<[], { job_id: string }>("SELECT job_id FROM job_runs WHERE name='alerts.evaluate'").get()!.job_id;
+    expect(JSON.stringify([db.prepare('SELECT * FROM errors').all(), db.prepare('SELECT * FROM spans').all()])).not.toContain(email);
+    // A browser's error belongs to no server trace.
+    expect(db.prepare('SELECT message FROM errors WHERE trace_id IS NULL').all()).toEqual([{ message: 'observability: RangeError at index.js:9:1' }]);
+    db.close();
+    const explained = traces.map(({ trace_id: trace }) => explainFailure({ path, trace })).join('\n');
+    for (const cause of ['SQLITE_CONSTRAINT_PRIMARYKEY run: UNIQUE constraint failed: om_owner_settings.owner_id, om_owner_settings.workspace_id, om_owner_settings.key',
+        'prepare: no such column: value_json', 'transaction_failed read: ', 'prepare: no such table: om_owner_settings', 'transaction_failed write: ', 'list failed, stale fallback: no answer for [REDACTED:email]',
+        'Fault injected by OM_FAULT', 'sandbox_navigation', 'Evaluation is not due', 'lease_lost: lease moved for [REDACTED:email]']) expect.soft(explained).toContain(cause);
+    expect(explained).toMatch(/recovered +db.language/);
+    expect(explained).toMatch(/cancelled +job.run[\s\S]*canceled +agent-run attempt 1/);
+
     const entry = fileURLToPath(new URL('../src/cli/explain-failure.ts', import.meta.url));
-    const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', entry, join(root, 'observability.sqlite'), '--job', 'fixture-job']);
-    for (const cause of ['no such table: om_owner_settings', 'no such column: value_json', 'UNIQUE constraint failed: om_owner_settings.key',
-        'read: message withheld', 'write: message withheld', 'list failed, stale fallback', 'Fault injected by OM_FAULT',
-        'sandbox_navigation', 'RangeError at index.js:9:1', 'Fixture refusal']) expect.soft(stdout).toContain(cause);
-    expect(stdout).toContain('SQLITE_BUSY');
-    expect(stdout).not.toMatch(/final failure +db.language/);
-    expect(stdout).toMatch(/final failure +job.run sync.*Fixture refusal/);
-    const run = await promisify(execFile)(process.execPath, ['--import', 'tsx', entry, join(root, 'observability.sqlite'), '--run', 'routine-fixture']);
-    expect(run.stdout).toContain('lease_lost');
-    expect(stdout).not.toContain('private-value');
+    const cli = async (...args: string[]) => (await promisify(execFile)(process.execPath, ['--import', 'tsx', entry, path, ...args])).stdout;
+    const [job, run] = await Promise.all([cli('--job', jobId), cli('--run', 'routine-fixture')]);
+    expect(job).toMatch(/final failure +job.run alerts.evaluate.*Evaluation is not due/);
+    expect(job).toMatch(/failed attempt +alerts.evaluate attempt 1 +invalid_input/);
+    expect(run).toContain('lease_lost');
 }, 30_000);

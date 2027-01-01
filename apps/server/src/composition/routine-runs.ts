@@ -1,4 +1,5 @@
 import { report, type Reporter } from '../observability/evidence.js';
+import { routineStop } from '../observability/jobs.js';
 import { createHash } from 'node:crypto';
 import type { RoutineJobHandler } from '@jini-ai/daemon';
 import { approvalPayloadSchema, type CallContext, type ClockPort, type ConfirmationCard, type IdPort, type RunEvent, type UnitOfWork } from '@open-marketing/contracts';
@@ -66,7 +67,7 @@ export function createRoutineRuns(required: Deps) {
             if (missed) await notice({ job, conversationId, body: late + missed + (said ? '\n\n' + said : '') });
             const text = input.notifyWhen === 'judged' ? fencedVerdict({ text: transcript.text }) : transcript.text;
             if (transcript.status === 'completed') return { status: 'succeeded', text };
-            return failed({ code: 'ROUTINE_RUN_NOT_COMPLETED', message: 'The assistant run ' + transcript.status + '.' });
+            return unfinished({ signal: job.signal, status: transcript.status });
         } finally { active.delete(runId); }
     }
 
@@ -79,7 +80,8 @@ export function createRoutineRuns(required: Deps) {
     function cancellation(job: JobStart) {
         const error: unknown = job.signal.reason;
         const source = error instanceof Error && 'cancelSource' in error ? error.cancelSource : undefined;
-        const step = typeof source === 'string' && ['user', 'shutdown', 'lease_lost', 'limit'].includes(source) ? source : 'unknown';
+        const limit = routineStop({ signal: job.signal })?.code === 'ROUTINE_LIMIT_REACHED' ? 'limit' : undefined;
+        const step = typeof source === 'string' && ['user', 'shutdown', 'lease_lost', 'limit'].includes(source) ? source : limit ?? 'unknown';
         report({ reporter: required.reporter, error, operation: 'routine.cancel', step, runId: job.runId });
     }
 
@@ -114,6 +116,14 @@ export function agentRunHandler(required: { create(input: { startRun: StartAgent
 
 function failed({ code, message }: { code: string; message: string }): Result {
     return { status: 'failed', errorCode: code, error: code + ': ' + message };
+}
+
+/** Jini's handler accepts only succeeded or failed, so the code says when a run was stopped rather than broken. */
+function unfinished({ signal, status }: { signal: AbortSignal; status: string }): Result {
+    const stop = routineStop({ signal });
+    if (stop) return { status: 'failed', errorCode: stop.code, error: stop.message };
+    if (status === 'cancelled') return failed({ code: 'ROUTINE_RUN_CANCELED', message: 'The assistant run was cancelled.' });
+    return failed({ code: 'ROUTINE_RUN_NOT_COMPLETED', message: 'The assistant run ' + status + '.' });
 }
 
 type Watch = { runs: OwnerRunPort; context: CallContext; runId: string; signal: AbortSignal };

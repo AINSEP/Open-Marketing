@@ -14,7 +14,9 @@ import { forLocalStore } from '../src/observability/local-store.js';
 import { createTraceReader, percentile } from '../src/observability/reader.js';
 import { routeLabel } from '../src/observability/route-label.js';
 import { createObservabilityService } from '../src/observability/service.js';
+import { createSpanOverrides } from '../src/observability/span-overrides.js';
 import { createBootPhases, createTiming, parseTraceparent } from '../src/observability/timing.js';
+import { openRecorder } from './recorder.fixture.js';
 
 const traceId = '4bf92f3577b34da6a3ce929d0e0e4736';
 const traceparent = '00-' + traceId + '-00f067aa0ba902b7-01';
@@ -43,6 +45,35 @@ describe('statements', () => {
         expect(sink.mock.lastCall![0].describe()).toEqual({ operation: 'select', table: 'item' });
         native.close();
     });
+
+    it('times a batch, and a row by row read once, by the reads alone', () => {
+        const native = new Database(':memory:');
+        const sink = vi.fn();
+        timeDatabase({ native, sink });
+        expect(native.exec('CREATE TABLE item (id INTEGER); INSERT INTO item VALUES (1), (2), (3)')).toBe(native);
+        const last = () => { const [{ durationMs, failed, describe }] = sink.mock.lastCall!; return { durationMs, failed, ...describe() }; };
+        expect(last()).toMatchObject({ failed: false, operation: 'create', table: 'item' });
+        sink.mockClear();
+        const ids: unknown[] = [];
+        for (const row of native.prepare('SELECT id FROM item').pluck().iterate()) {
+            ids.push(row);
+            const until = performance.now() + 20;
+            while (performance.now() < until) { /* The caller's own work between two rows. */ }
+        }
+        expect(ids).toEqual([1, 2, 3]);
+        expect(sink).toHaveBeenCalledTimes(1);
+        expect(last()).toMatchObject({ failed: false, operation: 'select', table: 'item' });
+        expect(last().durationMs).toBeLessThan(40);
+        sink.mockClear();
+        for (const _row of native.prepare('SELECT id FROM item').iterate()) break;
+        expect(sink).toHaveBeenCalledTimes(1);
+        // The cursor is closed, or this write would be refused.
+        native.prepare('DELETE FROM item').run();
+        sink.mockClear();
+        expect(() => native.exec('DROP TABLE missing')).toThrow(/no such table/);
+        expect(last()).toMatchObject({ failed: true, operation: 'drop' });
+        native.close();
+    });
 });
 
 describe('timing', () => {
@@ -57,23 +88,56 @@ describe('timing', () => {
     });
 
     it('runs a queued job under the request that asked for it', async () => {
-        const trace = vi.fn(({ run }: { run: (span: { setOutcome(): void }) => unknown }, _options: unknown) => run({ setOutcome: () => {} }));
-        const timing = createTiming({ tracker: { trace } as never, port: createNoopObservabilityPort({}) });
-        const run = async () => 'done';
-        await timing.job({ kind: 'report', run, failed: () => false }, { claim: { waitMs: 1, attempt: 1, traceparent } });
-        await timing.job({ kind: 'report', run, failed: () => false }, { claim: { waitMs: 1, attempt: 1 } });
-        expect(trace.mock.calls[0]![1]).toMatchObject({ traceparent, attributes: { 'om.parent_span_id': '00f067aa0ba902b7' } });
-        expect(trace.mock.calls[1]![1]).not.toHaveProperty('traceparent');
+        const recorder = await openRecorder();
+        try {
+            const run = async () => 'done';
+            await recorder.observability.timing.job({ kind: 'report', run, failed: () => false }, { claim: { waitMs: 1, attempt: 1, traceparent, jobId: 'asked' } });
+            await recorder.observability.timing.job({ kind: 'report', run, failed: () => false }, { claim: { waitMs: 1, attempt: 1, jobId: 'own' } });
+            const [asked, own] = await recorder.spans({ name: 'job.run' });
+            expect(asked).toMatchObject({ traceId, outcome: 'ok', failed: 0, attributes: expect.objectContaining({ 'om.parent_span_id': '00f067aa0ba902b7' }) });
+            expect(own!.traceId).not.toBe(traceId);
+            expect(own!.attributes).not.toHaveProperty('om.parent_span_id');
+            expect(await recorder.jobs({})).toEqual([expect.objectContaining({ jobId: 'asked', traceId, state: 'succeeded', code: null }),
+                expect.objectContaining({ jobId: 'own', traceId: own!.traceId })]);
+        } finally { await recorder.close({}); }
     });
 
-    it('stores a page the person left as not failed, unlike an error or a timeout', () => {
-        const ended = vi.fn();
-        const local = { port: { trackOperation: () => ({ end: ended }) } as never,
-            overrides: { with: ({ work }: { work: () => unknown }) => work() } as never };
-        const timing = createTiming({ tracker: createNoopTracker({}), port: createNoopObservabilityPort({}), local });
-        for (const outcome of ['aborted', 'error', 'timeout'] as const)
-            timing.browser({ spans: [{ name: 'page.open', label: 'docs', startedAt: 1, durationMs: 2, outcome, traceparent }] });
-        expect(ended.mock.calls.map(([end]) => [end.outcome, end.failed])).toEqual([['aborted', false], ['error', true], ['timeout', true]]);
+    it('stores a page the person left as not failed, unlike an error or a timeout', async () => {
+        const recorder = await openRecorder();
+        try {
+            const outcomes = ['aborted', 'error', 'timeout'] as const;
+            const at = Date.now() - 1000;
+            recorder.observability.timing.browser({ spans: outcomes.map((outcome, index) => ({ name: 'page.open', label: 'docs', startedAt: at + index, durationMs: 2, outcome,
+                traceparent: traceparent.replace('00f067', index + '0f067') })) });
+            expect((await recorder.spans({ name: 'page.open' })).map(row => [row.outcome, row.failed, row.startedAt, row.endedAt]))
+                .toEqual([['aborted', 0, at, at + 2], ['error', 1, at + 1, at + 3], ['timeout', 1, at + 2, at + 4]]);
+        } finally { await recorder.close({}); }
+    });
+
+    it('gives an enclosing span back its own ids and times after a span recorded inside it', () => {
+        const overrides = createSpanOverrides({ now: () => 7 });
+        const { now, mintId } = overrides.factoryOptions;
+        const outer = { traceId: 'a'.repeat(32), spanId: 'a'.repeat(16), times: [1, 2] };
+        const inner = { traceId: 'b'.repeat(32), spanId: 'b'.repeat(16), times: [5] };
+        overrides.with({ work: () => {
+            expect(now()).toBe(1);
+            overrides.with({ work: () => { expect([mintId({ bytes: 16 }), mintId({ bytes: 8 }), now(), now()]).toEqual([inner.traceId, inner.spanId, 5, 7]); } }, inner);
+            expect(() => overrides.with({ work: () => { throw new Error('inner'); } }, inner)).toThrow('inner');
+            expect([mintId({ bytes: 16 }), mintId({ bytes: 8 }), now()]).toEqual([outer.traceId, outer.spanId, 2]);
+        } }, outer);
+        expect(now()).toBe(7);
+        expect(mintId({ bytes: 16 })).not.toMatch(/^(a+|b+)$/);
+    });
+
+    it('hands a request verdict to the store beside its status', () => {
+        const end = vi.fn();
+        const port = forLocalStore({ port: { ...createNoopObservabilityPort({}), trackRequest: () => ({ end }) } });
+        const finish = (ended: { outcome: string; failed: boolean; status?: number }) => port.trackOperation({ name: 'http GET /api/status', attributes: { 'http.method': 'GET' } })
+            .end({ outcome: ended.outcome, failed: ended.failed, ...(ended.status ? { attributes: { 'http.status_code': ended.status } } : {}) });
+        finish({ outcome: 'error', failed: true, status: 200 });
+        finish({ outcome: 'cancelled', failed: false, status: 503 });
+        finish({ outcome: 'error', failed: true });
+        expect(end.mock.calls.map(([ended]) => [ended.outcome, ended.failed, ended.statusCode])).toEqual([['error', true, 200], ['cancelled', false, 503], ['error', true, 500]]);
     });
 });
 
@@ -345,11 +409,19 @@ it('reads recorded errors and memory through the installed diagnostics routes', 
 });
 
 it('names the navigation refusal without saving arbitrary response text', async () => {
- const reportError = vi.fn(() => { throw Error('offline'); });
- const timing = createTiming({ tracker: createNoopTracker({}), port: { ...createNoopObservabilityPort({}), reportError } });
- const response = { status: 403, rule: 'sandbox_navigation' as const, body: { ok: false, error: { code: 'forbidden', message: 'private' } } };
- const request = { method: 'POST' as const, path: '/api/runs/private/navigation' };
- expect(await timing.request({ request, run: async () => response })).toBe(response);
- expect(reportError).toHaveBeenCalledWith(expect.objectContaining({ error: expect.objectContaining({ message: 'sandbox_navigation' }),
-  context: expect.objectContaining({ label: 'POST /api/runs/:id/navigation' }) }));
+    const recorder = await openRecorder();
+    try {
+        const response = { status: 403, rule: 'sandbox_navigation' as const, body: { ok: false, error: { code: 'forbidden', message: 'private-text' } } };
+        const request = { method: 'POST' as const, path: '/api/runs/private-id/navigation' };
+        expect(await recorder.observability.timing.request({ request, run: async () => response })).toBe(response);
+        const rows = await recorder.errors({});
+        expect(rows).toEqual([expect.objectContaining({ operation: 'http.refusal', message: 'sandbox_navigation', label: 'POST /api/runs/:id/navigation' })]);
+        expect(JSON.stringify([rows, await recorder.query({ sql: 'SELECT * FROM spans' })])).not.toContain('private-');
+    } finally { await recorder.close({}); }
+});
+
+it('answers a request even when the recorder is broken', async () => {
+    const timing = createTiming({ tracker: createNoopTracker({}), port: { ...createNoopObservabilityPort({}), reportError: () => { throw Error('offline'); } } });
+    const response = { status: 403, body: { ok: false } };
+    expect(await timing.request({ request: { method: 'GET', path: '/api/status' }, run: async () => response })).toBe(response);
 });

@@ -37,19 +37,65 @@ function measure<Result>({ work, reporter, step, describe, sink }: Watch & { ste
     } finally { report({ started, failed, sink, describe }); }
 }
 
+type Rows = Iterator<unknown>;
+
+/** Rows are read one at a time, and only the reads count: what the caller does between them is not the query.
+ * Reported once, when the rows run out, a read fails or the caller stops early. */
+function timedRows({ open, ...watch }: Watch & { open: () => Rows }): IterableIterator<unknown> {
+    let durationMs = 0;
+    let reported = false;
+    const finish = ({ failed }: { failed: boolean }): void => {
+        if (reported) return;
+        reported = true;
+        report({ ...watch, started: performance.now() - durationMs, failed });
+    };
+    const timed = <Result>(work: () => Result): Result => {
+        const started = performance.now();
+        try {
+            const result = work();
+            durationMs += performance.now() - started;
+            return result;
+        } catch (error) {
+            durationMs += performance.now() - started;
+            diagnose({ reporter: watch.reporter, error, operation: 'db.query', step: 'iterate' });
+            finish({ failed: true });
+            throw error;
+        }
+    };
+    // Opened at once, as the driver does, so a wrong value is refused here and not at the first row.
+    const rows = timed(open);
+    return {
+        [Symbol.iterator]() { return this; },
+        next() {
+            const row = timed(() => rows.next());
+            if (row.done) finish({ failed: false });
+            return row;
+        },
+        return(value?: unknown) {
+            const row = rows.return?.(value) ?? { done: true as const, value };
+            finish({ failed: false });
+            return row;
+        },
+    };
+}
+
 function timeStatement({ statement, ...watch }: Watch & { statement: SqliteSyncStatement }): void {
     const run = statement.run.bind(statement);
     const get = statement.get.bind(statement);
     const all = statement.all.bind(statement);
+    const iterate = (statement as unknown as Database.Statement).iterate?.bind(statement);
     statement.run = (...values) => measure({ ...watch, step: 'run', work: () => run(...values) });
     statement.get = (...values) => measure({ ...watch, step: 'get', work: () => get(...values) });
     statement.all = (...values) => measure({ ...watch, step: 'all', work: () => all(...values) });
+    if (iterate) Object.assign(statement, { iterate: (...values: unknown[]) => timedRows({ ...watch, open: () => iterate(...values) }) });
 }
 
 /** Call once, before anything prepares statements on this handle. */
 export function timeDatabase({ native, sink, reporter }: { reporter?: Reporter; native: Database.Database; sink: Sink }): void {
     const client = native as unknown as SqliteClient;
     const prepare = client.prepare.bind(client);
+    const exec = native.exec.bind(native);
+    native.exec = source => measure({ reporter, sink, step: 'exec', describe: () => describeStatement({ sql: source }), work: () => exec(source) });
     client.prepare = source => {
         let statement: SqliteSyncStatement;
         const started = performance.now();

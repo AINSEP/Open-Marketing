@@ -31,9 +31,11 @@ function requestRow({ port, input }: { port: ObservabilityPort; input: Operation
     const target = input.name.split(' ')[2] ?? '';
     const route = target.startsWith('/') ? target : '';
     const tracked = port.trackRequest({ method, path: route }, input.traceparent ? { traceparent: input.traceparent } : {});
-    return { run: work => tracked.run ? tracked.run(work) : work(), end({ failed, attributes = {} }) {
+    return { run: work => tracked.run ? tracked.run(work) : work(), end({ outcome, failed, attributes = {} }) {
         const status = attributes['http.status_code'];
-        tracked.end({ statusCode: typeof status === 'number' ? status : failed ? 500 : 200, routePattern: route,
+        // A store that reads only the status number ignores the verdict, and `http.outcome` keeps it beside the row.
+        const verdict = { outcome, failed };
+        tracked.end({ ...verdict, statusCode: typeof status === 'number' ? status : failed ? 500 : 200, routePattern: route,
             attributes: { 'db.query_count': Number(attributes['om.db.count'] ?? 0), 'db.query_time_ms': Number(attributes['om.db.ms'] ?? 0) } });
     } };
 }
