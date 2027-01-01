@@ -75,7 +75,7 @@ function anthropicResults({ messages }) {
 function activePrompt({ messages }) {
   return messages.filter(({ role }) => role === 'user')
     .map(({ content }) => ({ text: Array.isArray(content) ? content[0]?.text : content }))
-    .findLast(({ text }) => !text?.startsWith('Image output from tool `'))?.text;
+    .findLast(({ text }) => !/^(?:Image output from tool `|Attached media from tool result:)/.test(text ?? ''))?.text;
 }
 
 function toolResults({ body }) {
