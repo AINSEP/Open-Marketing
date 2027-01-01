@@ -10,7 +10,9 @@ import { z } from 'zod';
 
 type Gate = { target: string; path: string; fetch: typeof fetch; signal: AbortSignal; failed(required: { error: Error }): void };
 type Step = { tools: boolean; cut: boolean };
-export interface ModelGate { baseUrl: string; outputLimitReached(): boolean; close(): Promise<void> }
+export interface ModelGate { baseUrl: string;
+ /** Whether the engine has asked the model anything. */
+ used(): boolean; outputLimitReached(): boolean; close(): Promise<void> }
 
 const hopHeaders: ReadonlySet<string> = new Set(['host', 'connection', 'content-length', 'accept-encoding', 'transfer-encoding']);
 const refusalSchema = z.object({ error: z.object({ message: z.string(), vendorMessage: z.string().optional() }) });
@@ -22,13 +24,15 @@ const markerLength = 64;
 export async function startModelGate(required: Omit<Gate, 'path'>): Promise<ModelGate> {
  const gate = { ...required, path: '/' + randomUUID() };
  let last: Step = { tools: true, cut: false };
+ let used = false;
  const server = createServer((request, response) => {
+  used = true;
   void relay({ gate, request, response }).then(step => { if (step?.tools) last = step; });
  });
  server.listen(0, '127.0.0.1');
  await once(server, 'listening');
  const { port } = server.address() as AddressInfo;
- return { baseUrl: 'http://127.0.0.1:' + port + gate.path, outputLimitReached: () => last.cut,
+ return { baseUrl: 'http://127.0.0.1:' + port + gate.path, used: () => used, outputLimitReached: () => last.cut,
   async close() {
    const closed = once(server, 'close');
    server.close();

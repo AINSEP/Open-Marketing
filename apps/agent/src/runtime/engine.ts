@@ -84,8 +84,16 @@ async function askEngine(required: Turn, { provider, failure }: { provider: Prov
  const agent = createAgentHarness({ ...await harnessOptions(required), provider });
  const events = engineEvents({ turn, exactSecrets: secrets(required) });
  try {
-  const result = await agent.run({ prompt: turn.prompt, systemPrompt: turn.system, history: chat.history, chatId, runId, signal,
+  const ask = () => agent.run({ prompt: turn.prompt, systemPrompt: turn.system, history: chat.history, chatId, runId, signal,
    attachments: imageAttachments({ turn }), limits: { maxSteps }, onEvent: events.receive });
+  let result = await ask();
+  // JINI gap: every engine server takes the same port, so a turn's first message can go out on a connection left from the
+  // last server and be lost. Nothing has reached the model then, and the running engine takes the message a second time.
+  if (events.lostConnection() && !gate.used()) {
+   await chat.restore();
+   events.forget();
+   result = await ask();
+  }
   const refused = failure();
   if (refused) throw refused;
   if (result.limit) return { stopReason: toolStepLimitReason };
@@ -139,6 +147,8 @@ function engineEvents({ turn, exactSecrets }: { turn: ModelEngineTurn; exactSecr
    turn.onText({ text: String(payload.delta), exactSecrets });
   },
   reply: () => reply,
+  lostConnection: () => message === 'fetch failed',
+  forget() { message = ''; },
   error: () => started ? message || 'The built-in assistant stopped without an answer.' : notStarted({ cause: message }),
  };
 }

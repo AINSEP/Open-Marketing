@@ -27,9 +27,14 @@ const recordSuffix = '.chat.json';
 function chatDigest({ chatId }: Pick<Chat, 'chatId'>): string { return createHash('sha256').update(chatId).digest('hex'); }
 function recordFile(chat: Chat): string { return join(chat.directory, chatDigest(chat) + recordSuffix); }
 
-async function storedBytes({ fs, directory, chatId }: Owned): Promise<number> {
+async function chatFiles({ fs, directory, chatId }: Owned): Promise<string[]> {
  const digest = chatDigest({ chatId });
- const names = (await fs.readdir(directory)).filter(name => name.startsWith(digest));
+ return (await fs.readdir(directory)).filter(name => name.startsWith(digest));
+}
+
+async function storedBytes(required: Owned): Promise<number> {
+ const { fs, directory } = required;
+ const names = await chatFiles(required);
  const sizes = await Promise.all(names.map(async name => (await fs.stat(join(directory, name))).size));
  return sizes.reduce((total, size) => total + size, 0);
 }
@@ -65,7 +70,12 @@ export async function openEngineChat(required: Owned & { context: Shown; note: s
  const file = recordFile(required);
  // An empty record until the turn is stored. If the chat is deleted meanwhile, the file is gone and nothing is written back.
  await fs.writeFile(file, '{}', { mode: 0o600 });
- return { history, async save({ text, prompt, reply, exactSecrets }: { text: string; prompt: string; reply: string; exactSecrets: readonly string[] }): Promise<void> {
+ const sessions = await Promise.all((await chatFiles(required)).filter(name => !name.endsWith(recordSuffix))
+  .map(async name => ({ path: join(directory, name), text: await fs.readFile(join(directory, name), 'utf8') })));
+ return { history,
+  /** Put the session back as it was before the turn, to run the turn again. */
+  async restore(): Promise<void> { await Promise.all(sessions.map(({ path, text }) => fs.writeFile(path, text, { mode: 0o600 }))); },
+  async save({ text, prompt, reply, exactSecrets }: { text: string; prompt: string; reply: string; exactSecrets: readonly string[] }): Promise<void> {
   if (!await fs.access(file).then(() => true, () => /* The chat was deleted during the turn. */ false)) return;
   const next = { shown: [...shown, ...fingerprint({ messages: [{ role: 'user', text }, { role: 'assistant', text: '' }] })],
    sent: [...history, { role: 'user', content: prompt }, { role: 'assistant', content: reply }] };

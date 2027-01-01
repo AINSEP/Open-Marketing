@@ -15,6 +15,7 @@ import { readLocalOwner } from '../src/composition/local-auth.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import type { ModelUpstream } from '../src/inbound/model.js';
 import { bundledFixtureAddons } from './addon-roster.js';
+import { namingReply, readEngineRequest } from './engine-script.fixture.js';
 import { removeStateRoot } from './state-root.js';
 
 function value<T>({ result }: { result: Outcome<T> }): T {
@@ -28,7 +29,9 @@ function scriptedUpstream(optional: { calls?: readonly ScriptCall[] } = {}): Mod
     let attempts = 0;
     return {
         deadline: () => ({ signal: AbortSignal.timeout(5000), dispose() {} }),
-        async send() {
+        async send({ body }) {
+            const { naming, offered } = readEngineRequest({ body });
+            if (naming) return namingReply();
             const index = attempts++;
             const frame = ({ delta, finish = null }: { delta: object; finish?: string | null }) => JSON.stringify({
                 id: 'fixture-' + index, model: 'gpt-5.2', object: 'chat.completion.chunk', created: 1,
@@ -43,7 +46,7 @@ function scriptedUpstream(optional: { calls?: readonly ScriptCall[] } = {}): Mod
             }
             const turn = requested
                 ? { delta: { tool_calls: [{ index: 0, id: 'call-fixture-' + index, type: 'function', function: {
-                    name: requested.name, arguments: JSON.stringify({ toolId: requested.toolId, input: requested.input }),
+                    name: offered(requested), arguments: JSON.stringify({ toolId: requested.toolId, input: requested.input }),
                 } }] }, finish: 'tool_calls' }
                 : { delta: { content: 'The form was published and the accounts were read.' }, finish: 'stop' };
             const frames = [frame({ delta: { role: 'assistant' } }), frame({ delta: turn.delta }),
@@ -117,7 +120,8 @@ function assertTrace({ path, runId, incidentId }: { path: string; runId: string;
         expect(input).toEqual({ input_text: expect.stringContaining('Trace this scripted turn') });
         expect(JSON.stringify(input)).not.toContain('sealed-fixture-key');
         expect(db.prepare('SELECT model FROM turns WHERE trace_id=?').all(traceId)).toEqual([
-            { model: 'gpt-5.2' }, { model: 'gpt-5.2' },
+            // Two steps of the turn and the engine's request to name the chat.
+            { model: 'gpt-5.2' }, { model: 'gpt-5.2' }, { model: 'gpt-5.2' },
         ]);
         expect(db.prepare('SELECT name FROM tool_calls WHERE trace_id=?').all(traceId)).toEqual([{ name: 'om_workspace_current' }]);
         const error = db.prepare('SELECT error_id, trace_id, span_id FROM errors WHERE error_id=?').get(incidentId) as { span_id: string };
@@ -299,7 +303,7 @@ function assertCorrelatedSpans({ path, runId, ownerToken }: { path: string; runI
         ]);
         const own = { ...traceIdentity, 'om.run_id': runId };
         const [answered, ...steps] = spans.map(row => JSON.parse(row.attributes));
-        expect(answered).toMatchObject({ ...own, 'om.ai.model': 'gpt-5.2', 'om.ai.input_tokens': 30, 'om.ai.output_tokens': 3 });
+        expect(answered).toMatchObject({ ...own, 'om.ai.model': 'gpt-5.2', 'om.ai.input_tokens': 40, 'om.ai.output_tokens': 4 });
         // The store keeps no text with a space, so a label is saved with a middle dot in its place.
         const labelled = ['om_forms_publish', 'vendor_meta_ads_instagram_accounts', 'meta-ads\u00b7instagram_accounts']
             .map(label => ({ ...own, 'om.label': label, 'http.route': label }));

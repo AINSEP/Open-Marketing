@@ -147,6 +147,26 @@ it('starts a chat again from its saved messages once the stored session is large
  expect(await files.readdir(directory)).toEqual([record]);
 });
 
+it('asks the engine again when its first message was lost on a stale connection, and keeps the chat session', async () => {
+ const attempts: string[][] = []; let sessions: string[] = [];
+ const f = await fixture({ script: [{ text: 'unused' }], loadHarness: async () => ({ createAgentHarness: ({ sessionDirectory }) => ({
+  async run({ prompt, history, onEvent }) {
+   const [record] = (await files.readdir(sessionDirectory!)).filter(name => name.endsWith('.chat.json'));
+   const session = join(sessionDirectory!, record.replace('.chat.json', '.opencode.json'));
+   sessions = [...sessions, await files.readFile(session, 'utf8').catch(() => /* A new chat has no session yet. */ 'none')];
+   attempts.push([prompt, ...history!.map(({ content }) => content)]);
+   await files.writeFile(session, 'session ' + attempts.length);
+   if (attempts.length !== 2) { onEvent?.({ event: 'agent', payload: { type: 'text_delta', delta: 'Here.' } }); return { reason: 'done' }; }
+   onEvent?.({ event: 'agent', payload: { type: 'error', message: 'fetch failed' } });
+   return { reason: 'error' };
+  } }) }) });
+ await f.ask({ prompt: 'One' });
+ const messages = [{ id: '1', role: 'user' as const, text: 'One' }, { id: '2', role: 'assistant' as const, text: 'Here.' }];
+ expect(await f.ask({ prompt: 'Two', context: { messages } })).toMatchObject({ text: 'Here.', end: { kind: 'ended' } });
+ expect(attempts).toEqual([['One'], ['Two', 'One', 'Here.'], ['Two', 'One', 'Here.']]);
+ expect(sessions).toEqual(['none', 'session 1', 'session 1']);
+});
+
 it('says when a turn used all its tool steps', async () => {
  const f = await fixture({ script: [{ text: 'unused' }], loadHarness: async () => ({ createAgentHarness: () => ({
   async run({ limits, onEvent }) { expect(limits).toEqual({ maxSteps: 100 }); onEvent?.({ event: 'agent', payload: { type: 'text_delta', delta: 'So far.' } }); return { reason: 'error', limit: 'maxSteps' }; } }) }) });

@@ -14,6 +14,7 @@ import { readLocalOwner } from '../src/composition/local-auth.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import type { ModelUpstream } from '../src/inbound/model.js';
 import { bundledFixtureAddons } from './addon-roster.js';
+import { namingReply, readEngineRequest } from './engine-script.fixture.js';
 import { removeStateRoot } from './state-root.js';
 
 const calls = [
@@ -25,17 +26,19 @@ function scriptedUpstream({ status }: { status?: number }): ModelUpstream {
     let attempts = 0;
     return {
         deadline: () => ({ signal: AbortSignal.timeout(30000), dispose() {} }),
-        async send() {
+        async send({ body }) {
             if (status) {
                 const message = (status === 401 ? 'Key rejected' : 'Server overloaded') + ' sealed-fixture-key Bearer secret1234567890 ' + 'more '.repeat(200);
                 return Response.json({ error: { message } }, { status });
             }
+            const { naming, offered } = readEngineRequest({ body });
+            if (naming) return namingReply();
             const index = attempts++;
             const call = calls[index];
             const frame = ({ delta, finish = null }: { delta: object; finish?: string | null }) => JSON.stringify({ id: 'fixture-' + index, model: 'gpt-5.2',
                 object: 'chat.completion.chunk', created: 1, choices: [{ index: 0, delta, finish_reason: finish }] });
             const turn = call ? frame({ delta: { tool_calls: [{ index: 0, id: 'call-' + index, type: 'function', function: {
-                name: call.gateway, arguments: JSON.stringify({ toolId: call.toolId, input: call.input }) } }] }, finish: 'tool_calls' }) : frame({ delta: { content: 'Done.' }, finish: 'stop' });
+                name: offered({ name: call.gateway }), arguments: JSON.stringify({ toolId: call.toolId, input: call.input }) } }] }, finish: 'tool_calls' }) : frame({ delta: { content: 'Done.' }, finish: 'stop' });
             const usage = JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 1 } });
             return new Response([frame({ delta: { role: 'assistant' } }), turn, frame({ delta: {}, finish: call ? 'tool_calls' : 'stop' }), usage, '[DONE]']
                 .map(data => 'data: ' + data + '\n\n').join(''), { headers: { 'content-type': 'text/event-stream' } });

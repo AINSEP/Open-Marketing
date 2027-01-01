@@ -818,7 +818,7 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
   const continued = await post({ path: '/api/runs', body: { prompt: 'Continue saved chat', conversationId: receipt.value.conversationId } });
   expect(continued.value.conversationId).toBe(receipt.value.conversationId);
   page = await finished(continued.value);
-  expect(page.value.status).toBe('completed'); expect(upstreamRequests).toHaveLength(3);
+  expect(page.value.status, JSON.stringify(page.value.events.at(-1))).toBe('completed'); expect(upstreamRequests).toHaveLength(3);
   expect(modelLookup).toHaveBeenCalledTimes(2);
   const spoken = steps()[1].messages.map(({ role, content }: { role: string; content: { text: string }[] }) => ({ role, text: content.map(({ text }) => text).join('') }));
   expect(spoken).toEqual([{ role: 'user', text: expect.stringMatching(/^fixture prompt\n\nWorkspace time/) }, { role: 'assistant', text: 'Composed fixture answer.' },
