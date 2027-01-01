@@ -1,4 +1,5 @@
 import type { ConversationListProps } from '@jini-ai/chat/react';
+import { waitingForCard } from '../../features/chat-run/index.js';
 import type { ChatSession, ChatState } from '../../features/chat-run/index.js';
 import { useDockChatI18n } from './dock-chrome.hooks.js';
 
@@ -7,6 +8,11 @@ export function useOMChatHistory({ state, session, busy, open, loading }: {
   state: ChatState; session: ChatSession; busy: boolean; open: boolean; loading: boolean;
 }) {
   const { t } = useDockChatI18n();
+  const navigationDisabled = state.settingsPending || (busy && !waitingForCard({ state }));
+  function canNavigate() {
+    const live = session.getSnapshot();
+    return canChange() || (open && !navigationDisabled && !live.settingsPending && waitingForCard({ state: live }));
+  }
   function canChange() {
     const live = session.getSnapshot();
     return open && !busy && !live.settingsPending && !['starting', 'running', 'cancelling'].includes(live.status);
@@ -26,10 +32,10 @@ export function useOMChatHistory({ state, session, busy, open, loading }: {
     return row.title === null ? { ...row, title: t('New chat') } : row;
   }
   return {
-    conversations, historyTitle, activeId: state.conversationId,
+    navigationDisabled, conversations, historyTitle, activeId: state.conversationId,
     paneKey: String(state.transcriptVersion), onSearch, emptyState,
-    select({ id }: { id: string }) { if (canChange()) void session.selectConversation({ conversationId: id }); },
-    async create() { if (canChange()) await session.newConversation(); },
+    select({ id }: { id: string }) { if (canNavigate()) void session.selectConversation({ conversationId: id }); },
+    async create() { if (canNavigate()) await session.newConversation(); },
     async rename({ id, title }: { id: string; title: string }) { if (canChange()) await session.renameConversation({ conversationId: id, title }); },
     async remove({ id }: { id: string }) { if (canChange()) await session.deleteConversation({ conversationId: id }); },
   };

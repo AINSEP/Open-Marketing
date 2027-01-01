@@ -82,6 +82,10 @@ export interface ActiveRun { readonly frontendSessionId?: string; readonly recei
 export interface Dependencies { watchTurn?(required: { text: string }): { watch: boolean; screen?: StudioScreen } | undefined; frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; reattachFrontend?: ReattachFrontend; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
 export function isActive(required: { status: ChatState["status"] }): boolean { return ["starting", "running", "cancelling"].includes(required.status); }
 
+export function waitingForCard({ state }: { state: ChatState }): boolean {
+  return state.status === 'running' && !!state.conversationId && !!state.mcpSurfaces?.length;
+}
+
 export interface SessionStore {
   readonly state: ChatState;
   readonly disposed: boolean;

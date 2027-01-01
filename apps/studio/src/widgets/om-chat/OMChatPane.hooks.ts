@@ -135,13 +135,14 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     return {
       ...localized,
       async startRun(input, handlers) {
+        if (required.session.getSnapshot().transcriptVersion !== state.transcriptVersion) throw new Error('A reply is still running.');
         if (sendGate.current.blocked) throw new Error(sendGate.current.notice);
         const receipt = await localized.startRun(input, handlers);
         releaseAttachments({ attachments: input.attachments });
         return receipt;
       },
     };
-  }, [required.session, releaseAttachments]);
+  }, [required.session, state.transcriptVersion, releaseAttachments]);
   const upload: NonNullable<ChatPaneProps['uploadAttachments']> = async (files, options) => {
     if (!uploader) return [];
     setOverLimit(null);
