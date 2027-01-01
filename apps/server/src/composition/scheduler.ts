@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { listRoutineOccurrences, type createRoutineCommands, type Routine, type RoutineJobHandler, type RoutineService } from '@jini-ai/daemon';
 import { schedulerRefusalDetail, toolDescriptorSchema, type AppError, type CallContext, type Outcome } from '@open-marketing/contracts';
+import { unsentRefusal } from '../om-tools/unsent-refusal.js';
 import { serviceDefinition } from '../om-tools/service-definition.js';
 import { fitsToolOutput } from '../om-tool-schema.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
@@ -113,9 +114,9 @@ export function bindSchedulerTools(required: { plugin: SchedulerPlugin; port(inp
         .withWorkspace({ scheduler: required.port(input), timeZone: required.timeZone, now: required.now });
     const call = async (input: CallInput) => {
         const unsupported = unsupportedRunField({ value: input.value });
-        if (unsupported) return schedulerRefusal({ message: unsupported });
+        if (unsupported) return unsentRefusal({ result: schedulerRefusal({ message: unsupported }) });
         if (required.isScheduledRun?.({ runId: input.context.runId }) && startsMoreRuns(input))
-            return schedulerRefusal({ code: 'forbidden', message: refusedInScheduledRun });
+            return unsentRefusal({ result: schedulerRefusal({ code: 'forbidden', message: refusedInScheduledRun }) });
         const bound = bind(input);
         return toOutcome({ entry: input.entry, now: required.now(), result: await bound.invoke({ input: input.value, signal: input.signal }) });
     };

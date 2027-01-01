@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { providerTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { ProviderTurnAdapters } from '@jini-ai/agent-runtime/providers/tool-turn';
 import type { Locale, Outcome, RunEvent, StartRunRequest } from '@open-marketing/contracts';
-import { modelBrokerMaxBytes, toolRequestedPayloadSchema, toolResultPayloadSchema } from '@open-marketing/contracts';
+import { modelBrokerMaxBytes, toolRequestedPayloadSchema, toolResultPayloadSchema, unsentRequestDetail } from '@open-marketing/contracts';
 import { createModelRuntime, type ModelClient } from '../src/runtime/model.js';
 import type { ModelToolReply } from '../src/ports.js';
 import { createOmModelClient } from '../src/om-client/index.js';
@@ -998,4 +998,24 @@ it('carries the run trace on failed sandbox and model callbacks', async () => {
   for (const client of [model, sandbox]) expect(await client.load(input)).toMatchObject({ ok: false });
   expect(records).toEqual(Array(2).fill({ trace, parent: expect.stringMatching(new RegExp('^00-' + trace + '-(?!0{16})[a-f0-9]{16}-01$')) }));
  } finally { server.close(); }
+});
+
+it('passes a refused card target to the model and accepts its corrected call', async () => {
+    const name = 'credential_save';
+    const target = 'fixture/provider';
+    const message = unsentRequestDetail + ' Unknown CLI or provider. Valid targets: ' + target;
+    const calls = ['fixture/missing', target].map(target => ({ name, input: { kind: 'cli-provider-key', target } }));
+    const f = await fixture({ transport: 'memory', calls, pending: true });
+    f.client.loadTools = async () => ({ ok: true, value: [{ name, description: 'Save key', effects: ['write'], inputSchema: { type: 'object' } }] });
+    f.client.wait = async () => undefined;
+    f.client.operation = async ({ operationId }) => ({ ok: true, value: f.executions.length === 1
+        ? { operationId, status: 'failed', error: { code: 'unavailable', message, retryable: false } }
+        : { operationId, status: 'completed', output: { saved: true } } });
+    try {
+        value({ result: await f.runtime.startRun(run({})) });
+        await vi.waitFor(() => expect(f.published.at(-1)?.kind).toBe('ended'));
+        expect(JSON.parse(f.upstreamRequests[1].body).messages.at(-1).content[0].content).toContain(message);
+        expect(f.executions).toMatchObject(calls);
+        expect(f.upstreamRequests).toHaveLength(3);
+    } finally { await f.dispose(); }
 });
