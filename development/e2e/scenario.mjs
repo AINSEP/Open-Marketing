@@ -40,7 +40,8 @@ import { seedAlert } from './fake-services/alert.mjs';
 const text = z.string().min(1).max(4096);
 const selector = z.object({ role: text.optional(), name: text.optional(), label: text.optional(), text: text.optional(),
   handle: text.optional(), css: text.optional(), within: text.optional() }).strict();
-const decision = z.object({ choice: z.enum(['allow', 'cancel']), fixtureSubmit: z.literal(true).optional(), labels: z.array(text).max(12).optional(), exact: z.boolean().optional(), hostOperationId: z.literal(true).optional(), optional: z.boolean().optional(), advanceMs: z.literal(345000).optional(), card: z.object({
+const projection = z.object({ sql: text, params: z.array(z.json()).optional(), rows: z.array(z.json()) });
+const decision = z.object({ pendingDb: projection.optional(), choice: z.enum(['allow', 'cancel']), fixtureSubmit: z.literal(true).optional(), labels: z.array(text).max(12).optional(), exact: z.boolean().optional(), hostOperationId: z.literal(true).optional(), optional: z.boolean().optional(), advanceMs: z.literal(345000).optional(), card: z.object({
   classification: z.enum(['write', 'destructive', 'spend']),
   arguments: z.object({ tool: text, input: z.record(z.string(), z.json()) }).passthrough(),
 }).passthrough() }).strict();
@@ -118,7 +119,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('hardAttachment'), fixture: z.literal('leads').optional() }),
   z.object({ do: z.literal('hardQualify') }),
   z.object({ do: z.literal('hardForm'), mode: z.enum(['seed-lead', 'publish', 'submit']) }),
-  z.object({ do: z.literal('db'), sql: text, params: z.array(z.json()).optional(), rows: z.array(z.json()) }),
+  projection.extend({ do: z.literal('db') }),
 ]);
 
 const turn = z.object({ calls: z.array(z.object({ name: text, input: z.json() })).max(8).optional(),
@@ -138,8 +139,7 @@ const scenario = z.object({
         z.object({ status: z.literal('completed'), output: z.json() }),
         z.object({ status: z.literal('cancelled') }),
       ]) })).max(15).default([]),
-    cards: z.number().int().nonnegative().default(0), db: z.array(z.object({ sql: text, params: z.array(z.json()).optional(),
-      rows: z.array(z.json()) })).max(15).default([]),
+    cards: z.number().int().nonnegative().default(0), db: z.array(projection).max(15).default([]),
     guidance: list, companion: z.boolean().optional(), ui: z.array(selector).max(20).default([]), traffic: list, noPost: z.literal(true).optional(), reopenReply: z.boolean().optional() }),
 }).strict();
 

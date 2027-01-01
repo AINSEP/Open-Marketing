@@ -66,6 +66,10 @@ async function reviewCard({ ctx, card, decision, approvalInCanvas }) {
   const page = ctx.session.page;
   const presentation = decision.labels && await cardPresentation({ page, card, labels: decision.labels }).catch(error => error);
   if (decision.fixtureSubmit) await authorizeFixtureSubmit({ ctx, card, decision });
+  if (decision.pendingDb) {
+    const { sql, params, rows } = decision.pendingDb;
+    assert.deepEqual(query({ db: ctx.files.db, sql, params }), rows, 'Unexpected saved state before approval');
+  }
   await answerCard({ page, card, approvalInCanvas, choice: decision.choice });
   return presentation;
 }
