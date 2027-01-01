@@ -1,4 +1,5 @@
 /** Additive sources consumed by the assistant's ONE catalog/dispatcher; no policy or tool registry. */
+import { isUnsentRefusal, unsentRefusal } from './om-tools/unsent-refusal.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { pluginSecretQuerySchema, addonListRequestSchema, addonToolSourceSchema, boundedJsonSchema,
@@ -167,7 +168,7 @@ const sourceKinds = { skill: 'Standalone skill', plugin: 'Plugin', 'agent-plugin
  * @example await invokeAddonManagementTool({ context, name: 'addons_list', input: { limit: 25 }, dependencies });
  */
 export async function invokeAddonManagementTool(required: { context: CallContext; name: string; input: unknown; dependencies: AddonToolDependencies }, optional?: CallOptions): Promise<Outcome<unknown>> {
-    return addonBoundary({ ...required, operation: 'addons.management', run: async () => {
+    async function run(): Promise<Outcome<unknown>> {
         switch (required.name) {
             case 'addons_list': return parseAndInvoke({ schema: addonListRequestSchema, input: required.input,
                 invoke: ({ value: query }) => required.dependencies.addons.list({ context: required.context, query }, optional) });
@@ -178,9 +179,9 @@ export async function invokeAddonManagementTool(required: { context: CallContext
                 return listing?.ok ? pagePackageFiles({ listing: listing.value, query }) : listing ?? addonFailure({ code: 'unavailable' });
             } });
             case 'integrations_plugin_secret_clear': return parseAndInvoke({ schema: clearInput, input: required.input,
-                invoke: async ({ value }) => required.dependencies.integrations.setPluginSecret?.({ context: required.context, request: { ...value, values: null } }, optional) ?? addonFailure({ code: 'unavailable' }) });
+                invoke: async ({ value }) => required.dependencies.integrations.setPluginSecret?.({ context: required.context, request: { ...value, values: null } }, optional) ?? unsentRefusal({ result: addonFailure({ code: 'unavailable' }) }) });
             case 'integrations_oauth_client_clear': return parseAndInvoke({ schema: clearInput, input: required.input,
-                invoke: async ({ value }) => required.dependencies.integrations.setOAuthClient?.({ context: required.context, request: { ...value, client: null } }, optional) ?? addonFailure({ code: 'unavailable' }) });
+                invoke: async ({ value }) => required.dependencies.integrations.setOAuthClient?.({ context: required.context, request: { ...value, client: null } }, optional) ?? unsentRefusal({ result: addonFailure({ code: 'unavailable' }) }) });
             case 'addons_set_enabled': return parseAndInvoke({ schema: setAddonEnabledSchema, input: required.input,
                 invoke: ({ value: request }) => required.dependencies.addons.setEnabled({ context: required.context, request }, optional) });
             case 'addons_uninstall': return parseAndInvoke({ schema: uninstallAddonSchema, input: required.input,
@@ -195,13 +196,21 @@ export async function invokeAddonManagementTool(required: { context: CallContext
             case 'agent_plugin_connect': return parseAndInvoke({ schema: oauthStartSchema, input: required.input,
                 invoke: ({ value }) => connectHostedPlugin({ dependencies: required.dependencies, context: required.context, pluginId: value.pluginId }, optional) });
             case 'integrations_oauth_start': return parseAndInvoke({ schema: oauthStartSchema, input: required.input,
-                invoke: async ({ value: request }) => required.dependencies.integrations.startOAuth?.({ context: { ...required.context, principal: { kind: 'owner', ownerId: required.context.scope.ownerId } }, request }, optional) ?? addonFailure({ code: 'unavailable' }) });
+                invoke: async ({ value: request }) => required.dependencies.integrations.startOAuth?.({ context: { ...required.context, principal: { kind: 'owner', ownerId: required.context.scope.ownerId } }, request }, optional) ?? unsentRefusal({ result: addonFailure({ code: 'unavailable' }) }) });
             case 'integrations_oauth_status': return parseAndInvoke({ schema: oauthStatusQuerySchema, input: required.input,
                 invoke: async ({ value }) => required.dependencies.integrations.oauthStatus?.({ context: { ...required.context, principal: { kind: 'owner', ownerId: required.context.scope.ownerId } }, ...value }, optional) ?? addonFailure({ code: 'unavailable' }) });
             case 'integrations_connect': return { ok: true, value: integrationConnectHelp };
             default: return addonFailure({ code: 'invalid_input' });
         }
+    }
+    // The add-on boundary validates and copies errors, so carry the local refusal across that copy.
+    let refused = false;
+    const result = await addonBoundary({ ...required, operation: 'addons.management', run: async () => {
+        const outcome = await run();
+        refused = isUnsentRefusal({ result: outcome });
+        return outcome;
     } }, optional);
+    return refused ? unsentRefusal({ result }) : result;
 }
 
 type InstallToolInput = z.infer<typeof installAddonToolSchema>;
@@ -365,15 +374,26 @@ async function connectHostedPlugin(required: { dependencies: AddonToolDependenci
     const { dependencies, pluginId } = required;
     const context = { ...required.context, principal: { kind: 'owner' as const, ownerId: required.context.scope.ownerId } };
     const saved = await dependencies.integrations.list({ context, query: { pluginId, limit: 100 } }, optional);
-    if (!saved.ok) return saved;
+    if (!saved.ok) return unsentRefusal({ result: saved });
     const [current, another] = saved.value.items.filter(item => item.pluginId === pluginId && item.status === 'saved');
-    if (saved.value.cursor || another) return addonFailure({ code: 'conflict' });
+    if (saved.value.cursor || another) return unsentRefusal({ result: addonFailure({ code: 'conflict' }) });
     const verified = current ? await verifySavedOAuth({ dependencies, context, pluginId, connectionId: current.connectionId }, optional) : undefined;
     if (verified?.ok) return { ok: true, value: { status: verified.value, nextStep: 'Run one scoped read-only vendor check.' } };
     if (verified && !['unauthenticated', 'expired'].includes(verified.error.code)) return verified;
+    return startSignIn({ dependencies, context, pluginId, saved: Boolean(current) }, optional);
+}
+
+/** Verification may already have enabled a saved connection's plugin, so only a first sign-in can say
+ * nothing was sent; the copied failure drops any unsent mark it arrived with. */
+async function startSignIn(required: { dependencies: AddonToolDependencies; context: CallContext; pluginId: string; saved: boolean }, optional?: CallOptions): Promise<Outcome<unknown>> {
+    const { dependencies, context, pluginId, saved } = required;
     const started = await dependencies.integrations.startOAuth?.({ context, request: { pluginId } }, optional);
-    if (!started) return addonFailure({ code: 'unavailable' });
-    return started.ok ? { ok: true, value: { status: 'waiting-for-sign-in', ...started.value } } : started;
+    if (!started) {
+        const result = addonFailure({ code: 'unavailable' });
+        return saved ? result : unsentRefusal({ result });
+    }
+    if (started.ok) return { ok: true, value: { status: 'waiting-for-sign-in', ...started.value } };
+    return saved ? { ...started } : started;
 }
 
 /** Enabling refreshes persisted MCP bindings; the host then verifies the saved connection. */

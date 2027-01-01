@@ -1,3 +1,4 @@
+import { unsentRefusal } from './unsent-refusal.js';
 import { z } from 'zod';
 import { idSchema, type CallContext, type ClockPort, type IdPort } from '@open-marketing/contracts';
 import { publicationSchema, publishedFormLimit, type FormPublicationPort, type FormsService } from '@open-marketing/forms';
@@ -100,7 +101,7 @@ Fails when: The form is absent (not_implemented), the current publication change
             policy: 'write', effects: ['publish'], schema: editForm, outputSchema: publicationSchema,
             invoke: async ({ context, value, signal }) => {
                 const prepared = await prepareEdit({ settings, context, value, signal });
-                if (!prepared.ok) return prepared;
+                if (!prepared.ok) return unsentRefusal({ result: prepared });
                 const publication = { ...prepared.value, publicationId: settings.ids.next({}), version: prepared.value.version + 1, publishedAt: settings.clock.now({}) };
                 return settings.forms.publish({ context, publication }, { signal });
             } }),

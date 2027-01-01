@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { toolFailureDetailSchema, type CallContext, type RunEvent } from '@open-marketing/contracts';
+import { createMemoryConfirmationExchange } from '@open-marketing/safety';
+import { createOmTools } from '../src/om-tools.js';
 import { bindServerDatabase } from '../src/composition/database.js';
 import { openRoutines } from '../src/composition/routines.js';
 import { bundledScheduler } from '../src/composition/serve.js';
@@ -213,12 +215,19 @@ it('cancels a run it can no longer read, and does not claim it did nothing', asy
 it.each(['agentId', 'model', 'skillId'])('refuses a schedule that sets %s, which a run would ignore', async field => {
     const routines = await open();
     if (!routines.tools.ok) throw new Error(routines.tools.error.message);
-    const create = routines.tools.value.find(tool => tool.name === 'om_scheduler_create')!;
+    const clock = { now: () => 1000 };
+    const confirmations = createMemoryConfirmationExchange({ clock, ids: { next: () => 'fixture' },
+        async recordAnswer() { return { ok: true, value: undefined }; } });
+    const tools = createOmTools({ clock, confirmations, observer: { observe() {} }, definitions: async () => routines.tools,
+        authorize: () => ({ ok: true, value: undefined }) });
     const input = { name: 'Inbox check', schedule: { kind: 'daily', time: '09:00', timezone: 'UTC' },
         job: { kind: 'agent-run', input: { prompt: 'Check', notifyWhen: 'always', [field]: 'other' } } };
-    expect(await create.invoke({ context, input })).toMatchObject({ ok: false,
-        error: { code: 'invalid_input', message: expect.stringContaining('job.input.' + field + ' is not supported') } });
-    await routines.stop({});
+    try {
+        const operationId = 'unsupported';
+        await tools.dispatch({ context, call: { name: 'om_scheduler_create', input, operationId } });
+        expect(await tools.operation({ context, operationId })).toMatchObject({ value: { status: 'failed',
+            error: { code: 'invalid_input', message: expect.stringContaining('job.input.' + field + ' is not supported') } } });
+    } finally { await tools.dispose({}); await routines.stop({}); }
 });
 
 it('words a refused stop so the assistant and the owner are told why', async () => {
