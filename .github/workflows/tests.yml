@@ -70,7 +70,7 @@ jobs:
           node-version: 24.2.0
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-        if: env.FULL == 'true' || env.LINT_DIRS != '[]' || env.TOOLING == 'true'
+        if: env.FULL == 'true' || env.LINT_DIRS != '[]' || env.UNIT_DIRS != '[]' || env.TOOLING == 'true'
       - name: Lint changed packages
         if: env.FULL != 'true' && (env.LINT_DIRS != '[]' || env.TOOLING == 'true')
         run: |
@@ -126,6 +126,11 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: pnpm om:gate-tests --changed="$BASE" --passWithNoTests 2>&1 | tee gate-tests.log
+      - name: Test changed disk inputs
+        if: ${{ !cancelled() && env.FULL != 'true' && needs.changes.outputs.disk_tests != '[]' }}
+        env:
+          DISK_TESTS: ${{ needs.changes.outputs.disk_tests }}
+        run: node development/scripts/disk-tests.mjs checks
       # node:test files of the e2e harness. They need no build or browser; browser rehearsals run in e2e.yml.
       - name: E2E harness tests
         if: ${{ !cancelled() && (env.FULL == 'true' || env.TOOLING == 'true') }}
@@ -211,6 +216,12 @@ jobs:
             --coverage.reporter=json --coverage.reporter=json-summary --coverage.reporter=text-summary \
             --reporter=default --reporter=json --outputFile.json=test-results/ci-cases.json \
             2>&1 | tee test.log
+      - name: Test changed disk inputs
+        if: ${{ !cancelled() && env.FULL != 'true' && needs.changes.outputs.disk_tests != '[]' && env.SELECTED == 'true' }}
+        env:
+          DISK_TESTS: ${{ needs.changes.outputs.disk_tests }}
+          PROJECT: ${{ matrix.project.name }}
+        run: node development/scripts/disk-tests.mjs "$PROJECT"
       - name: Watch the saved-results regression
         if: ${{ !cancelled() && env.FULL == 'true' && matrix.project.name == 'server' }}
         run: |
@@ -350,6 +361,11 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
+      - name: Test changed disk inputs
+        if: ${{ !cancelled() && env.FULL != 'true' && needs.changes.outputs.disk_tests != '[]' }}
+        env:
+          DISK_TESTS: ${{ needs.changes.outputs.disk_tests }}
+        run: node development/scripts/disk-tests.mjs plugins
       - name: Coverage summary
         if: ${{ !cancelled() }}
         run: node development/scripts/ci-coverage-summary.mjs plugins >> "$GITHUB_STEP_SUMMARY"
@@ -417,6 +433,11 @@ jobs:
             echo "::endgroup::"
           done
           exit "$status"
+      - name: Test changed disk inputs
+        if: ${{ !cancelled() && env.FULL != 'true' && needs.changes.outputs.disk_tests != '[]' }}
+        env:
+          DISK_TESTS: ${{ needs.changes.outputs.disk_tests }}
+        run: node development/scripts/disk-tests.mjs charts
 
   coverage:
     needs: [unit, plugins]
