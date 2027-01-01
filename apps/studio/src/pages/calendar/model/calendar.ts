@@ -38,8 +38,8 @@ export function calendarInvoke(required: { api: Pick<StudioApiPort, 'tool' | 'op
 export type CalendarView = { kind: 'loading' } | { kind: 'ready' } | { kind: 'failed'; error: AppError; off: boolean };
 
 /** Not installed (503) or not switched on (404) both send the owner to Agent Plugins. */
-export function calendarFailure({ error }: { error: AppError }): CalendarView {
-    return { kind: 'failed', error, off: error.code === 'invalid_input' || error.code === 'unavailable' };
+export function calendarFailure({ error, off }: { error: AppError; off: boolean }): CalendarView {
+    return { kind: 'failed', error, off };
 }
 
 export function calendarUnavailable({ message }: { message: string }): Outcome<never> {

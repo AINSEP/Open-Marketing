@@ -83,6 +83,7 @@ import { bindAudienceEmails } from './audience-emails.js';
 import { compactChatHistoryOnStartup, createConversations, readAudienceEmailVisibility, warmCliDiscovery } from '../conversations.js';
 import { bindLocalAccessSettings, localAccessSealFile, type LocalAccessSettings } from './local-access-settings.js';
 import { bindOwnerLanguage } from '../owner-language.js';
+import { provisionProfileOwner } from './profile-database.js';
 import { openDurableSqlite } from '../storage/durable-sqlite.js';
 import { bindBrowser } from './browser.js';
 import type { DesktopChannel } from './desktop-bridge.js';
@@ -174,7 +175,7 @@ import { bindSwipeLibrary } from './swipe-library.js';
 import { createSqlCollectionsHost } from '../collections/sql.js';
 import type { StudioAssetSource } from './studio-dev.js';
 import { withRouteFaults } from './route-faults.js';
-import { createLocalAuth, crossSiteSignInLanding, localApprover, localFailure, ownerSignInRequired, parseLocalEnvironment, provisionLocalOwner, readLocalEndpoint, readLocalFile, writeLocalEndpoint, type LocalFilesystem } from './local-auth.js';
+import { createLocalAuth, crossSiteSignInLanding, localApprover, localFailure, ownerSignInRequired, parseLocalEnvironment, readLocalEndpoint, readLocalFile, writeLocalEndpoint, type LocalFilesystem } from './local-auth.js';
 
 /** Retain the inert grant-authenticated shell; boot supplies its concrete HTTP dispatcher.
  * @example const app = createServerApp({ listener, handle }); await app.start({});
@@ -201,7 +202,7 @@ export interface ServerBootIo extends HttpEffects {
     readonly studioRoot: string;
     readonly databaseBackup?: typeof createDatabaseBackup;
     readonly diagnosticRetention?: typeof createDiagnosticRetention;
-    readonly openSqlite: (required: { path: string }) => Database.Database;
+    readonly openSqlite: (required: { path: string; fileMustExist?: boolean }) => Database.Database;
     readonly randomToken: (required: Record<string, never>) => string;
     readonly ready: (required: { studioUrl: string }) => void;
     /** Fixture-only catalog evidence. Never mounted as an HTTP or MCP endpoint. */
@@ -524,7 +525,7 @@ export async function bootServer(required: {
     const phases = createBootPhases();
     let phase = phases.enter({ name: 'local credentials' });
     try {
-        const credentials = await provisionLocalOwner({ fs: required.io.fs, stateRoot: config.value.stateRoot, ids: required.ids, randomToken: required.io.randomToken });
+        const credentials = await provisionProfileOwner({ fs: required.io.fs, appDb, stateRoot: config.value.stateRoot, ids: required.ids, randomToken: required.io.randomToken });
         if (!credentials.ok) return credentials;
         context = { scope: { ownerId: credentials.value.ownerId, workspaceId: credentials.value.workspaceId },
             principal: { kind: 'owner', ownerId: credentials.value.ownerId }, correlationId: required.ids.next({}), traceId: required.ids.next({}) };
@@ -533,7 +534,7 @@ export async function bootServer(required: {
         if (!assets.ok) return assets;
         phase = phases.enter({ name: 'SQLite migrations' });
         resources.native = openDurableSqlite({ filePath: appDb,
-            open: ({ filePath }) => required.io.openSqlite({ path: filePath }) });
+            open: ({ filePath }) => required.io.openSqlite({ path: filePath, fileMustExist: credentials.databaseMustExist }) });
         timeDatabase({ reporter: { record(input) { resources.trace?.reporter.record(input); } }, native: resources.native, sink: input => resources.trace?.timing.query(input) });
         const database = bindServerDatabase({ native: resources.native, context, observer: required.observer });
         await migrateBootConnectorDatabase({ database, clock: required.clock,

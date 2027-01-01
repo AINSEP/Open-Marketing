@@ -643,9 +643,9 @@ it('reports a bad tool result as the tool’s fault, naming the field without it
     const f = fixture({});
     f.definition.effects = ['read']; f.definition.policy = 'read';
     const cases = [
-        { field: 'result.slides[0].style', output: { title: 'Private launch plan', slides: [{ style: undefined }] } },
+        { field: 'result.slides[0].style', output: { title: 'Private launch plan', slides: [{ style: Number.NaN }] } },
         // A record key can be submitted data, so the path stops before it.
-        { field: 'result.byContact', output: { byContact: { 'jane@example.com': undefined } } },
+        { field: 'result.byContact', output: { byContact: { 'jane@example.com': 1n } } },
     ];
     try {
         for (const [index, { field, output }] of cases.entries()) {
@@ -959,7 +959,7 @@ for (const interruption of ['cancel', 'revoked'] as const) it('retains an in-fli
 it('keeps failed or invalid write results unknown and non-retryable', async () => {
     const outcomes: Outcome<unknown>[] = [
         { ok: false, error: { code: 'unavailable', message: 'Transport disconnected after dispatch', retryable: true } },
-        { ok: true, value: { invalid: undefined } },
+        { ok: true, value: { invalid: [undefined] } },
     ];
     for (const outcome of outcomes) {
         const f = fixture({});
@@ -1268,6 +1268,8 @@ it('checks guide references and composed catalog coverage in both directions', a
         }
         expect(discrepancies).toEqual([]);
         expect(names.has('om_campaign_activate')).toBe(true);
+        expect(names.has('vendor_google_ads_list_accounts')).toBe(true);
+        expect([...names].filter(name => /^vendor_.*_unavailable$/.test(name))).toEqual([]);
         expect(catalog.some(({ packageId }) => packageId)).toBe(true);
         const addonWorkflow = JSON.parse(readFileSync(join(references, 'addons/agent-plugins.json'), 'utf8')) as { tools: string[] };
         expect(addonWorkflow.tools).toEqual(expect.arrayContaining([META_TOOLS.search, META_TOOLS.describe]));
@@ -3483,6 +3485,20 @@ it('observes a retained approval refusal at the final invocation recheck', async
             operationId: call.operationId, outcome: 'expired', errorClass: 'AppError', message: '[redacted]',
         })]]);
     } finally { await f.tools.dispose({}); }
+});
+
+it('returns seeded conversation messages through the assistant exactly as on the wire', async () => {
+    const f = await at1Fixture();
+    try {
+        const { conversationId } = value({ result: await f.conversations.create({ context: owner }) });
+        const store = f.conversations.store({ context: owner });
+        await store.appendMessage({ conversationId, message: { id: 'question', role: 'user', content: 'Saved question' } });
+        await store.appendMessage({ conversationId, message: { id: 'answer', role: 'assistant', content: 'Saved answer' } });
+        const page = value({ result: await f.conversations.read({ context: owner, conversationId, query: { limit: 5 } }) });
+        expect(page.messages.map(message => message.text)).toEqual(['Saved question', 'Saved answer']);
+        expect(await f.call({ name: 'om_conversations_get', input: { id: conversationId, limit: 5 } }))
+            .toStrictEqual({ ok: true, value: { status: 'completed', output: JSON.parse(JSON.stringify(page)) } });
+    } finally { await f.close(); }
 });
 
 it('distinguishes a failed connection lookup from a failed sign-in attempt', async () => {

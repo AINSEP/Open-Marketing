@@ -28,6 +28,9 @@ const page: OfficePageData = await installedOfficePage();
 it('opens Slides as a real page, not a Soon placeholder, and sends the owner to Agent Plugins when it is off', async () => {
   expect(SOON_TARGETS.has('/slides')).toBe(false);
   const host = testStudio({ hashRoutes: true });
+  vi.spyOn(host.props.api.addons!, 'list').mockResolvedValue({ ok: true, value: { cursor: null, items: [
+    { kind: 'agent-plugin', id: 'office', name: 'Office', enabled: false, description: '', version: '1', revision: '1' },
+  ] } });
   try {
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
@@ -368,4 +371,9 @@ it('says a slow server is slow instead of calling the plugin off, and opens on T
   await waitFor(() => expect(office.mountSlides.mock.calls.length + office.mountOffice.mock.calls.length).toBeGreaterThan(0));
   await waitFor(() => expect(screen.queryByRole('note')).toBeNull());
   expect(officePage).toHaveBeenCalledTimes(2);
+});
+
+it('does not infer Office activation from a missing page connection', async () => {
+  render(createElement(OfficePage, { ...officeApi(), session: fakeChat().chat }));
+  expect((await screen.findByRole('note')).textContent).toBe('Your slides could not open.Try again');
 });
