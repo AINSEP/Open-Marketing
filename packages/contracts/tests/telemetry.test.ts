@@ -16,8 +16,13 @@ const fixtures = [
 ];
 it.each(fixtures)('accepts $name and rejects undeclared data', event => {
     expect(captureEventSchema.parse(event)).toEqual(event);
-    for (const key of ['arguments', 'argumentsDigest', 'email', 'token', 'message', 'stack', 'url', 'eventId', 'runId'])
+    // Page error reports alone carry an id, so a retried report is recorded once.
+    const retried = event.name === 'studio.render_crash' || event.name === 'studio.uncaught_error';
+    for (const key of ['arguments', 'argumentsDigest', 'email', 'token', 'message', 'stack', 'url', 'runId', ...(retried ? [] : ['eventId'])])
         expect(captureEventSchema.safeParse({ ...event, [key]: 'private' }).success).toBe(false);
+    if (!retried) return;
+    expect(captureEventSchema.parse({ ...event, eventId: 'report-1' })).toEqual({ ...event, eventId: 'report-1' });
+    expect(captureEventSchema.safeParse({ ...event, eventId: 'person@example.test' }).success).toBe(false);
 });
 it('bounds identifiers, timestamps, durations, codes, choices, screens and snapshots', () => {
     for (const patch of [{ cardId: 'x'.repeat(257) }, { cardId: 'person@example.test' }, { at: -1 }, { durationMs: Infinity }, { choice: 'approve_all' }, { kind: 'trace' }])
