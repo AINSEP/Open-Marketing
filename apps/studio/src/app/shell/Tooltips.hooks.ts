@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 /** The chat composer's controls keep their own aria-labels. Chat history rows name themselves, and a bubble would hide the row above. */
 const noTooltipArea = ':is(.jini-chat-pane__controls,.jini-conv-list)';
 /** The default above-the-icon bubble has no room in the chat header and lands on the neighbouring icons. */
-const opensBelow = '#om-chat .jini-chat-pane__title, .package-row:has(.package-connect) .package-actions .package-icon';
+const opensBelow = '#om-chat .jini-chat-pane__title, #om-chat .om-chat-header-actions button, .package-row:has(.package-connect) .package-actions .package-icon';
 /** Text being edited. An editor takes any attribute written here as a change and redraws the node, which brings
  * the node back to us as new: the two never stop and the tab freezes. */
 const editedText = '[contenteditable]:not([contenteditable="false"])';
