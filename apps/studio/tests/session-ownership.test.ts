@@ -5,12 +5,12 @@ import { createChatSession } from '../src/features/chat-run/index.js';
 import { createSampleStudioApi, type StudioApiPort } from '../src/shared/api/index.js';
 import { testRuntime } from './support/runtime.js';
 
-function reply(runId: string, sequence: number, text?: string): RunEvent {
+function reply({ runId, sequence, text }: { runId: string; sequence: number; text?: string }): RunEvent {
   return { protocolVersion: 1, eventId: 'event-' + sequence, runId, sequence, correlationId: 'correlation', traceId: 'trace',
     kind: text ? 'delta' : 'ended', payload: text ? { text } : {} };
 }
 
-function fixture(chat = 'original') {
+function fixture({ chat = 'original' }: { chat?: string } = {}) {
   const { runtime } = testRuntime();
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const fork = vi.fn<NonNullable<StudioApiPort['forkConversation']>>();
@@ -27,8 +27,8 @@ function fixture(chat = 'original') {
     async *events({ runId, after }) {
       entered.resolve();
       await release.promise;
-      yield { ok: true, value: reply(runId, after + 1, runId) };
-      yield { ok: true, value: reply(runId, after + 2) };
+      yield { ok: true, value: reply({ runId, sequence: after + 1, text: runId }) };
+      yield { ok: true, value: reply({ runId, sequence: after + 2 }) };
     },
   };
   const session = createChatSession({ api, runtime, async navigate() { throw new Error('Unexpected navigation'); } });
@@ -89,7 +89,7 @@ it('reconnects to the running reply without starting a second turn', async () =>
 });
 
 it('isolates simultaneous replies in two chat sessions', async () => {
-  const a = fixture('left'), b = fixture('right');
+  const a = fixture({ chat: 'left' }), b = fixture({ chat: 'right' });
   const sends = [a.send(), b.send()];
   await Promise.all([a.entered, b.entered]);
   b.release();
@@ -113,7 +113,7 @@ it('keeps the new chat empty when selection changes while a send waits for prefe
 });
 
 it('does not transfer the transcript to a different chat named by a late start receipt', async () => {
-  const f = fixture('other');
+  const f = fixture({ chat: 'other' });
   await f.session.selectConversation({ conversationId: 'original' });
   f.release();
   await f.send();

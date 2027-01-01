@@ -44,17 +44,17 @@ async function readCard({ api, post, signal }: Props & { post: PostReview; signa
 
 const unavailable = 'Drafts or post reviews could not be loaded.';
 const pendingStates = ['scheduled', 'awaiting_approval', 'publishing', 'processing'] as const;
-export function isPendingPost(state: string): state is typeof pendingStates[number] {
-  return pendingStates.some(pending => pending === state);
+export function isPendingPost<T extends { state: string }>(post: T): post is T & { state: typeof pendingStates[number] } {
+  return pendingStates.some(pending => pending === post.state);
 }
 
 type ReviewPage<T> = ToolPage<T> & { cards?: ConfirmationCard[] };
 type PageRequest<T> = { previous?: ToolPage<T>; count: number; signal: AbortSignal };
 
-function useReviewList<T>(read: (request: PageRequest<T>) => Promise<ReviewPage<T> | null>) {
+function useReviewList<T>({ read }: { read(request: PageRequest<T>): Promise<ReviewPage<T> | null> }) {
   const [result, setResult] = useState<{ page?: ReviewPage<T>; error: string }>({ error: '' });
   const revision = useRef(0);
-  async function load(signal: AbortSignal, more = false) {
+  async function load({ signal, more = false }: { signal: AbortSignal; more?: boolean }) {
     const id = ++revision.current;
     const previous = more ? result.page : undefined;
     const count = more ? 20 : Math.max(20, result.page?.items.length ?? 0);
@@ -62,8 +62,8 @@ function useReviewList<T>(read: (request: PageRequest<T>) => Promise<ReviewPage<
     if (signal.aborted || id !== revision.current) return;
     setResult(current => page ? { page, error: '' } : { ...current, error: unavailable });
   }
-  function replace(map: (row: T) => T) {
-    setResult(current => current.page ? { ...current, page: { ...current.page, items: current.page.items.map(map) } } : current);
+  function replace({ map }: { map(input: { row: T }): T }) {
+    setResult(current => current.page ? { ...current, page: { ...current.page, items: current.page.items.map(row => map({ row })) } } : current);
   }
   return { result, load, replace, hasMore: Boolean(result.page?.cursor), rows: result.page?.items ?? [] };
 }
@@ -77,9 +77,9 @@ async function readSocial(props: Props, { previous, count, signal }: PageRequest
 }
 
 export function useDraftsAndReviews(props: Props) {
-  const mail = useReviewList<EmailDraft>(({ previous, count, signal }) => readToolPage({ count, signal,
-    read: input => call({ ...props, name: 'om_email_drafts_list', input, schema: mailPage, signal }) }, previous));
-  const social = useReviewList<PostReview>(request => readSocial(props, request));
+  const mail = useReviewList<EmailDraft>({ read: ({ previous, count, signal }) => readToolPage({ count, signal,
+    read: input => call({ ...props, name: 'om_email_drafts_list', input, schema: mailPage, signal }) }, previous) });
+  const social = useReviewList<PostReview>({ read: request => readSocial(props, request) });
   const drafts = mail.rows;
   const posts = social.rows;
   const [status, setStatus] = useState('');
@@ -92,8 +92,8 @@ export function useDraftsAndReviews(props: Props) {
   function refresh() {
     const signal = lifecycle.current?.signal;
     if (!signal) return;
-    void mail.load(signal);
-    void social.load(signal);
+    void mail.load({ signal });
+    void social.load({ signal });
   }
   const reload = useEffectEvent(refresh);
   useEffect(() => {
@@ -103,7 +103,7 @@ export function useDraftsAndReviews(props: Props) {
     return () => active.abort();
   }, [source]);
   useEffect(() => {
-    if (!social.result.page?.items.some(post => isPendingPost(post.state))) return;
+    if (!social.result.page?.items.some(post => isPendingPost(post))) return;
     const timer = props.runtime.timers.schedule({ delayMs: 2_000, callback: () => reload() });
     return () => props.runtime.timers.cancel({ handle: timer });
   }, [social.result, props.runtime]);
@@ -116,7 +116,7 @@ export function useDraftsAndReviews(props: Props) {
       const value = await call({ ...props, name, input, schema: mailDraft, signal });
       if (signal?.aborted) return;
       if (!value) { setStatus('Change could not be confirmed. Refresh before trying again.'); return; }
-      mail.replace(row => row.draftId === value.draftId ? value : row);
+      mail.replace({ map: ({ row }) => row.draftId === value.draftId ? value : row });
       setStatus(notice);
       // Supersede any list read that began before this write was acknowledged.
       refresh();
@@ -141,8 +141,8 @@ export function useDraftsAndReviews(props: Props) {
   const visible = posts.filter(post => post.image);
   return { emptyMail: !mailError && !drafts.length, emptySocial: !socialError && !visible.length,
     hasMoreDrafts: mail.hasMore, hasMorePosts: social.hasMore,
-    loadMoreDrafts: () => lifecycle.current && mail.load(lifecycle.current.signal, true),
-    loadMorePosts: () => lifecycle.current && social.load(lifecycle.current.signal, true),
+    loadMoreDrafts: () => lifecycle.current && mail.load({ signal: lifecycle.current.signal, more: true }),
+    loadMorePosts: () => lifecycle.current && social.load({ signal: lifecycle.current.signal, more: true }),
     drafts, posts: visible, cards: social.result.page?.cards ?? [],
     status, mailError, socialError, error: mailError || socialError, refresh, edit, cancel, busy,
     draft: drafts.find(row => row.draftId === selected),

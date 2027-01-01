@@ -29,10 +29,10 @@ export function transcriptMessage({ message, sample, events }: TranscriptInput,
  */
 export function savedMessages(required: { state: ChatState; sample?: boolean }, optional: { t?: Parameters<typeof localizeChatRunNotice>[0]['t'] } = {}): JiniMessage[] {
   const messages = required.state.messages.map(message => transcriptMessage({ message, sample: required.sample }, optional));
-  return attachSlots(required, messages);
+  return attachSlots({ state: required.state, messages });
 }
 
-function attachSlots(required: { state: ChatState }, messages: JiniMessage[]) {
+function attachSlots({ messages, ...required }: { state: ChatState; messages: JiniMessage[] }) {
   const slots: AgentEvent[] = [...(required.state.mcpSurfaces ?? []).map(surface => ({ kind: 'ext' as const, name: 'mcp-ui', data: surface.resource })),...required.state.cards.map(card => ({ kind: 'ext' as const, name: 'om.approval', data: { id: card.cardId } })),
     ];
   const byRun = new Map(messages.filter(message => message.role === 'assistant' && message.runId).map(message => [message.runId, message]));
@@ -43,7 +43,7 @@ function attachSlots(required: { state: ChatState }, messages: JiniMessage[]) {
     else slots.push(slot);
   }
   attachOmissions(required.state, byRun);
-  return appendSlots(messages, slots);
+  return appendSlots({ messages, slots });
 }
 function attachOmissions(state: ChatState, byRun: Map<string | undefined, JiniMessage>) {
   for (const runId of state.omittedChartRunIds ?? []) {
@@ -51,7 +51,7 @@ function attachOmissions(state: ChatState, byRun: Map<string | undefined, JiniMe
     if (message) message.events = [...(message.events ?? [{ kind: 'text', text: message.content }]), { kind: 'ext', name: omittedChartsSlotName, data: { id: runId } }];
   }
 }
-function appendSlots(messages: JiniMessage[], slots: AgentEvent[]): JiniMessage[] {
+function appendSlots({ messages, slots }: { messages: JiniMessage[]; slots: AgentEvent[] }): JiniMessage[] {
   if (!slots.length) return messages;
   const last = messages.findLast(message => message.role === 'assistant');
   if (!last) return [...messages, { id: 'om-extensions', role: 'assistant', content: '', events: slots }];

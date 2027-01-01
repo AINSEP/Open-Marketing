@@ -28,7 +28,7 @@ async function collectRows<T>(input: ToolRead<T>, previous?: ToolPage<T>): Promi
   let cursor = previous?.cursor;
   while (rows.length < input.count) {
     if (input.signal?.aborted) return null;
-    const result = await input.read(cursor ? { cursor } : {});
+    const result = await input.read(pageAfter({ cursor }));
     if (!result) return null;
     rows.push(...result.items.filter(row => matches?.({ row }) ?? true));
     cursor = result.cursor;
@@ -36,9 +36,13 @@ async function collectRows<T>(input: ToolRead<T>, previous?: ToolPage<T>): Promi
     if (seen.has(cursor)) return null;
     seen.add(cursor);
   }
-  return { items: appendRows(previous, rows), cursor, seen };
+  return { items: appendRows({ previous, rows }), cursor, seen };
 }
 
-function appendRows<T>(previous: ToolPage<T> | undefined, rows: T[]) {
+function pageAfter({ cursor }: { cursor?: string | null }): { cursor?: string } {
+  return cursor ? { cursor } : {};
+}
+
+function appendRows<T>({ previous, rows }: { previous?: ToolPage<T>; rows: T[] }) {
   return previous ? [...previous.items, ...rows] : rows;
 }

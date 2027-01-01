@@ -38,7 +38,7 @@ const publishStatuses: Record<string, string> = { ...reviewStatuses, scheduled: 
 
 /** A picture that publishes is never worded as a preview review. */
 function postStatus(post: PostReview): string {
-  if (post.imageMode === 'publish' && isPendingPost(post.state)) {
+  if (post.imageMode === 'publish' && isPendingPost(post)) {
     return publishStatuses[post.state] ?? 'Waiting for publication…';
   }
   const statuses = post.imageMode === 'publish' ? publishStatuses : reviewStatuses;
