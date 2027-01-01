@@ -4,7 +4,6 @@ import { lazy } from 'react';
 export const PluginsPage = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.PluginsPage })));
 export const AgentPluginsPage = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.AgentPluginsPage })));
 export const SkillsPage = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.SkillsPage })));
-export const InstalledAgentAddons = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.InstalledAgentAddons })));
 export const MessagingSettings = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.MessagingSettings })));
 export const WorkspaceConnectorsPage = lazy(() => import('../../pages/addons/index.js').then(module => ({ default: module.WorkspaceConnectorsPage })));
 export const MarketplacePage = lazy(() => import('../../pages/marketplace/index.js').then(module => ({ default: module.MarketplacePage })));

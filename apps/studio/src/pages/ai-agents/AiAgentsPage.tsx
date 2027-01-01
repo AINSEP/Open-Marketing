@@ -1,7 +1,6 @@
 import { AgentDiagnosticRow, AgentIcon, LocalCliAgentList, useT } from '@jini-ai/ui';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { Badge, Select } from '@jini-ai/ui-kit/react';
-import type { ReactNode } from 'react';
 import type { AssistantSettings } from '@open-marketing/contracts';
 import { PageTabs } from '../../shared/ui/PageTabs.js';
 import { pickerId, type Runtime } from '../../widgets/om-chat/index.js';
@@ -17,8 +16,8 @@ function noEnvironmentFields() {}
 /** Jini ships the CLI brand marks and keeps a letter fallback for ids it has no artwork for. */
 function renderAgentIcon(agent: { id: string }) { return <AgentIcon id={agent.id} size={20} />; }
 
-/** Three tabs: local CLIs, API providers, and the installed add-ons the host passes in. */
-export function AgentRuntimes(props: AgentRuntimeProps & { addons: ReactNode; keys: Omit<ModelKeysHost, 'refresh'> }) {
+/** Two tabs: local CLIs and API providers. Add-ons are listed under Add-ons. */
+export function AgentRuntimes(props: AgentRuntimeProps & { keys: Omit<ModelKeysHost, 'refresh'> }) {
   const t = useT();
   const page = useAgentRuntimes(props);
   const settings = props.state.settings?.settings;
@@ -45,7 +44,6 @@ export function AgentRuntimes(props: AgentRuntimeProps & { addons: ReactNode; ke
           <ModelProviders page={page} host={{ ...props.keys, refresh: page.refresh }} />
         </>}
       </div> },
-      { id: 'addons', label: t('Installed add-ons'), content: props.addons },
     ]} />
   </section>;
 }
