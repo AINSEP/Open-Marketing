@@ -3,6 +3,7 @@ import type { ClockPort, Outcome } from '@open-marketing/contracts';
 import type { ClaimedJob, Completion, JobDispatchPort, JobHandler, JobRepoPort, TransportResult } from '@open-marketing/jobs';
 import type { SchedulerPlugin } from '../composition/scheduler.js';
 import { errorCode } from './errors.js';
+import { routineStop, routineStops } from './routine-stop.js';
 import type { JobClaim, Timing } from './timing.js';
 
 /** Named through the plugin port, so only the scheduler's own files import its service package. */
@@ -78,22 +79,12 @@ export function timedJob({ name, handler }: { name: string; handler: ReasonedJob
 
 type RoutineResult = { status: string; errorCode?: string | null | undefined; error?: string | null | undefined };
 
-/** The scheduler says in the signal why it stopped a run. These two are not the job's own failure. */
-const stops: Readonly<Record<string, string>> = { ROUTINE_RUN_CANCELED: 'cancelled', ROUTINE_LIMIT_REACHED: 'limit_exceeded' };
-
-/** Why the scheduler stopped this run, if it did. */
-export function routineStop({ signal }: { signal?: AbortSignal | undefined }): { code: string; message: string } | undefined {
-    const reason: unknown = signal?.aborted ? signal.reason : undefined;
-    const code = reason instanceof Error ? String(Reflect.get(reason, 'code')) : '';
-    return code in stops ? { code, message: (reason as Error).message } : undefined;
-}
-
 /** The scheduler names its codes in capitals; the job record keeps lower-case ones. */
 function routineRun<T extends RoutineResult>({ result, signal }: { result: T; signal?: AbortSignal | undefined }): { result: T; error?: JobReason } {
     if (result.status === 'succeeded') return { result };
     const stop = routineStop({ signal });
     const code = stop?.code ?? String(result.errorCode ?? '');
-    return { result, error: { code: stops[code] ?? (errorCode.test(code) ? code.toLowerCase() : 'unavailable'),
+    return { result, error: { code: routineStops[code] ?? (errorCode.test(code) ? code.toLowerCase() : 'unavailable'),
         message: stop?.message || result.error || 'The scheduled run failed and gave no reason.' } };
 }
 

@@ -1,5 +1,5 @@
 import { report, type Reporter } from '../observability/evidence.js';
-import { routineStop } from '../observability/jobs.js';
+import { routineStop } from '../observability/routine-stop.js';
 import { createHash } from 'node:crypto';
 import type { RoutineJobHandler } from '@jini-ai/daemon';
 import { approvalPayloadSchema, type CallContext, type ClockPort, type ConfirmationCard, type IdPort, type RunEvent, type UnitOfWork } from '@open-marketing/contracts';
