@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
-const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
-const office = read('../src/pages/office/ui/office-lists.css');
-const problem = read('../src/shared/ui/plugin-problem.css');
-const shared = read('../src/ui-standard.css');
+const read = ({ path }: { path: string }) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const office = read({ path: '../src/pages/office/ui/office-lists.css' });
+const problem = read({ path: '../src/shared/ui/plugin-problem.css' });
+const shared = read({ path: '../src/ui-standard.css' });
 
 it('lets a narrow file list put the name on its own line, and keeps the import row inside the page', () => {
   expect(office).toMatch(/\.jini-office-files \{ container-type: inline-size \}/);
