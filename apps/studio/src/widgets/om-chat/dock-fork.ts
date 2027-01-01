@@ -12,7 +12,7 @@ function newestExcerpts({ summary }: { summary: string }): string {
 }
 
 /** The split button on a reply: a new chat seeded with what was said up to that message. */
-export function forkHandler(binding: Pick<StudioChatBinding, 'session' | 'renderedMessages' | 'sample'>) {
+export function forkHandler(binding: Pick<StudioChatBinding, 'renderedMessages' | 'sample'> & { session: Pick<StudioChatBinding['session'], 'forkConversation'> }) {
   if (binding.sample) return undefined;
   return ({ messageId }: { messageId: string }): void => {
     const messages = [...binding.renderedMessages.current];
