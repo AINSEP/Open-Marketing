@@ -166,3 +166,8 @@ export function createModelDirectory(required: { reporter?: Reporter; now(): num
   },
  };
 }
+
+/** Verification deliberately bypasses the model cache and does not fetch public pricing. */
+export function probeModelCredential(input: { protocol: Protocol; apiKey: string; endpoint?: string }) {
+ return listModels(input.protocol, input.apiKey, input.endpoint);
+}

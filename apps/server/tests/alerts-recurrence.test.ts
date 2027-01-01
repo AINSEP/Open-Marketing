@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { CallContext } from '@open-marketing/contracts';
 import { ALERT_EVALUATION_INTERVAL_MS, enqueueAlertEvaluation } from '../src/alerts/index.js';
 import { bindServerDatabase } from '../src/composition/database.js';
@@ -87,4 +87,21 @@ it.each([false, true])('reads alert evidence once in the current slot after down
         expect(reads).toBe(1);
         expect(native.prepare("SELECT available_at FROM job WHERE state='pending'").all()).toEqual([{ available_at: (current + 1) * cadence }]);
     } finally { await worker.stop({}); native.close(); }
+});
+
+it('diagnostic regression retains the worker loop cause', async () => {
+    const native = new Database(':memory:');
+    const input = fixture({ native });
+    const observe = vi.fn();
+    let tick = () => {};
+    const worker = createFormWorkers({ ...input, observer: { observe },
+        forms: { async accept() { throw new Error('Unexpected forms job'); } },
+        schedule({ callback }) { tick = callback; return () => {}; } });
+    native.close();
+    try {
+        worker.start({});
+        tick();
+        await vi.waitFor(() => expect(observe).toHaveBeenCalledWith(expect.objectContaining({
+            operation: 'server.forms.worker', outcome: 'unavailable', vendorMessage: expect.any(String) })));
+    } finally { await worker.stop({}); }
 });

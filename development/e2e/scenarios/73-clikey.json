@@ -6,9 +6,13 @@
   "live": false,
   "seed": [],
   "steps": [
-    {"do": "hardWitness", "name": "arm-owner"},
-    {"do": "prompt", "text": "Save my Google Gemini key for OpenCode.", "reply": "Your key is saved for OpenCode."},
-    {"do": "hardWitness", "name": "check-owner"},
+    { "do": "hardWitness", "name": "arm-owner" },
+    { "do": "prompt", "text": "Save my Google Gemini key for OpenCode.", "reply": "Your key is saved for OpenCode." },
+    { "do": "hardWitness", "name": "check-owner" },
+    { "do": "reload" },
+    { "do": "hardWitness", "name": "check-saved" },
+    { "do": "restart" },
+    { "do": "hardWitness", "name": "check-saved" },
     {
       "do": "db",
       "sql": "SELECT version FROM om_credential_connection WHERE plugin_id='cli-provider-key.opencode.GOOGLE_GENERATIVE_AI_API_KEY'",

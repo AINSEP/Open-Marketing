@@ -189,6 +189,17 @@ it('logs who holds the listener slots before abandoned handlers make every later
     }
 });
 
+it('diagnostic regression stamps the active W3C request trace', async () => {
+    const { listener } = listenerFixture();
+    const id = 'a'.repeat(32);
+    try {
+        await listener.start({ handle: async () => ({ status: 503, body: { ok: false, error: typedError } }) });
+        const reply = await fetch(listener.origin({}) + '/fixture', { headers: { ...headers, traceparent: '00-' + id + '-1234567890abcdef-01' } });
+        expect(reply.headers.get('x-incident-id')).toBe(id);
+        expect(await reply.json()).toMatchObject({ error: { incidentId: id } });
+    } finally { await listener.stop({}); }
+});
+
 it('keeps the bind and asset causes outside the response', async () => {
     const fs = await import('node:fs/promises');
     const { serveStudioAsset } = await import('../src/inbound/http.js');

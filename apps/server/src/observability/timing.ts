@@ -7,12 +7,12 @@ import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observabi
 import { apiFailureOutcome, appErrorSchema, type BrowserSpan } from '@open-marketing/contracts';
 import { withEnqueueTraceparent } from '@open-marketing/jobs';
 import type { HttpRequest, HttpResponse } from '../ports.js';
-import { keepError, namedError, keepFailure, keepThrown, raiseThrown, type Settled } from './errors.js';
+import { errorClass, keepError, namedError, keepFailure, keepThrown, raiseThrown, type Settled } from './errors.js';
 import { routeLabel } from './route-label.js';
 import { jobSignals, paintSignal, startupSignal } from './signals.js';
 import type { SpanOverrides } from './span-overrides.js';
 
-/** A query at least this slow gets its own span; faster ones are only counted on their request. */
+/** Any failed query or a successful query at least this slow gets its own span; faster ones are only counted on their request. */
 export const slowQueryMs = 50;
 const slowQueriesPerRequest = 20;
 const traceparentPattern = /^00-((?!0{32})[0-9a-f]{32})-((?!0{16})[0-9a-f]{16})-[0-9a-f]{2}$/;
@@ -98,6 +98,8 @@ export function createTiming(required: Sinks) {
         const { parent, options } = httpAttributes({ request: input.request, label });
         const stats: Stats = { dbCount: 0, dbMs: 0, slow: 0 };
         const traced = () => required.tracker.trace({ name: 'http ' + label, run: span => requests.run(stats, async (): Promise<Settled<HttpResponse>> => {
+            const active = required.port.activeTraceIds?.();
+            if (active) input.request.onTrace?.(active);
             const settled = await keepThrown({ port: required.port, operation: 'http.request', run: input.run }, { label });
             if (settled.threw) {
                 span.setOutcome({ outcome: 'error', failed: true });
@@ -175,7 +177,7 @@ export function createTiming(required: Sinks) {
             if (!settled.threw && failed) keepFailure({ port: required.port, operation: 'job.run', errorName: 'JobError', result: settled.value },
                 { label: input.kind });
             span.setOutcome({ outcome: failed ? 'error' : 'ok', failed });
-            row.ended({ failed }, { result: settled.threw ? undefined : settled.value });
+            row.ended({ failed }, { result: settled.threw ? { error: { code: errorClass(settled) } } : settled.value });
             return settled;
         } }, options);
         const work = () => withEnqueueTraceparent({ read: activeParent({ port: required.port }), work: traced });

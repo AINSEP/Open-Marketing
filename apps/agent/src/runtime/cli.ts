@@ -338,7 +338,7 @@ async function executeNative(required: NativeTurn): Promise<CliSession | undefin
   };
   const first = await runAttempt({ runId: input.run.runId, resume });
   if (!first.retry) return first.session;
-  input.onReport?.({ retries: 1 });
+  input.onReport?.({ retries: 1, nativeEvent: undefined });
   return await retryNative({ runAttempt, runId: input.run.runId, prior: first });
  } finally { await attachments?.close(); }
 }

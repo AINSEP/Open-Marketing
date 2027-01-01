@@ -162,6 +162,9 @@ function observeTerminal({ recorder, tokens, event }: { recorder: Recorder; toke
 function runFacts({ ai, cliRun, tokens, waits }: { ai?: RunAi; cliRun?: CliRunReport; tokens: RunTokens; waits: ReturnType<ReturnType<typeof createRunWaits>['read']> }): Record<string, string | number> {
     const facts = {
         'om.ai.provider': ai?.provider, 'om.ai.model': cliRun?.model ?? ai?.model, 'om.ai.cli': ai?.cli,
+        'om.ai.native_event_id': cliRun?.nativeEvent?.eventId, 'om.ai.native_kind': cliRun?.nativeEvent?.kind,
+        'om.ai.native_status': cliRun?.nativeEvent?.status, 'om.ai.native_code': cliRun?.nativeEvent?.code ?? undefined,
+        'om.ai.native_reason': cliRun?.nativeEvent?.reason,
         'om.ai.retries': cliRun?.retries, 'om.queue_wait_ms': waits.queueMs, 'om.approval_wait_ms': waits.approvalMs,
         ...tokens.read(),
     };

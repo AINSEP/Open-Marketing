@@ -17,6 +17,7 @@ import { libraryUploadBodyLimit } from './media.js';
 import { oauthNavigationRefusal } from './oauth-navigation-refusal.js';
 import { createLocalRequestGuard, isPublicForm, mediaType } from './local-request-guard.js';
 import { sendResponse } from './http-response.js';
+import { parseTraceparent } from '../observability/timing.js';
 import { routeLabel } from '../observability/route-label.js';
 
 /** Node effects are created only at composition; schedule is a cancellable shutdown deadline. */
@@ -191,7 +192,7 @@ async function dispatchRequest(required: {
             return;
         }
         slot.phase = 'handler';
-        const response = await required.handle(request.value);
+        const response = await required.handle({ ...request.value, onTrace: traceAdopter({ trace, incoming: required.incoming }) });
         slot.phase = 'response';
         outcome = response.unavailableReason === 'stopping' ? 'unavailable.stopping' : String(response.status);
         if (!response.unavailableReason) errorCode = serverErrorCode({ response });
@@ -203,6 +204,14 @@ async function dispatchRequest(required: {
     } finally {
         observeRequest({ ...required, outcome, cause, errorCode });
     }
+}
+
+/** A caller's own trace id stays the incident id. Otherwise use the active span's, so the incident leads to its trace. */
+function traceAdopter({ trace, incoming }: { trace: ResolvedTraceIds; incoming: IncomingMessage }): NonNullable<HttpRequest['onTrace']> {
+    const fromCaller = incoming.headers['x-trace-id'] === trace.traceId;
+    return ({ traceId }) => {
+        if (!fromCaller && /^[a-f0-9]{32}$/.test(traceId)) Object.assign(trace, { traceId });
+    };
 }
 
 function rejectedRequest({ status }: { status: 403 | 415 }): HttpResponse {
@@ -254,7 +263,9 @@ function bindRequestHandler(required: ListenerBinding): Parameters<typeof create
     /** Also holds requests whose client left while the handler is still running. */
     const unsettled = new Set<ActiveSlot>();
     return { async handle({ incoming, out }, { signal }) {
-        const trace = resolveTraceIds(incoming.headers, { mint: () => required.ids.next({}) });
+        const resolved = resolveTraceIds(incoming.headers, { mint: () => required.ids.next({}) });
+        const parent = parseTraceparent({ value: typeof incoming.headers.traceparent === 'string' ? incoming.headers.traceparent : undefined });
+        const trace = parent ? { ...resolved, traceId: parent.traceId } : resolved;
         out.setHeader(REQUEST_ID_HEADER, trace.requestId);
         if (active.size >= maxActiveRequests) {
             const http = overloadDiagnostic({ incoming, signal, active });

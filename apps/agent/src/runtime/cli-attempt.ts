@@ -1,7 +1,7 @@
 import { failureCause } from "@open-marketing/contracts";
 import { z } from 'zod';
 import type { RunLifecycle } from '@jini-ai/daemon';
-import { assistantFailureDetailMaxChars, type CliRunReport, type CliSession } from '@open-marketing/contracts';
+import { cliRunSchema, assistantFailureDetailMaxChars, type CliRunReport, type CliSession } from '@open-marketing/contracts';
 import type { CliTurnRunner } from './model.js';
 import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
 import { nativeAttemptEvidence, nativeUsage } from './cli-session.js';
@@ -121,11 +121,23 @@ async function prepareAttemptBridge(required: Attempt, options: { signal: AbortS
  }
 }
 
+type NativeFrame = Parameters<Parameters<RunLifecycle['stream']>[0]['onEvent']>[0];
+
+/** The daemon assigns the cursor. Never retain native text, arguments or session references. */
+function reportTerminal({ event, input }: { event: NativeFrame; input: Input }): void {
+ if (event.kind !== 'end' && event.kind !== 'error') return;
+ const reason = z.enum(['max_tool_turns', 'stop', 'length', 'cancelled', 'error']).safeParse(event.kind === 'end' ? event.payload.reason : undefined).data;
+ const facts = event.kind === 'end' ? { status: event.payload.status, code: event.payload.code, reason } : {};
+ const nativeEvent = cliRunSchema.shape.nativeEvent.safeParse({ ...facts, kind: event.kind, eventId: event.eventId });
+ if (nativeEvent.success) input.onReport?.({ nativeEvent: nativeEvent.data });
+}
+
 async function subscribeAttempt(required: Attempt, options: { evidence: Evidence; failed: Failed; remember: Failed; bridgeToken: string }) {
  let streamError = false;
  const reason = ({ error }: { error: unknown }) => ({ ...cliFailed,
   detail: redactedErrorText({ error, exactSecrets: [...required.exactSecrets, options.bridgeToken] }) });
  const subscription = await required.lifecycle.stream({ runId: required.runId, onEvent: event => {
+  if (!streamError) reportTerminal({ event, input: required.input });
   // Let a failed resume finish and clean up before starting another native process.
   if (event.kind === 'error') {
    if (streamError) return;

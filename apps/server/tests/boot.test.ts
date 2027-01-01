@@ -318,6 +318,7 @@ it('rejects bad configuration, unavailable assets and failed migrations without 
         expect(fixture.handles).toHaveLength(0);
         expect((await fixture.start({ io: { studioRoot: join(fixture.directory, 'missing') } })).ok).toBe(false);
         expect(fixture.handles).toHaveLength(0);
+        expect(fixture.events).toContainEqual(expect.objectContaining({ operation: 'server.boot', outcome: 'failed', vendorMessage: 'studio assets' }));
         const brokenRoot = join(fixture.directory, 'broken-project');
         for (const entry of migrationManifest) {
             const destination = join(brokenRoot, entry.path);

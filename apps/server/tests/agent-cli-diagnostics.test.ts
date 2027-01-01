@@ -23,6 +23,16 @@ it('records a native CLI error with its credentials removed', async () => {
     expect(JSON.stringify(receive.mock.calls)).not.toContain('control-token-value');
 });
 
+it('diagnostic regression keeps stderr classification without private bytes', async () => {
+    const stream = new PassThrough();
+    const receive = vi.fn();
+    readCliDiagnostics({ stream, receive });
+    stream.end('TypeError: private conversation\n{"private":"text"}');
+    await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(2));
+    expect(receive.mock.calls[0]![0]).toMatchObject({ outcome: 'stderr', vendorMessage: 'TypeError' });
+    expect(JSON.stringify(receive.mock.calls)).not.toContain('private');
+});
+
 it('keeps only checked process facts from an agent exit frame', async () => {
     const { spawn } = await import('node:child_process');
     const facts = { exitCode: 17, signal: null, attempt: 2, durationMs: 23, stderrTail: 'ECONNREFUSED' };

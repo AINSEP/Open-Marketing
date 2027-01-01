@@ -1,4 +1,7 @@
 /** The CLI provider-key card: sealed at rest, readable only by the helper's route. Made-up key, no vendor calls. */
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { credentialTools } from '../src/credential-inventory.js';
 import { toolFailureDetailSchema } from '@open-marketing/contracts';
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
@@ -68,7 +71,7 @@ async function fixture() {
     const read = (body: { agentId: string; names: string[] }, { authorized = true, method = 'POST' as 'GET' | 'POST' } = {}) => handleSavedCliKeys({ integrations, context: owner, authorized: () => authorized,
         request: { method, path: '/api/agent/v1/cli-provider-keys', body } });
     const answer = (params: Record<string, unknown>) => frontend.handle({ context: owner, request: { method: 'POST', path: '/api/frontend-sessions/mcp-ui/tool-calls', body: { toolName: definition.name, params } } });
-    return { remove, dependencies, confirmations, tools, native, events, operations, next, read, answer, queries,
+    return { repo, remove, dependencies, confirmations, tools, native, events, operations, next, read, answer, queries,
         async dispose() { await tools.cancel({ context: owner, runId: 'run' }); await frontend.dispose({}); await tools.dispose({}); native.close(); } };
 }
 
@@ -181,6 +184,66 @@ it('requests an owner card even when there is no saved key', async () => {
         await vi.waitFor(async () => expect(await f.tools.operation({ context: owner, operationId: 'absent' }))
             .toMatchObject({ value: { status: 'completed', output: { deleted: false } } }));
         expect(f.native.prepare('SELECT count(*) AS n FROM om_credential_connection').get()).toEqual({ n: 0 });
+    } finally { await f.dispose(); }
+});
+
+it('pages CLI metadata without unsealing and probes a saved key only on explicit verification', async () => {
+    const f = await fixture();
+    const provider = createServer((_request, response) => { response.writeHead(401); response.end(fake); });
+    try {
+        provider.listen(0, '127.0.0.1');
+        await once(provider, 'listening');
+        const address = provider.address();
+        if (!address || typeof address === 'string') throw new Error('Expected loopback address');
+        const probe = vi.fn(async ({ apiKey }: { apiKey: string }) => {
+            const response = await fetch('http://127.0.0.1:' + address.port, { headers: { authorization: 'Bearer ' + apiKey }, redirect: 'error' });
+            return { ok: response.ok, kind: 'auth_failed', status: response.status, detail: await response.text() };
+        });
+        const [list, verify] = credentialTools({ keys: f.dependencies, integrations: f.dependencies.integrations, repo: f.repo,
+            provider: async () => undefined, probe });
+        const check = () => verify!.invoke({ context: agent, input: call });
+        expect(await check()).toEqual({ ok: true, value: { status: 'missing' } });
+        expect(probe).not.toHaveBeenCalled();
+        expect((await handleCliKeySave({ dependencies: f.dependencies, context: owner, request: {
+            method: 'POST', path: '/api/cli-provider-keys/save', body: { target: call.target, key: fake },
+        } })).status).toBe(200);
+        const read = vi.spyOn(f.dependencies.integrations, 'hostSecrets');
+        expect(await list!.invoke({ context: agent, input: { kind: call.kind, limit: 1 } })).toEqual({
+            ok: true, value: { items: [{ target: call.target, status: 'saved' }], cursor: '1' } });
+        expect(await list!.invoke({ context: agent, input: { kind: call.kind, cursor: '1', limit: 1 } })).toEqual({
+            ok: true, value: { items: [{ target: 'opencode/amazon-bedrock', status: 'missing' }], cursor: null } });
+        expect(read).not.toHaveBeenCalled();
+        expect(probe).not.toHaveBeenCalled();
+        expect(await check()).toEqual({ ok: true, value: { status: 'invalid' } });
+        expect(probe).toHaveBeenCalledTimes(1);
+        probe.mockRejectedValueOnce(new Error(fake));
+        expect(await check()).toEqual({ ok: true, value: { status: 'unavailable' } });
+        probe.mockResolvedValueOnce({ ok: true, kind: 'success', status: 200, detail: fake });
+        expect(await check()).toEqual({ ok: true, value: { status: 'valid' } });
+        expect(JSON.stringify(f.events)).not.toContain(fake);
+    } finally { provider.close(); await f.dispose(); }
+});
+
+it('returns connection references only and distinguishes absent, revoked and unsupported checks', async () => {
+    const f = await fixture();
+    try {
+        const probe = vi.fn();
+        const [list, verify] = credentialTools({ keys: f.dependencies, integrations: f.dependencies.integrations, repo: f.repo,
+            provider: async () => undefined, probe });
+        const check = ({ connectionId }: { connectionId: string }) => verify!.invoke({ context: agent, input: { kind: 'connection', connectionId } });
+        expect(await check({ connectionId: 'unknown' })).toEqual({ ok: true, value: { status: 'missing' } });
+        const insert = f.native.prepare(`INSERT INTO om_credential_connection
+            (owner_id, workspace_id, connection_id, plugin_id, status, version, ciphertext, aad_digest)
+            VALUES ('owner','workspace',?,'fixture',?,1,?,'digest')`);
+        insert.run('first', 'connected', fake);
+        insert.run('second', 'reconnect_required', fake);
+        insert.run('third', 'revoked', fake);
+        expect(await list!.invoke({ context: agent, input: { kind: 'connection', limit: 1 } })).toEqual({
+            ok: true, value: { items: [{ pluginId: 'fixture', connectionId: 'first', status: 'saved' }], cursor: 'first' } });
+        expect(await check({ connectionId: 'first' })).toEqual({ ok: true, value: { status: 'unavailable' } });
+        expect(await check({ connectionId: 'second' })).toEqual({ ok: true, value: { status: 'invalid' } });
+        expect(await check({ connectionId: 'third' })).toEqual({ ok: true, value: { status: 'missing' } });
+        expect(probe).not.toHaveBeenCalled();
     } finally { await f.dispose(); }
 });
 

@@ -212,7 +212,7 @@ describe('native resume', () => {
    await f.emitNative({ event: 'agent', data: { type: 'usage', usage: { input_tokens: 3, output_tokens: 2 }, cumulativeCostUsd: 0.2, costSessionId: sessionRef } });
    await f.finish({ sessionRef }); await f.ended;
    expect(f.publications.at(-1)?.payload).toEqual({ usage: { inputTokens: 3, outputTokens: 2 }, cliSession: expect.objectContaining({ sessionRef }),
-    cliRun: { stages: expect.any(Array) } });
+    cliRun: { stages: expect.any(Array), nativeEvent: { kind: 'end', eventId: 'run:4', status: 'succeeded', code: 0 } } });
    expect(f.publications.at(-1)?.payload).not.toHaveProperty('cliSession.cumulativeCostUsdMicros');
   } finally { await f.close(); }
  });

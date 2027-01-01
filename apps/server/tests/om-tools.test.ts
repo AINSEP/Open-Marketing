@@ -3487,6 +3487,23 @@ it('observes a retained approval refusal at the final invocation recheck', async
     } finally { await f.tools.dispose({}); }
 });
 
+it('settles an abandoned read even when the adapter ignores cancellation', async () => {
+    const f = fixture({});
+    f.definition.effects = ['read'];
+    f.definition.policy = 'read';
+    const started = Promise.withResolvers<AbortSignal>();
+    const blocked = Promise.withResolvers<{ ok: true; value: string }>();
+    f.definition.invoke = async ({ signal }) => { started.resolve(signal!); return blocked.promise; };
+    const client = new AbortController();
+    try {
+        const work = f.tools.dispatch({ context: agent, call: f.call, signal: client.signal });
+        const signal = await started.promise;
+        client.abort();
+        expect(signal.aborted).toBe(true);
+        await expect(work).resolves.toMatchObject({ ok: false, error: { code: 'cancelled' } });
+    } finally { blocked.resolve({ ok: true, value: 'late' }); await f.tools.dispose({}); }
+}, 1500);
+
 it('returns seeded conversation messages through the assistant exactly as on the wire', async () => {
     const f = await at1Fixture();
     try {

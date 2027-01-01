@@ -27,7 +27,7 @@ const inputSchema = z.strictObject({
 });
 
 /** One sealed row per CLI and variable name; saving again replaces it. */
-function secretId({ agentId, envName }: { agentId: string; envName: string }): string {
+export function cliSecretId({ agentId, envName }: { agentId: string; envName: string }): string {
     return ['cli-provider-key', agentId, envName].join('.');
 }
 
@@ -36,7 +36,7 @@ type Dependencies = { integrations: Pick<Integrations, 'setHostSecret' | 'hostSe
     inventory(required: Record<string, never>): Promise<Outcome<CliInventory>> };
 
 /** The CLIs the card can save for: offered by an enabled plugin, with a key table reported by the helper. */
-async function savableClis(required: { dependencies: KeyStore; context: CallContext }): Promise<Outcome<CliProviderKeyCli[]>> {
+export async function savableClis(required: { dependencies: KeyStore; context: CallContext }): Promise<Outcome<CliProviderKeyCli[]>> {
     const { dependencies } = required;
     try {
         const [ids, inventory] = await Promise.all([dependencies.runtimeIds(required), dependencies.inventory({})]);
@@ -75,7 +75,7 @@ async function deleteKey(required: TargetRequest) {
     if (!target.ok) return target;
     const { agentId, provider } = target.value;
     const names = new Set([provider.envName, ...providerKeyFields({ provider }).map(field => field.envName)]);
-    const ids = [...names].map(envName => secretId({ agentId, envName }));
+    const ids = [...names].map(envName => cliSecretId({ agentId, envName }));
     let saved;
     try { saved = await integrations.hostSecrets({ context, ids }); }
     catch { return cardRefusal({ message: 'Credential storage unavailable' }); }
@@ -109,7 +109,7 @@ Fails when: The target is unknown (invalid_input) or storage is unavailable (una
 
 async function saveKey(required: { dependencies: KeyStore; context: CallContext; agentId: string; envName: string; value: string }): Promise<void> {
     const { dependencies, context, agentId, envName, value } = required;
-    const saved = await dependencies.integrations.setHostSecret({ context, id: secretId({ agentId, envName }), value });
+    const saved = await dependencies.integrations.setHostSecret({ context, id: cliSecretId({ agentId, envName }), value });
     if (!saved.ok) throw new Error('Credential storage is unavailable');
 }
 
@@ -183,7 +183,7 @@ export async function handleSavedCliKeys(required: ReadRequest): Promise<HttpRes
     const query = await savedKeysQuery(required.request);
     if (!query) return failed({ status: 400, code: 'invalid_input' });
     const { agentId, names } = query;
-    const ids = new Map(names.map(envName => [envName, secretId({ agentId, envName })]));
+    const ids = new Map(names.map(envName => [envName, cliSecretId({ agentId, envName })]));
     const read = await required.integrations.hostSecrets({ context: required.context, ids: [...ids.values()] });
     if (!read.ok) return failed({ status: 503, code: 'unavailable' });
     const values = Object.fromEntries([...ids].flatMap(([envName, id]) => {

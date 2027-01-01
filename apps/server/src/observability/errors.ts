@@ -15,11 +15,11 @@ export function errorClass({ error }: { error: unknown }, { exactSecrets }: { ex
     return (classPattern.test(name) ? exportSafeName(name, { exactSecrets }) : undefined) ?? 'Error';
 }
 
-/** An error made from known words, for a failure that was never thrown. It has no stack. */
+/** An error made from known words, for a failure that was never thrown. Keep the reporting location for returned failures. */
 export function namedError({ name }: { name: string }, { message = name }: { message?: string } = {}): Error {
     const error = new Error(message);
     error.name = name;
-    delete error.stack;
+    if (name !== 'HttpError' && name !== 'JobError') delete error.stack;
     return error;
 }
 

@@ -14,6 +14,7 @@ export interface LifecyclePort { start(required: Record<string, never>): Promise
 /** Transport metadata is available before the bounded, lazy body reader. Existing in-memory
  * callers may still supply body directly. Query values are unique; duplicates fail at ingress. */
 export interface HttpRequest {
+ readonly onTrace?: (required: { traceId: string }) => void;
  readonly path: string;
  /** DELETE is admitted by transport only for the public withdrawal route (DELETE /c). */
  readonly method: "GET" | "POST" | "DELETE";

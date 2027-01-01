@@ -20,12 +20,25 @@ const frame = z.object({
     process: cliExitSchema.optional(),
     vendorMessage: z.string().max(assistantFailureDetailMaxChars).optional().catch(undefined),
 });
-export type CliDiagnostic = Pick<z.infer<typeof frame>, 'runId' | 'outcome' | 'vendorMessage' | 'process'>;
+export type CliDiagnostic = Pick<z.infer<typeof frame>, 'runId' | 'outcome' | 'vendorMessage' | 'process'>
+    | { runId?: undefined; outcome: 'stderr'; vendorMessage: string; process?: undefined };
 const maxLine = 2048;
 
+function parsedLine({ line }: { line: string }): unknown {
+    try { return JSON.parse(line); }
+    catch { /* Plain stderr cannot be parsed, so it is classified below without its text. */ return undefined; }
+}
+
+/** Only the error class of an unframed line crosses this boundary, never its text. */
+function plainStderr({ line }: { line: string }): CliDiagnostic {
+    const name = /^(TypeError|RangeError|Error|SyntaxError|ReferenceError|AbortError):/.exec(line)?.[1];
+    return { outcome: 'stderr', vendorMessage: name ?? 'Unrecognized agent diagnostic' };
+}
+
 function readFrame({ line, receive, exactSecrets, service, reporter }: { reporter?: FailureReporter; line: string; service?: ServiceSink; receive(value: CliDiagnostic): void; exactSecrets?: readonly string[] }): void {
+    if (!line.trim()) return;
     try {
-        const value: unknown = JSON.parse(line);
+        const value = parsedLine({ line });
         const diagnostic = serviceFrame.safeParse(value);
         if (diagnostic.success) {
             const { service: _service, ...facts } = diagnostic.data;
@@ -35,7 +48,7 @@ function readFrame({ line, receive, exactSecrets, service, reporter }: { reporte
             return;
         }
         const parsed = frame.safeParse(value);
-        if (!parsed.success) return;
+        if (!parsed.success) return receive(plainStderr({ line }));
         const { runId, outcome, vendorMessage, process } = parsed.data;
         const detail = vendorMessage && redactFailureText({ text: vendorMessage, exactSecrets });
         receive({ runId, outcome, ...(process ? { process } : {}), ...(detail ? { vendorMessage: detail } : {}) });

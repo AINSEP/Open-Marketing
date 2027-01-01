@@ -7,7 +7,7 @@ import { newerDatabaseMessage } from './database-startup.js';
 import { isNewerDatabase } from '../platform/jini-compat/db/src/index.js';
 import type { createDiagnosticRetention } from './diagnostic-retention.js';
 import type { createDatabaseBackup } from './database-backup.js';
-import { failureCauseClass } from '../failure-detail.js';
+import { privateCause } from '../failure-detail.js';
 import { composeBootConnectors, migrateBootConnectorDatabase } from './boot-connectors.js';
 import type { RegistryFetch } from '@jini-ai/connectors/ports';
 import { bindAssistantEventReads } from '../assistant-event-reads.js';
@@ -20,6 +20,7 @@ import { matchesRoute } from '../inbound/route-match.js';
 import { composeStudioContributions } from './studio-contributions.js';
 import { browserToolDefinitions, isBrowserControl } from '../browser-tools.js';
 import { buildUiToolDefinitions, targetsAssistantUi } from '../ui-tools.js';
+import { credentialTools } from '../credential-inventory.js';
 import { browserCredentialTool } from '../browser-credential-tool.js';
 import { createEgressLane } from './egress-lane.js';
 import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
@@ -40,9 +41,9 @@ import { withOptionalTools } from './optional-tools.js';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { serverFailureSecrets } from '../failure-detail.js';
-import { traceConfiguration } from './sqlite-trace.js';
+import { bindSqliteTrace, traceConfiguration } from './sqlite-trace.js';
 import { bindObservability, type Observability } from './observability.js';
-import { createBootPhases, type TimeBootStep } from '../observability/timing.js';
+import { createBootPhases, createTiming, type TimeBootStep } from '../observability/timing.js';
 import { timeDatabase } from '../observability/database-timing.js';
 import type { OutboundTiming } from '../observability/outbound.js';
 import { createRecentEvents } from '../recent-events.js';
@@ -89,7 +90,7 @@ import { bindBrowser } from './browser.js';
 import type { DesktopChannel } from './desktop-bridge.js';
 import { desktopReminderNotices } from './desktop-notices.js';
 import { modelProviderSchema } from '@open-marketing/contracts';
-import { createModelDirectory, jiniModelLookup, type ModelDirectory, type ModelLookup } from '../model-catalog.js';
+import { probeModelCredential, createModelDirectory, jiniModelLookup, type ModelDirectory, type ModelLookup } from '../model-catalog.js';
 import { readModelProviders, retainSelection, selectedModel } from '../model-providers.js';
 import { handleModelRequest, type ModelCredentials, type ModelUpstream } from '../inbound/model.js';
 import { createSqlMeasureRepo, createSqlTrackedLink, type MeasureSqlDatabase } from '@open-marketing/measure';
@@ -219,6 +220,7 @@ export interface ServerBootIo extends HttpEffects {
     readonly loadPluginModule?: (required: { moduleUrl: string }) => Promise<Record<string, unknown>>;
     readonly modelUpstream?: ModelUpstream;
     readonly modelLookup?: ModelLookup;
+    readonly credentialProbe?: Parameters<typeof credentialTools>[0]['probe'];
     readonly renderSandboxImage?: SandboxImageRenderer;
     readonly mediaHttpPorts?: CatalogMediaHttpPorts;
     readonly mediaSharePlugins?: (input: { env: Readonly<Record<string, string | undefined>> }) => Promise<ShareRuntime>;
@@ -254,7 +256,7 @@ interface BootResources { stopFailureNotices?: () => Promise<void>; diagnosticRe
 function observeBoot(required: { observer: ObserverPort; context: CallContext; operation: string; outcome: string; cause?: { error: unknown } }): void {
     try { required.observer.observe({ operation: required.operation, outcome: required.outcome,
         correlationId: required.context.correlationId, traceId: required.context.traceId,
-        ...(required.cause ? { vendorMessage: failureCauseClass(required.cause) } : {}) }); }
+        ...(required.cause ? privateCause({ observer: required.observer, ...required.cause }) : {}) }); }
     catch { /* Observer failure cannot change committed work or readiness. */ }
 }
 
@@ -523,15 +525,23 @@ export async function bootServer(required: {
     const resources: BootResources = {};
     let context: CallContext | undefined;
     const phases = createBootPhases();
+    const recordFailure = async () => {
+        const rows = phases.finish();
+        const last = rows.pop();
+        if (!last) return;
+        const input = { phases: [...rows, { ...last, failed: true }], steps: phases.steps() };
+        if (resources.trace) return resources.trace.timing.boot(input);
+        await recordEarlyBoot({ ...required, ...required.io, config: trace, appDb, input });
+    };
     let phase = phases.enter({ name: 'local credentials' });
     try {
         const credentials = await provisionProfileOwner({ fs: required.io.fs, appDb, stateRoot: config.value.stateRoot, ids: required.ids, randomToken: required.io.randomToken });
-        if (!credentials.ok) return credentials;
+        if (!credentials.ok) { await recordFailure(); return credentials; }
         context = { scope: { ownerId: credentials.value.ownerId, workspaceId: credentials.value.workspaceId },
             principal: { kind: 'owner', ownerId: credentials.value.ownerId }, correlationId: required.ids.next({}), traceId: required.ids.next({}) };
         phase = phases.enter({ name: 'studio assets' });
         const assets = await prepareStudioAssets({ fs: required.io.fs, studioRoot: required.io.studioRoot });
-        if (!assets.ok) return assets;
+        if (!assets.ok) { await recordFailure(); return assets; }
         phase = phases.enter({ name: 'SQLite migrations' });
         resources.native = openDurableSqlite({ filePath: appDb,
             open: ({ filePath }) => required.io.openSqlite({ path: filePath, fileMustExist: credentials.databaseMustExist }) });
@@ -588,7 +598,8 @@ export async function bootServer(required: {
             void resources.services?.refresh();
         };
         const syncProvider: SyncAddonOAuth = input => syncOAuthProvider({ ...input, providers, addons: resources.addons, observer: required.observer });
-        const integrations = withConnectionUsage({ track: usage.track, integrations: bindServerIntegrations({ db: campaignDb, clock: required.clock, ids: required.ids,
+        const credentialRepo = createSqlCredentialRepo({ db: campaignDb, clock: required.clock });
+        const integrations = withConnectionUsage({ track: usage.track, integrations: bindServerIntegrations({ credentialRepo, db: campaignDb, clock: required.clock, ids: required.ids,
             observer: required.observer, io: required.io, stateRoot: config.value.stateRoot, masterHex: required.env.OM_CREDENTIAL_KEY,
             providers,
             connected: input => enableConnectedPlugin({ ...input, addons: resources.addons?.addons }), connectionChanged: input => { directory.invalidate(input); addonsChanged(input); },
@@ -818,7 +829,12 @@ export async function bootServer(required: {
                 if (resources.addons) {
                     const keys: Parameters<typeof createCliProviderKeyTool>[0] = { integrations, frontend: resources.frontend!, surfaceExchanges,
                         runtimeIds: input => declaredCliRuntimeIds({ ...input, addons: resources.addons }), inventory: input => resources.agent!.inventory(input) };
-                    value.push(createCliProviderKeyTool(keys), createCliProviderKeyDeleteTool(keys));
+                    value.push(createCliProviderKeyTool(keys), createCliProviderKeyDeleteTool(keys),
+                        ...credentialTools({ keys, integrations, repo: credentialRepo, probe: required.io.credentialProbe ?? probeModelCredential,
+                            async provider({ context, pluginId }) {
+                                const providers = await readModelProviders({ context, addons: resources.addons });
+                                return providers.ok ? providers.value.find(entry => entry.id === pluginId)?.declaration : undefined;
+                            } }));
                 }
                 return withOptionalTools({ host: value, input, observer: required.observer, trace: traceWork,
                     refreshConnectors: async () => connectorFederation?.refresh({}),
@@ -851,7 +867,7 @@ export async function bootServer(required: {
         resources.app = createServerApp({ listener, handle: request => timing.request({ request, run: async () => serve(request) }) });
         const runtime = await startBootRuntime({ app: resources.app, listener, agent, resources, setPhase: input => { phase = phases.enter({ name: input.phase }); },
             warmCliDiscovery: () => warmCliDiscovery({ context: bootContext, db: campaignDb, cliInventory: input => agent.inventory(input) }) });
-        if (!runtime.ok) { await stopResources({ resources }); return runtime; }
+        if (!runtime.ok) { await recordFailure(); await stopResources({ resources }); return runtime; }
         const origin = runtime.value;
         // Connected analytics services load after start-up, so a slow one never delays it.
         void usage.refresh({}).then(() => usage.track({ name: 'app_started' }));
@@ -861,7 +877,7 @@ export async function bootServer(required: {
         phase = phases.enter({ name: 'creative recovery' });
         await recoverBootCreative({ creative: services.creative, context, observer: required.observer });
         const workersStarted = resources.workers.start({});
-        if (!workersStarted.ok) { await stopResources({ resources }); return workersStarted; }
+        if (!workersStarted.ok) { await recordFailure(); await stopResources({ resources }); return workersStarted; }
         resources.routines?.start();
         phase = phases.enter({ name: 'readiness' });
         await writeLocalEndpoint({ fs: required.io.fs, stateRoot: config.value.stateRoot, serverUrl: origin });
@@ -877,6 +893,7 @@ export async function bootServer(required: {
         return { ok: true, value: { studioUrl, observability: resources.trace.port, localCrashPort: resources.trace.localPort, crashes: resources.trace.crashes, renewSignInLink: () => auth.renewLink({ origin, token: required.io.randomToken({}) }),
             stop: () => stopResources({ resources }) } };
     } catch (error) {
+        await recordFailure();
         return failedBoot({ resources, context, observer: required.observer, phase, cause: error });
     }
 }
@@ -995,7 +1012,23 @@ async function startBootAddons(required: { resources: BootResources }): Promise<
     return (await required.resources.addons?.start({ deferSessions: true })) ?? { ok: true, value: undefined };
 }
 
-/** Failed startup releases acquired resources before reporting its phase; diagnostics are optional. */
+/** Before ordinary sinks exist, save only fixed phase names and times in the local store. */
+async function recordEarlyBoot(required: Omit<Parameters<typeof bindSqliteTrace>[0], 'ownerToken' | 'sessionTokens'> & {
+    observer: ObserverPort; ids: IdPort; input: Parameters<ReturnType<typeof createTiming>['boot']>[0];
+}): Promise<void> {
+    try {
+        const id = required.ids.next({});
+        required.observer.observe({ operation: 'server.boot', outcome: 'failed', correlationId: id, traceId: id,
+            vendorMessage: required.input.phases.at(-1)?.name });
+    } catch { /* Failure reporting cannot replace the boot failure. */ }
+    try {
+        const trace = await bindSqliteTrace({ ...required, ownerToken: '', sessionTokens: [] });
+        if (!trace) return;
+        try { createTiming({ ...trace, port: trace.local.port }).boot(required.input); }
+        finally { await trace.dispose(); }
+    } catch { /* The trace store can be the failed phase; this must not replace the boot failure. */ }
+}
+
 async function failedBoot(required: { resources: BootResources; context?: CallContext; observer: ObserverPort; phase: string; cause?: unknown }): Promise<Outcome<never>> {
     const { trace } = required.resources;
     // Before the stop below, which closes the store and writes what is queued.
@@ -1023,6 +1056,7 @@ export function bootFailureCause(required: { cause: unknown }): string {
  */
 export function bindServerIntegrations(required: {
     db: CampaignSqlPort; clock: ClockPort; ids: IdPort; observer: ObserverPort; io: ServerBootIo; stateRoot: string; masterHex?: string;
+    credentialRepo?: IntegrationDependencies['repo'];
     connected?: IntegrationDependencies['connected'];
     connectionChanged?: IntegrationDependencies['connectionChanged'];
     providers?: ReadonlyMap<string, IntegrationOAuthProvider> & Partial<Pick<OAuthProviderRegistry, 'generation' | 'syncing'>>; redirectUri?: () => string | null;
@@ -1040,7 +1074,7 @@ export function bindServerIntegrations(required: {
         return new Uint8Array(Buffer.from(hex, 'hex').subarray(0, size));
     } });
     const locks = createMemoryCredentialLock({});
-    const repo = createSqlCredentialRepo({ db: required.db, clock: required.clock });
+    const repo = required.credentialRepo ?? createSqlCredentialRepo({ db: required.db, clock: required.clock });
     const audit = createSqlCredentialAudit({ db: required.db, ids: required.ids, clock: required.clock });
     const providers: NonNullable<typeof required.providers> = required.providers ?? new Map<string, IntegrationOAuthProvider>();
     const randomBytesFn = ({ byteLength }: { byteLength: number }) => new Uint8Array(Buffer.from(z.string().regex(/^[a-f0-9]{64}$/).parse(required.io.randomToken({})), 'hex').subarray(0, byteLength));
