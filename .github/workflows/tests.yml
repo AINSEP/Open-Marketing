@@ -216,12 +216,6 @@ jobs:
             --coverage.reporter=json --coverage.reporter=json-summary --coverage.reporter=text-summary \
             --reporter=default --reporter=json --outputFile.json=test-results/ci-cases.json \
             2>&1 | tee test.log
-      - name: Test changed disk inputs
-        if: ${{ !cancelled() && env.FULL != 'true' && needs.changes.outputs.disk_tests != '[]' && env.SELECTED == 'true' }}
-        env:
-          DISK_TESTS: ${{ needs.changes.outputs.disk_tests }}
-          PROJECT: ${{ matrix.project.name }}
-        run: node development/scripts/disk-tests.mjs "$PROJECT"
       - name: Watch the saved-results regression
         if: ${{ !cancelled() && env.FULL == 'true' && matrix.project.name == 'server' }}
         run: |
@@ -241,6 +235,12 @@ jobs:
               else "Saved-results deadline: expected exactly one case in the report"
               end
           ' "$report" | tee -a "$GITHUB_STEP_SUMMARY" | grep -Fx 'Saved-results deadline: passed'
+      - name: Test changed disk inputs
+        if: ${{ !cancelled() && env.FULL != 'true' && needs.changes.outputs.disk_tests != '[]' && env.SELECTED == 'true' }}
+        env:
+          DISK_TESTS: ${{ needs.changes.outputs.disk_tests }}
+          PROJECT: ${{ matrix.project.name }}
+        run: node development/scripts/disk-tests.mjs "$PROJECT"
       - name: Coverage summary
         if: ${{ !cancelled() && env.SELECTED == 'true' }}
         run: node development/scripts/ci-coverage-summary.mjs "${{ matrix.project.name }}" >> "$GITHUB_STEP_SUMMARY"
