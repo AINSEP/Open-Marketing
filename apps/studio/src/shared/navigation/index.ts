@@ -164,7 +164,7 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/spreadsheets": { label: "Spreadsheets", description: "Edit and analyze spreadsheets.", icon: NAV_ICONS.spreadsheet },
   "/pdf": { label: "PDF", description: "Read and arrange Library PDFs.", icon: NAV_ICONS.pdf },
   "/slides": { label: "Slides", description: "Make slide decks here or ask the assistant to build one.", icon: NAV_ICONS.slides },
-  "/reports": { label: "Reports", description: "Shareable summaries built from Measure.", icon: NAV_ICONS.reports },
+  "/reports": { label: "Reports", description: "Summaries of your results that you can share.", icon: NAV_ICONS.reports },
 };
 /** Narrow shared route names without admitting arbitrary paths. */
 export function isAddonTarget(required: { target: StudioNavigationTarget }): required is { target: AddonNavigationTarget } {
