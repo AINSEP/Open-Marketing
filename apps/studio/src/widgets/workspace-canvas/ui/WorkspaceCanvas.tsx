@@ -1,4 +1,4 @@
-import { formatMoney, useWorkspaceCanvas } from "./WorkspaceCanvas.hooks.js";
+import { costText, useWorkspaceCanvas } from "./WorkspaceCanvas.hooks.js";
 import type { WorkspaceCanvasProps, WorkspaceCanvasModel, CampaignLaunchReviewProps, CreativeMediaModel, OperationsModel } from "./WorkspaceCanvas.hooks.js";
 import type { StudioApiPort, StudioRow } from "../../../shared/api/index.js";
 import type { NavigationTarget } from "@open-marketing/contracts";
@@ -60,7 +60,7 @@ function CanvasContent({ props, canvas, rows }: { readonly props: WorkspaceCanva
   return <>
     <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} />
     {target === 'campaigns' && props.snapshot.mode !== 'unavailable' && <GenerationAllowanceLink
-      allowance={formatMoney({ money: props.snapshot.allowance.remaining, locale, t })} />}
+      allowance={costText({ money: props.snapshot.allowance.remaining, locale, t })} />}
   </>;
 }
 /** The ledger's cards win; the snapshot fallback and the stand-alone Paid sending card fill whatever the ledger leaves out. */

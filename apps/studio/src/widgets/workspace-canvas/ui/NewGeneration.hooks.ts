@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { z } from 'zod';
+import { moneySchema } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
+import { decimalAmount } from '../../../shared/money/index.js';
 import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 
 export interface NewGenerationProps { readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean }
@@ -10,9 +12,8 @@ export interface NewGenerationProps { readonly api: StudioApiPort; readonly runt
 /** The Dashboard tile deep link that opens this form on Creative -> Generations. */
 export const newImageHref = '#creative?tab=generations&new=image';
 const generationLifetimeMs = 900_000;
-const money = z.object({ minorUnits: z.number().int(), currency: z.string() });
 const receiptSchema = z.object({ generationId: z.string().min(1), status: z.string() });
-const statusSchema = z.object({ generationId: z.string().min(1), state: z.string(), quotedCost: money.optional(), actualCost: money.nullable().optional() });
+const statusSchema = z.object({ generationId: z.string().min(1), state: z.string(), quotedCost: moneySchema.optional(), actualCost: moneySchema.nullable().optional() });
 type Status = z.infer<typeof statusSchema>;
 type Phase = 'idle' | 'working' | 'pending' | 'succeeded' | 'stopped';
 
@@ -22,10 +23,10 @@ function phaseOf(required: { state: string }): Phase {
   return ['failed', 'cancelled', 'denied', 'expired'].includes(required.state) ? 'stopped' : 'pending';
 }
 
-function formatQuote(required: { cost?: Status['quotedCost'] }): string | undefined {
+export function formatQuote(required: { cost?: Status['quotedCost'] }): string | undefined {
   const cost = required.cost;
   if (!cost) return undefined;
-  const amount = (cost.minorUnits / 100).toFixed(2);
+  const amount = decimalAmount({ money: cost });
   return cost.currency === 'USD' ? '$' + amount : amount + ' ' + cost.currency;
 }
 
