@@ -1,4 +1,5 @@
 import { pagePluginOff } from '../../../shared/api/installed-addons.hooks.js';
+import officePlugin from '@jini-ai/agent-plugins/office' with { type: 'json' };
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useT } from '@jini-ai/ui';
 import type { Outcome } from '@open-marketing/contracts';
@@ -70,7 +71,7 @@ export function useOfficePage(props: OfficePageProps) {
             .then(async result => {
                 if (controller.signal.aborted) return;
                 if (!result.ok) {
-                    const off = await pagePluginOff({ api, signal: controller.signal, id: 'office', error: result.error });
+                    const off = await pagePluginOff({ api, signal: controller.signal, id: officePlugin.name, error: result.error });
                     if (controller.signal.aborted) return;
                     setView(officeFailure({ error: result.error, off }));
                     return;

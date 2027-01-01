@@ -1,4 +1,5 @@
 import { pagePluginOff } from '../../../shared/api/installed-addons.hooks.js';
+import calendarPlugin from '@jini-ai/agent-plugins/calendar' with { type: 'json' };
 import { useEffect, useRef, useState } from 'react';
 import type { Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
@@ -41,7 +42,7 @@ export function useCalendarPage(props: CalendarPageProps) {
             .then(async result => {
                 if (controller.signal.aborted) { if (result.ok) result.value.destroy(); return; }
                 if (!result.ok) {
-                    const off = await pagePluginOff({ api, signal: controller.signal, id: 'calendar', error: result.error });
+                    const off = await pagePluginOff({ api, signal: controller.signal, id: calendarPlugin.name, error: result.error });
                     if (controller.signal.aborted) return;
                     setView(calendarFailure({ error: result.error, off }));
                     setFailures(count => count + 1);
