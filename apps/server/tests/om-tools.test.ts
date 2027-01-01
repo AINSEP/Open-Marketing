@@ -1265,6 +1265,8 @@ it('checks guide references and composed catalog coverage in both directions', a
         }
         expect(discrepancies).toEqual([]);
         expect(names.has('om_campaign_activate')).toBe(true);
+        expect(names.has('vendor_google_ads_list_accounts')).toBe(true);
+        expect([...names].filter(name => /^vendor_.*_unavailable$/.test(name))).toEqual([]);
         expect(catalog.some(({ packageId }) => packageId)).toBe(true);
         const addonWorkflow = JSON.parse(readFileSync(join(references, 'addons/agent-plugins.json'), 'utf8')) as { tools: string[] };
         expect(addonWorkflow.tools).toEqual(expect.arrayContaining([META_TOOLS.search, META_TOOLS.describe]));
