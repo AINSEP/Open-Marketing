@@ -1,12 +1,11 @@
 /** Secure owner form state. Tokens never enter snapshots, messages, or local storage. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent } from 'react';
-import { withRefreshHint } from '../../../shared/api/write-error.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
-import { setConversionSettingsSchema, conversionSettingsStatusSchema, connectIntegrationTokenSchema, pluginSecretSaveSchema, pluginSecretStatusSchema,
+import { setConversionSettingsSchema, conversionSettingsStatusSchema, pluginSecretSaveSchema, pluginSecretStatusSchema,
   mailProviderSelectionSchema, integrationSummarySchema } from '@open-marketing/contracts';
 import { usePluginOAuth } from '../../../shared/api/plugin-oauth.hooks.js';
-import { cardFields, connectionPlaintext, readCardForm, resetCredentialForm, submitOAuthClient } from '../../../entities/integrations/index.js';
+import { cardFields, readCardForm, resetCredentialForm, submitOAuthClient } from '../../../entities/integrations/index.js';
 import type { ConversionSettingsDeclaration, ConversionSettingsStatus, ConversionSettingsValues, AddonSummary, CredentialCard, IntegrationSummary, MailProviderSettings, Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { addonName } from './presentation.rules.js';
@@ -14,6 +13,7 @@ import { findPluginLogo } from '../../../shared/ui/plugin-logo.rules.js';
 import { copyToClipboard, useT } from '@jini-ai/ui';
 import { readMessageConnections } from './message-composer.hooks.js';
 import type { MessageConnection } from './message-composer.hooks.js';
+import { saveKey } from '../../../widgets/om-chat/index.js';
 import { useRetryRecoveredRead, type AddonReadConnection } from './read-recovery.hooks.js';
 
 export interface IntegrationsPageProps extends AddonReadConnection { api: StudioApiPort; runtime: StudioRuntime; onOpenChat?: () => void; reconnectVersion?: number }
@@ -103,20 +103,6 @@ function messagingView(required: { outcome: Outcome<MessageConnection[]> }): { i
   return outcome.ok ? { items: outcome.value, error: null } : { items: [], error: outcome.error.message };
 }
 export interface ConnectionRowProps { connection: IntegrationSummary; label: string; busy: boolean; webhooks: readonly MessageConnection[]; disconnect(required: { connectionId: string }): Promise<void> }
-function connectionRequest({ pluginId, card, form, ids }: { pluginId: string; card: CredentialCard; form: ReturnType<typeof readCardForm>; ids: StudioRuntime['ids'] }) {
-  if (!form.valid) return undefined;
-  const plaintext = connectionPlaintext({ card, values: form.values });
-  return connectIntegrationTokenSchema.safeParse({ pluginId, connectionId: form.connectionId || ids.next({}), plaintext }).data;
-}
-
-function connectionSaveError({ message, card, values }: { message: string; card: CredentialCard; values: Record<string, string> }): string {
-  const fields = card.saveKind === 'api-key' ? ['token'] : (card.secretFields ?? []).map(field => field.name);
-  const echoed = fields.some(name => {
-    const value = values[name];
-    return value && (message.includes(value) || message.includes(JSON.stringify(value).slice(1, -1)));
-  });
-  return echoed ? 'Connection could not be saved. Refresh before another submission.' : withRefreshHint({ message });
-}
 
 /** Private forms and connection management. Read one installed-plugin page (<=100), including disabled rows.
  * Each plugin reads its own cards; HTTP deadlines bound this accepted N+1 discovery. @example useIntegrations({ api, runtime }); */
@@ -185,15 +171,16 @@ export function useIntegrations(required: IntegrationsPageProps) {
   const submitFor = (input: { pluginId: string; card: CredentialCard }) => async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     const form = readCardForm({ event, card: input.card });
     if (lock.current) return;
-    const request = connectionRequest({ ...input, form, ids: required.runtime.ids });
+    const { api, runtime } = required;
+    const { addons } = api;
     setError(''); setNotice('');
-    if (!request) { setError('Enter valid credentials and whole-number integer fields.'); return; }
-    if (!required.api.addons) { setError('Integrations are unavailable on this server.'); return; }
+    if (!form.valid) { setError('Enter valid credentials and whole-number integer fields.'); return; }
+    if (!addons) { setError('Integrations are unavailable on this server.'); return; }
     lock.current = true; setBusy(true);
     try {
-      const result = await required.api.addons.connect({ request });
+      const result = await saveKey({ api, addons, runtime, row: { card: input.card, saved: null, connections: [] }, values: form.values, signal: runtime.abort().signal });
       if (!mounted.current) return;
-      if (!result.ok) { setError(connectionSaveError({ message: result.error.message, card: input.card, values: form.values })); return; }
+      if (!result.ok) { setError(result.message); return; }
       setNotice('Credentials saved on the server. Vendor access is unverified.'); await load();
     } catch { if (mounted.current) setError('Response unavailable. Refresh before another submission.'); }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
