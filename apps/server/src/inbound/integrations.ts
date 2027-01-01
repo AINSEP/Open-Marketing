@@ -2,10 +2,11 @@
 import { z } from 'zod';
 import { setConversionSettingsSchema, pluginSecretQuerySchema, pluginSecretSetSchema, callContextSchema, connectIntegrationTokenSchema, disconnectIntegrationSchema, digestSchema, idSchema,
     pageQuerySchema, parseBoundary } from '@open-marketing/contracts';
-import type { CallContext, Outcome } from '@open-marketing/contracts';
+import type { CallContext, Outcome, ToolCall } from '@open-marketing/contracts';
 import type { Integrations } from '../integrations.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import type { OmTools } from '../om-tool-types.js';
+import { dispatchOwnerTool } from './owner-tool.js';
 import { oauthCallbackPath, oauthClientSetSchema, oauthStartSchema, oauthStatusQuerySchema } from '../integration-oauth-contracts.js';
 
 /** Owner integration management. Trusted boot supplies authenticated scope; never take it from JSON.
@@ -72,7 +73,7 @@ async function setPluginSecret(required: IntegrationInput): Promise<HttpResponse
     const body = await readBody(required);
     const parsed = body.ok ? parseBoundary({ schema: pluginSecretSetSchema, input: body.value }) : body;
     if (!parsed.ok) return respond({ outcome: parsed });
-    if (parsed.value.values === null) return clearIntegration({ ...required, pluginId: parsed.value.pluginId, name: 'integrations_plugin_secret_clear' });
+    if (parsed.value.values === null) return runTool({ ...required, name: 'integrations_plugin_secret_clear', input: { pluginId: parsed.value.pluginId } });
     return respond({ outcome: await required.integrations.setPluginSecret({ context: required.context, request: parsed.value }, { signal: required.request.signal }) });
 }
 
@@ -81,14 +82,12 @@ async function setOAuthClient(required: IntegrationInput): Promise<HttpResponse>
     const schema = oauthClientSetSchema.extend({ client: z.record(z.string(), z.unknown()).nullable() });
     const parsed = body.ok ? parseBoundary({ schema, input: body.value }) : body;
     if (!parsed.ok) return respond({ outcome: parsed });
-    if (parsed.value.client === null) return clearIntegration({ ...required, pluginId: parsed.value.pluginId, name: 'integrations_oauth_client_clear' });
+    if (parsed.value.client === null) return runTool({ ...required, name: 'integrations_oauth_client_clear', input: { pluginId: parsed.value.pluginId } });
     return respond({ outcome: await required.integrations.setOAuthClient({ context: required.context, request: parsed.value }, { signal: required.request.signal }) });
 }
 
-async function clearIntegration(required: IntegrationInput & { pluginId: string; name: string }): Promise<HttpResponse> {
-    const outcome = await required.services?.tools?.dispatch({ context: required.context, signal: required.request.signal,
-        call: { name: required.name, input: { pluginId: required.pluginId }, operationId: required.request.headers?.['idempotency-key'] ?? required.context.correlationId } });
-    return respond({ outcome: outcome ?? { ok: false, error: { code: 'unavailable', message: 'Integration approval unavailable', retryable: false } } });
+async function runTool(required: IntegrationInput & { name: string; input: ToolCall['input'] }): Promise<HttpResponse> {
+    return respond({ outcome: await dispatchOwnerTool({ ...required, tools: required.services?.tools }) });
 }
 
 /** Secret-free status accepts only a plugin identity, never credential material. */
@@ -103,9 +102,7 @@ async function startOAuth(required: IntegrationInput): Promise<HttpResponse> {
     if (!body.ok) return respond({ outcome: body });
     const input = parseBoundary({ schema: oauthStartSchema, input: body.value });
     if (!input.ok) return respond({ outcome: input });
-    if (!required.services?.tools) return { status: 503, body: { ok: false, error: { code: 'unavailable', message: 'Sign-in policy unavailable', retryable: false } } };
-    return respond({ outcome: await required.services.tools.dispatch({ context: required.context, signal: required.request.signal,
-        call: { name: 'integrations_oauth_start', input: input.value, operationId: required.request.headers?.['idempotency-key'] ?? required.context.correlationId } }) });
+    return runTool({ ...required, name: 'integrations_oauth_start', input: input.value });
 }
 
 /** Exact cookie-free GET only. Fixed HTML never reflects provider queries, errors or secrets. */
@@ -138,7 +135,7 @@ async function disconnect(required: IntegrationInput): Promise<HttpResponse> {
     if (!body.ok) return respond({ outcome: body });
     const parsed = parseBoundary({ schema: disconnectIntegrationSchema, input: body.value });
     if (!parsed.ok) return respond({ outcome: parsed });
-    return respond({ outcome: await required.integrations.disconnect({ context: required.context, request: parsed.value }) });
+    return runTool({ ...required, name: 'integrations_disconnect', input: parsed.value });
 }
 
 /** Owner ingress already bounds JSON at the shared listener; redacts body-reader errors here. */

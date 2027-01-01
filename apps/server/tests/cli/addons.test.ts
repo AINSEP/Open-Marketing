@@ -12,6 +12,7 @@ import { createFolderReader } from '../../src/cli/folder.js';
 
 const addon = { id: 'fixture-plugin', kind: 'plugin', name: 'Fixture', description: 'Fixture only', version: '1', enabled: false, revision: 'r1' };
 const connection = { connectionId: 'account-one', pluginId: 'anthropic', status: 'saved' };
+const completed = (output: unknown) => ({ status: 'completed', output });
 /** Native HTTP/stdin/folder doubles retain exact submitted bodies for direct assertions. */
 function fixture(required: { value?: unknown; failure?: string }) {
   const calls: { url: string; init?: RequestInit; body: unknown }[] = [];
@@ -38,9 +39,9 @@ describe('add-on command parity', () => {
     { argv: ['addons', 'list', '--kind', 'plugin'], path: '/api/addons/v1/packages?limit=25&kind=plugin', method: 'GET', value: { items: [addon], cursor: null }, body: undefined },
     { argv: ['addons', 'enable', 'fixture-plugin', '--kind', 'plugin'], path: '/api/addons/v1/set-enabled', method: 'POST', value: { ...addon, enabled: true }, body: { kind: 'plugin', id: 'fixture-plugin', enabled: true } },
     { argv: ['addons', 'disable', 'fixture-plugin', '--kind', 'plugin'], path: '/api/addons/v1/set-enabled', method: 'POST', value: addon, body: { kind: 'plugin', id: 'fixture-plugin', enabled: false } },
-    { argv: ['addons', 'uninstall', 'fixture-plugin', '--kind', 'plugin'], path: '/api/addons/v1/uninstall', method: 'POST', value: { kind: 'plugin', id: 'fixture-plugin', removed: true }, body: { kind: 'plugin', id: 'fixture-plugin' } },
+    { argv: ['addons', 'uninstall', 'fixture-plugin', '--kind', 'plugin'], path: '/api/addons/v1/uninstall', method: 'POST', value: completed({ kind: 'plugin', id: 'fixture-plugin', removed: true }), body: { kind: 'plugin', id: 'fixture-plugin' } },
     { argv: ['integrations', 'list'], path: '/api/addons/v1/integrations?limit=25', method: 'GET', value: { items: [connection], cursor: null }, body: undefined },
-    { argv: ['integrations', 'disconnect', 'account-one'], path: '/api/addons/v1/integrations/disconnect', method: 'POST', value: { ...connection, status: 'disconnected' }, body: { connectionId: 'account-one' } },
+    { argv: ['integrations', 'disconnect', 'account-one'], path: '/api/addons/v1/integrations/disconnect', method: 'POST', value: completed({ ...connection, status: 'disconnected' }), body: { connectionId: 'account-one' } },
     { argv: ['integrations', 'mail-provider', 'get'], path: '/api/addons/v1/provider-settings/mail', method: 'GET', value: { selected: 'fixture-mail', candidates: [{ pluginId: 'fixture-mail', label: 'Fixture mail', status: 'connected' }] }, body: undefined },
     { argv: ['integrations', 'mail-provider', 'select', '--plugin', 'fixture-mail'], path: '/api/addons/v1/provider-settings/mail', method: 'POST', value: { selected: 'fixture-mail' }, body: { selected: 'fixture-mail' } },
     { argv: ['integrations', 'mail-provider', 'select', '--plugin', 'p', '--alert-from', 'a@b.co'], path: '/api/addons/v1/provider-settings/mail', method: 'POST', value: { selected: 'p', alertFrom: 'a@b.co' }, body: { selected: 'p', alertFrom: 'a@b.co' } },
@@ -206,7 +207,7 @@ it.each(['google-ads', 'meta-ads'])('sets %s client JSON from stdin and clears w
   expect((await runOmCli({ argv: ['integrations', 'oauth', 'client', 'set', '--plugin', pluginId, '--json'], runtime })).ok).toBe(true);
   expect(f.reads).toEqual(['-']); expect(f.calls[0].body).toEqual({ pluginId, client });
   expect(f.stdout.join('') + f.stderr.join('')).not.toContain(client.clientSecret);
-  const clear = fixture({ value: { configured: false } });
+  const clear = fixture({ value: completed({ configured: false }) });
   expect((await runOmCli({ argv: ['integrations', 'oauth', 'client', 'clear', '--plugin', pluginId], runtime: clear.runtime })).ok).toBe(true);
   expect(clear.reads).toEqual([]); expect(clear.calls[0].body).toEqual({ pluginId, client: null });
 });
@@ -242,7 +243,7 @@ it.each([false, true])('maps plugin-secret set/clear/status with secret-free ter
   expect(f.calls[0]).toMatchObject({ url: 'http://fixture.test/api/addons/v1/integrations/plugin-secret', init: { method: 'POST' }, body: { pluginId, values } });
   expect(f.stdout.join('') + f.stderr.join('')).not.toContain(sentinel);
   for (const action of ['clear', 'status']) {
-    const next = fixture({ value: { configured: false } });
+    const next = fixture({ value: action === 'clear' ? completed({ configured: false }) : { configured: false } });
     expect((await runOmCli({ argv: ['integrations', 'plugin-secret', action, '--plugin', pluginId, ...flags], runtime: next.runtime })).ok).toBe(true);
     expect(next.reads).toEqual([]);
     expect(next.calls[0]).toMatchObject({ url: 'http://fixture.test/api/addons/v1/integrations/plugin-secret' + (action === 'status' ? '?pluginId=' + pluginId : ''),
@@ -287,4 +288,53 @@ it.each(['malformed', 'oversized'])('refuses %s conversion-settings stdin before
   const runtime = { ...f.runtime, readPrompt: async function* () { yield Buffer.from(mode === 'malformed' ? '{invalid' : ' '.repeat(4097)); } };
   expect(await runOmCli({ argv: ['integrations', 'conversion-settings', 'set', '--plugin', 'fixture', '--json'], runtime })).toMatchObject({ ok: false });
   expect(f.calls).toEqual([]);
+});
+
+const removals = [
+  { argv: ['addons', 'uninstall', 'fixture-plugin', '--kind', 'plugin'], path: '/api/addons/v1/uninstall', tool: 'addons_uninstall', input: { kind: 'plugin', id: 'fixture-plugin' } },
+  { argv: ['integrations', 'disconnect', 'account-one'], path: '/api/addons/v1/integrations/disconnect', tool: 'integrations_disconnect', input: { connectionId: 'account-one' } },
+  { argv: ['integrations', 'plugin-secret', 'clear', '--plugin', 'anthropic'], path: '/api/addons/v1/integrations/plugin-secret', tool: 'integrations_plugin_secret_clear', input: { pluginId: 'anthropic' } },
+  { argv: ['integrations', 'oauth', 'client', 'clear', '--plugin', 'google-ads'], path: '/api/addons/v1/integrations/oauth/client', tool: 'integrations_oauth_client_clear', input: { pluginId: 'google-ads' } },
+];
+/** A server that asks for a review first; `confirm` is what the person at the terminal answers. */
+function reviewed({ confirm, tool, input }: { confirm: boolean; tool: string; input: unknown }) {
+  const f = fixture({});
+  const card = { cardId: 'card', operationId: 'operation', argumentsDigest: 'a'.repeat(64), arguments: { tool, input }, allowedChoices: ['allow', 'cancel'],
+    expiresAt: 9000, classification: 'destructive' };
+  const paths: string[] = [];
+  const replies: Record<string, unknown> = { '/api/safety/approvals/card': card, '/api/safety/approvals/card/answer': { status: 'recorded' },
+    '/api/tools/operations/operation': { status: 'completed', operationId: 'operation', output: { removed: true } } };
+  const runtime: CliRuntime = { ...f.runtime, async confirm() { return confirm; }, fetch: async url => {
+    const { pathname } = new URL(String(url));
+    paths.push(pathname);
+    return Response.json({ ok: true, value: replies[pathname] ?? { status: 'pending', operationId: 'operation', cardId: 'card' } });
+  } };
+  return { runtime, paths, stdout: f.stdout };
+}
+
+it.each(removals)('shows the card of $tool in the terminal and finishes once it is allowed', async ({ argv, path, ...review }) => {
+  const f = reviewed({ confirm: true, ...review });
+  expect((await runOmCli({ argv, runtime: f.runtime })).ok).toBe(true);
+  expect(f.paths).toEqual([path, '/api/safety/approvals/card', '/api/safety/approvals/card/answer', '/api/tools/operations/operation']);
+});
+
+it.each(removals)('answers nothing for $tool when the person declines, and only returns the receipt in JSON mode', async ({ argv, path, ...review }) => {
+  const declined = reviewed({ confirm: false, ...review });
+  expect(await runOmCli({ argv, runtime: declined.runtime })).toMatchObject({ ok: false, error: { code: 'cancelled' } });
+  expect(declined.paths).toEqual([path, '/api/safety/approvals/card']);
+  const json = reviewed({ confirm: true, ...review });
+  expect((await runOmCli({ argv: [...argv, '--json'], runtime: json.runtime })).ok).toBe(true);
+  expect(json.paths).toEqual([path]);
+  expect(JSON.parse(json.stdout.join(''))).toEqual({ ok: true, value: { status: 'pending', operationId: 'operation', cardId: 'card' } });
+});
+
+it('says where to answer when the server takes answers only in Studio', async () => {
+  const [{ argv, path, ...review }] = removals;
+  const f = reviewed({ confirm: true, ...review });
+  const stderr: string[] = [];
+  const runtime: CliRuntime = { ...f.runtime, stderr: { write: ({ text }) => { stderr.push(text); } }, fetch: async (url, init) => String(url).endsWith('/answer')
+    ? Response.json({ ok: false, error: { code: 'unauthenticated', message: 'Owner authentication required', retryable: false } }, { status: 401 }) : f.runtime.fetch(url, init) };
+  expect((await runOmCli({ argv, runtime })).ok).toBe(true);
+  expect(f.paths).toEqual([path, '/api/safety/approvals/card']);
+  expect(stderr.join('')).toContain('Open Studio to answer this card. Nothing has changed yet.');
 });

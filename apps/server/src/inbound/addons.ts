@@ -9,13 +9,15 @@ import { addonKindSchema, addonListRequestSchema, appErrorSchema, callContextSch
 import type { CallContext, Outcome } from '@open-marketing/contracts';
 import type { Addons } from '../addons.js';
 import { addonFailure } from '../addons.js';
+import type { OmTools } from '../om-tool-types.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
+import { dispatchOwnerTool } from './owner-tool.js';
 
 /** Rechecks trusted owner scope before the lazy body reader, including direct/test callers.
  * Shared listener bounds only install JSON at 48 MiB; decoded bytes remain capped at 32 MiB.
  * @example await handleAddonRequest({ request, context: authenticatedOwner, addons });
  */
-export async function handleAddonRequest(required: { request: HttpRequest; context: CallContext; addons: InspectableAddons }): Promise<HttpResponse> {
+export async function handleAddonRequest(required: { request: HttpRequest; context: CallContext; addons: InspectableAddons; tools?: Pick<OmTools, 'dispatch'> }): Promise<HttpResponse> {
     const context = callContextSchema.safeParse(required.context);
     if (!context.success) return respond({ outcome: addonFailure({ code: 'invalid_input' }) });
     if (context.data.principal.kind !== 'owner' || context.data.principal.ownerId !== context.data.scope.ownerId) return respond({ outcome: addonFailure({ code: 'forbidden' }) });
@@ -25,7 +27,7 @@ export async function handleAddonRequest(required: { request: HttpRequest; conte
             case addonRoutes.packages: return list(required);
             case addonRoutes.install: return mutation({ ...required, schema: installAddonSchema, invoke: ({ value: request }) => required.addons.install({ context: required.context, request }) });
             case addonRoutes.set_enabled: return mutation({ ...required, schema: setAddonEnabledSchema, invoke: ({ value: request }) => required.addons.setEnabled({ context: required.context, request }) });
-            case addonRoutes.uninstall: return mutation({ ...required, schema: uninstallAddonSchema, invoke: ({ value: request }) => required.addons.uninstall({ context: required.context, request }) });
+            case addonRoutes.uninstall: return mutation({ ...required, schema: uninstallAddonSchema, invoke: ({ value: input }) => dispatchOwnerTool({ ...required, name: 'addons_uninstall', input }) });
             default: return { status: 404, body: addonFailure({ code: 'not_implemented' }) };
         }
     } catch { return respond({ outcome: addonFailure({ code: 'unavailable' }) }); }

@@ -352,14 +352,17 @@ function browserOwnerRequest(required: OwnerInput): Promise<HttpResponse> | Http
     return required.services.handleBrowserRequest?.({ ...required, tools: required.services.tools }) ?? { status: 503, body: localFailure({ message: 'Browser unavailable' }) };
 }
 
-/** Record the durable local halt. Remote stop remains pending because no provider is wired. */
+/** How far the ad platform confirmed the stop, in this route's words. */
+const haltStatuses = { stopped: 'completed', pending: 'pending', partial: 'partial', unknown: 'unknown' } as const;
+
+/** The same halt as `om_halt_account`: the durable local halt, then the stop of each deployed campaign. */
 async function halt(required: OwnerInput): Promise<HttpResponse> {
     const body = await requestBody(required);
     if (!body.ok) return respond({ outcome: body, schema: routes.halt.schema });
     const parsed = parseBoundary({ schema: z.strictObject({ accountId: idSchema }), input: body.value });
     if (!parsed.ok) return respond({ outcome: parsed, schema: routes.halt.schema });
     const result = await required.services.safety.halt({ context: required.context, adAccountId: parsed.value.accountId });
-    return respond({ outcome: result.ok ? { ok: true, value: { accountId: parsed.value.accountId, status: 'pending' as const } } : result, schema: routes.halt.schema });
+    return respond({ outcome: result.ok ? { ok: true, value: { accountId: parsed.value.accountId, status: haltStatuses[result.value.remoteStatus] } } : result, schema: routes.halt.schema });
 }
 
 export const resumeInput = z.strictObject({ accountId: idSchema.describe('External ad account ID.'),
@@ -771,7 +774,7 @@ async function addonOwnerRequest(required: OwnerInput): Promise<HttpResponse> {
     if (/^\/api\/addons\/v1\/office-(?:page$|command$|assets\/)/.test(required.request.path)) {
         return required.services.handleOfficeRequest?.(required) ?? { status: 503, body: localFailure({ message: 'The Office plugin is not installed on this server' }) };
     }
-    if (required.services.addons) return handleAddonRequest({ ...required, addons: required.services.addons });
+    if (required.services.addons) return handleAddonRequest({ ...required, addons: required.services.addons, tools: required.services.tools });
     return { status: 503, body: localFailure({ message: 'Add-ons unavailable on this server' }) };
 }
 
