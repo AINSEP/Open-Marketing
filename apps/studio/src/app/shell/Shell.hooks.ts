@@ -21,6 +21,7 @@ import type { StudioApiPort, StudioSnapshot } from "../../shared/api/index.js";
 import type { StudioRuntime } from "../../shared/api/index.js";
 import type { StudioChartHost } from '../../features/chart-providers/index.js';
 import { NAV_GROUPS, NAV_TOP, ROUTES, SOON_TARGETS, isAddonTarget, isCanvasTarget, isMarketplaceTarget, isPlannedTarget, navigationGroups } from "../../shared/navigation/index.js";
+import { screenCrashReporter } from './screen-crash.js';
 import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
 import { stopBrowser } from '../../pages/browser/index.js';
 import { emptyOperationReview } from '../../shared/api/tool-operation.js';
@@ -109,7 +110,8 @@ export function useShell(required: ShellProps) {
   useTabTitle({ doc: required.doc, page: t(page.label) });
   const connection = connectionLabels({ snapshot, error, online: required.online });
   return { history, target, requestedTarget: originalTarget, addonTarget, marketplaceTarget, plannedTarget, connectorTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, ...pageFocus, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, ...assistant, chatRoute,
-    server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, retry, retrying, allowanceTab, settingsReady };
+    server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, retry, retrying, allowanceTab, settingsReady,
+    reportCrash: screenCrashReporter({ track: required.runtime.track, screen: required.navigation.getSnapshot }) };
 
 }
 

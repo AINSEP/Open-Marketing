@@ -66,7 +66,7 @@ export function Shell(props: ShellProps) {
         {review.unconfirmedId && <p role="status">{t('We couldn’t confirm the last action. Check its status before trying again.')}</p>}
         <PendingPartsContext.Provider value={parts}><Suspense fallback={<p role="status">{t('Opening your workspace…')}</p>}>
           {shell.error && !shell.snapshot && !worksWithoutWorkspace.has(shell.target) ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={shell.error} retrying={shell.retrying} onRetry={shell.retry} />
-            : <KitErrorBoundary resetKey={shell.target} title={t('Studio could not display this screen. Reload to reopen the workspace.')} retryLabel={t('Try again')} onRetry={reloadPage}>
+            : <KitErrorBoundary resetKey={shell.target} onError={shell.reportCrash} title={t('Studio could not display this screen. Reload to reopen the workspace.')} retryLabel={t('Try again')} onRetry={reloadPage}>
               <CanvasPage shell={shell} host={props} chartPreference={chartPreference} onSaveFailed={officeSaves.onSaveFailed} />
             </KitErrorBoundary>}
           <RouteMounted target={shell.requestedTarget} navigation={props.navigation} parts={parts} />

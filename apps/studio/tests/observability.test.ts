@@ -119,13 +119,42 @@ it('production composition injects navigation capture into the sample Settings d
   } finally { await act(async () => { app.stop(); }); host.remove(); }
 });
 
-it('bounds error retries with one event id and counts a dropped report even if metrics throw', async () => {
- const { runtime } = testRuntime();
+it('bounds error retries with one event id and a pause, and counts a dropped report even if metrics throw', async () => {
+ const { runtime, advance } = testRuntime();
+ const undelivered = vi.fn();
  const captureEvent = vi.fn().mockRejectedValueOnce(Error('offline')).mockResolvedValue(failed);
  const metric = vi.fn(() => { throw Error('offline'); });
  const instrumented = instrumentStudioApi({ api: { ...createSampleStudioApi({ runtime }), captureEvent }, runtime,
   observability: { ...createNoopObservabilityPort({}), metric } });
- expect(instrumented.runtime.track({ name: 'studio.render_crash' }, { properties: { screen: 'settings', errorCode: 'render_crash' } })).toBeUndefined();
+ expect(instrumented.runtime.track({ name: 'studio.render_crash' }, { properties: { screen: 'settings', errorCode: 'render_crash' }, undelivered })).toBeUndefined();
+ for (const [pause, tries] of [[999, 1], [1, 2], [4999, 2], [1, 3]] as const) {
+  await act(async () => {});
+  advance({ ms: pause });
+  await act(async () => {});
+  expect(captureEvent).toHaveBeenCalledTimes(tries);
+ }
  await vi.waitFor(() => expect(metric).toHaveBeenCalledWith({ name: 'capture.dropped', value: 1 }, { kind: 'counter' }));
  expect(captureEvent.mock.calls.map(([input]) => input.event.eventId)).toEqual(['test-1', 'test-1', 'test-1']);
+ expect(undelivered).toHaveBeenCalledTimes(1);
+});
+
+it('keeps an error report that is waiting to be tried again out of the way of other events', async () => {
+  const { runtime, advance } = testRuntime();
+  let down = true;
+  const captureEvent = vi.fn(async (_input: { event: CaptureEvent }) => down ? failed : recorded);
+  const metric = vi.fn();
+  const { runtime: { track } } = instrumentStudioApi({ api: { ...createSampleStudioApi({ runtime }), captureEvent }, runtime,
+    observability: { ...createNoopObservabilityPort({}), metric } });
+  const undelivered = vi.fn();
+  for (let count = 0; count < 4; count++) track({ name: 'studio.render_crash' }, { properties: { screen: 'settings', errorCode: 'render_crash' }, undelivered });
+  await act(async () => {});
+  down = false;
+  track({ name: 'screen.viewed' }, { properties: { screen: 'settings' } });
+  expect(captureEvent).toHaveBeenCalledTimes(5);
+  await act(async () => {});
+  advance({ ms: 1000 });
+  await act(async () => {});
+  expect(captureEvent).toHaveBeenCalledTimes(9);
+  expect(undelivered).not.toHaveBeenCalled();
+  expect(metric).not.toHaveBeenCalled();
 });

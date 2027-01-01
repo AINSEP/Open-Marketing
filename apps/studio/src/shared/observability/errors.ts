@@ -6,7 +6,7 @@ export interface SafeError { readonly errorName: string; readonly location?: str
 export interface UncaughtError extends SafeError { readonly errorCode: 'uncaught_error' | 'unhandled_rejection' }
 
 /** Error events that name no thrown object still carry the script position. */
-interface ErrorPosition { readonly filename?: string; readonly lineno?: number; readonly colno?: number }
+interface ErrorPosition { readonly message?: string; readonly filename?: string; readonly lineno?: number; readonly colno?: number }
 
 const reportLimit = 20;
 const namePattern = /^[A-Za-z]{0,48}(?:Error|Exception)$/;
@@ -37,31 +37,76 @@ function positionLocation({ filename, lineno, colno }: ErrorPosition): string | 
 
 function maskedMessage({ text }: { text: string }): string {
   if (text.length > 4096) return 'Error message exceeds the recording limit.';
-  const message = redactPageMessage({ text, limit: 4096 });
-  return redactSecrets({ input: message }).slice(0, 512).replace(/[\uD800-\uDBFF]$/u, '');
+  try {
+    const message = redactPageMessage({ text, limit: 4096 });
+    return redactSecrets({ input: message }).slice(0, 512).replace(/[\uD800-\uDBFF]$/u, '');
+  } catch { /* Text that cannot be masked is not sent. */ return 'The error message could not be masked.'; }
+}
+
+/** What was thrown, read by shape: a value from another frame is no `Error` of this one, and code may throw a plain
+ * string. Reading it can throw too. */
+function thrownText({ error }: { error: unknown }): { name?: string; message?: string } {
+  if (typeof error === 'string') return { message: error };
+  try {
+    const { name, message } = (error ?? {}) as { name?: unknown; message?: unknown };
+    return { ...(typeof name === 'string' && { name }), ...(typeof message === 'string' && { message }) };
+  } catch { return {}; }
 }
 
 /** @example describeError({ error: new TypeError('Cannot read name') })
  * @complexity O(s) in the stack length. */
 export function describeError(required: { error: unknown }, optional: ErrorPosition = {}): SafeError {
   const error = required.error instanceof Error ? required.error : undefined;
-  const errorName = error && namePattern.test(error.name) ? error.name : 'Error';
+  const thrown = thrownText(required);
+  const errorName = thrown.name && namePattern.test(thrown.name) ? thrown.name : 'Error';
   const location = (error && stackLocation({ error })) ?? positionLocation(optional);
-  const errorMessage = error && maskedMessage({ text: error.message });
+  const text = thrown.message || optional.message;
+  const errorMessage = text && maskedMessage({ text });
   return { errorName, ...(location && { location }), ...(errorMessage && { errorMessage }) };
 }
 
-/** Reports errors nothing else caught. Each distinct name and position is reported once, at most 20 per
- * page load, so an error loop (including one caused by reporting) cannot flood. Returns the stop function. */
-export function watchUncaughtErrors(required: { host: Window; dropped?(): void; report(error: UncaughtError): void }): () => void {
+const firstWaitMs = 1000;
+const longestWaitMs = 60_000;
+/** One distinct error: `retryAt` is set while it waits after a failed report, and unset once it is on its way or kept. */
+interface Reported { failures: number; retryAt?: number }
+
+/** Which errors may be reported now. A delivered one never again; one whose report failed waits longer each
+ * time, up to a minute, and then gives up its place to another error if every place is taken. */
+function createReportLimit({ now }: { now(): number }) {
+  const known = new Map<string, Reported>();
+  const due = (entry: Reported): boolean => entry.retryAt !== undefined && entry.retryAt <= now();
+  function hasRoom(): boolean {
+    if (known.size < reportLimit) return true;
+    const spare = [...known].find(([, entry]) => due(entry));
+    return spare !== undefined && known.delete(spare[0]);
+  }
+  return {
+    admit({ key }: { key: string }): boolean {
+      const before = known.get(key);
+      if (before ? !due(before) : !hasRoom()) return false;
+      known.set(key, { failures: before?.failures ?? 0 });
+      return true;
+    },
+    failed({ key }: { key: string }): void {
+      const failures = (known.get(key)?.failures ?? 0) + 1;
+      known.set(key, { failures, retryAt: now() + Math.min(longestWaitMs, firstWaitMs * 2 ** (failures - 1)) });
+    },
+  };
+}
+
+/** Reports errors nothing else caught. Each distinct name and position (or message, without a position) is kept
+ * once, at most 20 per page load, so an error loop (including one caused by reporting) cannot flood. `undelivered`
+ * lets a report that was lost be made again when the error next happens. Returns the stop function. */
+export function watchUncaughtErrors(required: { host: Window; dropped?(): void;
+  report(error: UncaughtError, optional: { undelivered(): void }): void }): () => void {
   const { host, report } = required;
   const dropped = () => { try { required.dropped?.(); } catch { /* A failed counter must never reach the page. */ } };
-  const seen = new Set<string>();
+  const limit = createReportLimit({ now: () => host.performance.now() });
   function send(error: UncaughtError): void {
-    const key = [error.errorCode, error.errorName, error.location].join(' ');
-    if (seen.size >= reportLimit || seen.has(key)) return dropped();
-    seen.add(key);
-    try { report(error); } catch { /* A diagnostic destination cannot raise another error. */ dropped(); }
+    const key = [error.errorCode, error.errorName, error.location ?? error.errorMessage].join(' ');
+    if (!limit.admit({ key })) return dropped();
+    try { report(error, { undelivered: () => limit.failed({ key }) }); }
+    catch { /* A diagnostic destination cannot raise another error. */ limit.failed({ key }); dropped(); }
   }
   function failed(event: ErrorEvent): void {
     send({ errorCode: 'uncaught_error', ...describeError({ error: event.error }, event) });
