@@ -957,7 +957,7 @@ for (const interruption of ['cancel', 'revoked'] as const) it('retains an in-fli
 it('keeps failed or invalid write results unknown and non-retryable', async () => {
     const outcomes: Outcome<unknown>[] = [
         { ok: false, error: { code: 'unavailable', message: 'Transport disconnected after dispatch', retryable: true } },
-        { ok: true, value: { invalid: undefined } },
+        { ok: true, value: { invalid: [undefined] } },
     ];
     for (const outcome of outcomes) {
         const f = fixture({});
