@@ -120,6 +120,29 @@ it('continues a long chat of which only the newest part is sent', async () => {
  expect(restarted.history.map(({ content }) => content)).toEqual(['three', 'four']);
 });
 
+it('starts a chat again from its saved messages once the stored session is large', async () => {
+ const directory = await files.mkdtemp(join(tmpdir(), 'om-engine-chats-'));
+ open.push({ close: () => files.rm(directory, { recursive: true, force: true }) });
+ const owned = { fs: files, directory, chatId: 'chat', note: '' };
+ await (await openEngineChat({ ...owned, context: { messages: [] } })).save({ text: 'one', prompt: 'one + time', reply: 'two', exactSecrets: [] });
+ const [record] = await files.readdir(directory);
+ const session = join(directory, record.replace('.chat.json', '.opencode.json'));
+ const context = { messages: [{ id: '1', role: 'user' as const, text: 'one' }, { id: '2', role: 'assistant' as const, text: 'two' }] };
+ const contents = ({ history }: Awaited<ReturnType<typeof openEngineChat>>) => history.map(({ content }) => content);
+ const saved = await files.readFile(join(directory, record));
+ await files.writeFile(session, 'x'.repeat(1000));
+ expect(contents(await openEngineChat({ ...owned, context }))).toEqual(['one + time', 'two']);
+ await files.writeFile(join(directory, record), saved);
+ expect(contents(await openEngineChat({ ...owned, context, turnBytes: 1024 * 1024 }))).toEqual(['one', 'two']);
+ expect(await files.readdir(directory)).toEqual([record]);
+});
+
+it('says when a turn used all its tool steps', async () => {
+ const f = await fixture({ script: [{ text: 'unused' }], loadHarness: async () => ({ createAgentHarness: () => ({
+  async run({ limits, onEvent }) { expect(limits).toEqual({ maxSteps: 100 }); onEvent?.({ event: 'agent', payload: { type: 'text_delta', delta: 'So far.' } }); return { reason: 'error', limit: 'maxSteps' }; } }) }) });
+ expect(await f.ask()).toMatchObject({ text: 'So far.\n\nThe assistant reached its tool-step limit. Ask it to continue.', end: { kind: 'ended' } });
+});
+
 it('the model gate serves only its own address and never fails the turn for a title', async () => {
  const service = createServer((_request, response) => { response.writeHead(502, { 'content-type': 'application/json' }).end('{"error":{"message":"down"}}'); });
  service.listen(0, '127.0.0.1');

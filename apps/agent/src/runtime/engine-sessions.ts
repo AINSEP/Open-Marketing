@@ -19,10 +19,19 @@ type Owned = Chat & { fs: SessionFiles };
 
 /** Chats with a stored session. An older one starts again from the saved chat, so losing it only costs a longer first request. */
 const keptChats = 200;
+/** A session also keeps old files and tool output. Past this size, with the new message, the chat starts again from its
+ * saved messages, so it cannot outgrow the model broker's request limit or, in ordinary use, the model. */
+const sessionMaxBytes = 1024 * 1024;
 const recordSuffix = '.chat.json';
 
-function recordFile({ directory, chatId }: Chat): string {
- return join(directory, createHash('sha256').update(chatId).digest('hex') + recordSuffix);
+function chatDigest({ chatId }: Pick<Chat, 'chatId'>): string { return createHash('sha256').update(chatId).digest('hex'); }
+function recordFile(chat: Chat): string { return join(chat.directory, chatDigest(chat) + recordSuffix); }
+
+async function storedBytes({ fs, directory, chatId }: Owned): Promise<number> {
+ const digest = chatDigest({ chatId });
+ const names = (await fs.readdir(directory)).filter(name => name.startsWith(digest));
+ const sizes = await Promise.all(names.map(async name => (await fs.stat(join(directory, name))).size));
+ return sizes.reduce((total, size) => total + size, 0);
 }
 
 /** An edit or a regenerate changes the person's messages or how many there are. Replies are never edited alone. */
@@ -44,15 +53,16 @@ async function readRecord(required: Owned) {
 /** The history to give the engine, and how to store this turn once the engine has answered.
  * @example const chat = await openEngineChat({ fs, directory, chatId, context, note }); await chat.save({ ... });
  */
-export async function openEngineChat(required: Owned & { context: Shown; note: string }) {
- const { fs, directory, context, note } = required;
- const record = await readRecord(required);
- const resumed = record && continues({ shown: record.shown, context });
- const seed: History = [...(note ? [{ role: 'user' as const, content: note }] : []), ...context.messages.map(({ role, text }) => ({ role, content: text }))];
- const history = resumed ? record.sent : seed;
- const shown = resumed ? record.shown : fingerprint(context);
- const file = recordFile(required);
+export async function openEngineChat(required: Owned & { context: Shown; note: string; turnBytes?: number }) {
+ const { fs, directory, context, note, turnBytes = 0 } = required;
  await fs.mkdir(directory, { recursive: true, mode: 0o700 });
+ const record = await readRecord(required);
+ const resumed = record && continues({ shown: record.shown, context }) && await storedBytes(required) + turnBytes <= sessionMaxBytes ? record : undefined;
+ if (!resumed) await deleteEngineChat(required);
+ const seed: History = [...(note ? [{ role: 'user' as const, content: note }] : []), ...context.messages.map(({ role, text }) => ({ role, content: text }))];
+ const history = resumed?.sent ?? seed;
+ const shown = resumed?.shown ?? fingerprint(context);
+ const file = recordFile(required);
  // An empty record until the turn is stored. If the chat is deleted meanwhile, the file is gone and nothing is written back.
  await fs.writeFile(file, '{}', { mode: 0o600 });
  return { history, async save({ text, prompt, reply, exactSecrets }: { text: string; prompt: string; reply: string; exactSecrets: readonly string[] }): Promise<void> {

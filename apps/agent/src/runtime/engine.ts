@@ -77,7 +77,8 @@ async function askEngine(required: Turn, { provider, failure }: { provider: Prov
  const { runId, conversationId, context: { scope } } = turn.run;
  const chatId = chatKey({ principalId: scope.ownerId, chatId: conversationId });
  const { createAgentHarness } = await loadEngine(required);
- const chat = await openEngineChat({ fs: deps.fs, directory: deps.sessionDirectory, chatId, context: turn.context, note: turn.historyNote });
+ const chat = await openEngineChat({ fs: deps.fs, directory: deps.sessionDirectory, chatId, context: turn.context, note: turn.historyNote,
+  turnBytes: Buffer.byteLength(turn.prompt) + turn.images.reduce((total, { data }) => total + data.length, 0) });
  const agent = createAgentHarness({ ...await harnessOptions(required), provider });
  const events = engineEvents({ turn, exactSecrets: secrets(required) });
  try {
