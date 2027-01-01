@@ -41,6 +41,7 @@ export async function exerciseCliKeyCard({ ctx, name }) {
       input: { kind: 'cli-provider-key', target: 'opencode/google' } } });
     assert.equal(receipt.status, 'completed');
     assert.deepEqual(receipt.output, { items: [{ target: 'opencode/google', status: 'saved' }], cursor: null });
+    (ctx.coveredTools ??= []).push('credential_list');
     await checkRejected({ ctx });
     return checkSavedPage({ ctx });
   }
@@ -66,6 +67,7 @@ async function checkRejected({ ctx }) {
     input: { kind: 'cli-provider-key', target: 'opencode/google' } } });
   assert.equal(result.status, 'completed');
   assert.deepEqual(result.output, { status: 'invalid' });
+  (ctx.coveredTools ??= []).push('credential_verify');
 }
 
 /** The provider is owned by this one probe. No redirects, name lookup or external traffic. */
