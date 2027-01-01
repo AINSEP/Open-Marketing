@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { ContactService, IdentifierInput, Subject } from '@open-marketing/contacts';
 import { workspacePhone } from '../owner-language.js';
 import { localFailure } from '../composition/local-auth.js';
+import { unsentRefusal } from './unsent-refusal.js';
 import { leadTagDefinitions } from './lead-tags.js';
 import { leadEvidenceDefinitions } from './lead-evidence.js';
 import { leadEditDefinitions, type LeadAddresses } from './lead-edit.js';
@@ -46,7 +47,7 @@ Side effects: Creates or updates a contact and saves its identifiers. No name or
 Fails when: Stable identity is missing (invalid_input) or the supplied identifiers resolve to different contacts (conflict)`, policy: 'write', schema: z.strictObject({ identifiers: identifierInput.array().min(1).max(20).describe('Identifiers for one person, including at least one stable identifier.'), timezone: z.string().min(1).max(100).optional().describe('Saved time zone for the contact. Omit to retain the current value.') }),
             async invoke({ context, value, signal }) {
                 const normalized = await contactToolIdentifiers({ context, identifiers: value.identifiers, language: required.language });
-                if (!normalized.ok) return normalized;
+                if (!normalized.ok) return unsentRefusal({ result: normalized });
                 const { identifiers, warnings } = normalized.value;
                 const result = contactOutput({ outcome: await service.upsert({ context, timezone: value.timezone, identifiers }, { signal }) });
                 return result.ok && warnings.length ? { ok: true, value: { ...result.value, warnings } } : result;
@@ -119,7 +120,7 @@ Fails when: the old value is no longer saved, the contact already has the replac
                 ],
             } : {} }),
             invoke: ({ context, value, signal, reviewedArguments }) => value.kind === 'email' && !reviewedArguments
-                ? Promise.resolve(localFailure({ code: 'forbidden', message: 'Replacing a saved email requires approval.' }))
+                ? Promise.resolve(unsentRefusal({ result: localFailure({ code: 'forbidden', message: 'Replacing a saved email requires approval.' }) }))
                 : editToolAddress({ service, context, language, value, signal }),
         }), argumentPolicy: (input: { input: unknown }) => emailCorrection(input) ? 'destructive' : 'write',
             search: { keywords: ['correct email', 'correct phone', 'contact address typo'], queries: ['Fix the typo in this contact’s email.', 'Correct this lead’s phone number.'] } },
@@ -165,9 +166,9 @@ async function editToolAddress({ service, context, language, value, signal }: To
 }) {
     const { subjectId, kind } = value;
     const old = await toolIdentifier({ context, language, path: 'oldValue', identifier: { kind, raw: value.oldValue } });
-    if (!old.ok) return old;
+    if (!old.ok) return unsentRefusal({ result: old });
     const updated = value.newValue === undefined ? undefined : await toolIdentifier({ context, language, path: 'newValue', identifier: { kind, raw: value.newValue } });
-    if (updated && !updated.ok) return updated;
+    if (updated && !updated.ok) return unsentRefusal({ result: updated });
     return contactOutput({ outcome: await service.editAddress({ context, subjectId, kind, oldValue: old.value.raw, newValue: updated?.value.raw }, { signal }) });
 }
 

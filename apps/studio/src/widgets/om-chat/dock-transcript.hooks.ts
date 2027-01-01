@@ -9,7 +9,7 @@ import { AGENT_FAILURE_EVENT, projectAgentFailureMessage } from '@jini-ai/admin/
 import { formatUserFacingError } from '@jini-ai/core';
 import { agentPluginsPayloadSchema, browserHandoffStateSchema, type ConfirmationCard } from '@open-marketing/contracts';
 import { usePortSnapshot } from '../../shared/ui/index.js';
-import { failureNotice, failureReplyEvent, readableFailure, localizeChatRunNotice, a2uiSlotId, a2uiSlotName, omittedChartsSlotName, surfaceSlotData, addonInstallSlot, redactChatText, usageEvents, sampleReplyUsage, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
+import { a2uiSlotId, a2uiSlotName, omittedChartsSlotName, addonInstallSlot, redactChatText, useWatchState, type ChatSession, type ChatState, type WatchMode } from '../../features/chat-run/index.js';
 import type { ResolveAddonName } from '../../shared/api/addon-display-name.js';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import type { ChartProviderRegistry } from '../../features/chart-providers/index.js';
@@ -54,6 +54,7 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
     if (retained && visible !== messages) setMessages(current => retainUnconfirmedMessage({ messages: current, retained }));
   }, [messages, retained, setMessages, visible]);
   function cancel(): void {
+    if (session.getSnapshot().transcriptVersion !== state.transcriptVersion) return;
     if (session.currentRun()) void session.cancel();
     else pane.conversation.cancel();
   }
@@ -111,64 +112,20 @@ interface TranscriptHost {
 
 /** Renderers are scoped to one dock and unregister on teardown and provider changes. */
 export function useDockRegistry(required: TranscriptHost & { providers?: ChartProviderRegistry }) {
+  const { api, runtime, sample, session, watch, resolveName, chartsLoading, siteProvider, providers } = required;
+  const version = session.getSnapshot().transcriptVersion;
+  const host = useMemo(() => ({ version, api, runtime, sample, session, watch, resolveName, chartsLoading, siteProvider }),
+    [version, api, runtime, sample, session, watch, resolveName, chartsLoading, siteProvider]);
   const registry = useMemo(() => {
     const owned = createExtEventRendererRegistry({});
-    registerRenderers({ registry: owned, host: required, providers: required.providers });
+    registerRenderers({ registry: owned, host, providers });
     return owned;
-  }, [required.api, required.runtime, required.sample, required.session, required.providers, required.chartsLoading, required.siteProvider, required.resolveName]);
-  useLayoutEffect(() => registerRenderers({ registry, host: required, providers: required.providers }), [registry, required.api, required.runtime, required.sample, required.session, required.providers, required.chartsLoading, required.siteProvider, required.resolveName]);
+  }, [host, providers]);
+  useLayoutEffect(() => registerRenderers({ registry, host, providers }), [registry, host, providers]);
   return registry;
 }
 
-/** Convert validated history to Jini, including pending slots even before any assistant text.
- * Returns a fresh presentation transcript; session history and authority are unchanged.
- * @example savedMessages({ state, sample: false })
- * @complexity O(messages + cards + surfaces) time/space; messages and cards are bounded to 200/50 retained items.
- */
-export function savedMessages(required: { state: ChatState; sample?: boolean }, optional: { t?: Parameters<typeof localizeChatRunNotice>[0]['t'] } = {}): JiniMessage[] {
-  const messages = required.state.messages.map<JiniMessage>(message => ({ id: message.id, role: message.role, content: message.text, attachments: message.attachments,
-    createdAt: message.createdAt, startedAt: message.startedAt, endedAt: message.endedAt, runId: message.runId, runStatus: message.runStatus,
-    events: withSavedFailure({ message, events: savedMessageEvents({ message, sample: required.sample }) }, optional) }));
-  const slots: AgentEvent[] = [...(required.state.mcpSurfaces ?? []).map(surface => ({ kind: 'ext' as const, name: 'mcp-ui', data: surface.resource })),...required.state.cards.map(card => ({ kind: 'ext' as const, name: 'om.approval', data: { id: card.cardId } })),
-    ];
-  const byRun = new Map(messages.filter(message => message.role === 'assistant' && message.runId).map(message => [message.runId, message]));
-  for (const surface of required.state.surfaces) {
-    const slot = { kind: 'ext' as const, name: a2uiSlotName, data: surfaceSlotData(surface) };
-    const message = byRun.get(surface.anchorRunId ?? surface.runId);
-    if (message) message.events = [...(message.events ?? [{ kind: 'text', text: message.content }]), slot];
-    else slots.push(slot);
-  }
-  for (const runId of required.state.omittedChartRunIds ?? []) {
-    const message = byRun.get(runId);
-    if (message) message.events = [...(message.events ?? [{ kind: 'text', text: message.content }]), { kind: 'ext', name: omittedChartsSlotName, data: { id: runId } }];
-  }
-  if (!slots.length) return messages;
-  const last = messages.findLast(message => message.role === 'assistant');
-  if (!last) return [...messages, { id: 'om-extensions', role: 'assistant', content: '', events: slots }];
-  last.events = [...(last.events ?? [{ kind: 'text', text: last.content }]), ...slots];
-  return messages;
-}
-function savedMessageEvents({ message, sample }: { message: ChatState['messages'][number]; sample?: boolean }): AgentEvent[] | undefined {
-  if (sample) return sampleUsage({ sample, message });
-  const approvals = message.approvalCardIds?.map(id => ({ kind: 'ext' as const, name: 'om.approval', data: { id } })) ?? [];
-  const tools = message.toolSteps?.map((step): AgentEvent => step.kind === 'request'
-    ? { kind: 'tool_use', id: step.operationId, name: step.name, input: {} }
-    : { kind: 'tool_result', toolUseId: step.operationId, content: step.preview ? JSON.stringify(step.preview) : '', isError: step.status !== 'completed' }) ?? [];
-  if (!message.usage && !approvals.length && !tools.length) return;
-  return [...tools, { kind: 'text', text: message.text }, ...(message.usage ? usageEvents({ usage: message.usage }) : []), ...approvals];
-}
-/** A reopened failed reply names the cause the live run named. */
-function withSavedFailure({ message, events }: { message: ChatState['messages'][number]; events?: AgentEvent[] }, { t }: { t?: Parameters<typeof localizeChatRunNotice>[0]['t'] }): AgentEvent[] | undefined {
-  if (!message.failure) return events;
-  const notice = failureNotice({ payload: { code: 'unavailable', ...message.failure } });
-  if (!readableFailure({ notice })) return events;
-  return [...(events ?? [{ kind: 'text', text: message.text }]), failureReplyEvent({ notice: t ? localizeChatRunNotice({ message: notice, t }) : notice })];
-}
-/** Sample presentation evidence is confined to sample mode; it never enters a server request. */
-function sampleUsage(required: { sample?: boolean; message: { role: string; text: string } }): AgentEvent[] | undefined {
-  if (!required.sample || required.message.role !== 'assistant') return undefined;
-  return [{ kind: 'text', text: required.message.text }, ...usageEvents({ usage: sampleReplyUsage, sample: true })];
-}
+export { savedMessages } from '../../features/chat-run/index.js';
 /** Slot identities are generated from already-validated session state, never used as authority. */
 export function slotIdentity(required: { data: unknown }): string | undefined {
   if (typeof required.data !== 'object' || required.data === null || !('id' in required.data)) return undefined;
@@ -228,12 +185,12 @@ function SurfaceSlot(required: { render: ExtEventRenderProps; host: TranscriptHo
 /** Creation-time registration makes the first memoized MessageRow see its slots. Layout-effect
  * setup replaces these entries and owns cleanup, including React StrictMode effect replay.
  */
-function registerRenderers(required: { registry: ExtEventRendererRegistry; host: TranscriptHost; providers?: ChartProviderRegistry }): () => void {
+function registerRenderers(required: { registry: ExtEventRendererRegistry; host: TranscriptHost & { version: number }; providers?: ChartProviderRegistry }): () => void {
   const dispose = [required.registry.register({ name: AGENT_FAILURE_EVENT, renderer: render => createElement(AgentFailureCard, {
     ...render, useTHook: useChatT, useAgentFailureCardHook: useAgentFailureCard, formatUserFacingError, redactionOptions: {},
   }) }, { terminalNotice: hasAgentFailureNotice }), registerMcpUiSurfaceRenderer({ registry: required.registry,
     sandboxProxyUrl: sandboxProxyUrl({ location: window.location }),
-    onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: postMcpUiAnswer }, { path: mcpUiAnswerPath }),
+    onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: cardAnswerTransport({ session: required.host.session, version: required.host.version, post: postMcpUiAnswer }) }, { path: mcpUiAnswerPath }),
   }), required.registry.register({ name: addonInstallSlot, renderer: render => createElement(DockAddonInstall, render) }, { slotKey: slotIdentity }),
     required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }),
     required.registry.register({ name: 'om.browser-handoff', renderer: render => createElement(BrowserHandoffLink, { data: render.events.at(-1) }) }),
@@ -253,6 +210,16 @@ function BrowserHandoffLink({ data }: { data: unknown }) {
 
 const mcpUiAnswerPath = '/api/frontend-sessions/mcp-ui/tool-calls';
 /** Jini request ABI. Only the bound answer exchange may use this transport. */
+export function cardAnswerTransport({ session, post, version = session.getSnapshot().transcriptVersion }: { session: ChatSession; post: typeof fetch; version?: number }): typeof fetch {
+  return async (input, init) => {
+    if (session.getSnapshot().transcriptVersion !== version) throw new Error('Invalid MCP-UI answer route');
+    const run = session.currentRun();
+    const result = await post(input, init);
+    if (result.status === 202 && run) session.cardDelivered(run);
+    return result;
+  };
+}
+
 const postMcpUiAnswer: typeof fetch = async (input, init) => {
   if (input !== mcpUiAnswerPath || init?.method !== 'POST') throw new Error('Invalid MCP-UI answer route');
   return window.fetch(mcpUiAnswerPath, { ...init, method: 'POST', credentials: 'same-origin', redirect: 'error' });

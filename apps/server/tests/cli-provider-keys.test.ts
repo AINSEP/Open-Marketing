@@ -1,4 +1,5 @@
 /** The CLI provider-key card: sealed at rest, readable only by the helper's route. Made-up key, no vendor calls. */
+import { toolFailureDetailSchema } from '@open-marketing/contracts';
 import { readFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { expect, it, vi } from 'vitest';
@@ -102,7 +103,7 @@ it('names the valid targets for an undeclared CLI and never takes a key from the
         const refused = await f.tools.dispatch({ context: agent, call: { name: 'credential_save', input: { ...call, key: fake }, operationId: 'secret' } });
         expect(refused).toMatchObject({ ok: false });
         await f.tools.dispatch({ context: agent, call: { name: 'credential_save', input: { ...call, target: 'undeclared/google' }, operationId: 'unknown' } });
-        await vi.waitFor(async () => expect(JSON.stringify(await f.tools.operation({ context: owner, operationId: 'unknown' }))).toContain('opencode/google'));
+        await expectTargetRefusal({ tools: f.tools, operationId: 'unknown', target: call.target });
         expect(f.native.prepare('SELECT * FROM om_credential_connection').all()).toEqual([]);
     } finally { await f.dispose(); }
 });
@@ -180,5 +181,57 @@ it('requests an owner card even when there is no saved key', async () => {
         await vi.waitFor(async () => expect(await f.tools.operation({ context: owner, operationId: 'absent' }))
             .toMatchObject({ value: { status: 'completed', output: { deleted: false } } }));
         expect(f.native.prepare('SELECT count(*) AS n FROM om_credential_connection').get()).toEqual({ n: 0 });
+    } finally { await f.dispose(); }
+});
+
+async function expectTargetRefusal({ tools, operationId, target }: { tools: ReturnType<typeof createOmTools>; operationId: string; target: string }) {
+    await vi.waitFor(async () => {
+        const result = await tools.operation({ context: agent, operationId });
+        expect(result).toMatchObject({ value: { status: 'failed', error: { message: expect.stringContaining(target) } } });
+        if (result.ok && result.value.status === 'failed') toolFailureDetailSchema.parse(result.value.error.message);
+    });
+}
+
+it('reports valid targets before delete approval', async () => {
+    const f = await fixture();
+    try {
+        const bad = await f.tools.dispatch({ context: agent, call: { name: f.remove.name, input: { target: 'missing/provider' }, operationId: 'bad' } });
+        expect(bad).toMatchObject({ ok: false, error: { message: expect.stringContaining(call.target) } });
+        await expectTargetRefusal({ tools: f.tools, operationId: 'bad', target: call.target });
+    } finally { await f.dispose(); }
+});
+
+it.each([{ changed: true }, { changed: false }])('distinguishes a missing target from an uncertain deletion (changed=$changed)', async ({ changed }) => {
+    const f = await fixture();
+    try {
+        const operationId = 'remove';
+        const target = 'opencode/amazon-bedrock';
+        await f.tools.dispatch({ context: agent, call: { name: f.remove.name, input: { target }, operationId } });
+        const cards = await f.confirmations.list({ context: owner, query: { limit: 10 } });
+        if (!cards.ok) throw new Error('Missing approval');
+        const card = cards.value.items[0]!;
+        if (changed) vi.spyOn(f.dependencies, 'runtimeIds').mockResolvedValue(['undeclared']);
+        const store = f.dependencies.integrations;
+        store.hostSecrets = async ({ ids }) => ({ ok: true, value: Object.fromEntries(ids.map(id => [id, fake])) });
+        let writes = 0;
+        store.setHostSecret = async () => ++writes === 1 ? { ok: true, value: { configured: false } }
+            : { ok: false, error: { code: 'unavailable', message: 'Fixture failure', retryable: false } };
+        await f.tools.answer({ context: owner, approver: { kind: 'local_token', ownerId: owner.scope.ownerId, deviceId: 'fixture-device', tokenId: 'fixture-token-reference' },
+            response: { cardId: card.cardId, operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } });
+        if (changed) await expectTargetRefusal({ tools: f.tools, operationId, target: 'undeclared/google' });
+        else await vi.waitFor(async () => expect(await f.tools.operation({ context: agent, operationId })).toMatchObject({ value: { status: 'unknown' } }));
+        expect(writes).toBe(changed ? 0 : 2);
+    } finally { await f.dispose(); }
+});
+
+it('keeps a failed provider lookup recoverable without sharing the underlying error', async () => {
+    const f = await fixture();
+    try {
+        vi.spyOn(f.dependencies, 'runtimeIds').mockRejectedValue(new Error(fake));
+        const operationId = 'inventory';
+        await f.tools.dispatch({ context: agent, call: { name: 'credential_save', input: call, operationId } });
+        await vi.waitFor(async () => expect(await f.tools.operation({ context: agent, operationId }))
+            .toMatchObject({ value: { status: 'failed', error: { message: expect.stringContaining('Provider list unavailable') } } }));
+        expect(JSON.stringify(f.events)).not.toContain(fake);
     } finally { await f.dispose(); }
 });

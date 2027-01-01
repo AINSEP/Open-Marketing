@@ -1,3 +1,4 @@
+import { unsentRefusal } from './unsent-refusal.js';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
 import type { ContactRepoPort } from '@open-marketing/contacts';
 import { getSchema, renameSchema, type Lead, type LeadsService } from '@open-marketing/leads';
@@ -36,8 +37,8 @@ Fails when: The name is empty or too long (invalid_input), the lead came from a 
             schema: renameSchema.omit({ context: true }), policy: 'write',
             async invoke({ context, value, signal }) {
                 const found = await presentLead({ leads, context, leadId: value.leadId }, { signal });
-                if (!found.ok) return found;
-                if (!found.value.manual) return localFailure({ code: 'invalid_input', message: 'This lead came from a form, so it has no saved name to change.' });
+                if (!found.ok) return unsentRefusal({ result: found });
+                if (!found.value.manual) return unsentRefusal({ result: localFailure({ code: 'invalid_input', message: 'This lead came from a form, so it has no saved name to change.' }) });
                 return leads.rename({ context, ...value }, { signal });
             } }),
             search: { keywords: ['correct lead name', 'rename prospect', 'misspelled name'],
