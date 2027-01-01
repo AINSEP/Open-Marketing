@@ -15,6 +15,7 @@ import { createNodeBootIo } from '../src/composition/serve.js';
 import { readLocalOwner } from '../src/composition/local-auth.js';
 import type { ModelUpstream } from '../src/inbound/model.js';
 import { removeStateRoot } from './state-root.js';
+import { signedInStudio } from './studio-approval.js';
 
 async function collector() {
     const bodies: string[] = [];
@@ -193,16 +194,9 @@ it('sends nothing to Sentry, Langfuse, PostHog or an OpenTelemetry collector unt
         }
         expect(logs.join('\n')).not.toContain('mis-typed-key');
 
-        // Only a signed-in Studio window may answer a card.
-        const signedIn = await fetch(boot.value.studioUrl, { redirect: 'manual' });
-        const session = { origin, cookie: signedIn.headers.get('set-cookie')!.split(';')[0]!, 'content-type': 'application/json' };
-        for (const connectionId of Object.keys(keys)) {
-            const asked = await post({ path: '/api/addons/v1/integrations/disconnect', body: { connectionId } });
-            const { value: card } = await get({ path: '/api/safety/approvals/' + asked.value.cardId });
-            const { cardId, operationId, argumentsDigest } = card;
-            expect((await fetch(origin + '/api/safety/approvals/' + cardId + '/answer', { method: 'POST', headers: session,
-                body: JSON.stringify({ cardId, operationId, argumentsDigest, choice: 'allow' }) })).status).toBe(200);
-        }
+        const studio = await signedInStudio(boot.value);
+        for (const connectionId of Object.keys(keys))
+            await studio.allow((await post({ path: '/api/addons/v1/integrations/disconnect', body: { connectionId } })).value);
         await new Promise(resolve => setTimeout(resolve, 500));
         const counts = () => [sentry.bodies.length, langfuse.bodies.length, otel.bodies.length];
         const before = counts();
