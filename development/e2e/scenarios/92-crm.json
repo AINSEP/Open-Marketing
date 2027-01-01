@@ -1,6 +1,6 @@
 {
   "id": "92-crm",
-  "why": "Review the proposed imports without saving contacts, links or a sync checkpoint.",
+  "why": "Preview contact imports without changing local records, then apply the reviewed page after approval.",
   "guards": "Scripted model, synthetic private-app token and an in-memory HubSpot fake at the plugin fetch boundary. No real portal or network.",
   "surfaces": ["web"],
   "live": false,
@@ -8,24 +8,14 @@
     {
       "do": "api",
       "path": "/api/addons/v1/integrations/token",
-      "body": {
-        "pluginId": "hubspot",
-        "connectionId": "fixture-hubspot",
-        "plaintext": "synthetic-hubspot-e2e-token"
-      },
-      "expect": {
-        "status": "saved"
-      }
+      "body": {"pluginId": "hubspot", "connectionId": "fixture-hubspot", "plaintext": "synthetic-hubspot-e2e-token"},
+      "expect": {"status": "saved"}
     },
     {
       "do": "tool",
       "name": "om_account_bind",
       "operationId": "e2e-bind-hubspot",
-      "input": {
-        "pluginId": "hubspot",
-        "connectionId": "fixture-hubspot",
-        "accountId": "4242"
-      },
+      "input": {"pluginId": "hubspot", "connectionId": "fixture-hubspot", "accountId": "4242"},
       "ownerChoice": "allow"
     }
   ],
@@ -33,7 +23,29 @@
     {
       "do": "prompt",
       "text": "Preview contact sync for my fixture directory.",
-      "reply": "Two contacts would be imported. No contacts have changed."
+      "reply": "Two contacts would be imported. No contacts have changed.",
+      "saveReview": "om_crm_sync_preview"
+    },
+    {
+      "do": "db",
+      "sql": "SELECT (SELECT COUNT(*) FROM contact_identifier) AS identifiers, (SELECT COUNT(*) FROM server_contact_sync_map) AS links, (SELECT COUNT(*) FROM server_contact_sync_cursor) AS checkpoints",
+      "rows": [{"identifiers": 0, "links": 0, "checkpoints": 0}]
+    },
+    {
+      "do": "prompt",
+      "text": "Apply the reviewed imports.",
+      "reply": "I imported the two contacts.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "hostOperationId": true,
+          "pendingDb": {
+            "sql": "SELECT (SELECT COUNT(*) FROM contact_identifier) AS identifiers, (SELECT COUNT(*) FROM server_contact_sync_map) AS links, (SELECT COUNT(*) FROM server_contact_sync_cursor) AS checkpoints",
+            "rows": [{"identifiers": 0, "links": 0, "checkpoints": 0}]
+          },
+          "card": {"classification": "write", "arguments": {"tool": "om_crm_sync_apply", "input": "{{review}}"}}
+        }
+      ]
     }
   ],
   "modelTurns": [
@@ -41,31 +53,19 @@
       "calls": [
         {
           "name": "execute_readonly_delegated_tool",
-          "input": {
-            "toolId": "om_crm_sync_preview",
-            "input": {
-              "pluginId": "hubspot",
-              "connectionId": "fixture-hubspot",
-              "accountId": "4242"
-            }
-          }
+          "input": {"toolId": "om_crm_sync_preview", "input": {"pluginId": "hubspot", "connectionId": "fixture-hubspot", "accountId": "4242"}}
         }
       ]
     },
-    {
-      "after": "om_crm_sync_preview",
-      "text": ["Two contacts would be imported. No contacts have changed."]
-    }
+    {"after": "om_crm_sync_preview", "text": ["Two contacts would be imported. No contacts have changed."]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_crm_sync_apply", "input": "{{review}}"}}]},
+    {"after": "om_crm_sync_apply", "text": ["I imported the two contacts."]}
   ],
   "expect": {
     "calls": [
       {
         "name": "om_crm_sync_preview",
-        "input": {
-          "pluginId": "hubspot",
-          "connectionId": "fixture-hubspot",
-          "accountId": "4242"
-        },
+        "input": {"pluginId": "hubspot", "connectionId": "fixture-hubspot", "accountId": "4242"},
         "result": {
           "status": "completed",
           "output": {
@@ -74,36 +74,25 @@
             "accountId": "4242",
             "imports": 2,
             "exports": 0,
-            "changes": [
-              {
-                "remoteId": "100",
-                "action": "import",
-                "fields": ["email"]
-              },
-              {
-                "remoteId": "101",
-                "action": "import",
-                "fields": ["email"]
-              }
-            ],
+            "changes": [{"remoteId": "100", "action": "import", "fields": ["email"]}, {"remoteId": "101", "action": "import", "fields": ["email"]}],
             "conflicts": [],
             "skipped": 0,
             "more": true
           }
         }
-      }
+      },
+      {"name": "om_crm_sync_apply", "result": {"status": "completed", "output": "{{review}}"}, "receipt": {"status": "completed"}}
     ],
     "db": [
       {
-        "sql": "SELECT (SELECT COUNT(*) FROM contact_identifier) AS identifiers, (SELECT COUNT(*) FROM server_contact_sync_map) AS links, (SELECT COUNT(*) FROM server_contact_sync_cursor) AS checkpoints",
-        "rows": [
-          {
-            "identifiers": 0,
-            "links": 0,
-            "checkpoints": 0
-          }
-        ]
+        "sql": "SELECT remote_id, normalized_value AS email FROM server_contact_sync_map JOIN contact_identifier USING(subject_id) WHERE kind='email' ORDER BY remote_id",
+        "rows": [{"remote_id": "100", "email": "ada@example.test"}, {"remote_id": "101", "email": "grace@example.test"}]
+      },
+      {
+        "sql": "SELECT phase, position, revision FROM server_contact_sync_cursor",
+        "rows": [{"phase": "local", "position": null, "revision": 1}]
       }
-    ]
+    ],
+    "cards": 1
   }
 }

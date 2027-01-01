@@ -43,10 +43,10 @@ const selector = z.object({ role: text.optional(), name: text.optional(), label:
 const projection = z.object({ sql: text, params: z.array(z.json()).optional(), rows: z.array(z.json()) });
 const decision = z.object({ pendingDb: projection.optional(), choice: z.enum(['allow', 'cancel']), fixtureSubmit: z.literal(true).optional(), labels: z.array(text).max(12).optional(), exact: z.boolean().optional(), hostOperationId: z.literal(true).optional(), optional: z.boolean().optional(), advanceMs: z.literal(345000).optional(), card: z.object({
   classification: z.enum(['write', 'destructive', 'spend']),
-  arguments: z.object({ tool: text, input: z.record(z.string(), z.json()) }).passthrough(),
+  arguments: z.object({ tool: text, input: z.union([z.record(z.string(), z.json()), z.literal('{{review}}')]) }).passthrough(),
 }).passthrough() }).strict();
 const action = z.discriminatedUnion('do', [
-  z.object({ do: z.literal('prompt'), text, reply: text.optional(), useDraft: z.literal(true).optional(), facts: z.array(text).optional(),
+  z.object({ do: z.literal('prompt'), text, saveReview: text.optional(), reply: text.optional(), useDraft: z.literal(true).optional(), facts: z.array(text).optional(),
     decisions: z.array(decision).optional(),
     checkpoint: z.object({ calls: z.array(z.json()), required: z.array(z.json()).optional(),
       changes: z.record(z.string(), z.json()).optional(), question: z.array(text).optional(), noQuestion: z.literal(true).optional() }).optional(),
@@ -294,6 +294,13 @@ async function promptStep({ ctx, step }) {
   if (step.checkpoint) await settleAssistantSettings({ ctx });
   const before = step.checkpoint && await checkpoint({ ctx });
   const run = await prompt({ ctx, step: ctx.live ? { ...step, reply: undefined } : step });
+  if (step.saveReview) {
+    const calls = run.calls.filter(({ name }) => name === step.saveReview);
+    assert.equal(calls.length, 1, 'Expected one review to carry into the next prompt');
+    const { result } = calls[0];
+    assert.equal(result?.status, 'completed');
+    ctx.values.review = result.output;
+  }
   if (before) await checkTurn({ ctx, before, run, expected: step.checkpoint });
 }
 
