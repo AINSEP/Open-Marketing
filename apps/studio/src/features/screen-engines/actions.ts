@@ -17,7 +17,10 @@ export function linkUrl({ url }: { url: string }): string | null {
   try {
     const parsed = new URL(url);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null;
-  } catch { return null; }
+  } catch {
+    // Not an address: null is safe because the caller then opens nothing.
+    return null;
+  }
 }
 
 export function runScreenAction({ action, ports }: { action: ScreenAction; ports: ScreenActionPorts }): void {

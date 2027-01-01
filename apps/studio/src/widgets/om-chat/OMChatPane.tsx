@@ -64,7 +64,7 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
     <aside id="om-chat" className={props.fullPage ? "chat-page om-jini-chat admin-chat-dock" : "chat-panel om-jini-chat admin-chat-dock"} data-shell-region={props.fullPage ? undefined : "chat-dock"} hidden={!props.open} inert={!props.open} data-awaiting-approval={waitingForApproval(chat) || undefined} aria-label={t('Assistant')}
       tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.keysCapture} onClickCapture={chat.click}>
       <ScreenSurfaceContext.Provider value={chat.screens.surface}>
-        {(props.open || chat.hasOpened) && <StudioChatSurface props={props} chat={chat} />}
+        {(props.open || chat.hasOpened) && !chat.screensLoading && <StudioChatSurface props={props} chat={chat} />}
       </ScreenSurfaceContext.Provider>
     </aside>
   </>;

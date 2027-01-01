@@ -4,7 +4,9 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { setPlaygroundRenderTarget } from '@jini-ai/admin/shell/lib/playground-render-target-bus';
 import { createElement } from 'react';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { drawnScreensKey, openUiEntry, screenFence, screenWords } from '../src/features/screen-engines/index.js';
+import { drawnScreensKey, openUiEntry } from '../src/features/screen-engines/index.js';
+import { screenFence } from '../src/features/screen-engines/reply.js';
+import { screenWords } from '../src/features/screen-engines/ScreenSlot.hooks.js';
 import { OMChatPane } from '../src/widgets/om-chat/index.js';
 import { openChatSettings, renderWithStudioUi as render } from './support/render.js';
 import { testStudio } from './support/studio.js';

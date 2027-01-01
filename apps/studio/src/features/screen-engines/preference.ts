@@ -4,10 +4,12 @@ type PreferenceStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
 export function readDrawnScreens({ storage }: { storage?: PreferenceStorage | null }): boolean {
   try { return storage?.getItem(drawnScreensKey) === 'on'; }
+  // Blocked storage cannot be read; off is right because drawn screens are opt-in.
   catch { return false; }
 }
 
 export function saveDrawnScreens({ storage, on }: { storage?: PreferenceStorage | null; on: boolean }): void {
   try { storage?.setItem(drawnScreensKey, on ? 'on' : 'off'); }
-  catch { /* The open page still honors the choice. */ }
+  // Blocked storage cannot keep the choice; the open page still honors it.
+  catch { return; }
 }

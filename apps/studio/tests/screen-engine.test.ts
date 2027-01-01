@@ -3,7 +3,9 @@
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { ScreenSlot, ScreenSurfaceContext, createScreenEngineRegistry, openUiEntry, screenFence, screenWords, splitReply, type ScreenSurface } from '../src/features/screen-engines/index.js';
+import { ScreenSlot, ScreenSurfaceContext, createScreenEngineRegistry, openUiEntry, type ScreenSurface } from '../src/features/screen-engines/index.js';
+import { screenFence, splitReply } from '../src/features/screen-engines/reply.js';
+import { screenWords } from '../src/features/screen-engines/ScreenSlot.hooks.js';
 import { openUiEngine } from '../src/features/screen-engines/openui/engine.js';
 import { screenMediaUrl } from '../src/widgets/om-chat/screens.hooks.js';
 beforeAll(async () => {

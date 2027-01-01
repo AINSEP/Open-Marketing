@@ -4,7 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentEvent, ChatTransport, RunHandlers } from '@jini-ai/chat';
 import { fittingRunBody } from '../src/shared/api/http.js';
-import { createReplySplitter, createScreenEngineRegistry, drawnScreensKey, readDrawnScreens, runScreenAction, saveDrawnScreens, screenFence, screenMessage, screenSlotName, screenTransport, splitReply, type ScreenEngine } from '../src/features/screen-engines/index.js';
+import { createScreenEngineRegistry, drawnScreensKey, readDrawnScreens, saveDrawnScreens, screenSlotName, screenTransport, type ScreenEngine } from '../src/features/screen-engines/index.js';
+import { runScreenAction } from '../src/features/screen-engines/actions.js';
+import { screenMessage } from '../src/features/screen-engines/replies.js';
+import { createReplySplitter, screenFence, splitReply } from '../src/features/screen-engines/reply.js';
 import { foldScreen } from '../src/features/screen-engines/events.js';
 
 const fence = screenFence({ id: 'openui', version: '1' });

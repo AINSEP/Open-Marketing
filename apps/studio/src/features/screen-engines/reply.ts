@@ -7,6 +7,7 @@
  *   ```
  */
 import type { ScreenEngineRef } from './contract.js';
+import { screenOpenMark } from './slot.js';
 
 export type ReplyPiece =
   | { readonly kind: 'text'; readonly text: string }
@@ -16,12 +17,11 @@ export type ReplyPiece =
   | { readonly kind: 'source'; readonly index: number; readonly at: number; readonly text: string }
   | { readonly kind: 'close'; readonly index: number };
 
-const openMark = '```om-screen ';
 const openLine = /^```om-screen ([a-z0-9-]{1,40})@([a-z0-9.-]{1,20})[ \t]*\r?$/;
 const closeLine = /^```[ \t]*\r?$/;
 const codeFence = /^ {0,3}(?:(`{3,})([^`]*)|(~{3,})(.*))$/;
 
-export function screenFence({ id, version }: ScreenEngineRef): string { return openMark + id + '@' + version; }
+export function screenFence({ id, version }: ScreenEngineRef): string { return screenOpenMark + id + '@' + version; }
 
 interface SplitState { inScreen: boolean; count: number; length: number; held: string; midLine: boolean; out: ReplyPiece[];
   /** The line of ordinary text being read, and the fence of the ordinary code block it is in. */
@@ -68,7 +68,7 @@ function take({ state, chunk }: { state: SplitState; chunk: string }): void {
 
 function mayBeFence({ state, start }: { state: SplitState; start: string }): boolean {
   if (state.inScreen) return '```'.startsWith(start) || /^```[ \t]*\r?$/.test(start);
-  return !state.code && (openMark.startsWith(start) || start.startsWith(openMark));
+  return !state.code && (screenOpenMark.startsWith(start) || start.startsWith(screenOpenMark));
 }
 
 function line({ state, line: text, newline }: { state: SplitState; line: string; newline: string }): void {

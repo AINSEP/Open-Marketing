@@ -29,8 +29,8 @@ import { useDockBehavior } from './dock-behavior.hooks.js';
 import { useDockReplyPreferences } from './dock-reply.hooks.js';
 import { useOMChatHistory } from './dock-history.hooks.js';
 import { savedMessages, useDockRegistry, type StudioChatBinding } from './dock-transcript.hooks.js';
-import { useDrawnScreens } from './screens.hooks.js';
-import { screenMessage, screenTransport, type ScreenAppConfig } from '../../features/screen-engines/index.js';
+import { useDrawnScreens, useSavedScreens } from './screens.hooks.js';
+import { screenTransport, type ScreenAppConfig } from '../../features/screen-engines/index.js';
 
 export { savedMessages, slotIdentity } from './dock-transcript.hooks.js';
 export interface OMChatPaneProps { readonly workspace?: string; readonly fullPage?: boolean; readonly addonRevision?: number; readonly installedAddons?: InstalledAddons; readonly inventory?: ReturnType<typeof useStudioRuntimeInventory>; readonly deferDefault?: boolean; readonly sampleSelection?: ChatPaneAgentSelection; readonly onSampleSelection?: (selection: ChatPaneAgentSelection) => void; readonly focusRequest?: number; readonly watch?: WatchMode; readonly storage?: Pick<Storage, 'getItem' | 'setItem'> | null; readonly display?: ChatDisplay; readonly siteProvider?: string; readonly charts?: { host: StudioChartHost; revision: number | string }; readonly session: ChatSession; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly sample: boolean; readonly available: boolean; readonly open: boolean; readonly toggle: () => void; readonly prefill?: { text: string }; readonly setupRequest?: number; readonly toggleSlot?: HTMLElement | null; readonly screens?: ScreenAppConfig }
@@ -61,6 +61,7 @@ export interface OMChatPaneModel {
   readonly settings: ReturnType<typeof useDockDialogs>['settings'];
   readonly display: ReturnType<typeof useChatDisplay>;
   readonly screens: ReturnType<typeof useDrawnScreens>;
+  readonly screensLoading: boolean;
   readonly secureText: string; readonly navigationText: string; readonly modeText: string; readonly statusNotice: string; readonly attachmentNotice: string;
 }
 
@@ -260,8 +261,9 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
     skipUnavailableSettings(event);
     if (!event.defaultPrevented) tokenPaste.keyDown(event);
   }
+  const saved = useSavedScreens({ saved: savedMessages({ state, sample: required.sample }, { t }) });
   const pane = {
-    transport, initialMessages: savedMessages({ state, sample: required.sample }, { t }).map(message => screenMessage({ message })),
+    transport, initialMessages: saved.messages,
     initialDraft: draft.text, composerHandle: draft.handle,
     executionMode: runtime.executionMode, apiModeAvailable: runtime.apiModeAvailable, onExecutionModeChange: runtime.changeMode,
     byokRuntime: runtime.byokRuntime, onByokModelChange: runtime.byokChange, onRescanAgents: runtime.rescan, scanningAgents: runtime.scanning, daemonOnline: runtime.daemonOnline,
@@ -275,7 +277,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
       attachmentAccept,
     } : {}),
   } satisfies ChatPaneProps;
-  return { hasOpened: opened, behavior, binding, voice: draft.voice, folderLimit, keys, keysCapture, screens, state, busy, pane, runtime, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
+  return { hasOpened: opened, behavior, binding, voice: draft.voice, folderLimit, keys, keysCapture, screens, screensLoading: saved.loading, state, busy, pane, runtime, panelRef, watch, fab, keyDown, click, history, registry, settings, display, composerCapabilities, refreshAddons, reply,
     chooseAnother,
     attachmentNotice: overLimit?.quota === quota ? t(overLimit.message) : previewError,
     secureText: t(state.secureNotice ?? '', state.secureNoticeVars), navigationText: navigationText({ state, t }), statusNotice: localizeChatRunNotice({ message: statusNotice({ state }), t }), modeText: state.notice === 'Assistant selection could not be saved.' ? t(state.notice) : runtime.notice };

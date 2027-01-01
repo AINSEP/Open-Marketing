@@ -12,7 +12,10 @@ function useEngine({ entry }: { entry: ScreenEngineEntry | null }) {
     let active = true;
     void entry.load().then(
       engine => { if (active) setLoaded({ entry, engine }); },
-      () => { if (active) setLoaded({ entry, engine: null }); });
+      (error: unknown) => {
+        console.warn('The drawing engine did not load.', error);
+        if (active) setLoaded({ entry, engine: null });
+      });
     return () => { active = false; };
   }, [entry]);
   return loaded?.entry === entry ? loaded : null;

@@ -1,18 +1,13 @@
 /** Moves screens out of a reply's text into Jini extension events, one render slot per screen. */
 import type { AgentEvent } from '@jini-ai/chat';
 import { createReplySplitter, splitReply, type ReplyPiece } from './reply.js';
+import { screenSlotName } from './slot.js';
 
-export const screenSlotName = 'om.screen';
 export type ScreenEvent = Extract<ReplyPiece, { kind: 'open' | 'source' | 'close' }>;
 
 function pieceEvent({ piece }: { piece: ReplyPiece }): AgentEvent {
   if (piece.kind === 'text') return { kind: 'text', text: piece.text };
   return { kind: 'ext', name: screenSlotName, data: piece };
-}
-
-export function screenSlotKey({ data }: { data: unknown }): string | undefined {
-  const index = (data as { index?: unknown } | null)?.index;
-  return typeof index === 'number' ? 'screen-' + index : undefined;
 }
 
 /** The screen one slot's events describe. `closed` is false for a reply that ended inside the fence. */
