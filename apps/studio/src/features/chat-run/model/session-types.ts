@@ -45,6 +45,7 @@ export interface ChatSession {
   /** Published Jini transport over this session; detach never requests remote cancellation. */
   readonly transport: ChatTransport;
   currentRun(): { runId: string; expiresAt: number; frontendSessionId?: string } | null;
+  cardDelivered(required: { runId: string }): void;
   receiveSurface(required: { input: unknown }): void;
   receiveFrontendBinding(required: { runId: string; expiresAt: number; frontendSessionId: string }): void;
   voidFrontendRun(required: { runId: string; status: 'cancelled' | 'interrupted'; failure?: ChatFailure }): void;
@@ -78,7 +79,7 @@ export type RuntimeSelection = ProviderSelection
   | { provider?: never; model?: never; chatBehavior: NonNullable<AssistantSettings['chatBehavior']> }
   | { provider?: never; model?: never; nativeBrowserExtension: { runtimeId: string; enabled: boolean } }
   | { provider?: never; model?: never; cliProviderKey: { runtimeId: string; provider: string; shared: boolean } };
-export interface ActiveRun { readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string>; navigation?: ConversationNavigation; navigated?: boolean }
+export interface ActiveRun { pendingCards?: number; readonly frontendSessionId?: string; readonly receipt: StudioRun; readonly controller: AbortController; readonly timer: unknown; sequence: number; count: number; bytes: number; correlationId?: string; traceId?: string; readonly cardIds: Set<string>; readonly seen: Map<string, string>; navigation?: ConversationNavigation; navigated?: boolean }
 export interface Dependencies { watchTurn?(required: { text: string }): { watch: boolean; screen?: StudioScreen } | undefined; frontendSessionId?: () => string | undefined; frontendBindToken?: () => string | undefined; reattachFrontend?: ReattachFrontend; observer?: ObserverPort; api: StudioApiPort; runtime: StudioRuntime; navigate: (required: { action: NavigationAction }) => Promise<NavigationResult> }
 export function isActive(required: { status: ChatState["status"] }): boolean { return ["starting", "running", "cancelling"].includes(required.status); }
 

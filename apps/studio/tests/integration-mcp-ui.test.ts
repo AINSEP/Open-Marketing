@@ -157,3 +157,22 @@ it('opens history directly from a waiting card and rejects a send crossing the s
         expect(session.getSnapshot().mcpSurfaces).toEqual([frame]);
     } finally { session.dispose(); }
 });
+
+it('pauses the progress warning while a card waits and restarts it after delivery', async () => {
+    const { host, session, start } = waitingChats();
+    try {
+        await start();
+        host.advance({ ms: 60000 });
+        expect(session.getSnapshot().waitingForProgress).toBe(true);
+        session.receiveSurface({ input: frame });
+        expect.soft(session.getSnapshot().waitingForProgress).toBeFalsy();
+        host.advance({ ms: 61000 });
+        expect.soft(session.getSnapshot().waitingForProgress).toBeFalsy();
+        const post = cardAnswerTransport({ session, post: async () => new Response(null, { status: 202 }) });
+        await post('fixture');
+        host.advance({ ms: 59999 });
+        expect.soft(session.getSnapshot().waitingForProgress).toBeFalsy();
+        host.advance({ ms: 1 });
+        expect(session.getSnapshot().waitingForProgress).toBe(true);
+    } finally { session.dispose(); }
+});

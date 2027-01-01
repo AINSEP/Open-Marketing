@@ -213,7 +213,10 @@ const mcpUiAnswerPath = '/api/frontend-sessions/mcp-ui/tool-calls';
 export function cardAnswerTransport({ session, post, version = session.getSnapshot().transcriptVersion }: { session: ChatSession; post: typeof fetch; version?: number }): typeof fetch {
   return async (input, init) => {
     if (session.getSnapshot().transcriptVersion !== version) throw new Error('Invalid MCP-UI answer route');
-    return post(input, init);
+    const run = session.currentRun();
+    const result = await post(input, init);
+    if (result.status === 202 && run) session.cardDelivered(run);
+    return result;
   };
 }
 
