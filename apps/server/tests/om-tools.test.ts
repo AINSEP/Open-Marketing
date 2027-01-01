@@ -2687,7 +2687,7 @@ it('persists an explicit owner measurement grant without a card', async () => {
     } finally { await tools.dispose({}); await f.tools.dispose({}); native.close(); }
 });
 
-it('requires an email overwrite card for ordinary assistant calls', async () => {
+it('rejects an invalid phone before editing and requires an email overwrite card for ordinary assistant calls', async () => {
     const f = fixture({});
     const contacts = createContactService({ repo: createMemoryContactRepo({}), ids: f.ids, clock: f.clock,
         digest: { activeKeyVersion: 'v1', keys: { v1: new Uint8Array([1, 2, 3]) } },
@@ -2703,6 +2703,10 @@ it('requires an email overwrite card for ordinary assistant calls', async () => 
         definitions: input => buildOmToolDefinitions({ ...input, services }) });
     const attended: CallContext = { ...agent, runId: 'owner-chat', principal: { kind: 'agent', agentInstanceId: 'instance', runId: 'owner-chat' } };
     try {
+        const invalidPhone = { ...call, operationId: 'bad-phone', input: { ...call.input, kind: 'phone', oldValue: 'invalid' } };
+        await tools.dispatch({ context: agent, call: invalidPhone });
+        expect(await tools.operation({ context: agent, operationId: invalidPhone.operationId }))
+            .toMatchObject({ value: { status: 'failed', error: { code: 'invalid_input' } } });
         expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'other-run-correct' } }))
             .toMatchObject({ ok: true, value: { status: 'pending', cardId: expect.any(String) } });
         expect(await tools.dispatch({ context: attended, call })).toMatchObject({ ok: true, value: { status: 'pending', cardId: expect.any(String) } });
@@ -2953,6 +2957,7 @@ it.each([
         await vi.waitFor(async () => expect(await f.call({ name, input })).toMatchObject(batch
             ? { ok: true, value: { status: 'completed', output: { failed: [{ id: assetId, error }] } } }
             : { ok: false, error }));
+        if (!batch) expect(await f.tools.operation({ context: agent, operationId: name })).toMatchObject({ value: { status: 'failed' } });
         expect(remove.mock.calls.map(([request]) => request.assetId)).not.toContain(assetId);
     } finally { await f.close(); }
 });
@@ -3475,4 +3480,24 @@ it('observes a retained approval refusal at the final invocation recheck', async
             operationId: call.operationId, outcome: 'expired', errorClass: 'AppError', message: '[redacted]',
         })]]);
     } finally { await f.tools.dispose({}); }
+});
+
+it('distinguishes a failed connection lookup from a failed sign-in attempt', async () => {
+    const f = fixture({});
+    const addons = addonFixture();
+    const failure = { ok: false, error: { code: 'unavailable', message: 'private fixture detail', retryable: false } } as const;
+    addons.integrations.startOAuth = async () => failure;
+    const definitions = value({ result: await buildOmToolDefinitions({ context: agent, services: f.services, addons }) });
+    const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations,
+        authorize: () => ({ ok: true, value: undefined }), definitions: async () => ({ ok: true, value: definitions }) });
+    try {
+        const call = { name: 'agent_plugin_connect', input: { pluginId: 'fixture' } };
+        await tools.dispatch({ context: agent, call: { ...call, operationId: 'attempt' } });
+        expect(await tools.operation({ context: agent, operationId: 'attempt' })).toMatchObject({ value: { status: 'unknown' } });
+        addons.integrations.list = async () => failure;
+        await tools.dispatch({ context: agent, call: { ...call, operationId: 'lookup' } });
+        const lookup = await tools.operation({ context: agent, operationId: 'lookup' });
+        expect(JSON.stringify(lookup)).not.toContain(failure.error.message);
+        expect(lookup).toMatchObject({ value: { status: 'failed' } });
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });

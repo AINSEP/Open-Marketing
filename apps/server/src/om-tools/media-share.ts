@@ -5,7 +5,7 @@ import type { OmToolDefinition } from '../om-tool-types.js';
 import { mediaShareReviewSchema, type createMediaSharing } from '@open-marketing/media-library';
 import { serviceDefinition } from './service-definition.js';
 import type { MediaShareHistory } from '../composition/media-share-jobs.js';
-import { refusedBeforeJob } from './unsent-refusal.js';
+import { refusedBeforeJob, unsentRefusal } from './unsent-refusal.js';
 
 /** Media sharing plus the job lookup that tells a refused link from one that may exist. */
 export type MediaShareService = ReturnType<typeof createMediaSharing> & { history?: MediaShareHistory };
@@ -36,7 +36,7 @@ Fails when: The provider or expiry is unsupported (invalid_input), sharing alrea
         async invoke({ context, input, signal, reviewed }) {
             const parsed = mediaShareInputSchema.safeParse(input);
             const share = mediaShareReviewSchema.safeParse(reviewed?.arguments.share);
-            if (!parsed.success || !share.success || !reviewed) return localFailure({ code: 'forbidden', message: 'Exact share approval required' });
+            if (!parsed.success || !share.success || !reviewed) return unsentRefusal({ result: localFailure({ code: 'forbidden', message: 'Exact share approval required' }) });
             const { operationId, argumentsDigest } = reviewed.envelope;
             const result = await sharing.create({ context, mediaId: parsed.data.mediaId, review: share.data, operationId,
                 reviewedDigest: argumentsDigest, signal });

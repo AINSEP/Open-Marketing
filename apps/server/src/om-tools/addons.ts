@@ -1,3 +1,4 @@
+import { isUnsentRefusal, unsentRefusal } from './unsent-refusal.js';
 import { oauthClientStatusSchema, pluginSecretStatusSchema, parseBoundary, toolDescriptorSchema, addonToolEffectsSchema, type CallContext, type Outcome, conversionSettingsStatusSchema, setConversionSettingsSchema, mailProviderSelectionSchema, mailProviderSettingsSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
 import type { AddonDiscovery } from '@open-marketing/plugins';
@@ -79,7 +80,8 @@ function bindAddonDefinition(required: { dependencies: AddonToolDependencies; to
             const context: CallContext = name === 'integrations_list'
                 ? { ...input.context, principal: { kind: 'service', serviceId: 'integration-summary' } } : input.context;
             const outcome = await invokeAddonManagementTool({ ...input, context, name, dependencies }, { signal: input.signal });
-            return addonPublicResult({ name, outcome });
+            const result = addonPublicResult({ name, outcome });
+            return isUnsentRefusal({ result: outcome }) ? unsentRefusal({ result }) : result;
         } };
 }
 

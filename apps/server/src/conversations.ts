@@ -111,11 +111,17 @@ function restoredSurface({ storedCharts, origin, components }: { storedCharts: N
 const defaults: AssistantSettings = { mode: 'sandbox', model: 'sandbox', connectionId: null };
 // Retain the 32 most recently selected CLIs for this owner and workspace.
 const cliSelectionLimit = 32;
-const storedCliSelectionSchema = assistantCliSelectionSchema.extend({ provider: idSchema });
+const storedSelectionSchema = assistantCliSelectionSchema.extend({ provider: idSchema });
 const storedSettingsSchema = assistantSettingsSchema.safeExtend({
- cliSelections: z.record(idSchema, storedCliSelectionSchema).refine(value => Object.keys(value).length <= cliSelectionLimit).optional(),
+ apiSelection: storedSelectionSchema.optional(),
+ cliSelections: z.record(idSchema, storedSelectionSchema).refine(value => Object.keys(value).length <= cliSelectionLimit).optional(),
 });
 type CliSelections = NonNullable<z.infer<typeof storedSettingsSchema>['cliSelections']>;
+
+function apiSelectionEntry({ settings }: { settings: AssistantSettings }) {
+ const { mode, provider, model } = settings;
+ return mode === 'model' && provider ? { provider, model } : undefined;
+}
 
 function cliSelectionEntry({ settings }: { settings: AssistantSettings }): CliSelections {
  const { mode, runtimeId, provider, model, effort } = settings;
@@ -211,13 +217,14 @@ export function createConversations(required: Dependencies): Conversations {
     'cliCapabilities',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliCapabilities','{}'),coalesce(excluded.settings_json -> '$.cliCapabilities','{}')),'{}')),
     'nativeBrowserExtensions',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.nativeBrowserExtensions','{}'),coalesce(excluded.settings_json -> '$.nativeBrowserExtensions','{}')),'{}')),
     'cliProviderKeys',json(nullif(json_patch(coalesce(om_assistant_settings.settings_json -> '$.cliProviderKeys','{}'),coalesce($4,'{}')),'{}')),
+    'apiSelection',json(coalesce(excluded.settings_json -> '$.apiSelection',om_assistant_settings.settings_json -> '$.apiSelection',$6)),
     'cliSelections',${mergeCliSelections}))`;
    const cliSelections = cliSelectionEntry({ settings: input.settings });
    const legacySelection = cliSelectionEntry({ settings: input.fallback });
    try {
     await required.db.query({ text: 'INSERT INTO om_assistant_settings(owner_id,workspace_id,settings_json) VALUES ($1,$2,$3) ON CONFLICT(owner_id,workspace_id) ' + onConflict,
-     values: [input.context.scope.ownerId, input.context.scope.workspaceId, JSON.stringify({ ...input.settings, cliProviderKeys: input.stored, cliSelections }),
-      ...(input.ifUnset ? [] : [JSON.stringify(input.patch ?? {}), JSON.stringify(legacySelection)])] });
+     values: [input.context.scope.ownerId, input.context.scope.workspaceId, JSON.stringify({ ...input.settings, cliProviderKeys: input.stored, apiSelection: apiSelectionEntry(input), cliSelections }),
+      ...(input.ifUnset ? [] : [JSON.stringify(input.patch ?? {}), JSON.stringify(legacySelection), JSON.stringify(apiSelectionEntry({ settings: input.fallback }) ?? null)])] });
    } catch (error) {
     await restoreAgentSelection(input);
     throw error;
@@ -352,15 +359,15 @@ export function createConversations(required: Dependencies): Conversations {
   } }),
  };
 }
-type StoredSettings = { exists: boolean; settings: AssistantSettings; cliSelections: CliSelections };
+type StoredSettings = { exists: boolean; settings: AssistantSettings; apiSelection?: z.infer<typeof storedSelectionSchema>; cliSelections: CliSelections };
 async function readStoredSettings(required: { context: CallContext; db: CampaignSqlPort }): Promise<Outcome<StoredSettings>> {
  const { ownerId, workspaceId } = required.context.scope;
  const rows = await required.db.query({ text: 'SELECT settings_json FROM om_assistant_settings WHERE owner_id=$1 AND workspace_id=$2', values: [ownerId, workspaceId] });
  const value = rows.rows[0]?.settings_json;
  const parsed = parseBoundary({ schema: storedSettingsSchema, input: value === undefined ? defaults : JSON.parse(String(value)) });
  if (!parsed.ok) return parsed;
- const { cliSelections, ...settings } = parsed.value;
- return { ok: true, value: { exists: value !== undefined, settings, cliSelections: cliSelections ?? cliSelectionEntry({ settings }) } };
+ const { cliSelections, apiSelection, ...settings } = parsed.value;
+ return { ok: true, value: { exists: value !== undefined, settings, apiSelection, cliSelections: cliSelections ?? cliSelectionEntry({ settings }) } };
 }
 /** Start CLI probing at boot, so the first picker is not the first to ask. The agent begins with no provider
  * keys, and saved ones would force a second scan behind this one, so those wait for the settings read.
@@ -436,23 +443,24 @@ function prunedProviderKeys(required: { settings: AssistantSettings; cli: CliCat
  });
  return Object.fromEntries(pairs);
 }
-function modelRuntimes({ providers, listed }: Pick<AssistantChoices, 'providers' | 'listed'>) {
+function modelRuntimes({ providers, listed, apiSelection }: Pick<AssistantChoices, 'providers' | 'listed'> & Pick<StoredSettings, 'apiSelection'>) {
  const credentials = listed.ok && listed.value.cursor === null ? listed.value.items : null;
  return providers.ok ? providers.value.map(provider => {
   const connected = credentials?.some(item => item.pluginId === provider.id && item.status === 'saved');
   const models = modelChoices({ declaration: provider.declaration });
   const authStatus = connected === undefined ? 'unknown' as const : connected ? 'ok' as const : 'missing' as const;
-  return { id: provider.id, name: provider.declaration.label.slice(0, 80), available: connected === true && models.length > 0, authStatus, models,
+  const saved = apiSelection?.provider === provider.id ? { savedSelection: { model: apiSelection.model } } : {};
+  return { ...saved, id: provider.id, name: provider.declaration.label.slice(0, 80), available: connected === true && models.length > 0, authStatus, models,
    reasoningOptions: models[0]?.reasoning ?? [], ...(connected === false ? { diagnostic: 'Connect in Integrations' } : connected && !models.length ? { diagnostic: 'Model list unavailable. Try again later.' } : {}) };
  }) : [];
 }
 /** Choices come from current declarations; readiness freezes identity once without decrypting keys. */
-function readiness(required: AssistantChoices & Pick<StoredSettings, 'settings' | 'cliSelections'>): Outcome<AssistantSettingsStatus> {
+function readiness(required: AssistantChoices & Pick<StoredSettings, 'settings' | 'cliSelections' | 'apiSelection'>): Outcome<AssistantSettingsStatus> {
  const { providers, listed, cli } = required;
  const available = providers.ok ? providers.value : [];
  const selection = selectedModel({ settings: required.settings, providers: available });
  const items = listed.ok ? listed.value.items : [];
- const runtimes = [...modelRuntimes({ providers, listed }), ...cli.runtimes.map(runtime => withSavedCliSelection({ runtime, cliSelections: required.cliSelections }))];
+ const runtimes = [...modelRuntimes(required), ...cli.runtimes.map(runtime => withSavedCliSelection({ runtime, cliSelections: required.cliSelections }))];
  const configured = { settings: required.settings, models: modelChoices({ declaration: selection.ok ? selection.value.declaration : available.find(provider => provider.id === required.settings.provider)?.declaration }), runtimes };
  if (required.settings.mode === 'cli') return cliReadiness({ configured, catalog: cli });
  if (required.settings.mode === 'sandbox') return { ok: true, value: { ...configured, ready: true, status: 'sandbox' } };
