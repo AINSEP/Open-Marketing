@@ -48,8 +48,8 @@ it('keeps text to four sizes and removes browser-default form boxes', () => {
   expect(shared).toMatch(/input\[type="file"\]::file-selector-button \{[^}]*border:1px solid var\(--jini-control-border\)/);
 });
 
-it('lines the pause and limit buttons up: the explanation sits above the controls', () => {
-  expect(global).toMatch(/\.account-controls > form > :is\(div, p\) \{ flex-basis:100%; order:-1 \}/);
+it('puts the pause explanation above the account and button, and the result below', () => {
+  expect(global).toMatch(/\.pause-ads-dialog form > :is\(div, p:not\(\[role=status\]\)\) \{ order:-1 \}/);
 });
 
 it('draws the sign-in links as links, and keeps the database storage block off the line above it', () => {

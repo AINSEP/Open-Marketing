@@ -47,7 +47,7 @@ function draftFields({ item }: { item: DraftView }): FilterableItem {
 export function CampaignSafetyActions(props: { readonly halt?: ReactNode; readonly allowance?: ReactNode }): ReactElement | null {
   const t = useT();
   if (!props.halt && !props.allowance) return null;
-  return <section className="domain-section" aria-label={t("Account controls")}><div className="section-heading"><h2>{t("Account controls")}</h2></div>
+  return <section className="domain-section" aria-label={t("Account controls")}>
     <div className="integration-actions account-controls">{props.halt}{props.allowance}</div>
   </section>;
 }

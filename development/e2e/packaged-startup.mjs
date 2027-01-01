@@ -19,7 +19,7 @@ async function keys({ page }) {
 }
 
 async function browser({ page }) {
-  await page.getByRole('link', { name: 'Browser', exact: true }).click();
+  await page.goto(new URL('#browser', page.url()).href);
   // This region only mounts once the backend and tab state have loaded.
   await page.getByRole('region', { name: 'Open tabs', exact: true }).waitFor();
 }

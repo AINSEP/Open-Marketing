@@ -81,7 +81,7 @@ it('shows connected saved results without the legacy measurement setup prompt', 
   const api: StudioApiPort = { ...f.api, snapshot: async () => ({ ok: true, value: { ...sample.value, mode: 'connected', pages: undefined } }) };
   try {
     render(createElement(Shell, { ...host.props, api }));
-    fireEvent.click(screen.getByRole('link', { name: 'Measure' }));
+    await act(async () => { await host.props.navigation.apply({ input: { kind: 'navigate', actionId: 'open-measure', target: 'measure' } }); });
     fireEvent.click(await screen.findByRole('tab', { name: 'Campaign results' }));
     const panel = screen.getByRole('tabpanel', { name: 'Campaign results' });
     await choosePeriod({ panel });

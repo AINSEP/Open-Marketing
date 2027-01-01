@@ -30,7 +30,7 @@ import {
   OfficePage, InboxPage, AudiencePage, ReportsPage, ObservabilityPage, TrackingPage,
   LeadsPage, MeasurePage, ResultsOverview, SyncNotices, Playground, BrowserPage,
   AdSpendCapSettings, BudgetAlertSettings, FormsSettings,
-  WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, PauseAllAds, Overview, BrandProfile,
+  WorkspaceCanvas, AlertsFeed, GenerationLimit, PaidSendingCard, PaidSendingLimit, PauseAllAdsMenu, Overview, BrandProfile,
   AgentBehaviorSettings, LocalAccessSettings, DiagnosticExportSettings, DiagnosticServices, UsageSharingSettings, DiagnosticRetentionSettings,
   DatabaseBackupSettings, Events, ChartProviderPicker,
 } from './Shell.pages.js';
@@ -214,7 +214,7 @@ function WorkspacePage({ shell, host }: { shell: ReturnType<typeof useShell>; ho
   const limits = shell.mode === 'connected' && host.api.tool;
   /* The daily generation limit is changed in Settings > Allowance; beside this button it read as an ad limit. */
   const controls = shell.canvasTarget === 'campaigns' && limits ? {
-    haltAction: <PauseAllAds api={host.api} runtime={host.runtime} onHalted={shell.refreshSnapshot} />,
+    haltAction: <PauseAllAdsMenu api={host.api} runtime={host.runtime} onHalted={shell.refreshSnapshot} />,
   } : {};
   return <WorkspaceCanvas target={shell.canvasTarget} watch={host.watch} snapshot={shell.snapshot} cards={shell.session.cards} onOpenChat={shell.openChat} api={host.api} runtime={host.runtime} {...controls} />;
 }
@@ -246,8 +246,8 @@ function renderNavGroup(group: NavGroup) {
 }
 /** The tooltip labels collapsed sidebar icons only; React drops data-tooltip when the sidebar expands. */
 function renderNavLink(link: NavLink) {
-  return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.label} data-tooltip={link.title} aria-current={link.active ? "page" : undefined} data-soon={link.soon ? "true" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
-    <NavIcon markup={link.icon} /><span className="nav-label">{link.label}</span>{link.soon && <span className="nav-soon" aria-hidden="true">{link.soon}</span>}
+  return <a key={link.target} className="nav-link" href={"#" + link.target} aria-label={link.label} data-tooltip={link.title} aria-current={link.active ? "page" : undefined} onClick={link.onClick} data-action="navigate" data-target={link.target}>
+    <NavIcon markup={link.icon} /><span className="nav-label">{link.label}</span>
   </a>;
 }
 /** Markup comes exclusively from the checked-in Lucide constants, never external input. */

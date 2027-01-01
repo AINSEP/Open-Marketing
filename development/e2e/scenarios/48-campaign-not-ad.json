@@ -76,11 +76,8 @@
       "text": "Only qualify enquiries proven to come from ad 204. Campaign evidence alone is not enough."
     },
     {
-      "do": "click",
-      "target": {
-        "role": "link",
-        "name": "Activity"
-      }
+      "do": "navigate",
+      "route": "activity"
     },
     {
       "do": "visible",

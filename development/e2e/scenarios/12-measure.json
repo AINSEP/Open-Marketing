@@ -35,11 +35,8 @@
       "text": "Refresh reporting for fixture Meta account 123 and show campaign 201 for the last seven days from {{startDay}} through {{endDay}} (end exclusive). Do it in the background."
     },
     {
-      "do": "click",
-      "target": {
-        "role": "link",
-        "name": "Measure"
-      }
+      "do": "navigate",
+      "route": "measure"
     },
     {
       "do": "click",

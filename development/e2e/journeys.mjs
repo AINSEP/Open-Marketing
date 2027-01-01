@@ -169,7 +169,7 @@ export async function ownerHandoff({ ctx, path }) {
   const tab = tabs.find(({ controller, origin: siteOrigin }) => controller === 'user' && siteOrigin === origin);
   assert(tab, 'Browser did not hand the fixture tab to the owner');
   ctx.values.handoffTab = tab.tabId;
-  await page.getByRole('link', { name: 'Browser', exact: true }).click();
+  await page.goto(new URL('#browser', page.url()).href);
   const handBack = page.getByRole('region', { name: 'Open tabs' })
     .getByRole('listitem').filter({ hasText: 'You are in control' })
     .getByRole('button', { name: 'Hand back ' + origin, exact: true });

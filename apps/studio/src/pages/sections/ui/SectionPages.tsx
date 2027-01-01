@@ -14,7 +14,7 @@ export function MeasureSections(props: { readonly tracking: ReactNode; readonly 
 
 export function SettingsSections(props: { readonly contributions: readonly PageSection[]; readonly developer: ReactNode; readonly language?: ReactNode }) {
   const t = useT();
-  return <div className="settings-page"><PageTabs page="settings" tabs={[
+  return <div className="settings-page"><PageTabs page="settings" list tabs={[
     ...props.contributions,
     ...(props.language ? [{ id: 'language', label: t('Language'), content: props.language }] : []),
     { id: 'developer', label: t('Developer'), content: props.developer },

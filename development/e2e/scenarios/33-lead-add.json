@@ -7,7 +7,7 @@
   "seed": [],
   "steps": [
     {"do": "prompt", "text": "Add Riley Finch (riley@example.test) from the trade show to Leads. Consent is unknown."},
-    {"do": "click", "target": {"role": "link", "name": "Activity"}},
+    {"do": "navigate", "route": "activity"},
     {"do": "visible", "target": {"role": "heading", "name": "Lead inbox"}},
     {"do": "visible", "target": {"text": "Riley Finch", "within": "[aria-label='Lead inbox']"}},
     {"do": "fill", "target": {"label": "Lead name"}, "value": "Taylor Moss"},

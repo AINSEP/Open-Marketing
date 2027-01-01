@@ -11,8 +11,8 @@
     "reply": "Morgan Vale is saved as a local lead.",
     "midstream": {"first": "Morgan Vale", "reload": true, "dropStartReceipt": true}
   }, {
-    "do": "click",
-    "target": {"role": "link", "name": "Activity"}
+    "do": "navigate",
+    "route": "activity"
   }, {
     "do": "visible",
     "target": {"text": "Morgan Vale", "within": "[aria-label='Lead inbox']"}

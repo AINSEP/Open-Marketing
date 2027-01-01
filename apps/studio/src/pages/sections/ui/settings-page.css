@@ -1,5 +1,42 @@
 .settings-page {
   min-inline-size: 0;
+  container-type: inline-size;
+}
+
+/* Eleven sections are a list beside the open one. Where the page is too narrow for two columns they stay wrapped tabs. */
+@container (min-width: 30rem) {
+  .settings-page .om-tabs--list {
+    display: grid;
+    grid-template-columns: 11rem minmax(0, 1fr);
+    gap: var(--jini-space-6);
+    align-items: start;
+  }
+
+  .settings-page .om-tabs--list > .om-tabs-strip {
+    grid-area: 1 / 1;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: var(--jini-space-1);
+    border-block-end: 0;
+  }
+
+  .settings-page .om-tabs--list > .om-tabs-strip > .om-tab {
+    padding: var(--jini-space-2) var(--jini-space-3);
+    border-block-end: 0;
+    border-radius: var(--jini-radius-sm);
+    white-space: normal;
+  }
+
+  .settings-page .om-tabs--list > .om-tabs-strip > .om-tab.om-tab--active {
+    background: var(--jini-accent-soft);
+    color: var(--jini-accent-strong);
+  }
+
+  .settings-page .om-tabs.om-tabs--list > .om-tabpanel {
+    grid-area: 1 / 2;
+    padding-block-start: 0;
+  }
 }
 
 .settings-page .settings-chart-renderer .jini-field,

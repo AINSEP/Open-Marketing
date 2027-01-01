@@ -53,6 +53,13 @@ export function usePageTabs(required: PageTabsProps) {
     goToRoute({ route: page + '?' + query.toString() });
   };
   const onClick = (event: MouseEvent<HTMLButtonElement>): void => { changeTab({ id: event.currentTarget.dataset.tabId! }); };
-  const keyboard = useTabBarKeyboard({ tabs, activeId, onChange: id => changeTab({ id }) });
-  return { activeId, onClick, ...keyboard };
+  const bar = { tabs, activeId, onChange: (id: string) => changeTab({ id }) };
+  const across = useTabBarKeyboard(bar);
+  const down = useTabBarKeyboard(bar, { orientation: 'vertical' });
+  // A list also wraps into a row where the page is narrow, so it answers both pairs of arrows.
+  const onKeyDown: typeof across.onKeyDown = event => {
+    if (required.list) down.onKeyDown(event);
+    across.onKeyDown(event);
+  };
+  return { activeId, onClick, onKeyDown };
 }

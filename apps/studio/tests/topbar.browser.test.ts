@@ -212,7 +212,7 @@ it.skipIf(!existsSync(executablePath))('wraps a long provider name inside the AP
 
 it.skipIf(!existsSync(executablePath))('keeps inactive Marketplace tab text at the theme’s muted contrast', async () => {
   await withStudio({ async verify({ page }) {
-    await page.getByRole('link', { name: 'Creators', exact: true }).click();
+    await page.goto(new URL('#/marketplace/creators', page.url()).href);
     const label = page.getByRole('tab', { selected: false }).getByText('Influencers', { exact: true });
     expect(await label.evaluate(element => getComputedStyle(element).opacity)).toBe('1');
   } });

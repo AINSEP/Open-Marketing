@@ -63,7 +63,7 @@
     }
   ],
   "steps": [
-    {"do": "click", "target": {"role": "link", "name": "Creative"}},
+    {"do": "navigate", "route": "creative"},
     {"do": "click", "target": {"role": "tab", "name": "Brand profile"}},
     {"do": "value", "target": {"handle": "brand-voice-use"}, "value": "Warm and encouraging"},
     {

@@ -35,7 +35,7 @@ import type { StudioOfficeHost } from "../../pages/office/index.js";
 import { goToRoute } from '../../shared/ui/route-location.js';
 import { useDockOpen } from './dock-open.hooks.js';
 export interface ShellProps { readonly watch?: WatchMode; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly chatDisplay?: import('../../shared/ui/chat-display.js').ChatDisplay; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly calendar?: StudioCalendarHost; readonly connectorSignIn?: string; readonly connectorPorts?: Pick<ConnectorUiPorts, 'catalog' | 'installer'>; readonly scheduler?: StudioSchedulerHost; readonly office?: StudioOfficeHost; readonly online?: boolean; readonly reconnectVersion?: number; readonly quietReconnectVersion?: number; readonly addonRevision?: number }
-export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly active: boolean; readonly soon?: string; readonly title?: string; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
+export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly active: boolean; readonly title?: string; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
 export interface NavGroup { readonly label: string; readonly id: string; readonly links: readonly NavLink[]; readonly open: boolean; readonly toggle: () => void }
 const emptyReview = { getSnapshot: () => emptyOperationReview, subscribe: () => () => undefined };
 
@@ -86,7 +86,7 @@ export function useShell(required: ShellProps) {
   const refreshSnapshot = (): void => setSnapshotRevision(value => value + 1);
   const overviewRevision = useOverviewCampaignRevision({ api: required.api, target });
   const { snapshot, error, retry, retrying } = useWorkspaceSnapshot({ ...required, workspaceOperationId, snapshotRevision: snapshotRevision + overviewRevision });
-  const chatRoute = useChatRoute({ target, navigation: required.navigation });
+  const chatRoute = useChatRoute({ target, navigation: required.navigation, appearance: required.appearance });
   const { chatOpen, setChatOpen } = chatRoute;
   const assistant = useWorkspaceAssistant({ ...required, snapshot });
   useEffect(() => subscribeToAssistantDockRequests({ listener: setChatOpen }), []);
@@ -163,18 +163,21 @@ function useWorkspaceAssistant({ api, runtime, session, online, addonRevision, r
 }
 
 /** Route changes request focus independently of dock toggles and preserve the mounted draft. */
-function useChatRoute({ target, navigation }: { target: StudioNavigationTarget; navigation: NavigationController }) {
+function useChatRoute({ target, navigation, appearance }: { target: StudioNavigationTarget; navigation: NavigationController; appearance?: AppearanceHost }) {
   const fullPageChat = target === '/chat';
-  const [dockOpen, setChatOpen] = useDockOpen();
+  // Where the window is this narrow the dock covers the whole page, so only an explicit request opens it.
+  const narrow = appearance?.matchMedia?.('(max-width: 900px)')?.matches === true;
+  const [dockOpen, setChatOpen] = useDockOpen({ startClosed: narrow });
   const [focusRequest, requestFocus] = useState(0);
   const [sampleSelection, setSampleSelection] = useState(() => pickerSelection({ settings: null, runtimes: runtimeInventory({ sample: true, settings: null }) }));
   const focusChat = useCallback(() => { requestFocus(current => current + 1); }, []);
-  // Entering /chat leaves the dock open behind it. No other page opens a closed assistant: the person closed it,
-  // and Playground has its own button for it. Adjusted during render, so there is no extra effect pass.
+  // Entering /chat leaves the dock open behind it, except where it would cover the next page. No other page opens
+  // a closed assistant: the person closed it, and Playground has its own button for it. Adjusted during render,
+  // so there is no extra effect pass.
   const [wasFullPageChat, setWasFullPageChat] = useState(false);
   if (wasFullPageChat !== fullPageChat) {
     setWasFullPageChat(fullPageChat);
-    if (fullPageChat) setChatOpen(true);
+    if (fullPageChat) setChatOpen(!narrow);
   }
   useEffect(() => {
     if (fullPageChat) focusChat();
@@ -313,7 +316,6 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
   useSidebarEmptyClickToggle({ doc: required.doc, matchMedia: required.appearance?.matchMedia, navId: "studio-sidebar", toggleRail });
   useActiveNavInView({ doc: required.doc, target: required.target, rail: effectiveRail });
   const link = ({ route }: { route: StudioNavigationTarget }): NavLink => ({ target: route, icon: ROUTES[route].icon, label: t(ROUTES[route].label), active: route === required.target || (route === "/connect" && required.target === "connections"),
-    soon: SOON_TARGETS.has(route) ? t("Soon") : undefined,
     title: effectiveRail ? t(ROUTES[route].label) : undefined,
     onClick: navigationClick({ target: route, navigation: required.navigation, onCurrent: route === '/chat' ? required.focusChat : undefined }),
   });
@@ -324,13 +326,14 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
     label: t(group.label), id: "nav-" + group.label.toLowerCase(), open: !closed.includes(group.label),
     toggle: () => setClosed(value => value.includes(group.label) ? value.filter(label => label !== group.label) : [...value, group.label]),
     links: group.targets.filter(route => isListed({ route, settingsReady: required.settingsReady, timings: Boolean(required.api.observability) })).map(route => link({ route })),
-  }));
+  })).filter(group => group.links.length > 0);
   return { rail: effectiveRail, toggleRail, primary: NAV_TOP.map(route => link({ route })), groups,
     toggleLabel: effectiveRail ? t("Expand sidebar") : t("Collapse sidebar") };
 }
 
-/** Settings waits for its data; Observability exists only where timings can be read. */
+/** Unfinished pages stay out of the menu; Settings waits for its data; Observability needs readable timings. */
 function isListed({ route, settingsReady, timings }: { route: StudioNavigationTarget; settingsReady: boolean; timings: boolean }): boolean {
+  if (SOON_TARGETS.has(route)) return false;
   if (route === 'settings') return settingsReady;
   return route !== 'observability' || timings;
 }

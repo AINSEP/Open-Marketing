@@ -143,7 +143,7 @@ it("renders the connected allowance and activity rows without optional page data
     expect(screen.getByText("$11.00/day")).toBeDefined();
     expect(screen.getByText("$9.00")).toBeDefined();
     expect(screen.getByText("UTC")).toBeDefined();
-    await user.click(screen.getByRole("link", { name: "Activity" }));
+    await act(async () => { await host.props.navigation.apply({ input: { kind: 'navigate', actionId: 'open-activity', target: 'activity' } }); });
     await user.click(await screen.findByRole("tab", { name: "Activity" }));
     expect(await screen.findByRole("heading", { name: activity.title })).toBeDefined();
     expect(screen.getByText(activity.detail)).toBeDefined();
@@ -784,8 +784,8 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
     const canvasRule = Array.from(stylesheet.cssRules).find(rule => 'selectorText' in rule && rule.selectorText === ".canvas-content") as CSSStyleRule | undefined;
     expect(canvasRule?.style.getPropertyValue("padding")).toBe("var(--jini-space-6) var(--jini-space-gutter) calc(var(--jini-space-8) * 3)");
     expect(getComputedStyle(canvas).getPropertyValue("--jini-space-gutter")).toBe("40px");
-    await user.click(screen.getByRole("link", { name: "Activity" }));
-    const heading = screen.getByRole("heading", { name: "Activity", level: 1 });
+    await user.click(screen.getByRole("link", { name: "Campaigns" }));
+    const heading = screen.getByRole("heading", { name: "Campaigns", level: 1 });
     expect(document.activeElement).toBe(heading);
     await user.click(fab);
     expect(getComputedStyle(shell).getPropertyValue("--jini-dock-width")).toBe("380px");
@@ -796,21 +796,23 @@ it("applies sidebar, dock and FAB placement rules to the rendered shell", async 
   } finally { host.dispose(); }
 }, 20000); // Style lookups over the full stylesheet take 3–6 s, depending on the CI machine.
 
-it("collapses each group with the keyboard and keeps Creative navigable", async () => {
+it("collapses each group with the keyboard, keeps Media navigable and leaves unfinished pages out", async () => {
   const host = testStudio();
   try {
     const user = userEvent.setup(); render(createElement(Shell, host.props));
     const group = screen.getByRole("button", { name: "CREATE" });
     group.focus(); await user.keyboard("{Enter}");
     expect(group.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("link", { name: "Creative" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Media" })).toBeNull();
     expect(screen.getByRole("link", { name: "Dashboard" }).getAttribute("href")).toBe("#workspaces");
     await user.keyboard(" "); expect(group.getAttribute("aria-expanded")).toBe("true");
-    const creative = screen.getByRole("link", { name: "Creative" });
-    expect(creative.textContent).toContain("Soon"); expect(creative.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");
-    creative.focus(); await user.keyboard("{Enter}");
-    expect(host.route()).toBe("creative"); expect(creative.getAttribute("aria-current")).toBe("page");
-    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Creative", level: 1 }));
+    for (const name of ["Creative", "Measure", "Activity", "Browser", "VidCut"]) expect(screen.queryByRole("link", { name })).toBeNull();
+    expect(screen.queryByRole("button", { name: "MARKETPLACE" })).toBeNull();
+    const media = screen.getByRole("link", { name: "Media" });
+    expect(media.querySelector("svg")?.getAttribute("stroke-width")).toBe("1.75");
+    media.focus(); await user.keyboard("{Enter}");
+    expect(host.route()).toBe("media-library"); expect(media.getAttribute("aria-current")).toBe("page");
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Media", level: 1 }));
     for (const label of ["ADD-ONS", "SYSTEM"]) {
       const button = screen.getByRole("button", { name: label });
       await user.click(button); expect(button.getAttribute("aria-expanded")).toBe("false");
@@ -834,7 +836,7 @@ it("remembers the icon rail and retains assistant draft while navigating", async
     const fab = screen.getByRole("button", { name: "Open assistant" });
     await user.click(fab);
     fireEvent.change(screen.getByPlaceholderText("Ask the assistant to do something…"), { target: { value: "Keep this draft" } });
-    await user.click(screen.getByRole("link", { name: "Activity" }));
+    await user.click(screen.getByRole("link", { name: "Campaigns" }));
     expect((screen.getByPlaceholderText("Ask the assistant to do something…") as HTMLTextAreaElement).value).toBe("Keep this draft");
     expect(screen.getByRole("complementary", { name: "Assistant" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "Assistant" })).toBeNull();
@@ -921,6 +923,20 @@ it("opens the full-page assistant from the collapsed sidebar and hides the dock"
     expect(view.container.firstElementChild?.getAttribute("data-chat-open")).toBe("false");
     expect(screen.queryByRole("button", { name: /^(Open|Close) assistant$/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeDefined();
+  } finally { host.dispose(); }
+});
+
+it('opens on the page in a narrow window, with the assistant one press away', async () => {
+  const host = testStudio();
+  window.sessionStorage.setItem('om.chat-dock.v1', 'true'); // Left open at a wider size before the reload.
+  const matchMedia = (query: string) => Object.assign(new EventTarget(), { matches: query === '(max-width: 900px)' }) as unknown as MediaQueryList;
+  try {
+    const user = userEvent.setup();
+    render(createElement(Shell, { ...host.props, appearance: { root: null, storage: window.localStorage, matchMedia } }));
+    await screen.findByText('Local sandbox · preview');
+    expect(screen.queryByRole('complementary', { name: 'Assistant' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Open assistant' }));
+    expect(screen.getByRole('complementary', { name: 'Assistant' })).toBeDefined();
   } finally { host.dispose(); }
 });
 

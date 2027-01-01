@@ -67,7 +67,7 @@ export async function backendFallback({ ctx }) {
   const inventory = '**/api/browser/backends';
   await page.route(inventory, async route => { await list.promise; await route.continue(); });
   try {
-    await page.getByRole('link', { name: 'Browser', exact: true }).click();
+    await page.goto(new URL('#browser', page.url()).href);
     const choice = page.getByRole('combobox', { name: 'Browser', exact: true });
     await choice.getByText(/Chrome/i).waitFor();
     list.resolve();

@@ -177,7 +177,7 @@ const routeChecks = {
   },
 };
 
-// Planned pages have no tabs: the sidebar-announced page shows its sketch and one inert Soon note.
+// Planned pages have no tabs: the page shows its sketch and one inert Soon note.
 const plannedNote = async ({ scope }) => {
   await scope.getByRole('note').filter({ hasText: /^Soon This page is not open yet\.$/ }).waitFor();
   assert.equal(await scope.locator('[data-planned-sketch]').count(), 1, 'Planned page lost its layout sketch');

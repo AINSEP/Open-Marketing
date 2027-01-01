@@ -28,11 +28,8 @@
       ]
     },
     {
-      "do": "click",
-      "target": {
-        "role": "link",
-        "name": "Activity"
-      }
+      "do": "navigate",
+      "route": "activity"
     },
     {
       "do": "visible",

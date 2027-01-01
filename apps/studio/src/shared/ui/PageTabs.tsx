@@ -16,8 +16,8 @@ export function PageTabs(props: PageTabsProps) {
   const tabs = usePageTabs(props);
   const id = useId();
   const views = sectionViews({ props, state: tabs, id });
-  return <div className="om-tabs">
-    <div className="om-tabs-strip" role="tablist" aria-label={t('Page sections')} onKeyDown={tabs.onKeyDown}>{views.buttons}</div>
+  return <div className={props.list ? 'om-tabs om-tabs--list' : 'om-tabs'}>
+    <div className="om-tabs-strip" role="tablist" aria-label={t('Page sections')} aria-orientation={props.list ? 'vertical' : undefined} onKeyDown={tabs.onKeyDown}>{views.buttons}</div>
     {props.toolbar && <div className="om-tabs-toolbar">{props.toolbar}</div>}
     {views.panels}
   </div>;

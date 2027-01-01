@@ -151,11 +151,8 @@
       "text": "Tag only the two leads actually listed under Workshop as Workshop follow-up."
     },
     {
-      "do": "click",
-      "target": {
-        "role": "link",
-        "name": "Activity"
-      }
+      "do": "navigate",
+      "route": "activity"
     },
     {
       "do": "visible",

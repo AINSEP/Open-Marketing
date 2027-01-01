@@ -20,11 +20,8 @@
       "text": "Tag Pat Trade show as well, remove that tag, and undo the removal. Then undo the December follow-up tag only."
     },
     {
-      "do": "click",
-      "target": {
-        "role": "link",
-        "name": "Activity"
-      }
+      "do": "navigate",
+      "route": "activity"
     },
     {
       "do": "visible",

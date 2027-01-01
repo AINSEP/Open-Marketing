@@ -19,8 +19,8 @@
       }
     },
     {
-      "do": "click",
-      "target": { "css": "a[data-target='/vidcut'][data-soon='true']" }
+      "do": "navigate",
+      "route": "/vidcut"
     },
     {
       "do": "visible",

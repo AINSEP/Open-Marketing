@@ -98,11 +98,8 @@
       }
     },
     {
-      "do": "click",
-      "target": {
-        "role": "link",
-        "name": "Measure"
-      }
+      "do": "navigate",
+      "route": "measure"
     },
     {
       "do": "click",

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { z } from 'zod';
 import { idSchema, parseBoundary } from '@open-marketing/contracts';
+import { readAdChoices, useAdConnections, type AdChoices } from '../../../entities/integrations/index.js';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
 import { useAddonOperation } from '../../../shared/api/addon-operation.hooks.js';
 
@@ -18,6 +19,38 @@ export interface PauseAllAdsProps {
 const snapshotSchema = z.object({ halted: z.boolean(), halt: z.object({ epoch: z.int().positive(), at: z.int().nonnegative().nullable() }).optional() });
 const resumeReceiptSchema = z.strictObject({ accountId: idSchema, status: z.literal('resumed') });
 type SafetyStatus = z.infer<typeof snapshotSchema>;
+
+type AccountRead = { platform: string; answer: Awaited<ReturnType<typeof readAdChoices>> };
+
+/** One list across connections. A list that is missing or shortened keeps the typed ID, so no account is out of reach. */
+function mergedAccounts({ reads }: { reads: readonly AccountRead[] }): AdChoices {
+  const byId = new Map<string, AdChoices['items'][number]>();
+  let complete = true;
+  for (const { platform, answer } of reads) {
+    if (!answer || 'reason' in answer) { complete = false; continue; }
+    complete &&= !answer.hasMore;
+    for (const item of answer.items) byId.set(item.id, reads.length > 1 ? { id: item.id, label: `${item.label} (${platform})` } : item);
+  }
+  const items = [...byId.values()];
+  if (items.length) return { status: 'ready', items, hasMore: !complete };
+  return { status: complete ? 'ready' : 'failed', items, hasMore: false };
+}
+
+/** The accounts of every saved ad connection, so the person picks a name instead of typing an ID. */
+export function useHaltAccounts({ api, runtime }: Pick<PauseAllAdsProps, 'api' | 'runtime'>): AdChoices {
+  const ads = useAdConnections({ api, runtime });
+  const [accounts, setAccounts] = useState<AdChoices>({ status: 'loading', items: [], hasMore: false });
+  useEffect(() => {
+    if (ads.loading) return;
+    if (ads.failed) { setAccounts({ status: 'failed', items: [], hasMore: false }); return; }
+    let live = true;
+    const reads = ads.connections.map(async ({ pluginId, connectionId, name }) => ({ platform: name,
+      answer: await readAdChoices({ api, runtime, query: { pluginId, connectionId, accountId: null, kind: 'account' } }) }));
+    void Promise.all(reads).then(done => { if (live) setAccounts(mergedAccounts({ reads: done })); });
+    return () => { live = false; };
+  }, [api, runtime, ads.loading, ads.failed, ads.connections]);
+  return accounts;
+}
 
 /** Both account controls use the same local safety service as their assistant tools. */
 export function usePauseAllAds(props: PauseAllAdsProps) {

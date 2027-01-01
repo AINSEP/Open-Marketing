@@ -33,7 +33,7 @@ export const AlertsFeed = lazy(() => import('../../widgets/workspace-canvas/inde
 export const GenerationLimit = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.GenerationLimit })));
 export const PaidSendingCard = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.PaidSendingCard })));
 export const PaidSendingLimit = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.PaidSendingLimit })));
-export const PauseAllAds = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.PauseAllAds })));
+export const PauseAllAdsMenu = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.PauseAllAdsMenu })));
 export const Overview = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.Overview })));
 export const BrandProfile = lazy(() => import('../../widgets/workspace-canvas/index.js').then(module => ({ default: module.BrandProfile })));
 

@@ -99,7 +99,7 @@ const stop = browserCase({
   id: '48', why: 'Browser Stop blocks later opens, and a fresh chat only sees its own task tab after resume.',
   steps: [
     { do: 'prompt', text: 'Open the first fixture task tab.' },
-    { do: 'click', target: { role: 'link', name: 'Browser' } },
+    { do: 'navigate', route: 'browser' },
     browserButton({ name: 'Stop all browser actions' }),
     { do: 'visible', target: { role: 'heading', name: 'Stopped' } },
     { do: 'prompt', text: 'Try to open the blocked fixture tab while stopped.' },

@@ -22,7 +22,7 @@ it('registers the planned pages as navigation targets', () => {
   for (const { target } of pages) expect(studioNavigationTargetSchema.parse(target)).toBe(target);
 });
 
-it('lists each planned page in the sidebar with its own icon and a Soon mark', () => {
+it('keeps each planned page in its group while marking it unfinished, so the sidebar leaves it out', () => {
   for (const { target, label, group, description } of pages) {
     expect(NAV_GROUPS.find(entry => entry.label === group)?.targets).toContain(target);
     expect(ROUTES[target]).toMatchObject({ label, description });
@@ -33,10 +33,11 @@ it('lists each planned page in the sidebar with its own icon and a Soon mark', (
 it('opens every planned page with its sentence, a layout sketch and an inert Soon note', async () => {
   const host = testStudio({ hashRoutes: true });
   try {
-    const user = userEvent.setup();
     render(createElement(Shell, host.props));
+    await screen.findByRole('link', { name: 'Dashboard' });
     for (const { target, label, description } of pages) {
-      await user.click(await screen.findByRole('link', { name: label }));
+      expect(screen.queryByRole('link', { name: label })).toBeNull();
+      window.location.hash = '#' + target;
       expect(await screen.findByRole('heading', { level: 1, name: label })).toBeDefined();
       expect(currentRoute()).toBe('#' + target);
       const main = screen.getByRole('main', { name: 'Workspace canvas' });

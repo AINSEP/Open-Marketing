@@ -62,11 +62,8 @@
       }
     },
     {
-      "do": "click",
-      "target": {
-        "role": "link",
-        "name": "Browser"
-      }
+      "do": "navigate",
+      "route": "browser"
     },
     {
       "do": "value",

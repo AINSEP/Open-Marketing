@@ -24,11 +24,10 @@ it('steps back and forward through visited pages without losing the chat draft',
     await user.click(screen.getByRole('button', { name: 'Open assistant' }));
     fireEvent.change(screen.getByPlaceholderText(composer), { target: { value: 'Keep this draft' } });
     const start = currentRoute();
-    await user.click(screen.getByRole('link', { name: 'Activity' }));
-    // The page loads on demand and records its first tab once it arrives.
-    await waitFor(() => expect(currentRoute()).toBe('#activity?tab=leads'));
-    const activity = currentRoute();
-    expect(activity).not.toBe(start);
+    await user.click(screen.getByRole('link', { name: 'Campaigns' }));
+    await waitFor(() => expect(currentRoute()).toBe('#campaigns'));
+    const visited = currentRoute();
+    expect(visited).not.toBe(start);
     expect(back).toHaveProperty('disabled', false);
     expect(forward).toHaveProperty('disabled', true);
     await user.click(back);
@@ -36,7 +35,7 @@ it('steps back and forward through visited pages without losing the chat draft',
     expect(back).toHaveProperty('disabled', true);
     expect(forward).toHaveProperty('disabled', false);
     await user.click(forward);
-    await waitFor(() => expect(currentRoute()).toBe(activity));
+    await waitFor(() => expect(currentRoute()).toBe(visited));
     expect((screen.getByPlaceholderText(composer) as HTMLTextAreaElement).value).toBe('Keep this draft');
   } finally { host.dispose(); }
 });
@@ -47,14 +46,13 @@ it('answers Cmd+[ and Cmd+] like the buttons', async () => {
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
     const start = currentRoute();
-    await user.click(screen.getByRole('link', { name: 'Activity' }));
-    // The page loads on demand and records its first tab once it arrives.
-    await waitFor(() => expect(currentRoute()).toBe('#activity?tab=leads'));
-    const activity = currentRoute();
+    await user.click(screen.getByRole('link', { name: 'Campaigns' }));
+    await waitFor(() => expect(currentRoute()).toBe('#campaigns'));
+    const visited = currentRoute();
     fireEvent.keyDown(document, { key: '[', metaKey: true });
     await waitFor(() => expect(currentRoute()).toBe(start));
     fireEvent.keyDown(document, { key: ']', metaKey: true });
-    await waitFor(() => expect(currentRoute()).toBe(activity));
+    await waitFor(() => expect(currentRoute()).toBe(visited));
   } finally { host.dispose(); }
 });
 
