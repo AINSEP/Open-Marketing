@@ -75,3 +75,13 @@ it('links a checked model failure to its run in local evidence', () => {
  expect(record).toHaveBeenCalledWith(expect.objectContaining({ operation: 'agent.model', step: 'turn ECONNRESET' }),
   { attributes: { 'om.run_id': 'fixture-run' } });
 });
+
+it('links a model failure on a final line without a newline to its run', async () => {
+ const stream = new PassThrough();
+ const record = vi.fn();
+ readCliDiagnostics({ stream, receive: vi.fn(), reporter: { record } });
+ stream.end(JSON.stringify({ service: 'om-agent', operation: 'agent.model', runId: 'last-run',
+  outcome: 'turn', vendorMessage: 'ECONNRESET' }));
+ await new Promise<void>(resolve => stream.once('end', resolve));
+ expect(record).toHaveBeenCalledOnce();
+});

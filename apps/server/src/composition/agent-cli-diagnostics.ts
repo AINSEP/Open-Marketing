@@ -49,7 +49,7 @@ export function readCliDiagnostics({ stream, receive, exactSecrets, service, rep
     if (!receive) { stream?.resume(); return; }
     let line: string | null = '';
     stream?.once('end', () => {
-        if (line) readFrame({ line, receive, exactSecrets, service });
+        if (line) readFrame({ line, receive, exactSecrets, service, reporter });
     });
     stream?.setEncoding('utf8').on('data', (chunk: string) => {
         const parts = chunk.split('\n');
