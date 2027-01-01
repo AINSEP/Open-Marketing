@@ -127,7 +127,7 @@ async function dispatch(required: { dependencies: Dependencies; prepared: Prepar
       handedOff = true;
       return send({ dependencies, prepared, isCurrent: fence.isCurrent }, optional);
     } }, optional);
-  } catch { result = handedOff ? unknown() : failure({ code: "unavailable", message: "TikTok conversion authority unavailable" }); }
+  } catch { /* Once dispatched the write may have succeeded and must not be retried blindly. */ result = handedOff ? unknown() : failure({ code: "unavailable", message: "TikTok conversion authority unavailable" }); }
   const context = prepared.request.context;
   try { dependencies.observer.observe({ operation: "tiktok-ads.events", outcome: result.ok ? result.value.status : result.error.code, correlationId: context.correlationId, traceId: context.traceId }); }
   catch { /* Durable audit is host-owned; telemetry cannot rewrite an outcome. */ }
@@ -143,7 +143,7 @@ async function send(required: { dependencies: Dependencies; prepared: Prepared; 
     const response = await egress.send({ context: request.context, connectionId: configuration.connectionId, accountId: configuration.accountId, operationId: request.deliveryId, request: { kind: "track-event", payload }, isCurrent: required.isCurrent }, optional);
     if (!response.ok) return uncertainFailure({ response });
     return decodeTikTokAcknowledgement({ input: response.value }).ok ? { ok: true, value: { status: "delivered", diagnostics: { accepted: true, processed: null, attributed: null, observedAt: dependencies.clock.now({}) } } } : unknown();
-  } catch { return unknown(); }
+  } catch { /* A failed check supplies no evidence of delivery. */ return unknown(); }
 }
 /** Only explicit host/preflight denials prove no effect; network loss requires reconciliation. O(1). */
 export function uncertainFailure(required: { response: Extract<Outcome<unknown>, { ok: false }> }): Outcome<never> | Outcome<{ status: "unknown" }> {

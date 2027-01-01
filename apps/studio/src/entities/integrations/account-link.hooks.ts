@@ -50,7 +50,7 @@ export function useAccountLink({ api, runtime, connection, accounts, accountChec
   async function link() {
     if (!account) return;
     setStored({ key, status: 'linking' });
-    const problem = await bindAccount({ api, runtime, account }).catch(() => noAnswer);
+    const problem = await bindAccount({ api, runtime, account }).catch(() => /* The connection remains unconfirmed until the account responds. */ noAnswer);
     setStored(problem ? { key, status: 'failed', problem } : { key, status: 'done' });
     if (!problem) announceAccountLinked({ api });
   }

@@ -79,7 +79,7 @@ async function dispatch(required: { dependencies: Dependencies; prepared: Prepar
   try {
     const response = await dependencies.gateway.invoke({ context: prepared.request.context, call: prepared.call, effect: prepared.effect, timeoutMs: dependencies.timeoutMs }, optional);
     result = decodeResponse({ response, prepared, schemas: dependencies.schemas });
-  } catch { result = uncertainResult({ prepared }); }
+  } catch { /* A lost reply cannot establish whether the change was applied. */ result = uncertainResult({ prepared }); }
   observe({ dependencies, request: prepared.request, outcome: result.ok ? result.value.status : result.error.code });
   return result;
 }

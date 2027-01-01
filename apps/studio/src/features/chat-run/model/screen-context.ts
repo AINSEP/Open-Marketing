@@ -70,7 +70,7 @@ function selectionValue({ element }: { element: Element }) {
     const src = element.querySelector('img,video')?.getAttribute('src') ?? '';
     const match = /^\/api\/media\/([^/]+)\/content$/.exec(src);
     try { return { kind: 'lightbox', id: match ? decodeURIComponent(match[1]) : undefined }; }
-    catch { return undefined; }
+    catch { /* Malformed media escapes cannot identify the current lightbox. */ return undefined; }
   }
   if (element.matches('[data-jini-part="media.card"]')) return { kind: 'row', id: element.getAttribute('data-media-id') };
   return { kind: element.getAttribute('data-agent-selection'), id: element.getAttribute('data-agent-selection-id') };

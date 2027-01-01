@@ -27,7 +27,7 @@ export type BudgetPauseDependencies = Parameters<typeof bindAlerts>[0] & {
 
 /** Jini owns which links are accepted; a fake transport checks one without any request. */
 async function supportedLink({ url }: { url: string }): Promise<boolean> {
-    return sendTextNotification({ url, text: 'check' }, { allowAnyHttps: true, fetch: async () => new Response(null) }).then(() => true, () => false);
+    return sendTextNotification({ url, text: 'check' }, { allowAnyHttps: true, fetch: async () => new Response(null) }).then(() => true, () => /* This local probe only tests whether the notification URL is supported. */ false);
 }
 
 /** The saved Open Marketing name for a remote campaign, or null when it was made elsewhere.

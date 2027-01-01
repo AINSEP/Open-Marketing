@@ -75,5 +75,5 @@ async function reloadLanguage({ api, signal, show }: {
     if (signal.aborted || !result?.ok) return false;
     await show(result.value, { signal });
     return true;
-  } catch { return false; }
+  } catch { /* Keep the current language if the replacement fails to load. */ return false; }
 }

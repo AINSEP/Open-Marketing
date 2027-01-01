@@ -30,6 +30,7 @@ export interface StudioChatBinding {
   sample: boolean;
   setFolderLimit: Dispatch<SetStateAction<boolean>>;
   renderedMessages: { current: readonly JiniMessage[] };
+  reserveDraftFiles?(input: { attachments: ChatAttachment[] }): void;
   releaseQueuedAttachments(input: { attachments: readonly ChatAttachment[] | undefined }): void;
 }
 
@@ -44,7 +45,8 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
   const state = usePortSnapshot(session);
   const composer = useBoundedFolderComposer({ composer: pane.composer, onLimit: binding.setFolderLimit });
   const { draft, setDraft } = composer;
-  useConversationDraft({ storage: sample ? undefined : draftStorage, workspace: binding.workspace, conversationId: state.conversationId, draft, setDraft });
+  useConversationDraft({ storage: sample ? undefined : draftStorage, workspace: binding.workspace, conversationId: state.conversationId, draft, setDraft,
+    files: binding.reserveDraftFiles && { attachments: composer.attachments, addAttachment: composer.addAttachment, reserve: binding.reserveDraftFiles } });
   const { messages, setMessages, isStreaming } = pane.conversation;
   const retained = isStreaming ? undefined : state.unconfirmedMessage;
   const visible = retainUnconfirmedMessage({ messages, retained });
@@ -151,7 +153,7 @@ function savedMessageEvents({ message, sample }: { message: ChatState['messages'
   const approvals = message.approvalCardIds?.map(id => ({ kind: 'ext' as const, name: 'om.approval', data: { id } })) ?? [];
   const tools = message.toolSteps?.map((step): AgentEvent => step.kind === 'request'
     ? { kind: 'tool_use', id: step.operationId, name: step.name, input: {} }
-    : { kind: 'tool_result', toolUseId: step.operationId, content: '', isError: step.status !== 'completed' }) ?? [];
+    : { kind: 'tool_result', toolUseId: step.operationId, content: step.preview ? JSON.stringify(step.preview) : '', isError: step.status !== 'completed' }) ?? [];
   if (!message.usage && !approvals.length && !tools.length) return;
   return [...tools, { kind: 'text', text: message.text }, ...(message.usage ? usageEvents({ usage: message.usage }) : []), ...approvals];
 }
@@ -197,7 +199,7 @@ function ApprovalRecord({ active, cardId, host }: { active?: ConfirmationCard; c
       const checked = readApprovalCard({ input: result.ok ? result.value : null });
       if (checked.ok && checked.value.cardId === cardId) setSaved(checked.value);
       else setMissing(true);
-    }, () => { if (!controller.signal.aborted) setMissing(true); });
+    }, () => { /* Only the current transcript request can mark the chat missing. */ if (!controller.signal.aborted) setMissing(true); });
     return () => controller.abort();
   }, [active, cardId, host.sample, host.api, host.runtime, revision]);
   const card = saved?.decision ? saved : active ?? saved;

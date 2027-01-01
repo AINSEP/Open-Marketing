@@ -13,7 +13,7 @@ const extensions = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'web
 /** Read one JSON-RPC reply from a JSON or SSE body. */
 export function rpcReply({ text }) {
   try { return JSON.parse(text); } catch { /* SSE below */ }
-  const frames = String(text).split('\n').filter(line => line.startsWith('data:')).map(line => { try { return JSON.parse(line.slice(5)); } catch { return null; } });
+  const frames = String(text).split('\n').filter(line => line.startsWith('data:')).map(line => { try { return JSON.parse(line.slice(5)); } catch { /* Ignore malformed stream frames while replaying valid events. */ return null; } });
   return frames.find(frame => frame && (frame.result || frame.error)) ?? null;
 }
 

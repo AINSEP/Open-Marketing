@@ -46,7 +46,7 @@ async function readPage<T>({ read }: { read: () => Promise<Outcome<Page<T>> | un
     try {
         const result = await read();
         return result?.ok ? result.value : undefined;
-    } catch {
+    } catch { /* One unavailable source must not hide other pending actions. */
         return undefined;
     }
 }
@@ -70,7 +70,7 @@ async function collectNeeds({ sources, context, signal }: { sources: Sources; co
         readPage({ read: () => sources.addons?.list({ context, query: { limit: 100, kind: 'agent-plugin' } }, options) }),
         readPage({ read: () => sources.accountBindings?.listAccountBindings?.({ context, query: { limit: 100 } }, options) }),
         // The default language keeps approval and reconnect actions readable when preferences are unavailable.
-        sources.language?.read({ scope: context.scope }).catch(() => undefined),
+        sources.language?.read({ scope: context.scope }).catch(() => /* Missing language preferences do not invalidate pending actions. */ undefined),
     ]);
     const [approve, reconnect, setup, empty, unknown, truncated] = copy[locale?.ok ? locale.value : 'en'];
     const items: Item[] = (approvals?.items ?? []).map(({ cardId }) => ({ kind: 'approval', cardId, nextStep: approve }));

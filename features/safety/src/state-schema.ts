@@ -10,7 +10,7 @@ const cutMandateKey = z.string().refine(key => {
  try {
   const parsed = cutMandateKeySchema.safeParse(JSON.parse(key));
   return parsed.success && JSON.stringify(parsed.data) === key;
- } catch { return false; }
+ } catch { /* Malformed keys cannot identify an authorized mandate. */ return false; }
 });
 const positiveMoney = moneySchema.refine(amount => amount.minorUnits > 0);
 const adSpendCapFields = { daily: positiveMoney, weekly: positiveMoney.optional(), monthly: positiveMoney };

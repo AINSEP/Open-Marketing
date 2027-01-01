@@ -239,7 +239,7 @@ async function readStoredConversionSettings(required: { context: CallContext; db
     try {
         const parsed = validateConversionSettings({ declaration: required.declaration, values: JSON.parse(raw) });
         return parsed.ok ? parsed.value : null;
-    } catch { return null; }
+    } catch { /* Malformed stored settings cannot supply validated conversion values. */ return null; }
 }
 
 /** Scoped non-secret read for owner and assistant; declarations come only from installed manifests.

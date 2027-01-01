@@ -66,7 +66,7 @@ export interface OmFeatureServices {
     privacy?: PrivacyService;
     textErasure?: Pick<TextErasure, 'progress'>;
     measure?: MeasureService;
-    reporting?: Pick<ReturnType<typeof bindReporting>, 'results' | 'enqueue'> & Partial<Pick<ReturnType<typeof bindReporting>, 'preflight' | 'defaultAccount' | 'adResults' | 'syncProblems'>>;
+    reporting?: Pick<ReturnType<typeof bindReporting>, 'results' | 'enqueue'> & Partial<Pick<ReturnType<typeof bindReporting>, 'preflight' | 'defaultAccount' | 'adResults' | 'adDays' | 'syncProblems'>>;
     campaignWorkflow?: CampaignService;
     campaignDeployment?: OmToolDefinition;
     /** Pause a sent campaign at its ad platform (hand control and `om_campaign_pause`). */

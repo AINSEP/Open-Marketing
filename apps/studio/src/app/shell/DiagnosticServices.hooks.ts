@@ -53,7 +53,7 @@ export function useServiceSettings({ api, runtime, service }: ServicesHost & { s
     setSaving(true);
     setError(null);
     const stored = await saveKey({ api, addons: api.addons!, runtime, row: service.row, values: filledValues({ values }), signal: runtime.abort().signal })
-      .catch(() => false);
+      .catch(() => /* The caller reports an unconfirmed save without echoing input. */ false);
     setSaving(false);
     if (!stored) setError(t('Could not save. Check the values and try again.'));
     return stored;

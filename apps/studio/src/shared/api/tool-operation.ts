@@ -43,7 +43,7 @@ export function createStudioToolOperations(): StudioToolOperations {
     cards.set(attempt, null);
     publish();
     const result = await execute({ ...input, trace, attempt, reconcile: !!previous, show: ({ value }) => { cards.set(attempt, value); publish(); } })
-      .catch(() => unconfirmed({ operationId: attempt.call.operationId }));
+      .catch(() => /* A lost response leaves the original operation unconfirmed. */ unconfirmed({ operationId: attempt.call.operationId }));
     cards.delete(attempt);
     attempt.busy = false;
     // A read leaves nothing to reconcile, so the next run sends it again.

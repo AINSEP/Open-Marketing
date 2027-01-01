@@ -144,7 +144,7 @@ async function readCreative(required: { input: Checked }, optional: CallOptions)
 /** Checkpoint exceptions never escape or allow a successor. Copies isolate receipt mutation. O(1). */
 async function checkpoint(required: { input: Checked & Pick<SnapchatDeploymentInput, "checkpoint">; step: Step; phase: "dispatch" | "acknowledged"; references: References }): Promise<boolean> {
   try { return (await required.input.checkpoint({ step: required.step, phase: required.phase, references: { ...required.references } })).ok; }
-  catch { return false; }
+  catch { /* An unconfirmed checkpoint cannot authorize the next deployment step. */ return false; }
 }
 /** Token per request, then current host-guarded fetch; correlated outcomes only, no secret/body logs. O(b). */
 async function send(required: { input: Checked; request: Request }, optional: CallOptions): ReturnType<typeof requestSnapchat> {

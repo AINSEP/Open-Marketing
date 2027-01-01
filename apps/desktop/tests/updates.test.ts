@@ -2,13 +2,19 @@ import { EventEmitter } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { NativeMessageBoxOptions } from "@jini-ai/desktop-host/electron/updates";
-import { createAutoUpdateController } from "@jini-ai/desktop-host/shell/auto-update-controller";
+import { createAppVersionLoader, createUpdateCheck } from "@jini-ai/desktop-host/app-version";
+import { bindUpdateBridge } from "../src/update-bridge.js";
 import { createDesktopUpdates, disableUpdaterEnv, updateCheckNotice, updaterSkipReason, type NativeUpdater, type UpdateHostPorts } from "../src/updates.js";
 
 const dirs: string[] = [];
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+const afterEachCleanup: Array<() => void> = [];
+afterEach(() => {
+ for (const stop of afterEachCleanup.splice(0)) stop();
+ vi.useRealTimers();
+ for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 
 /** A stand-in for electron-updater's autoUpdater: a real EventEmitter (so `on` keeps the native two-argument ABI),
  * recording calls and never touching the network. */
@@ -31,6 +37,7 @@ function fixture(optional: { isPackaged?: boolean; platform?: NodeJS.Platform; e
  const boxes: NativeMessageBoxOptions[] = [];
  const logs: string[] = [];
  const loads: string[] = [];
+ const quit = vi.fn();
  let answer = 0;
  const presence = mkdtempSync(join(tmpdir(), "om-update-"));
  dirs.push(presence);
@@ -41,16 +48,15 @@ function fixture(optional: { isPackaged?: boolean; platform?: NodeJS.Platform; e
   currentVersion: () => "0.1.0",
   loadNativeUpdater: async () => { loads.push("load"); return native as unknown as NativeUpdater; },
   quitIdle: () => true,
-  controllerDeps: () => ({ platform: optional.platform ?? "darwin", pid: process.pid, presenceDir: presence, now: () => Date.now(), quit: () => {}, log: ({ message }) => logs.push(message) }),
+  controllerDeps: () => ({ platform: optional.platform ?? "darwin", pid: process.pid, presenceDir: presence, now: () => Date.now(), quit, log: ({ message }) => logs.push(message) }),
   // No windows are open, so Jini shows app-modal boxes through the one-argument form.
   dialog: { showMessageBox: async (options: NativeMessageBoxOptions) => { boxes.push(options); return { response: answer }; } } as never,
   windows: { getFocusedWindow: () => null, getAllWindows: () => [] },
   log: ({ message }) => logs.push(message),
  };
- // The real controller with inert timers: nothing is scheduled, so no check ever reaches the network.
- const timers = { setTimeout: () => ({}), setInterval: () => ({}), clear: () => {} };
- const updates = createDesktopUpdates({ ports }, { createController: deps => createAutoUpdateController({ ...deps, timers } as typeof deps) });
- return { updates, native, boxes, logs, loads, answer: ({ value }: { value: number }) => { answer = value; } };
+ const updates = createDesktopUpdates({ ports });
+ afterEachCleanup.push(updates.updater.willQuit);
+ return { updates, native, boxes, logs, loads, quit, ports, answer: ({ value }: { value: number }) => { answer = value; } };
 }
 
 it("skips the updater for dev, unsupported platforms, the Store and the disable variable", () => {
@@ -124,4 +130,99 @@ it("Check for Updates… reports a download it started", async () => {
 it("explains a network failure in plain words", () => {
  const notice = updateCheckNotice({ outcome: { kind: "error" }, currentVersion: "0.1.0", isPackaged: true, automaticUpdates: true, errorMessage: "net::ERR_INTERNET_DISCONNECTED" });
  expect(notice?.detail).toContain("couldn’t reach the update server");
+});
+
+it("Jini checks after boot, repeats for the owner, and stops on quit", async () => {
+ vi.useFakeTimers();
+ const { updates, native } = fixture();
+ await updates.updater.start();
+ await vi.advanceTimersByTimeAsync(30_000);
+ expect(native.calls).toEqual(["check"]);
+ await vi.advanceTimersByTimeAsync(4 * 60 * 60_000 + 15 * 60_000);
+ expect(native.calls).toEqual(["check", "check"]);
+ updates.updater.willQuit();
+ await vi.advanceTimersByTimeAsync(5 * 60 * 60_000);
+ expect(native.calls).toHaveLength(2);
+});
+
+function settings(optional: Parameters<typeof fixture>[0] = {}) {
+ const host = fixture(optional);
+ const origin = "http://127.0.0.1:43120";
+ const mainFrame = { url: origin };
+ const handle = vi.fn();
+ const sender = { mainFrame, ipc: { handle } };
+ const window = { webContents: sender } as unknown as Parameters<typeof bindUpdateBridge>[0]["window"];
+ bindUpdateBridge({ window, origin, updates: host.updates, app: { isPackaged: host.ports.isPackaged, getVersion: host.ports.currentVersion } });
+ const event = { sender, senderFrame: mainFrame };
+ const channels = new Map(handle.mock.calls.map(([name, listener]) => [name, listener]));
+ const bridge = {
+  getAppVersion: async () => channels.get("om:app-version")(event),
+  checkForUpdates: async () => channels.get("om:check-updates")(event),
+  getUpdateState: async () => channels.get("om:update-state")(event),
+  installAndRestart: async () => channels.get("om:install-update")(event),
+ };
+ return { ...host, bridge, event, channels };
+}
+
+it("accepts the Jini renderer controllers and requests restart only for a staged update", async () => {
+ const { bridge, native, quit, answer, updates } = settings({ available: "0.3.0" });
+ const loader = createAppVersionLoader({ bridge });
+ const stop = loader.start();
+ await vi.waitFor(() => expect(loader.getSnapshot().version).toBe("0.1.0"));
+ stop();
+ expect(await bridge.getUpdateState()).toEqual({ kind: "idle" });
+ expect(await bridge.installAndRestart()).toBe(false);
+ const check = createUpdateCheck({ bridge, onDone: vi.fn(), report: vi.fn() });
+ await check.checkForUpdates();
+ expect(native.calls).toEqual(["check"]);
+ expect(await bridge.getUpdateState()).toEqual({ kind: "downloading", version: "0.3.0" });
+ answer({ value: 1 });
+ native.emit("update-downloaded", { version: "0.3.0" });
+ await vi.waitFor(async () => expect(await bridge.getUpdateState()).toEqual({ kind: "ready", version: "0.3.0" }));
+ expect(quit).not.toHaveBeenCalled();
+ expect(await bridge.installAndRestart()).toBe(true);
+ expect(quit).toHaveBeenCalledOnce();
+ expect(native.calls).toEqual(["check"]);
+ expect(updates.updater.finalQuitHeldForUpdate()).toBe(true);
+ expect(native.calls).toEqual(["check", "quitAndInstall"]);
+ expect(native.autoRunAppAfterInstall).toBe(true);
+});
+
+it("refuses extra arguments, other windows, subframes and navigated frames on every channel", () => {
+ const { channels, event, loads } = settings();
+ expect(channels.size).toBe(4);
+ for (const invoke of channels.values()) {
+  expect(() => invoke(event, {})).toThrow();
+  expect(() => invoke({ ...event, sender: {} })).toThrow();
+  expect(() => invoke({ ...event, senderFrame: { ...event.senderFrame } })).toThrow();
+ }
+ event.senderFrame.url = "https://other.example/";
+ for (const invoke of channels.values()) expect(() => invoke(event)).toThrow();
+ expect(loads).toEqual([]);
+});
+
+it("reports disabled launches without loading the updater", async () => {
+ const { bridge, loads } = settings({ isPackaged: false });
+ expect(await bridge.getAppVersion()).toBe("0.1.0-dev");
+ expect(await bridge.getUpdateState()).toMatchObject({ kind: "unavailable" });
+ await bridge.checkForUpdates();
+ expect(await bridge.installAndRestart()).toBe(false);
+ expect(loads).toEqual([]);
+});
+
+it("projects background events without exposing native errors or invalid versions", async () => {
+ const { bridge, updates, native } = settings();
+ await updates.updater.start();
+ native.emit("checking-for-update");
+ expect(await bridge.getUpdateState()).toEqual({ kind: "checking" });
+ native.emit("update-not-available");
+ expect(await bridge.getUpdateState()).toEqual({ kind: "up-to-date", version: "0.1.0" });
+ native.emit("update-available", { version: "1.2.3", extra: "ignored" });
+ expect(await bridge.getUpdateState()).toEqual({ kind: "downloading", version: "1.2.3" });
+ native.emit("error", new Error("private details"));
+ expect(await bridge.getUpdateState()).toEqual({ kind: "error" });
+ native.emit("update-downloaded", { version: "invalid\nversion" });
+ await Promise.resolve();
+ expect(await bridge.getUpdateState()).toEqual({ kind: "error" });
+ expect(await bridge.installAndRestart()).toBe(false);
 });

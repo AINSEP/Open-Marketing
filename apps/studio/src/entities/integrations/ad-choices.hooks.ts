@@ -38,7 +38,7 @@ function limitedChoices(required: Read): Promise<Answer> {
   return new Promise(resolve => {
     const handle = timers.schedule({ delayMs: timeLimitMs, callback: () => { controller.abort(timeoutReason()); resolve(null); } });
     const finish = ({ list }: { list: Answer }) => { timers.cancel({ handle }); resolve(list); };
-    void callChoices({ ...required, signal: controller.signal }).then(list => finish({ list }), () => finish({ list: null }));
+    void callChoices({ ...required, signal: controller.signal }).then(list => finish({ list }), () => /* A failed read cannot establish available ad choices. */ finish({ list: null }));
   });
 }
 

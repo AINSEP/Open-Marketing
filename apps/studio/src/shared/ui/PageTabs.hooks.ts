@@ -6,7 +6,7 @@ import { currentRoute, goToRoute } from './route-location.js';
 
 function savedTab(required: { page: string }): string | null {
   try { return window.sessionStorage.getItem('om-page-tab:' + required.page); }
-  catch { return null; }
+  catch { /* The page supplies its default tab when storage is blocked. */ return null; }
 }
 
 function rememberTab(required: { page: string; id: string }): void {

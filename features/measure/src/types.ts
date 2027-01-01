@@ -49,7 +49,7 @@ export type MeasureGrant = MeasurementGrant;
 /** Generic backend conversion capability; adjustments are reserved, not implemented. */
 export const CONVERSION_EVENT_CAPABILITY = "conversion.event.v1";
 /** Bounded first-party touches supplied by the caller; measure owns no touch store. */
-export type AttributionTouch = { readonly touchId: string; readonly occurredAt: number; readonly linkId: string | null; readonly campaignId: string | null };
+export type AttributionTouch = { readonly touchId: string; readonly occurredAt: number; readonly linkId: string | null; readonly campaignId: string | null; readonly adId?: string };
 /** ConversionReceipt domain value; validation belongs at the boundary. */
 export type ConversionReceipt = { readonly eventId: string; readonly status: "accepted" | "duplicate"; readonly jobId: string };
 /** Account and platform attribution window must be explicit; workspace totals cannot

@@ -10,7 +10,7 @@ function storedLocale({ raw }: { raw: unknown }): Locale {
  try {
   if (typeof raw !== 'string' || raw.length > 4096) return 'en';
   return localeSchema.safeParse(JSON.parse(raw)).data ?? 'en';
- } catch { return 'en'; }
+ } catch { /* English is the default when the workspace language cannot be read. */ return 'en'; }
 }
 
 export async function readOwnerLanguage({ db, scope }: ScopedSettings): Promise<Outcome<Locale>> {

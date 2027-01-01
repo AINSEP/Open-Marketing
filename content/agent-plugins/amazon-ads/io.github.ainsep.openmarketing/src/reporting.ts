@@ -30,7 +30,7 @@ export async function readBytes(required: { response: Response; signal: AbortSig
   const reader = required.response.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
-  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  const cancel = () => { void reader.cancel().catch(() => /* Stream cleanup cannot change the request outcome. */ undefined); };
   required.signal.addEventListener("abort", cancel, { once: true });
   try {
     required.signal.throwIfAborted();

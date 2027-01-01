@@ -46,7 +46,7 @@ export const timeWindowSchema = z.strictObject({ start: epochSchema.describe('St
 /** Check whether Intl accepts the timezone without reading the clock. */
 export function validTimezone({ value }: { value: string }): boolean {
   try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; }
-  catch { return false; }
+  catch { /* Intl throws when the supplied time zone is unsupported. */ return false; }
 }
 export const scopeSchema = z.strictObject({ ownerId: idSchema, workspaceId: idSchema });
 export const principalSchema = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("owner"), ownerId: idSchema }), z.strictObject({ kind: z.literal("agent"), agentInstanceId: idSchema, runId: idSchema }), z.strictObject({ kind: z.literal("service"), serviceId: idSchema })]);
@@ -84,7 +84,13 @@ export type ServiceContext = z.infer<typeof serviceContextSchema>;
 export interface CallOptions { readonly signal?: AbortSignal }
 export interface ClockPort { now(required: Record<string, never>): number }
 export interface IdPort { next(required: Record<string, never>): string }
-export interface ObserverEvent { readonly operation: string; readonly outcome: string; readonly correlationId: string; readonly traceId: string; readonly runId?: string;
+export const cliExitSchema = z.object({
+ exitCode: z.number().int().nullable(), signal: z.string().regex(/^SIG[A-Z0-9]{1,12}$/).nullable(),
+ durationMs: z.number().int().nonnegative(), attempt: z.number().int().positive(),
+ stderrTail: z.enum(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EACCES', 'ENOENT', 'ENOSPC', 'rate limit', 'permission denied', 'out of memory', '[masked]', '']),
+});
+export interface ObserverEvent { readonly process?: z.infer<typeof cliExitSchema>;
+ readonly operation: string; readonly outcome: string; readonly correlationId: string; readonly traceId: string; readonly runId?: string;
  readonly operationId?: OperationId; readonly argumentsDigest?: string; readonly initiator?: Principal['kind'];
  /** Upstream HTTP status and redacted diagnostic from the server model broker. */
  readonly status?: number; readonly vendorMessage?: string;

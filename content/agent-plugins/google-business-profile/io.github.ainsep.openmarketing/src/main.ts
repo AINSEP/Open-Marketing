@@ -57,7 +57,7 @@ export async function runCli(required: { args: string[]; stdin: Readable; stdout
     const server = createMcpToolServer({ name: "google-business-profile", version: "0.1.0", tools: createReadTools({ plugin, context }), resolveBaseUrl: () => "https://unused.invalid" }, { stdin: required.stdin, stdout: required.stdout, fetchImpl: async () => { throw new Error("Daemon egress is unavailable"); } });
     await server.run({});
     return 0;
-  } catch { required.stderr.write("GBP MCP transport unavailable\n"); return 1; }
+  } catch { /* Report a failing exit status without printing private transport details. */ required.stderr.write("GBP MCP transport unavailable\n"); return 1; }
 }
 /** Standalone fixture composition uses only handwritten data; default access fails before fetch. */
 function standaloneDependencies({ mode, context }: { mode: "fixture" | "unavailable"; context: Context }): GoogleBusinessProfileDependencies {

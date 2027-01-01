@@ -24,7 +24,7 @@ import { browserCredentialTool } from '../browser-credential-tool.js';
 import { createEgressLane } from './egress-lane.js';
 import { createSurfaceExchangeStore } from '@jini-ai/daemon/surface-exchanges';
 import { createIntegrationConnectionCard, createTokenPaste } from '../integration-connection-card.js';
-import { createCliProviderKeyTool, handleSavedCliKeys } from '../cli-provider-keys.js';
+import { createCliProviderKeyDeleteTool, createCliProviderKeyTool, handleCliKeySave, handleSavedCliKeys } from '../cli-provider-keys.js';
 import { declaredCliRuntimeIds } from '../cli-runtimes.js';
 import { savedCliKeysPath } from '@open-marketing/contracts';
 import { digestArguments } from '@open-marketing/safety';
@@ -88,7 +88,8 @@ import { bindBrowser } from './browser.js';
 import type { DesktopChannel } from './desktop-bridge.js';
 import { desktopReminderNotices } from './desktop-notices.js';
 import { modelProviderSchema } from '@open-marketing/contracts';
-import { readModelProviders, selectedModel } from '../model-providers.js';
+import { createModelDirectory, jiniModelLookup, type ModelDirectory, type ModelLookup } from '../model-catalog.js';
+import { readModelProviders, retainSelection, selectedModel } from '../model-providers.js';
 import { handleModelRequest, type ModelCredentials, type ModelUpstream } from '../inbound/model.js';
 import { createSqlMeasureRepo, createSqlTrackedLink, type MeasureSqlDatabase } from '@open-marketing/measure';
 import { handlePublicRequest } from '../inbound/public.js';
@@ -216,6 +217,7 @@ export interface ServerBootIo extends HttpEffects {
     /** Imports verified first-party plugin code by URL; only serve.ts may implement it. */
     readonly loadPluginModule?: (required: { moduleUrl: string }) => Promise<Record<string, unknown>>;
     readonly modelUpstream?: ModelUpstream;
+    readonly modelLookup?: ModelLookup;
     readonly renderSandboxImage?: SandboxImageRenderer;
     readonly mediaHttpPorts?: CatalogMediaHttpPorts;
     readonly mediaSharePlugins?: (input: { env: Readonly<Record<string, string | undefined>> }) => Promise<ShareRuntime>;
@@ -253,6 +255,11 @@ function observeBoot(required: { observer: ObserverPort; context: CallContext; o
         correlationId: required.context.correlationId, traceId: required.context.traceId,
         ...(required.cause ? { vendorMessage: failureCauseClass(required.cause) } : {}) }); }
     catch { /* Observer failure cannot change committed work or readiness. */ }
+}
+
+function observeBootStorage(required: { observer: ObserverPort; context: CallContext; env: Readonly<Record<string, string | undefined>> }): void {
+    observeBoot({ ...required, operation: 'server.boot.database', outcome: 'ready' });
+    if (required.env.OM_TRACE === 'off') observeBoot({ ...required, operation: 'server.boot.trace', outcome: 'disabled_by_configuration' });
 }
 
 /** Recovery is best effort: retain pending evidence and let the bounded worker retry after readiness.
@@ -310,7 +317,7 @@ async function closeResources(required: { resources: BootResources }): Promise<O
     if (!agent.ok) result = agent;
     const workers = await stopService({ service: required.resources.workers, message: 'Worker cleanup failed' });
     if (!workers.ok) result = workers;
-    await required.resources.browser?.dispose().catch(() => undefined);
+    await required.resources.browser?.dispose().catch(() => { result = localFailure({ message: 'Browser cleanup failed' }); });
     try {
         const addons = await required.resources.addons?.dispose();
         if (addons && !addons.ok) result = addons;
@@ -334,6 +341,7 @@ function stopResources(required: { resources: BootResources }): Promise<Outcome<
 }
 
 type BootRequestInput = {
+    keyStore: Parameters<typeof handleCliKeySave>[0]['dependencies'];
     connectorRoutes: ReturnType<typeof composeBootConnectors>['routes'];
     providerSettings?: ProviderReaders;
     request: HttpRequest; auth: ReturnType<typeof createLocalAuth>; localAccess: LocalAccessSettings; listener: NodeHttpListener;
@@ -393,7 +401,7 @@ function isPublicPath({ path }: Pick<BootRequestInput['request'], 'path'>): bool
 
 function signedOwnerWrite({ request }: Pick<BootRequestInput, 'request'>): boolean {
     return request.method === 'POST' && (
-        [databaseBackupPath, diagnosticRetentionPath].includes(request.path)
+        ['/api/cli-provider-keys/save', databaseBackupPath, diagnosticRetentionPath].includes(request.path)
         || /^\/api\/safety\/approvals\/[^/]+\/answer$/.test(request.path)
     );
 }
@@ -411,6 +419,8 @@ async function handleAuthenticatedBootRequest(required: BootRequestInput & { ori
     if (bearerOnly) return handleExternalMcp(required);
     if (!required.request.path.startsWith('/api/')) return configuredStudioAsset(required);
     const context = ownerContext({ request: required.request, context: required.context, ids: required.ids });
+    if (matchesRoute({ request: required.request, route: 'POST /api/cli-provider-keys/save' }))
+        return handleCliKeySave({ request: required.request, context, dependencies: required.keyStore });
     return required.connectorRoutes.action({ request: required.request, context, tools: required.services.tools })
         ?? handleOwnerApi({ request: required.request, context, services: required.services, integrations: required.integrations, providerSettings: required.providerSettings,
             authenticatedOwner: required.auth.verifyStudio({ request: required.request, origin }) });
@@ -533,12 +543,12 @@ export async function bootServer(required: {
         // Add-ons and connections are bound later; the host reads them when it refreshes.
         const usage = resources.usage = await bindProductUsage({ db: database.workspace, context, ids: required.ids, env: required.env,
             loadModule: required.io.loadPluginModule, trace, sources: () => providerSources({ addons: resources.addons, integrations }) });
-        observeBoot({ ...required, context, operation: 'server.boot.database', outcome: 'ready' });
+        observeBootStorage({ observer: required.observer, context, env: required.env });
         phase = phases.enter({ name: 'local access settings' });
         const sealFile = localAccessSealFile({ fs: required.io.fs, stateRoot: config.value.stateRoot, randomToken: required.io.randomToken,
             write: input => writeJsonFileAtomicAsync(input, { mode: 0o600, refuseSymlink: true, verifyOwnerOnly: true }) });
         const localAccess = await bindLocalAccessSettings({ db: database.workspace, scope: context.scope, ownerKey: credentials.value.token, sealFile });
-        phase = phases.enter({ name: 'HTTP listener' });
+        phase = phases.enter({ name: 'local authentication and confirmations' });
         const preferredPort = await previousHttpPort({ ...config.value, fs: required.io.fs });
         const listener = createNodeHttpListener({ ...config.value, preferredPort, effects: required.io, ids: required.ids, observer: required.observer });
         const bootstrapToken = required.io.randomToken({});
@@ -567,7 +577,7 @@ export async function bootServer(required: {
             exportSettings: { context, db: database.workspace, stateRoot: config.value.stateRoot, integrations: () => exportCredentials },
             connected: resources.services = bindDiagnosticServices({ context, loadModule: required.io.loadPluginModule, env: required.env, ownerToken: credentials.value.token,
                 sessionTokens: [bootstrapToken, studioToken, mcpToken], sources: () => providerSources({ addons: resources.addons, integrations }) }) }, { tracker: optional.tracker });
-        phase = phases.enter({ name: 'HTTP listener' });
+        phase = phases.enter({ name: 'service composition' });
         const campaignDb: CampaignSqlPort = database.workspace;
         const providers: OAuthProviderRegistry = Object.assign(new Map<string, IntegrationOAuthProvider>(), { generation: 0 });
         const addonsChanged = (input: { context: CallContext; pluginId?: string }) => {
@@ -580,11 +590,13 @@ export async function bootServer(required: {
         const integrations = withConnectionUsage({ track: usage.track, integrations: bindServerIntegrations({ db: campaignDb, clock: required.clock, ids: required.ids,
             observer: required.observer, io: required.io, stateRoot: config.value.stateRoot, masterHex: required.env.OM_CREDENTIAL_KEY,
             providers,
-            connected: input => enableConnectedPlugin({ ...input, addons: resources.addons?.addons }), connectionChanged: addonsChanged,
+            connected: input => enableConnectedPlugin({ ...input, addons: resources.addons?.addons }), connectionChanged: input => { directory.invalidate(input); addonsChanged(input); },
             agentPluginState: async input => resources.addons?.agentPluginState(input) ?? null,
             readCredentialCards: async (input, options) => resources.addons?.readCredentialCards(input, options) ?? localFailure({ message: 'Connection cards unavailable' }),
             readCredentialAsset: async input => resources.addons?.readCredentialAsset(input) ?? localFailure({ message: 'Connection asset unavailable' }),
             redirectUri: () => { const origin = listener.origin({}); return origin ? origin + oauthCallbackPath : null; } }) });
+        const modelClock = { now: () => required.clock.now({}) };
+        const directory = createModelDirectory({ ...modelClock, integrations, lookup: required.io.modelLookup ?? jiniModelLookup(modelClock) });
         exportCredentials = integrations;
         const { tracker, timing } = resources.trace;
         resources.agentUsage = bindAgentUsage({ agentPid: () => resources.agent?.pid({}) ?? null, appPid: desktopPid({ env: required.env }) });
@@ -657,7 +669,7 @@ export async function bootServer(required: {
         // The assistant migrations supply these table types on the existing kernel; this assertion opens no second kernel.
         const chatKernel = database.kernel as unknown as KyselyKernel<AssistantDatabase>;
         const eventReads = bindAssistantEventReads({ kernel: chatKernel });
-        const conversations = createConversations({ historyBytes: readByteLimit({ value: required.env.OM_CHAT_HISTORY_MAX_BYTES }), eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ ...input, agent: resources.agent }), helperState: () => resources.agent?.state({}),
+        const conversations = createConversations({ directory, historyBytes: readByteLimit({ value: required.env.OM_CHAT_HISTORY_MAX_BYTES }), eventReads, storedCharts: { chartOperations: eventReads.chartOperations, clock: required.clock, ids: required.ids }, db: campaignDb, kernel: chatKernel, ids: required.ids, observer: required.observer, integrations, addons: resources.addons, cliInventory: input => agentCliInventory({ ...input, agent: resources.agent }), helperState: () => resources.agent?.state({}),
             closeLiveChat: input => resources.agent?.closeLiveChat(input) ?? Promise.resolve({ ok: true, value: undefined }),
             stores: ({ scope }) => createSqliteChatStore({ kernel: chatKernel, scope, clock: { nowMs: () => required.clock.now({}) } }) });
         const exactSecrets = serverFailureSecrets({ env: required.env, ownerToken: credentials.value.token, sessionTokens: [bootstrapToken, studioToken, mcpToken] });
@@ -683,7 +695,7 @@ export async function bootServer(required: {
             read: (input, options) => readSqlContactEmails({ ...input, uow: database.unit }, options),
         });
         resources.stopHistoryCompaction = await bootHistoryCompaction({ kernel: chatKernel, context, observer: required.observer, db: campaignDb });
-        const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch: required.io.outbound?.wrap({ fetch }) ?? fetch }) };
+        const model = { exactSecrets, usage: { db: campaignDb, ids: required.ids }, credentials: bindModelCredentials({ directory, integrations, persistence, addons: resources.addons }), upstream: required.io.modelUpstream ?? createModelUpstream({ fetch: required.io.outbound?.wrap({ fetch }) ?? fetch }) };
         const surfaceExchanges = createSurfaceExchangeStore({ scheduler: { schedule: required.io.schedule },
             clock: { nowMs: () => required.clock.now({}) }, idGenerator: { newId: () => required.ids.next({}) }, defaultChannel: 'mcp-ui' }, { idleTtlMs: ownerQuestionMs, maxLifetimeMs: ownerQuestionMs });
         resources.frontend = createFrontendSessions({ surfaceExchanges, storedCharts: eventReads, observer: required.observer, clock: required.clock, ids: required.ids, schedule: required.io.schedule, randomToken: required.io.randomToken,
@@ -692,7 +704,7 @@ export async function bootServer(required: {
             // A reload or closed tab is not an answer. Stop and revocation still cancel cards through onRevoked below.
             disconnected: async input => { await resources.tools?.cancel(input, { keepWaitingCards: true }); } });
         services.ui = { runtime: { clock: required.clock, ids: required.ids }, frontend: resources.frontend.frontend, sessions: resources.frontend };
-        resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ projectRoot: required.io.projectRoot,
+        resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ observer: required.observer, projectRoot: required.io.projectRoot,
             stateRoot: config.value.stateRoot, ids: required.ids, hostEnvironment: required.env,
             recordCrash: createAgentCrashRecorder({ stateRoot: config.value.stateRoot, clock: required.clock, local: resources.trace.localPort, crashes: resources.trace.crashes }) }),
             clock: required.clock, ids: required.ids, observer: required.observer, randomToken: required.io.randomToken, persistence,
@@ -728,7 +740,7 @@ export async function bootServer(required: {
         services.handleBrowserRequest = resources.browser.handleRequest;
         const reporting = bindReporting({ database: measureDb, unit: database.unit, host: pluginBackends, clock: required.clock, ids: required.ids, observer: required.observer, schedule: required.io.schedule }, { leads: forms.leads, accounts: { bindings: catalogScope.accountBindings, host: pluginBackends }, connections: campaignDb });
         services.reporting = reporting;
-        services.savedReports = bindSavedReports({ unit: database.unit, clock: required.clock, results: reporting.results });
+        services.savedReports = bindSavedReports({ library: bindOfficeLibrary({ media }), unit: database.unit, clock: required.clock, results: reporting.results });
         services.audience = bindAudience({ unit: database.unit, clock: required.clock, leads: forms.leads, contacts: identity.contacts, subjectLane,
             upload: bindAudienceUpload({ pluginBackends }) });
         const membership = observedCampaignMembership({ metrics: reporting.repo, accounts: services.accountBindings!, state: i => resources.addons?.agentPluginState(i) ?? Promise.resolve(null) });
@@ -800,8 +812,11 @@ export async function bootServer(required: {
                     setupCheckTool({ repo: catalogScope.accountBindings, plugins: pluginBackends })];
                 if (resources.addons) value.push(createIntegrationConnectionCard({ ids: required.ids, integrations, addons: resources.addons.addons,
                     readCredentialCards: resources.addons.readCredentialCards, frontend: resources.frontend!, surfaceExchanges }));
-                if (resources.addons) value.push(createCliProviderKeyTool({ integrations, frontend: resources.frontend!, surfaceExchanges,
-                    runtimeIds: input => declaredCliRuntimeIds({ ...input, addons: resources.addons }), inventory: input => resources.agent!.inventory(input) }));
+                if (resources.addons) {
+                    const keys: Parameters<typeof createCliProviderKeyTool>[0] = { integrations, frontend: resources.frontend!, surfaceExchanges,
+                        runtimeIds: input => declaredCliRuntimeIds({ ...input, addons: resources.addons }), inventory: input => resources.agent!.inventory(input) };
+                    value.push(createCliProviderKeyTool(keys), createCliProviderKeyDeleteTool(keys));
+                }
                 return withOptionalTools({ host: value, input, observer: required.observer, trace: traceWork,
                     refreshConnectors: async () => connectorFederation?.refresh({}),
                     shipped: [
@@ -827,7 +842,8 @@ export async function bootServer(required: {
         if (resources.addons) services.tokenPaste = createTokenPaste({ ids: required.ids, integrations, addons: resources.addons.addons, readCredentialCards: resources.addons.readCredentialCards });
         const agent = resources.agent;
         const bootContext = context;
-        const serve = withRouteFaults({ faults: toolFaults, handle: request => handleBootRequest({ request, auth, listener, localAccess, connectorRoutes: connectors.routes, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
+        const serve = withRouteFaults({ faults: toolFaults, handle: request => handleBootRequest({ request, auth, listener,
+            keyStore: { integrations, runtimeIds: input => declaredCliRuntimeIds({ ...input, addons: resources.addons }), inventory: input => agent.inventory(input) }, localAccess, connectorRoutes: connectors.routes, providerSettings: ownerSettings.providerSettings, fs: required.io.fs,
             studioRoot: assets.value, studioAsset: required.io.studioAsset, context: bootContext, services, integrations, ids: required.ids, publicServices, agent, model, clock: required.clock, observer: required.observer }) });
         resources.app = createServerApp({ listener, handle: request => timing.request({ request, run: async () => serve(request) }) });
         const runtime = await startBootRuntime({ app: resources.app, listener, agent, resources, setPhase: input => { phase = phases.enter({ name: input.phase }); },
@@ -912,7 +928,7 @@ export async function startBootRuntime(required: { app: LifecyclePort; listener:
 /** A CLI probe needs only the agent. It runs beside the rest of boot and never fails it. */
 async function startBootAgent(required: Pick<Parameters<typeof startBootRuntime>[0], 'agent' | 'warmCliDiscovery'> & { serverUrl: string }) {
     const started = await required.agent.start({ serverUrl: required.serverUrl });
-    if (started.ok) void required.warmCliDiscovery?.().catch(() => undefined);
+    if (started.ok) void required.warmCliDiscovery?.().catch(() => /* A user request can retry discovery after a failed warmup. */ undefined);
     return started;
 }
 
@@ -1140,9 +1156,9 @@ async function readOAuthProvider(required: { context: CallContext; observer: Obs
 
 /** Bind the selected run's settings to the server-only sealed connection resolver.
  * @example bindModelCredentials({ integrations, persistence, addons });
- * @complexity One scoped context read, one selected-plugin read, then one credential access; no catalog scan/cache.
+ * @complexity One scoped context read, one selected-plugin read, a scoped catalog lookup and credential access.
  */
-export function bindModelCredentials(required: { integrations: Pick<Integrations, 'access'>; persistence: Pick<AssistantRuns, 'context'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }): ModelCredentials {
+export function bindModelCredentials(required: { directory?: ModelDirectory; integrations: Pick<Integrations, 'access'>; persistence: Pick<AssistantRuns, 'context'>; addons?: Parameters<typeof readModelProviders>[0]['addons'] }): ModelCredentials {
  return { async resolveProviderKey({ grant, signal }) {
   const current = await required.persistence.context({ grant });
   if (!current.ok) return current;
@@ -1155,7 +1171,12 @@ export function bindModelCredentials(required: { integrations: Pick<Integrations
   if (!state?.enabled) return localFailure({ code: 'forbidden', message: 'Model provider unavailable' });
   const declaration = modelProviderSchema.safeParse(state.metadata.modelProvider);
   if (!declaration.success) return localFailure({ code: 'forbidden', message: 'Model declaration unavailable' });
-  const selection = selectedModel({ settings, providers: [{ id: provider, declaration: declaration.data }] });
+  const resolved = declaration.data;
+  if (!resolved.models.length) {
+   const models = await required.directory?.read({ context, pluginId: provider, connectionId: settings.connectionId, declaration: resolved });
+   resolved.models = retainSelection({ declaration: { ...resolved, models: models ?? [] }, saved: settings }).models;
+  }
+  const selection = selectedModel({ settings, providers: [{ id: provider, declaration: resolved }] });
   if (!selection.ok) return selection;
   const secret = await required.integrations.access({ context, pluginId: provider, connectionId: settings.connectionId }, { signal });
   if (!secret.ok) return secret;
@@ -1183,7 +1204,7 @@ function bindBootPluginBackends(required: { readOnly: boolean; desktop?: Desktop
     const egressLane = createEgressLane({ clock: required.clock, wait: required.io.agentPlugins.wait });
     const activationHost = servingCampaignActivationHost({ mode: required.desktop ? 'desktop' : 'self_hosted', drafts: required.services.campaigns, repo: required.services.safety,
         accounts: required.services.accountBindings, ids: required.ids, audit: catalogAuditPort({ audit: bindCatalogAudit(required) }) });
-    return bindAgentPluginBackends({ trace: required.trace, audience: () => required.services.audience, egressLane, ...required.io.agentPlugins, projectRoot: required.io.projectRoot, clock: required.clock, observer: required.observer,
+    return bindAgentPluginBackends({ crmContacts: required.services.contacts, trace: required.trace, audience: () => required.services.audience, egressLane, ...required.io.agentPlugins, projectRoot: required.io.projectRoot, clock: required.clock, observer: required.observer,
         unit: required.unit, policyForTransaction: required.policyForTransaction, subjectLane: required.subjectLane, publicOrigin: required.publicOrigin, accountList: required.accountList,
         addons: required.addons.addons, state: required.addons.agentPluginState, discoverAgentPlugins: required.addons.discoverAgentPlugins,
         integrations: required.integrations, accounts: required.services.accountBindings, safetyRepo: required.services.safety,
@@ -1260,7 +1281,7 @@ function unavailableAddonSessions(): ExternalMcpSessions {
  * Test/server shell hosts without these adapters retain explicit unavailable owner routes.
  * @complexity O(1) construction; start/dispose remain owned by bootResources.
  */
-function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: CampaignSqlPort; unit: UnitOfWork; stateRoot: string; clock: ClockPort; ids: IdPort;
+function bindBootAddons(required: { env: Readonly<Record<string, string | undefined>>; io: ServerBootIo; context: CallContext; db: CampaignSqlPort; unit: UnitOfWork; stateRoot: string; clock: ClockPort; ids: IdPort;
     observer: ObserverPort; integrations: Integrations; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider: SyncAddonOAuth;
     readWorkspaceDocument?: WorkspaceDocumentReader; generation?(): FederationGenerationHost | undefined; hosted?(): ReturnType<typeof composeBootConnectors>['federation']; changed(input: { context: CallContext; pluginId: string }): void; timeStep: TimeBootStep }): (ReturnType<typeof bindServerAddons> & { federation?: ReturnType<typeof bindAddonFederationSessions> }) | undefined {
     if (!required.io.addonEffects || !required.io.addonYaml) return undefined;
@@ -1270,7 +1291,9 @@ function bindBootAddons(required: { io: ServerBootIo; context: CallContext; db: 
             pluginState: input => binding.agentPluginState(input), generation: required.generation, hosted: required.hosted, hostedExchange: required.io.connectorFederationExchange, readWorkspaceDocument: required.readWorkspaceDocument,
             jobs: bindAgentPluginJobs({ unit: required.unit, clock: required.clock, ids: required.ids, observer: required.observer }) }) : undefined;
     const audit = bindCatalogAudit(required);
-    binding = bindServerAddons({ ...required, projectRoot: required.io.projectRoot,
+    binding = bindServerAddons({ ...required,
+        spreadsheetSqlEngine: required.env.SPREADSHEET_SQL_ENGINE === 'duckdb' ? 'duckdb' : undefined,
+        projectRoot: required.io.projectRoot,
         readChoices: readSqlAddonChoices(required),
         effects: required.io.addonEffects({ clock: required.clock, ids: required.ids }), yamlReader: required.io.addonYaml,
         sessions: federation ?? unavailableAddonSessions(), federationCatalogFailed: federation?.catalogFailed,

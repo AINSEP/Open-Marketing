@@ -1,3 +1,4 @@
+import { readToolRows } from '../../../shared/api/tool-pages.js';
 /** Saved reports: charts pinned from chat. The server owns storage, refresh and CSV; this model
  * only reads, triggers and downloads. Deletion runs through the shared operation runner so the
  * shell shows the owner's approval card. */
@@ -72,10 +73,11 @@ export function useReports(required: ReportsProps) {
 
   async function load(input: { signal: AbortSignal; retry?: boolean }) {
     setBusy(true); if (!input.retry) setError('');
-    const page = await call({ api, runtime, name: 'om_reports_list', input: { limit: 50 }, schema: listSchema, signal: input.signal });
+    const page = await readToolRows({ count: 50, signal: input.signal, read: cursor =>
+      call({ api, runtime, name: 'om_reports_list', input: { limit: 50, ...cursor }, schema: listSchema, signal: input.signal }) });
     if (input.signal.aborted) return;
     setBusy(false);
-    if (page) { setItems(page.items); setError(''); } else setError(unlisted);
+    if (page) { setItems(page); setError(''); } else setError(unlisted);
   }
   /** Only a failed list read can be retried as is; a failed action is pressed again on its own card. */
   async function retry() {

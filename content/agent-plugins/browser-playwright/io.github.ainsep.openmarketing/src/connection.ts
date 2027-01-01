@@ -82,6 +82,8 @@ export function createConnection(required: BrowserBackendInput,
   async function connectChrome(input: ProfileSitesDeps): Promise<Outcome<Live>> {
     try {
       const context = await (optional.launch ?? launchChrome)({ profileRoot: input.profileRoot });
+      // A context can close before Playwright returns it. The close listener in attach would miss that event.
+      if (context.isClosed()) throw new Error("Chrome closed during launch");
       const profileSites = createProfileSites({ ...input, filePath: join(chromeProfile(input), "om-recent-sites.json") });
       const close = async () => {
         try { await context.close(); }

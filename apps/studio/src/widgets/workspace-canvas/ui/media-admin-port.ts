@@ -14,6 +14,16 @@ function value<T>(required: { result: Outcome<T> }): T {
   return required.result.value;
 }
 
+/** Marks a permanent delete the owner backed out of, so the page can tell it from a failure. */
+export const purgeCancelled = 'Cancelled. Nothing was deleted.';
+
+/** The server's own words (such as a collection limit) mean nothing to the owner. The status stays, so Jini still retries what it can. */
+function listFailure({ error, signal }: { error: unknown; signal?: AbortSignal }) {
+  if (signal?.aborted) return error;
+  const status = error instanceof AdminApiError ? error.status : error instanceof TypeError ? 503 : 400;
+  return new AdminApiError({ status, message: 'Could not load the latest list of media.' });
+}
+
 function adminAsset({ item }: { item: MediaItem }): MediaAsset {
   return { ...item, publicUrl: null, sha256: '', version: 1 };
 }
@@ -44,7 +54,7 @@ export function createMediaAdminPort(required: { api: OwnerMediaApi; rows: Map<s
       const [active, trashed] = await Promise.all([
         listMediaStatus({ api, status: 'active', signal: options?.signal }),
         listMediaStatus({ api, status: 'trashed', signal: options?.signal }),
-      ]);
+      ]).catch((error: unknown) => { throw listFailure({ error, signal: options?.signal }); });
       const items = [...active, ...trashed];
       rows.clear();
       for (const item of items) rows.set(item.id, item);
@@ -61,7 +71,11 @@ export function createMediaAdminPort(required: { api: OwnerMediaApi; rows: Map<s
     },
     trash: required.trash,
     async restore({ id }) { return adminAsset({ item: value({ result: await api.restore({ id }) }) }); },
-    async delete({ id }) { return value({ result: await api.purge({ id }) }); },
+    async delete({ id }) {
+      const result = await api.purge({ id });
+      if (!result.ok && result.error.code === 'cancelled') return value({ result: { ok: false, error: { ...result.error, message: purgeCancelled } } });
+      return value({ result });
+    },
     originalUrl: api.contentUrl,
   };
 }

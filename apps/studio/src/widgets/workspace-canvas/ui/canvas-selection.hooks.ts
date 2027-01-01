@@ -55,7 +55,7 @@ function useCampaignRecord({ live, runtime, revision, id }: CampaignRead & { id?
     const controller = runtime.abort();
     void live.get({ id, signal: controller.signal }).then(result => {
       if (!controller.signal.aborted) setRecord({ live, id, row: result.ok ? result.value : undefined });
-    }).catch(() => { if (!controller.signal.aborted) setRecord({ live, id }); });
+    }).catch(() => { /* A failed read clears only the currently requested selection. */ if (!controller.signal.aborted) setRecord({ live, id }); });
     return () => controller.abort();
   }, [live, runtime, revision, id]);
   return record?.live === live && record?.id === id ? record : undefined;

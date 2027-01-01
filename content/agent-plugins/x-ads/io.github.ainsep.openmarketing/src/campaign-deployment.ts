@@ -165,7 +165,7 @@ function checkInput(required: { input: Input }, optional: CallOptions): Outcome<
 /** A failed durable append forbids continuation; copied refs cannot mutate the in-flight state. O(1). */
 async function checkpoint(required: { input: Checked & { checkpoint: Checkpoint }; step: Step; phase: "dispatch" | "acknowledged"; references: XDeploymentReferences }): Promise<boolean> {
   try { return (await required.input.checkpoint({ step: required.step, phase: required.phase, references: { ...required.references } })).ok; }
-  catch { return false; }
+  catch { /* An unconfirmed checkpoint cannot authorize the next deployment step. */ return false; }
 }
 
 /** Credential lookup precedes the host's guarded fetch; each call checks live binding again.

@@ -70,7 +70,7 @@ async function authorize(required: { dependencies: TwilioMessageDependencies; in
     } }, optional);
     observe({ dependencies: d, input, outcome });
     return outcome;
-  } catch { return executed ? unknown({ deliveryId: input.deliveryId }) : failure({ code: "unavailable" }); }
+  } catch { /* Once dispatched the write may have succeeded and must not be retried blindly. */ return executed ? unknown({ deliveryId: input.deliveryId }) : failure({ code: "unavailable" }); }
 }
 /** Registration, account and credential lifetime must cover this exact sender before pricing. */
 function prepareRequest(required: { input: TwilioMessage; configuration: TwilioDependencies["configuration"]; credential: Credential; now: number }): Outcome<Request> {
@@ -167,7 +167,7 @@ async function submit(required: { dependencies: TwilioMessageDependencies; input
     const response = await d.fetch(request.url, { method: request.method, body: request.body, redirect: "error", signal,
       headers: { "Content-Type": "application/x-www-form-urlencoded", Authorization: authorization(required) } });
     return await receipt({ response, input, configuration: d.configuration, signal });
-  } catch { return attempted ? unknown({ deliveryId: input.deliveryId }) : failure({ code: "cancelled" }); }
+  } catch { /* Once dispatched the write may have succeeded and must not be retried blindly. */ return attempted ? unknown({ deliveryId: input.deliveryId }) : failure({ code: "cancelled" }); }
 }
 async function receipt(required: { response: Response; input: TwilioMessage; configuration: TwilioDependencies["configuration"]; signal: AbortSignal }): Promise<Outcome<TwilioDeliveryReceipt>> {
   const { response, input } = required;

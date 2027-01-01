@@ -80,7 +80,7 @@ function moneyPatch({ original, fields, key }: { original: EditFields; fields: E
 /** Lets the form name the target when it is the amount that cannot be saved. */
 export function validTarget({ original, fields }: { original: EditFields; fields: EditFields }) {
   try { return moneyPatch({ original, fields, key: 'targetAmount' })?.minorUnits !== 0; }
-  catch { return false; }
+  catch { /* An invalid monetary target needs a field error. */ return false; }
 }
 
 /** Cleared fields leave no undefined keys, which the JSON tool boundary refuses; a fully blank ad is dropped. */
@@ -103,5 +103,5 @@ export function updateInput({ row, original, fields }: { row: StudioRow; origina
       ...(original.offer !== fields.offer ? { offer: fields.offer || null } : {}),
       ...(JSON.stringify(original.ads) !== JSON.stringify(fields.ads) ? { ads: savedAds({ ads: fields.ads }) } : {}),
     } }).data;
-  } catch { return undefined; }
+  } catch { /* An unparseable edit cannot produce a valid save request. */ return undefined; }
 }

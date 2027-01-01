@@ -539,3 +539,29 @@ for (const fault of ["http", "server", "timeout", "partialFailure", "malformed"]
     assert.equal(f.writes(), 0); assert.deepEqual(f.checkpoints, []);
   });
 }
+
+test("binds the selected form before mutation and reads the link back", async () => {
+  const fixture = createFixtureTransport({});
+  const plugin = createGooglePlugin(createFixtureDependencies({ transport: fixture.transport }));
+  const create = ({ formName }: { formName: string }) => plugin.invoke({ context: fixtureContext, name: "create_paused",
+    arguments: { operationId: formName, plan: { ...optimizedPlan({ objective: "leads" }),
+      nativeLeadForm: { pageId: "1234567890", formId: "42", formName } } } });
+  assert.equal((await create({ formName: "Changed" })).ok, false);
+  assert.equal(fixture.writes(), 0);
+  assert.equal(value<Receipt>({ outcome: await create({ formName: "Contact" }) }).status, "acknowledged");
+  assert.equal(fixture.writes(), 1);
+});
+
+test("charges the full lifetime amount to the activation limit and refuses daily edits", async () => {
+  const plugin = createGooglePlugin(createFixtureDependencies({}));
+  const { averageDailyBudgetMicros, ...rest } = plan;
+  const candidate = { ...rest, totalAmountMicros: averageDailyBudgetMicros, gender: "female" };
+  const created = value<Receipt>({ outcome: await plugin.invoke({ context: fixtureContext, name: "create_paused", arguments: { operationId: "total", plan: candidate } }) });
+  assert.equal(created.status, "acknowledged");
+  const args = { campaignId: "201", operationId: "activate-total" };
+  const approval = await plugin.preview({ context: fixtureContext, name: "activate", arguments: args });
+  assert.ok(approval.ok);
+  assert.equal(approval.value.requiredLimit?.amount.minorUnits, 1000);
+  assert.equal(approval.value.moneyExposure?.amount.minorUnits, 1000);
+  assert.equal((await plugin.preview({ context: fixtureContext, name: "set_budget", arguments: { ...args, averageDailyBudgetMicros } })).ok, false);
+});

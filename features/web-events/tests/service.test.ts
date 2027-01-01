@@ -16,6 +16,21 @@ describe("web-event service", () => {
     const service = createWebEventService({ repo, tokens, collectionAuthority, observedCampaigns, clock: clock.clock, ids: idsFixture() });
     return { ...clock, repo, tokens, collectionAuthority, observedCampaigns, service };
   }
+  it("checks ad membership separately and rejects changed claims on replay", async () => {
+    const { service, repo } = setup({ observedCampaigns: { async observed({ keys }) {
+      return { ok: true, value: keys.filter(key => !key.adId || key.adId === "winner") };
+    } } });
+    const properties = { campaignId: encodedCampaign(), om_ad: "winner" };
+    const landing = event({ properties, subjectId: "subject" });
+    expect(await service.recordTouch({ context, event: landing })).toMatchObject({ ok: true, value: { adId: "winner" } });
+    const changed = { ...landing, properties: { ...properties, om_ad: "other" } };
+    expect(await service.recordTouch({ context, event: changed })).toMatchObject({ ok: false, error: { code: "conflict" } });
+    const unknown = await service.recordTouch({ context, event: { ...changed, eventId: "second" } });
+    expect(unknown).toMatchObject({ ok: true, value: { campaignId: encodedCampaign() } });
+    expect(JSON.stringify(unknown)).not.toContain("other");
+    await repo.purgeSubject({ context, subjectId: "subject" });
+    expect(JSON.stringify(await repo.touchesFor({ context, subjectId: "subject", window: { start: 0, end: 200 }, limit: 10 }))).not.toContain("winner");
+  });
   it("is inert, assigns touch IDs and rechecks current collection authority on replay", async () => {
     const authority = vi.spyOn(fixture.collectionAuthority, "assess");
     const saved = vi.spyOn(fixture.repo, "recordTouch");

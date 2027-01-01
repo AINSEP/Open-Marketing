@@ -8,6 +8,8 @@ on:
         value: ${{ jobs.diff.outputs.studio }}
       server:
         value: ${{ jobs.diff.outputs.server }}
+      connectors:
+        value: ${{ jobs.diff.outputs.connectors }}
       agent:
         value: ${{ jobs.diff.outputs.agent }}
       desktop:
@@ -42,6 +44,7 @@ jobs:
       full: ${{ steps.paths.outputs.full }}
       studio: ${{ steps.paths.outputs.studio }}
       server: ${{ steps.paths.outputs.server }}
+      connectors: ${{ steps.paths.outputs.connectors }}
       agent: ${{ steps.paths.outputs.agent }}
       desktop: ${{ steps.paths.outputs.desktop }}
       features: ${{ steps.paths.outputs.features }}
@@ -77,12 +80,16 @@ jobs:
           const workspace = /^(apps|features|packages)\/[^/]+\//;
           const dirs = (paths, depth) => [...new Set(paths.map(path => path.split('/').slice(0, depth).join('/')))];
           const has = prefix => unitFiles.some(path => path.startsWith(prefix));
+          const connectors = has('content/connector-servers/');
+          const units = new Set(dirs(unitFiles.filter(path => workspace.test(path)), 2));
+          if (connectors) units.add('apps/server');
           const outputs = {
             full: files.some(path => /^(\.github\/(workflows|actions)\/|packages\/(contracts|campaign-wire)\/)/.test(path)
               || /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$/.test(path)
               || /^(?:\.[^/]+rc(?:\.[^/]+)?|\.(?:node-version|gitignore|gitattributes|editorconfig)|[^/]+\.(?:json|[cm]?[jt]s|ya?ml|toml|lock))$/.test(path)),
             studio: has('apps/studio/'),
-            server: has('apps/server/') || has('content/connector-servers/'),
+            server: has('apps/server/') || connectors,
+            connectors,
             agent: has('apps/agent/'),
             desktop: has('apps/desktop/'),
             features: has('features/'),
@@ -94,7 +101,7 @@ jobs:
             tooling: has('development/'),
             lint_dirs: JSON.stringify([...dirs(files.filter(path => workspace.test(path)), 2),
               ...dirs(files.filter(path => /^content\/(agent-plugins|plugins)\/[^/]+\//.test(path)), 3)]),
-            unit_dirs: JSON.stringify(dirs(unitFiles.filter(path => workspace.test(path)), 2)),
+            unit_dirs: JSON.stringify([...units]),
             plugin_dirs: JSON.stringify(dirs(unitFiles.filter(path => path.startsWith('content/agent-plugins/')), 3)),
           };
           appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(outputs).map(([key, value]) => key + '=' + value + '\n').join(''));

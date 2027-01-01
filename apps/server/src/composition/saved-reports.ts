@@ -7,11 +7,12 @@ import { z } from 'zod';
 import { idSchema, type CallContext, type CallOptions, type ClockPort, type Outcome, type UnitOfWork } from '@open-marketing/contracts';
 import type { CampaignResults, CampaignResultsQuery } from '@open-marketing/measure';
 import { localFailure } from './local-auth.js';
+import type { bindOfficeLibrary } from './office-files.js';
 import { reportCsv } from './report-csv.js';
 
 const getInput = z.strictObject({ reportId: idSchema.describe('Saved report to load.'), refresh: z.boolean().optional().describe('Reload and save the rows from the report’s configured data source.') });
 export type ReportResults = (required: { context: CallContext; query: CampaignResultsQuery }, optional?: CallOptions) => Promise<Outcome<CampaignResults>>;
-export type SavedReportsDeps = { unit: UnitOfWork; clock: ClockPort; results?: ReportResults };
+export type SavedReportsDeps = { unit: UnitOfWork; clock: ClockPort; results?: ReportResults; library?: Pick<ReturnType<typeof bindOfficeLibrary>, 'save'> };
 
 type Scope = { context: CallContext };
 
@@ -54,10 +55,23 @@ async function read(input: Scope & { value: z.infer<typeof getInput>; deps: Save
     return input.value.refresh ? refresh({ ...input, report }) : { ok: true, value: report };
 }
 
+function reportColumns({ spec }: SavedReport) {
+    return [...new Set([...(spec.categoryKey ? [spec.categoryKey] : []), ...spec.series.map(series => series.key)])];
+}
+
+function table(report: SavedReport) {
+    const columns = reportColumns(report);
+    const rows = report.spec.data.map(row => Object.fromEntries(columns.map(key => {
+        const cell = row[key];
+        return [key, typeof cell === 'object' ? null : cell ?? null];
+    })));
+    return { ...report, columns, rows };
+}
+
 /** The saved chart's rows as CSV: category first, then each series in chart order. */
 export function savedReportCsv(required: { report: SavedReport }): { filename: string; csv: string; rows: number } {
     const { spec, name } = required.report;
-    const keys = [...new Set([...(spec.categoryKey ? [spec.categoryKey] : []), ...spec.series.map(series => series.key)])];
+    const keys = reportColumns(required.report);
     const csv = reportCsv({ columns: keys.map(key => ({ key, label: spec.series.find(series => series.key === key)?.label ?? key })), rows: spec.data });
     const filename = (name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, '-') || 'report').slice(0, 80) + '.csv';
     return { filename, csv, rows: spec.data.length };
@@ -70,10 +84,22 @@ export function bindSavedReports(deps: SavedReportsDeps) {
     return {
         save: (input: Scope & { value: z.infer<typeof saveInput>; operationId?: string }) => deps.unit.transaction({ work: ({ session }) => save({ ...input, session, now: deps.clock.now({}) }) }),
         list: (input: Scope & { cursor?: string; limit?: number }) => deps.unit.transaction({ work: ({ session }) => list({ ...input, session }) }),
-        get: (input: Scope & { value: z.infer<typeof getInput> }, optional?: CallOptions) => read({ ...input, deps, signal: optional?.signal }),
+        async get(input: Scope & { value: z.infer<typeof getInput> }, optional?: CallOptions) {
+            const report = await read({ ...input, deps, signal: optional?.signal });
+            return report.ok ? { ok: true as const, value: table(report.value) } : report;
+        },
         async exportCsv(input: Scope & { value: z.infer<typeof getInput> }, optional?: CallOptions) {
             const report = await read({ ...input, deps, signal: optional?.signal });
-            return report.ok ? { ok: true as const, value: { reportId: report.value.reportId, ...savedReportCsv({ report: report.value }) } } : report;
+            if (!report.ok) return report;
+            const value = { reportId: report.value.reportId, ...savedReportCsv({ report: report.value }) };
+            if (!deps.library) return { ok: true as const, value };
+            try {
+                const file = await deps.library.save({ context: input.context, signal: optional?.signal,
+                    file: { name: value.filename, mimeType: 'text/csv', bytes: Buffer.from(value.csv) } });
+                return { ok: true as const, value: { ...value, files: [file] } };
+            } catch {
+                return localFailure<never>({ code: optional?.signal?.aborted ? 'cancelled' : 'unavailable', message: 'Could not save the CSV in the Library.' });
+            }
         },
         remove: (input: Scope & { value: z.infer<typeof reportKey> }) => deps.unit.transaction({ work: ({ session }) => remove({ ...input, session }) }),
     };

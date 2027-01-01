@@ -31,7 +31,7 @@ export function loadRepo({ root, files }) {
 
 /** @param {{ files: string[], workflows: Record<string, Workflow>, packages: Record<string, Manifest> }} input */
 export function unreachedTests({ files, workflows, packages }) {
-  const matchers = automaticJobs({ workflows }).flatMap(job => jobMatchers({ job, packages }));
+  const matchers = automaticJobs({ workflows }).flatMap(job => jobMatchers({ job, packages, files }));
   return files.filter(path => testFile.test(path) && !matchers.some(matches => matches({ path }))).sort();
 }
 
@@ -52,13 +52,14 @@ function automaticJobs({ workflows }) {
   return jobs;
 }
 
-/** @param {{ job: Job, packages: Record<string, Manifest> }} input @returns {Matcher[]} */
-function jobMatchers({ job, packages }) {
+/** @param {{ job: Job, packages: Record<string, Manifest>, files: string[] }} input @returns {Matcher[]} */
+function jobMatchers({ job, packages, files }) {
   return (job.steps ?? []).flatMap(({ run }) => run ? [
     ...nodeTestMatchers({ run }),
     ...rootScriptMatchers({ run, packages }),
     ...matrixMatchers({ run, job, packages }),
     ...pluginMatchers({ run, packages }),
+    ...standalonePluginMatchers({ run, packages, files }),
     ...chartMatchers({ run, packages }),
   ] : []);
 }
@@ -117,6 +118,19 @@ function pluginMatchers({ run, packages }) {
   if (!run.includes('content/agent-plugins/*/') || !/\brun test\b/.test(run)) return [];
   return listPackages({ packages }).filter(({ folder }) => matchesGlob(folder, 'content/agent-plugins/*'))
     .flatMap(({ folder, scripts }) => vitestMatchers({ script: scripts.test, folder }));
+}
+
+/**
+ * The plugins job also runs a plugin with no package when its extension folder holds runtime modules.
+ * @param {{ run: string, packages: Record<string, Manifest>, files: string[] }} input
+ * @returns {Matcher[]}
+ */
+function standalonePluginMatchers({ run, packages, files }) {
+  if (!run.includes('compgen -G "$extension/*.mjs"') || !run.includes('vitest run --root "$dir"')) return [];
+  const folders = files.filter(path => matchesGlob(path, 'content/agent-plugins/*/io.github.ainsep.openmarketing/*.mjs'))
+    .map(path => path.split('/').slice(0, 3).join('/'));
+  return [...new Set(folders)].filter(folder => !packages[folder])
+    .map(folder => ({ path }) => path.startsWith(folder + '/'));
 }
 
 /** @param {{ packages: Record<string, Manifest> }} input */

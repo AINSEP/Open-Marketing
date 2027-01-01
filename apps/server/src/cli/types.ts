@@ -13,6 +13,7 @@ export interface AddonCliFiles {
  * confirm requires explicit terminal confirmation; output sinks are synchronous.
  */
 export interface CliRuntime extends HttpRuntime, ApprovalRuntime {
+  readonly stdinIsTerminal?: boolean;
   readonly stdout: { write(required: { text: string }): void };
   readonly readPrompt: (required: { path: string; signal: AbortSignal }) => AsyncIterable<Uint8Array>;
   readonly signal?: AbortSignal;

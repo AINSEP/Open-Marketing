@@ -91,7 +91,7 @@ async function activeRecords({ scope, context, repo }: { scope: CallContext['sco
 /** Bind the public media service to scoped SQL/Jini records and explicit host effects.
  * No I/O occurs at construction. Failures stay with the media boundary and its observer.
  * @example bindCatalogMedia({ db, context, clock, ids, observer, audit, effects });
- * @complexity O(1) construction; canonical lists load at most 1,001 records.
+ * @complexity O(1) construction; canonical lists read bounded SQL batches.
  */
 export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallContext; clock: ClockPort; ids: IdPort;
     observer: ObserverPort; audit: AuditService; effects: MediaEffects; uses?: readonly MediaUseSource[] }): MediaLibrary & ChatMedia & ReturnType<typeof createJiniLibraryFiles> & {
@@ -220,7 +220,7 @@ function validPackageBytes(input: { kind: 'zip' | 'files'; bytes: Uint8Array }):
     }
     if (input.bytes.byteLength > addonFolderJsonMaxBytes) return false;
     try { return addonUploadSchema.safeParse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(input.bytes))).data?.kind === 'files'; }
-    catch { return false; }
+    catch { /* Malformed uploads cannot establish a folder package. */ return false; }
 }
 
 /** Native adapters are constructed only by boot. Codec loading is lazy and absence fails closed.

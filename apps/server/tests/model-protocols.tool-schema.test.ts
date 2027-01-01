@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { installedProvider } from './model-provider.fixture.js';
 import { expect, it } from 'vitest';
-import { modelProviderSchema } from '@open-marketing/contracts';
 import { createOmCommandBinding } from '../src/composition/om-command-surface.js';
 import { modelProtocols, providerRequest } from '../src/model-protocols.js';
 
@@ -28,8 +27,7 @@ const protocols: Record<Protocol, { provider: string; body(required: { tools: To
 
 function upstreamSchemas({ protocol, tools }: { protocol: Protocol; tools: Tool[] }): Schema[] {
     const { provider, body, schemas } = protocols[protocol];
-    const manifest = JSON.parse(readFileSync(new URL(`../../../content/agent-plugins/${provider}/plugin.json`, import.meta.url), 'utf8'));
-    const declaration = modelProviderSchema.parse(manifest.extensions['io.github.ainsep.openmarketing'].modelProvider);
+    const declaration = installedProvider({ provider });
     const request = modelProtocols[protocol].requestSchema.parse({ ...body({ tools }), ...(protocol === 'google' ? {} : { model: declaration.models[0].id }) });
     const wire = providerRequest({ settings: { mode: 'model', provider, model: declaration.models[0].id, connectionId: 'fixture' }, declaration, body: request, apiKey: 'fixture-key' });
     if (!wire.ok) throw new Error(wire.error.message);
@@ -69,4 +67,17 @@ it.each(all)('%s: sends no top-level combinator for the tools a model turn reall
     }
     const described = sent[tools.findIndex(tool => tool.name === 'describe_tool')];
     expect(Object.keys(described.properties as Schema)).toEqual(['id', 'toolId', 'tool_id', 'name']);
+});
+
+it.each(all)('%s: keeps unconditional requirements and resolves root references', protocol => {
+    const schema = {
+        $defs: { base: { type: 'object', properties: { account: { type: 'string' } }, required: ['account'] } },
+        allOf: [{ $ref: '#/$defs/base' }],
+        oneOf: ['email', 'phone'].map(name => ({
+            properties: { channel: { const: name }, [name]: { type: 'string' } }, required: ['channel', name],
+        })),
+    };
+    const [sent] = upstreamSchemas({ protocol, tools: [{ name: 'contact', schema }] });
+    expect(sent.required).toEqual(['account', 'channel']);
+    expect(sent.properties).toMatchObject({ account: { type: 'string' }, email: {}, phone: {} });
 });

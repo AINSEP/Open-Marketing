@@ -30,7 +30,7 @@ export interface WebEventRepoPort {
  * Return only requested keys, at most 100; unknown/out-of-scope keys are omitted.
  * @example observedCampaigns.observed({ context, keys }) */
 export interface ObservedCampaignPort {
-  observed(required: { context: CallContext; keys: readonly CampaignKey[] }, optional?: CallOptions): Promise<Outcome<readonly CampaignKey[]>>;
+  observed(required: { context: CallContext; keys: readonly (CampaignKey & { adId?: string })[] }, optional?: CallOptions): Promise<Outcome<readonly (CampaignKey & { adId?: string })[]>>;
 }
 /** Host authenticates visit tokens; expired or cross-workspace tokens fail closed.
  * @example tokens.verify({ context, visitToken }) */

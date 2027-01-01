@@ -22,6 +22,7 @@
     "@e965/xlsx": "0.20.3",
     "@fontsource-variable/dm-sans": "5.3.1",
     "@fontsource-variable/space-grotesk": "5.3.1",
+    "@jini-ai/agent-harness": "0.7.69",
     "@jini-ai/agent-plugins": "0.7.69",
     "@jini-ai/agentic": "0.7.69",
     "@jini-ai/analytics": "0.7.69",

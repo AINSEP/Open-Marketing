@@ -120,6 +120,6 @@ async function dispatch(required: { dependencies: PinterestCapiDependencies; pre
       const ack = z.object({ num_events_received: z.literal(1), num_events_processed: z.literal(1), events: z.array(z.object({ status: z.literal("processed"), error_message: z.literal("").nullable().optional() })).length(1) }).safeParse(response.value.body);
       return { ok: true, value: { status: response.value.status === 200 && ack.success ? "delivered" : "unknown" } };
     } }, optional);
-  } catch { return executed ? unknown() : failure({ code: "unavailable" }); }
+  } catch { /* Once dispatched the write may have succeeded and must not be retried blindly. */ return executed ? unknown() : failure({ code: "unavailable" }); }
 }
 function unknown(): Outcome<PinterestConversionOutcome> { return { ok: true, value: { status: "unknown" } }; }

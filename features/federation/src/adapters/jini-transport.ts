@@ -73,7 +73,7 @@ async function waitForSession(required: { connect: Connect; state: WireCall; act
 /** Bound non-cooperative I/O promises; removing the losing abort listener prevents retained sessions. */
 async function waitWithinCall<T>(required: { pending: Promise<T>; signal: AbortSignal }): Promise<T> {
   if (required.signal.aborted) {
-    void required.pending.catch(() => undefined);
+    void required.pending.catch(() => /* Cancellation already settled the call and late rejection has no consumer. */ undefined);
     throw new WireRejection({ code: "cancelled" });
   }
   const waiting = new AbortController();

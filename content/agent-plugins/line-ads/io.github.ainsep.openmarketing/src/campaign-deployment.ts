@@ -132,7 +132,7 @@ function payload(required: { input: Checked; step: Step; references: References 
 /** Opaque durable-append faults stop; callback receives its own reference snapshot. O(1). */
 async function checkpoint(required: { input: Checked & Pick<Input, "checkpoint">; step: Step; phase: "dispatch" | "acknowledged"; references: References }): Promise<boolean> {
   try { return (await required.input.checkpoint({ step: required.step, phase: required.phase, references: { ...required.references } })).ok; }
-  catch { return false; }
+  catch { /* An unconfirmed checkpoint cannot authorize the next deployment step. */ return false; }
 }
 /** Shared transport performs fresh custody and live fences; observer receives correlation only. O(b). */
 async function send(required: { input: Checked; request: Parameters<typeof requestLineAds>[0]["request"] }, optional?: CallOptions): Promise<Outcome<unknown>> {

@@ -26,7 +26,7 @@ function withTraceparent(required: { observability: ObservabilityPort; call: Cal
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
     headers.set('traceparent', traceparent);
     return { ...init, headers };
-  } catch { return init; }
+  } catch { /* Optional tracing cannot block the original request. */ return init; }
 }
 
 /** Nothing when the call is not ours, or when tracing fails: the request then goes out untouched. */
@@ -38,7 +38,7 @@ function startTrace(required: Traced & Sent): { call: Call; init: RequestInit | 
     const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
     const call = observability.trackOutboundCall({ method, url: url.href });
     return { call, init: withTraceparent({ observability, call, input, init }) };
-  } catch { return undefined; }
+  } catch { /* Fetch must remain usable without an outbound trace. */ return undefined; }
 }
 
 function endTrace(required: { call: Call; result: { statusCode?: number; error?: unknown } }): void {

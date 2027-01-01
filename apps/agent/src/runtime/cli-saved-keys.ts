@@ -1,22 +1,17 @@
 /** Saved CLI provider keys, resolved by Jini's own resolver so its naming, checks and limits apply.
  * Values go to the probe and the spawned CLI only: never logged, cached or returned over a route.
  */
-import { createProviderEnvResolver, type SavedProviderKeySource } from '@jini-ai/agent-runtime/provider-env';
+import { createProviderEnvPolicy, createProviderEnvResolver, type CliProviderKeys, type LoginShellEnvReader,
+ type ProviderEnvMap, type ProviderEnvSource, type SavedProviderKeySource } from '@jini-ai/agent-runtime/provider-env';
 
-type Values = Record<string, Record<string, string>>;
-
-/** OM resolves its own opted-in names, so this resolver reads the saved keys and nothing else.
- * A failed read yields no value; Jini drops the error text, which could echo a key.
+/** Keep all sources in one resolution so a failed saved read withholds matching inherited names.
+ * Failures of the optional sources read as "unset". Jini drops error text, which could echo a key.
  */
-export async function readSavedKeys(required: { savedKeys?: SavedProviderKeySource }): Promise<Values> {
- if (!required.savedKeys) return {};
- const resolver = createProviderEnvResolver({ cliProviderKeys: {}, baseEnv: {}, loginShell: null }, { savedKeys: required.savedKeys });
+export async function resolveCliKeys(required: { selection: CliProviderKeys; baseEnv: ProviderEnvMap;
+ loginShell: LoginShellEnvReader | null; source?: ProviderEnvSource; savedKeys?: SavedProviderKeySource }) {
+ const { selection, baseEnv, loginShell, source, savedKeys } = required;
+ // OM's prefiltered opt-ins include names ending in _KEY as well as _API_KEY and _TOKEN.
+ const policy = createProviderEnvPolicy({ patterns: [/_KEY$/] });
+ const resolver = createProviderEnvResolver({ cliProviderKeys: selection, baseEnv, loginShell }, { savedKeys, source, policy });
  return (await resolver.resolve()).values;
-}
-
-/** A saved key wins over an inherited value of the same name. */
-export function overlaySavedKeys(required: { selected: Values; saved: Values }): Values {
- const merged: Values = { ...required.selected };
- for (const [agentId, values] of Object.entries(required.saved)) merged[agentId] = { ...merged[agentId], ...values };
- return merged;
 }

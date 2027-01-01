@@ -10,7 +10,7 @@ export function createReadCache<T>(required: { limit: number }) {
             const pending = input.build();
             entries.set(input.key, pending);
             if (entries.size > required.limit) entries.delete(entries.keys().next().value!);
-            pending.catch(() => { if (entries.get(input.key) === pending) entries.delete(input.key); });
+            pending.catch(() => { /* Evict only the failed entry while callers retain its rejection. */ if (entries.get(input.key) === pending) entries.delete(input.key); });
             return pending;
         },
         clear(): void { entries.clear(); },

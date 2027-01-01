@@ -130,7 +130,7 @@ async function replyWrite({ request, response, contacts, site, write, url }) {
     contacts.push({ method: 'POST', path: url.pathname, site, refused: code !== 200, accepted: code === 200, lost: !!lost, validateOnly: !!checked });
     if (lost) return response.destroy();
     response.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(value ?? {}));
-  } catch {
+  } catch { /* Record a refused contact and return the fixture error to the client. */
     contacts.push({ method: 'POST', path: url.pathname, site, refused: true });
     response.writeHead(400).end();
   }

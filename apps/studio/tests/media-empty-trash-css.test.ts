@@ -8,3 +8,9 @@ it('shows the Empty Trash label: red on a clear background, not red on the dange
   expect(rule).toMatch(/(?<!-)color:\s*var\(--jini-danger\)/);
   expect(rule).toMatch(/background:\s*transparent/);
 });
+
+it('keeps a media error compact, with its button beside the message', () => {
+  const rule = css.match(/\.media-library \.jini-media-library > \.jini-notice-error \{([^}]*)\}/)?.[1] ?? '';
+  expect(rule).toMatch(/display:\s*flex/);
+  expect(rule).toMatch(/justify-self:\s*start/);
+});

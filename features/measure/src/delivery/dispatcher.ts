@@ -194,7 +194,7 @@ async function invokeCapability(required: { dependencies: Dependencies } & ({ in
     const result = required.action === "dispatch" ? await port.deliver(required.input, optional) : await port.reconcile!(required.input, optional);
     if (!result.ok) return result;
     return parseBoundary({ schema: deliveryStatusSchema, input: result.value });
-  } catch { return { ok: true, value: { status: "unknown" } }; }
+  } catch { /* A transport error after dispatch requires reconciliation. */ return { ok: true, value: { status: "unknown" } }; }
 }
 function auditContext(required: { context: ServiceContext }): CallContext {
   return { scope: required.context.scope, principal: { kind: "service", serviceId: required.context.serviceId }, correlationId: required.context.correlationId, traceId: required.context.traceId };

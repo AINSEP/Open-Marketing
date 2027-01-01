@@ -128,5 +128,32 @@ it('passes the list search on and moves files to Trash and back', async () => {
         officeCommand.mockResolvedValueOnce({ ok: true, value: { kind: 'value', value: file as never } });
         await invoke('doc_duplicate', { id: 'brief', revision: 3 }, { signal });
         expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'om_doc_duplicate', input: { id: 'brief', title: 'Brief copy' } }));
+        const long = { ...file, title: 'a'.repeat(194) + '🌎' };
+        officeCommand.mockResolvedValueOnce({ ok: true, value: { kind: 'value', value: long as never } });
+        await invoke('doc_duplicate', { id: 'brief', revision: 3 }, { signal });
+        expect(run).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'om_doc_duplicate', input: { id: 'brief', title: 'a'.repeat(194) + ' copy' } }));
     } finally { toolOperations.dispose(); }
+});
+
+it('returns focus to Rename after keyboard dismissal and respects blur', () => {
+    const rename = vi.fn();
+    const button = () => screen.getByRole('button', { name: 'Rename' });
+    const edit = () => {
+        fireEvent.click(button());
+        const title = screen.getByRole('textbox', { name: 'Document title' });
+        fireEvent.change(title, { target: { value: 'New title' } });
+        return title;
+    };
+    try {
+        render(createElement(OfficeFileBar, { piece: 'docs', file: 'brief', header: { title: 'Brief', icons: [], menu: [], rename } }));
+        fireEvent.keyDown(edit(), { key: 'Escape' });
+        expect(rename).not.toHaveBeenCalled();
+        expect(document.activeElement === button()).toBe(true);
+        expect(fireEvent.keyDown(edit(), { key: 'Enter' })).toBe(false);
+        expect(rename).toHaveBeenCalledWith({ title: 'New title' });
+        expect(document.activeElement === button()).toBe(true);
+        fireEvent.blur(edit());
+        expect(document.activeElement === button()).toBe(false);
+        expect(rename).toHaveBeenCalledTimes(1);
+    } finally { cleanup(); window.sessionStorage.clear(); }
 });

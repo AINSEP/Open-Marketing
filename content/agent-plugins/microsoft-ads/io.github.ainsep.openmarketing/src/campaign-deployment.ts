@@ -225,7 +225,7 @@ async function send(required: { input: Checked; path: string; body: unknown }, o
 }
 /** Append failures stop progress; snapshots prevent checkpoint callers from changing our refs. */
 async function checkpoint(required: { checkpoint: MicrosoftDeploymentCheckpoint; step: Step; references: MicrosoftDeploymentReferences; phase: "dispatch" | "acknowledged" }): Promise<boolean> {
-  try { return (await required.checkpoint({ step: required.step, phase: required.phase, references: { ...required.references } })).ok; } catch { return false; }
+  try { return (await required.checkpoint({ step: required.step, phase: required.phase, references: { ...required.references } })).ok; } catch { /* An unconfirmed checkpoint cannot authorize the next deployment step. */ return false; }
 }
 /** Known candidates survive every uncertain path, independently of durable checkpoint success. */
 function receipt(required: { references: MicrosoftDeploymentReferences; hierarchy?: unknown[]; status?: MicrosoftDeploymentResult["status"] }): Outcome<MicrosoftDeploymentResult> {

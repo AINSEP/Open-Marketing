@@ -15,7 +15,6 @@ type Classification = { matches(required: { error: unknown }): boolean; code: Ap
 
 /** Fixed, value-free classifications for every foreign Collections failure. */
 const classifications: readonly Classification[] = [
-    { matches: ({ error }) => error instanceof ToolInputError, code: 'invalid_input', message: 'The collection input is invalid' },
     { matches: ({ error }) => error instanceof ContentTypeForbidden || error instanceof EntryForbidden, code: 'forbidden', message: 'Collection changes are not allowed in this workspace' },
     { matches: ({ error }) => error instanceof ContentTypeVersionConflict || error instanceof EntryVersionConflict, code: 'conflict', message: 'The collection changed; read it again' },
     { matches: ({ error }) => error instanceof ContentTypeMissing || error instanceof EntryContentTypeMissing || error instanceof EntryNotFoundError,
@@ -31,6 +30,8 @@ const classifications: readonly Classification[] = [
             || error instanceof InvalidFieldShapeError || error instanceof QueryableFieldCapExceededError
             || error instanceof StorageOnlyFieldNotQueryableError,
         code: 'invalid_input', message: 'The collection key or fields are invalid' },
+    // Jini also derives its specific workspace and lifecycle failures from ToolInputError.
+    { matches: ({ error }) => error instanceof ToolInputError, code: 'invalid_input', message: 'The collection input is invalid' },
 ];
 
 export function collectionFailure<T>(required: { error: unknown }): Outcome<T> {

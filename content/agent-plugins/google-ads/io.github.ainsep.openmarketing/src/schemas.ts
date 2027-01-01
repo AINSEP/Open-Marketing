@@ -10,7 +10,14 @@ const finalUrl = z.string().min(8).max(2048).regex(/^https:\/\//).describe("HTTP
 /** Immutable exact Search plan; root RSA plus up to two additional ads. Singletons omit additionalAds. */
 export const campaignDeploymentPlanSchema = z.strictObject({
   name: z.string().min(1).max(256).describe("Campaign name shown in Google Ads."), currency: z.string().max(3).regex(/^[A-Z]{3}$/).describe("Currency of the selected Google Ads customer."),
-  averageDailyBudgetMicros: z.string().min(1).max(18).regex(/^[1-9][0-9]*$/).describe("Average daily budget in account-currency micros."),
+  averageDailyBudgetMicros: z.string().min(1).max(18).regex(/^[1-9][0-9]*$/).optional().describe("Average daily budget in account-currency micros."),
+  totalAmountMicros: z.string().max(18).regex(/^[1-9][0-9]*$/).optional().describe("Lifetime budget in account-currency micros."),
+  gender: z.enum(["male", "female"]).optional().describe("Gender to target. Omit to leave gender targeting unrestricted."),
+  nativeLeadForm: z.strictObject({
+    pageId: z.string().regex(/^[0-9]{10}$/).describe("Ten-digit customer ID of the account that owns the form."),
+    formId: z.string().regex(/^[1-9][0-9]{0,18}$/).describe("Asset ID of the selected lead form."),
+    formName: z.string().min(1).max(500).describe("Exact form name from the selected asset, or its headline when unnamed."),
+  }).optional().describe("Existing lead form to attach to a campaign with the leads objective."),
   objective: z.enum(["leads", "sales"]).optional().describe("Optional conversion optimization objective."),
   conversionGoalDigest: z.string().length(64).regex(/^[a-f0-9]{64}$/).optional().describe("Digest of the verified Google conversion goal evidence."),
   cpcBidMicros: z.string().min(1).max(18).regex(/^[1-9][0-9]*$/).optional().describe("Optional CPC bid in account-currency micros."),
@@ -50,12 +57,12 @@ export const toolSchemas = Object.fromEntries(Object.entries(toolInputSchemas).m
 export const hierarchySchema = object({ properties: {
   customerId: numericId, campaignId: numericId, budgetId: numericId, name: text,
   currency, timezone: text, testAccount: bool, status, channel: { type: "string", enum: ["SEARCH"] },
-  searchPartners: bool, displayNetwork: bool, averageDailyBudgetMicros: micros, sharedBudget: bool,
-  period: { type: "string", enum: ["DAILY"] }, startsAt: epoch, endsAt: epoch,
+  searchPartners: bool, displayNetwork: bool, averageDailyBudgetMicros: micros, totalAmountMicros: micros, sharedBudget: bool,
+  period: { type: "string", enum: ["DAILY", "CUSTOM_PERIOD"] }, startsAt: epoch, endsAt: epoch,
   childIds: array({ items: { ...id, pattern: "^(group:[1-9][0-9]{0,18}|(ad|keyword):[1-9][0-9]{0,18}~[1-9][0-9]{0,18})$" }, min: 3, max: 100 }),
   childStatuses: array({ items: status, min: 3, max: 100 }), observedAt: epoch,
   planDigest: { type: "string", pattern: "^[a-f0-9]{64}$", maxLength: 64 },
-} });
+}, optional: ["averageDailyBudgetMicros", "totalAmountMicros"] });
 export const bindingSchema = object({ properties: {
   scope: object({ properties: { ownerId: id, workspaceId: id } }), connectionId: id, customerId: { ...numericId, minLength: 10, maxLength: 10 },
   currency, timezone: text, mode: { type: "string", enum: ["sandbox", "read_only", "production"] },

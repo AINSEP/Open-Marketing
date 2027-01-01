@@ -9,7 +9,7 @@ const messageSchema = z.object({ message: z.string().optional(), type: z.string(
 
 function parseMessage({ text }: { text: string }) {
  try { return messageSchema.safeParse(JSON.parse(text)).data; }
- catch { return undefined; }
+ catch { /* Non-JSON messages carry no structured model error. */ return undefined; }
 }
 
 function messageText({ error, message }: z.infer<typeof messageSchema>): string | undefined {
@@ -18,7 +18,7 @@ function messageText({ error, message }: z.infer<typeof messageSchema>): string 
 
 function fallbackText({ text, exactSecrets }: { text: string; exactSecrets: readonly string[] }): string {
  try { return JSON.stringify(redactValue({ value: JSON.parse(text) }, { exactSecrets, policy: 'aggressive' })); }
- catch { return text; }
+ catch { /* Plain text remains useful when the payload is not JSON. */ return text; }
 }
 
 /** The caller owns cancellation. Keep at most 4 KiB and discard a token cut by the limit. */

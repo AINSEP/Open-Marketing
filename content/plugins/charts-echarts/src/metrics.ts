@@ -55,7 +55,7 @@ export function formatter({ format, currency, overrides }: { format: ChartSpec['
   Object.assign(options, overrides);
   let number: Intl.NumberFormat;
   try { number = new Intl.NumberFormat(format?.locale ?? 'en-US', options); }
-  catch { number = new Intl.NumberFormat('en-US', options); }
+  catch { /* Unsupported chart locales use the default number format. */ number = new Intl.NumberFormat('en-US', options); }
   return ({ value }: { value: unknown }): string => {
     const scalar = Array.isArray(value) ? value.at(-1) : value;
     return typeof scalar === 'number' ? number.format(scalar) : String(scalar ?? '—');

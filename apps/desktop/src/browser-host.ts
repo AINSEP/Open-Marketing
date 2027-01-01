@@ -83,7 +83,7 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
    try {
     required.makeDirectory({ path: required.downloadsDir });
     onDownload(item, contents);
-   } catch {
+   } catch { /* Cancel the download if its destination cannot be prepared. */
     item.cancel();
    }
   });

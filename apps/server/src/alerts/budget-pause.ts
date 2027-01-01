@@ -61,14 +61,14 @@ function figureText({ spendMicros, budgetMicros, currency }: Notice): string {
 /** Store one outcome; a new "paused" notice also sends the link message, whose failure is ignored. */
 async function finish(required: Run & { outcome: Notice['outcome']; reason?: Reason; evidence: PacingEvidence | null }): Promise<Outcome<void>> {
     const { context, payload: { campaign, localDay }, outcome, reason, ports } = required;
-    const campaignName = await ports.name({ context, campaign }).catch(() => null);
+    const campaignName = await ports.name({ context, campaign }).catch(() => /* The campaign ID still identifies the notice without a display name. */ null);
     const candidate: Notice = { kind: 'budget_pause', campaign, localDay, outcome, ...(reason ? { reason } : {}),
         dedupKey: budgetPauseKey({ parts: [campaign, localDay, outcome, reason ?? null] }),
         ...(campaignName ? { campaignName: campaignName.slice(0, 200) } : {}), ...noticeFigures(required) };
     const recorded = await ports.record({ context, candidate });
     if (!recorded.ok) return recorded;
     if (outcome === 'paused' && recorded.value > 0)
-        await ports.notify({ context, text: messageText({ notice: candidate, now: required.now }) }).catch(() => {});
+        await ports.notify({ context, text: messageText({ notice: candidate, now: required.now }) }).catch(() => { /* The pause is already recorded and notification failure must not replay it. */ });
     return { ok: true, value: undefined };
 }
 /** Missing readings and figures may arrive on a retry; no write has happened, so retrying is safe. */
@@ -96,7 +96,7 @@ export async function runBudgetPause(required: Run): Promise<Outcome<void>> {
 /** A thrown or unconfirmed pause counts only if a fresh status read shows the campaign paused. */
 async function confirmPause(required: Run & { connectionId: string }): Promise<boolean> {
     const { context, payload: { campaign }, connectionId, operationId, ports } = required;
-    if (await ports.pause({ context, campaign, connectionId, operationId }).catch(() => false)) return true;
+    if (await ports.pause({ context, campaign, connectionId, operationId }).catch(() => /* An ambiguous write needs a status read before it can count as paused. */ false)) return true;
     const after = await ports.read({ context, campaign });
     return after.ok && after.value.status === 'paused';
 }

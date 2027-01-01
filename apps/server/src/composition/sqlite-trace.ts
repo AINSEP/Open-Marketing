@@ -125,7 +125,7 @@ function gitCommit({ projectRoot }: { projectRoot: string }): string {
         return execFileSync('git', ['rev-parse', 'HEAD'], {
             cwd: projectRoot, encoding: 'utf8', timeout: 1000, stdio: ['ignore', 'pipe', 'ignore'],
         }).trim();
-    } catch { return 'unknown'; }
+    } catch { /* Packaged launches may have no repository metadata. */ return 'unknown'; }
 }
 
 type TraceInput = NonNullable<Extract<ReturnType<typeof traceConfiguration>, { ok: true }>['value']>;

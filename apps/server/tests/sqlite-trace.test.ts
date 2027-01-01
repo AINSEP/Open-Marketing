@@ -72,7 +72,8 @@ async function fixture(optional: { calls?: readonly ScriptCall[]; pluginFetch?: 
     const boot = ({ path, mode = 'test', capture }: { path?: string; mode?: string; capture?: string }) => bootServer({
         env: { NODE_ENV: mode, OM_STATE_ROOT: stateRoot, OM_TRACE_PATH: path, OM_TRACE_SCENARIO: 'trace-test', OM_TRACE_COMMIT: 'fixture-commit',
             OM_TRACE_CAPTURE: capture },
-        io: { ...io, addonEffects: optional.calls ? bundledFixtureAddons({ io, pluginIds: ['openai', 'meta-ads'] }) : io.addonEffects, openSqlite, modelUpstream: scriptedUpstream(optional),
+        io: { ...io, addonEffects: optional.calls ? bundledFixtureAddons({ io, pluginIds: ['openai', 'meta-ads'] }) : io.addonEffects, openSqlite, modelLookup: async () => [{ id: 'gpt-5.2', label: 'Fixture', efforts: [] }],
+            modelUpstream: scriptedUpstream(optional),
             agentPlugins: { ...io.agentPlugins!, fetch: fetchPlugin },
             addonFederation: { exchange: { send: refuse }, openStdio: refuse } },
         clock: { now: () => Date.now() }, ids: { next: () => randomUUID() }, observer: { observe: event => { observed.push(event); } },

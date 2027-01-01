@@ -203,7 +203,7 @@ async function localPollDisposition(required: { repo: CreativeRepoPort; context:
   if (!parsed.success) return "skip";
   let owner: unknown;
   try { owner = JSON.parse(parsed.data.ownerRef); }
-  catch { return "skip"; }
+  catch { /* Unparseable ownership cannot establish a matching asset. */ return "skip"; }
   const scopedOwner = z.tuple([z.string(), z.string(), z.string()]).safeParse(owner);
   if (!scopedOwner.success) return "skip";
   const expected = scopedKey({ context: required.context, id: scopedOwner.data[2] });

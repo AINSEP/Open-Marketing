@@ -311,5 +311,6 @@ async function readTag(required: { dependencies: Dependencies; read: ReadCall; i
   const url = new URL(destinationUrl);
   url.searchParams.set("utm_source", "meta-ads"); url.searchParams.set("utm_medium", "paid");
   url.searchParams.set("om_a", campaignKey.accountId); url.searchParams.set("utm_id", "{{campaign.id}}");
-  return { ok: true, value: { snippet: matches[0].code, campaignUrlTemplate: url.toString().replace("utm_id=%7B%7Bcampaign.id%7D%7D", "utm_id={{campaign.id}}") } };
+  url.searchParams.set("om_ad", "{{ad.id}}");
+  return { ok: true, value: { snippet: matches[0].code, campaignUrlTemplate: url.toString().replace("utm_id=%7B%7Bcampaign.id%7D%7D", "utm_id={{campaign.id}}").replace("om_ad=%7B%7Bad.id%7D%7D", "om_ad={{ad.id}}") } };
 }

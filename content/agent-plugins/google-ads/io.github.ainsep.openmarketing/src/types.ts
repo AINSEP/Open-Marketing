@@ -25,7 +25,7 @@ export interface Hierarchy {
   currency: string; timezone: string; testAccount: boolean;
   status: "PAUSED" | "ENABLED" | "REMOVED"; channel: "SEARCH";
   searchPartners: boolean; displayNetwork: boolean;
-  averageDailyBudgetMicros: string; sharedBudget: boolean; period: "DAILY";
+  averageDailyBudgetMicros?: string; totalAmountMicros?: string; sharedBudget: boolean; period: "DAILY" | "CUSTOM_PERIOD";
   startsAt: number; endsAt: number; childIds: string[];
   childStatuses: ("PAUSED" | "ENABLED" | "REMOVED")[]; observedAt: number; planDigest: string;
 }

@@ -16,6 +16,6 @@ export function createConsentLimiter(required: { clock: ClockPort }, optional: {
     return { async allow({ address }) {
         const key = address ? consentRateLimitKey({ address }) : 'unknown';
         try { return (await limiter.check({ key })).allowed; }
-        catch { return false; }
+        catch { /* Deny requests when the rate limit cannot be verified. */ return false; }
     } };
 }

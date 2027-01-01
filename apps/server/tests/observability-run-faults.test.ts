@@ -1,4 +1,5 @@
 /** Failed tool calls from scripted model and native CLI turns through the hosted run and Observability reads. */
+import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,11 +21,15 @@ const calls = [
     { gateway: META_TOOLS.execute, toolId: 'om_conversation_rename', input: { conversationId: 'missing', title: '' } },
 ];
 
-function scriptedUpstream(): ModelUpstream {
+function scriptedUpstream({ status }: { status?: number }): ModelUpstream {
     let attempts = 0;
     return {
         deadline: () => ({ signal: AbortSignal.timeout(30000), dispose() {} }),
         async send() {
+            if (status) {
+                const message = (status === 401 ? 'Key rejected' : 'Server overloaded') + ' sealed-fixture-key Bearer secret1234567890 ' + 'more '.repeat(200);
+                return Response.json({ error: { message } }, { status });
+            }
             const index = attempts++;
             const call = calls[index];
             const frame = ({ delta, finish = null }: { delta: object; finish?: string | null }) => JSON.stringify({ id: 'fixture-' + index, model: 'gpt-5.2',
@@ -41,9 +46,11 @@ function scriptedUpstream(): ModelUpstream {
 type Rows = Record<string, unknown>[];
 
 const cases = [
-    { mode: 'model', expected: [{ tool: 'om_reports_get', reason: /report.*not found/i },
+    { mode: 'model', status: 401, expected: [] },
+    { mode: 'model', status: 500, expected: [] },
+    { mode: 'model', status: undefined, expected: [{ tool: 'om_reports_get', reason: /report.*not found/i },
         { tool: 'om_conversation_rename', reason: /title: must not be empty/i }] },
-    { mode: 'cli', expected: [{ tool: 'om_reports_get', reason: /report.*not found/i }] },
+    { mode: 'cli', status: undefined, expected: [{ tool: 'om_reports_get', reason: /report.*not found/i }] },
 ] as const;
 
 async function fixtureEnvironment({ directory, mode }: { directory: string; mode: 'model' | 'cli' }) {
@@ -72,7 +79,27 @@ async function writeFakeCli({ bin }: { bin: string }) {
     await fs.writeFile(join(bin, 'agy'), script, { mode: 0o700 });
 }
 
-it.each(cases)('keeps readable failure reasons and names each step in a $mode run', async ({ mode, expected }) => {
+async function checkModelFailure({ status, directory, get }: {
+    status: number; directory: string; get<T>(input: { path: string }): Promise<T>;
+}) {
+    const path = '/api/observability/data/ai/runs';
+    const run = await vi.waitFor(async () => {
+        const page = await get<{ rows: { outcome: string; modelFailure?: { reasons: { text: string }[] } }[] }>({ path });
+        expect(page.rows[0]?.outcome).toBe('failed');
+        return page.rows[0]!;
+    }, { timeout: 20000 });
+    const db = new Database(join(directory, 'trace.sqlite'), { readonly: true });
+    try {
+        const row = db.prepare<[], { diagnostic_message: string }>('SELECT diagnostic_message FROM runs').get()!;
+        expect(row.diagnostic_message).toContain(status === 401 ? 'Key rejected' : 'Server overloaded');
+        expect(row.diagnostic_message).toContain('HTTP ' + status);
+        expect(row.diagnostic_message.length).toBeLessThanOrEqual(500);
+        expect(JSON.stringify([row, run])).not.toMatch(/sealed-fixture-key|secret1234567890/);
+        expect(run.modelFailure?.reasons[0]?.text).toBe(row.diagnostic_message);
+    } finally { db.close(); }
+}
+
+it.each(cases)('keeps readable failure reasons and names each step in a $mode run ($status)', async ({ mode, expected, status }) => {
     const directory = await fs.mkdtemp(join(tmpdir(), 'om-run-faults-'));
     const studioRoot = join(directory, 'studio');
     const stateRoot = join(directory, 'state');
@@ -89,7 +116,8 @@ it.each(cases)('keeps readable failure reasons and names each step in a $mode ru
     const booted = await bootServer({ env: { ...environment, NODE_ENV: 'test', OM_STATE_ROOT: stateRoot,
         OM_TRACE_PATH: join(directory, 'trace.sqlite'), OM_TRACE_CAPTURE: 'metadata' },
         io: { ...io, agentEffects, addonEffects: bundledFixtureAddons({ io, pluginIds: mode === 'cli' ? ['google'] : ['openai'] }),
-            modelUpstream: scriptedUpstream() },
+            modelLookup: async () => [{ id: 'gpt-5.2', label: 'Fixture', efforts: [] }],
+            modelUpstream: scriptedUpstream({ status }) },
         clock: { now: () => Date.now() }, ids, observer: { observe() {} } });
     if (!booted.ok) {
         await removeStateRoot({ path: directory });
@@ -127,6 +155,7 @@ it.each(cases)('keeps readable failure reasons and names each step in a $mode ru
             expect(page.value.status).not.toBe('running');
             return page.value.events;
         }, { timeout: 75000, interval: 250 });
+        if (status) return await checkModelFailure({ status, directory, get });
         expect(events, JSON.stringify(events.at(-1)?.payload)).toEqual(expect.arrayContaining([
             expect.objectContaining({ kind: 'tool_result', payload: expect.objectContaining({ result: expect.objectContaining({
                 error: expect.objectContaining({ message: toolFailureDetails.report_not_found }),
@@ -134,15 +163,19 @@ it.each(cases)('keeps readable failure reasons and names each step in a $mode ru
         ]));
 
         const data = '/api/observability/data';
-        const errors = await vi.waitFor(async () => {
+        // The final stage spans and the tool errors can land in separate trace batches.
+        const { errors, runs, steps } = await vi.waitFor(async () => {
             const page = await get<{ rows: Rows }>({ path: data + '/errors' });
             expect(page.rows).toHaveLength(expected.length);
-            return page.rows;
+            const runs = (await get<{ rows: { traceId: string; toolFailure?: { reasons: { text: string }[] } }[] }>({ path: data + '/ai/runs' })).rows;
+            expect(runs).toHaveLength(1);
+            const steps = (await get<{ spans: { name: string }[] }>({ path: data + '/timings/spans?traceId=' + runs[0]!.traceId })).spans.map(span => span.name);
+            expect(steps).toEqual(expect.arrayContaining(expected.map(({ tool }) => 'server.tool.call: ' + tool)));
+            if (mode === 'cli') expect(steps).toContain('server.assistant.stage: until process.spawn');
+            return { errors: page.rows, runs, steps };
         }, { timeout: 20000 });
         expect(errors.map(row => row.count)).toEqual(expected.map(() => 1));
         expect(JSON.stringify(errors)).not.toContain('assistant-trace');
-        const runs = (await get<{ rows: { traceId: string; toolFailure?: { reasons: { text: string }[] } }[] }>({ path: data + '/ai/runs' })).rows;
-        expect(runs).toHaveLength(1);
         const reasons = runs[0]?.toolFailure?.reasons ?? [];
         expect(reasons.length).toBeGreaterThan(0);
         expect(reasons).toHaveLength(expected.length);
@@ -150,9 +183,6 @@ it.each(cases)('keeps readable failure reasons and names each step in a $mode ru
             expect(errors.find(row => String(row.message).includes(tool))?.message).toMatch(reason);
             expect(reasons.find(row => row.text.includes(tool))?.text).toMatch(reason);
         }
-        const steps = (await get<{ spans: { name: string }[] }>({ path: data + '/timings/spans?traceId=' + runs[0]!.traceId })).spans.map(span => span.name);
-        expect(steps).toEqual(expect.arrayContaining(expected.map(({ tool }) => 'server.tool.call: ' + tool)));
-        if (mode === 'cli') expect(steps).toContain('server.assistant.stage: until process.spawn');
         for (const step of steps) {
             expect(step.trim()).toMatch(/\S/u);
             expect(step).not.toMatch(/^(?:execution|unknown|server\.tool\.(?:call|step|approval)|server\.assistant\.stage)$/iu);

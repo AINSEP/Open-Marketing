@@ -1,10 +1,11 @@
+import { createHash } from 'node:crypto';
 import { failureCause, failedWithCause } from "@open-marketing/contracts";
 import { COMMAND_SURFACE_GUIDANCE, META_TOOLS } from '@jini-ai/mcp';
 import { z } from 'zod';
 import { commandValueAt, readCommandInputRecovery } from '@jini-ai/core';
 import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
 import { readDelegatedOperationReceipt } from '@jini-ai/protocol';
-import { addonZipExtension, toolFailureDetailSchema, agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, assistantContextMaxBytes, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatImagesMaxBytes, confirmationCardSchema, fileToolOutputMaxBytes, idSchema, parseBoundary, toolDisplayNameSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema, savedCliKeysPath, savedCliKeysSchema } from "@open-marketing/contracts";
+import { addonZipExtension, toolFailureDetailSchema, agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, assistantContextMaxBytes, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatImagesMaxBytes, confirmationCardSchema, fileToolOutputMaxBytes, idSchema, parseBoundary, toolDisplayNameSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema, savedCliKeysPath, savedCliKeysSchema, savedCliKeyNamesMax } from "@open-marketing/contracts";
 import type { AppError, Outcome, ObserverPort, StartRunRequest, ToolCall, ToolResult } from "@open-marketing/contracts";
 import type { ModelToolReply, RunDocument } from '../ports.js';
 /** All tool traffic uses fixed OM routes and the same bounded callback adapter. */
@@ -167,7 +168,9 @@ export function createSavedKeySource(required: { serverOrigin: string; token: st
   const response = await required.fetch(url.href, { method: 'POST', redirect: 'error', signal: options.signal,
    headers: { authorization: 'Bearer ' + required.token, 'content-type': 'application/json' },
    body: JSON.stringify({ agentId: input.agentId, names: input.names }) });
-  const result = await readCallbackResponse({ response, schema: savedCliKeysSchema, maxResponseBytes: 131072, envelope: 'outcome' });
+  // Allow the outcome envelope, then a 128-byte name, JSON delimiters and up to six bytes per escaped code unit.
+  const maxResponseBytes = 1024 + Math.min(input.names.length, savedCliKeyNamesMax) * (128 + 6 + 4096 * 6);
+  const result = await readCallbackResponse({ response, schema: savedCliKeysSchema, maxResponseBytes, envelope: 'outcome' });
   if (!result.ok) throw new Error('Saved CLI key unavailable');
   return result.value.values;
  };
@@ -244,9 +247,21 @@ async function modelRequest<T>(required: {
   catch { /* Diagnostics cannot replace the callback outcome. */ }
  }
 }
+/** Both callback transports use the same logical run as parent. Preserve legacy opaque IDs separately. */
+export function callbackTrace({ run }: { run: StartRunRequest }): Record<string, string> {
+ const { traceId, correlationId } = run.context;
+ const headers = { 'x-correlation-id': correlationId, 'x-trace-id': traceId };
+ try {
+  const compact = traceId.replaceAll('-', '').toLowerCase();
+  const trace = /^(?!0{32})[a-f0-9]{32}$/.test(compact) ? compact : createHash('sha256').update(traceId).digest('hex').slice(0, 32);
+  const parent = createHash('sha256').update(run.runId).digest('hex').slice(0, 16);
+  return { ...headers, traceparent: '00-' + trace + '-' + parent + '-01' };
+ } catch { /* A diagnostic failure must not interrupt the callback. */ return headers; }
+}
+
 function callbackHeaders(required: { run: StartRunRequest }): Record<string, string> {
  return { authorization: 'Bearer ' + required.run.runBearer, 'content-type': 'application/json',
-  'x-correlation-id': required.run.context.correlationId, 'x-trace-id': required.run.context.traceId };
+  ...callbackTrace(required) };
 }
 
 /** The bounded raw callback carries bytes separately from the validated JSON context. */

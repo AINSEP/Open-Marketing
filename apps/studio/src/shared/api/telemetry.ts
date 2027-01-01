@@ -5,7 +5,7 @@ import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { StudioApiPort, StudioRuntime, StudioTrace, StudioTrack } from './types.js';
 
 /** Diagnostic dependencies may throw; they must never replace or repeat application work. */
-function attempt<T>(required: { run(): T }): T | undefined { try { return required.run(); } catch { return undefined; } }
+function attempt<T>(required: { run(): T }): T | undefined { try { return required.run(); } catch { /* Diagnostic failures must never interrupt application work. */ return undefined; } }
 
 /** Decorate the existing API once; inject the bound track function through its runtime.
  * The temporary click context is consumed synchronously by approve, before any await.
@@ -21,10 +21,14 @@ export function instrumentStudioApi(required: { api: StudioApiPort; runtime: Stu
   const capture = (input: { event: unknown }): void => {
     attempt({ run: () => {
       const event = captureEventSchema.safeParse(input.event);
-      if (!event.success || event.data.kind === 'trace' || !required.api.captureEvent || inFlight >= 4) return;
+      if (!event.success || event.data.kind === 'trace' || !required.api.captureEvent) return;
+      if (inFlight >= 4) {
+        required.observability.metric?.({ name: 'capture.capacity', value: 1 }, { kind: 'counter' });
+        return;
+      }
       const result = required.api.captureEvent({ event: event.data });
       inFlight++;
-      void Promise.resolve(result).then(release, release);
+      void Promise.resolve(result).then(release, release); // A failed diagnostic still frees its slot without retrying capture.
     } });
   };
   const track: StudioTrack = ({ name }, { properties }) => {

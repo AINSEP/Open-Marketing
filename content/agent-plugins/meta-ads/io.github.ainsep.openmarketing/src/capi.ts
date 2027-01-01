@@ -126,7 +126,7 @@ async function dispatchConversion(required: { dependencies: Dependencies; prepar
       handedOff = true;
       return sendConversion({ ...required, isCurrent }, optional);
     } }, optional);
-  } catch { return handedOff ? { ok: true, value: { status: "unknown" } } : failure({ code: "unavailable", message: "Meta conversion authority unavailable" }); }
+  } catch { /* A lost reply after handoff needs reconciliation before another attempt. */ return handedOff ? { ok: true, value: { status: "unknown" } } : failure({ code: "unavailable", message: "Meta conversion authority unavailable" }); }
 }
 
 /** Reuse credentialed Graph dispatch; its fetch wrapper checks the fence AFTER credential resolution.

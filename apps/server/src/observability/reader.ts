@@ -4,8 +4,10 @@
 import { statSync } from 'node:fs';
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import type Database from 'better-sqlite3';
-import type { ObservabilityReader, PagePaintFigure, PagePaintTotalsRow } from '@jini-ai/core/contracts/observability-module';
+import type { AppStartupStepRow, ObservabilityReader, PagePaintFigure, PagePaintTotalsRow } from '@jini-ai/core/contracts/observability-module';
 import { TraceTimingError } from '@jini-ai/provider-plugins/observability-sqlite-trace/reader';
+import { assistantFailureDetailMaxChars } from '@open-marketing/contracts';
+import type { FailureFacts } from '@jini-ai/core/contracts/observability';
 import type { ObservabilityGroup, ObservabilitySummary, ObservabilitySummaryQuery, ObservabilityWindow, TraceDetail, TraceSpan } from '@open-marketing/contracts';
 import { isLabelName, shownLabel } from './local-store.js';
 
@@ -37,7 +39,7 @@ function attributesOf({ text }: { text: string }): TraceSpan['attributes'] {
         if (typeof value !== 'object' || value === null) return {};
         return Object.fromEntries(Object.entries(value).flatMap(([key, item]): [string, string | number | boolean][] => typeof item === 'string' ? [[key, savedText({ name: key, text: item })]]
             : typeof item === 'number' || typeof item === 'boolean' ? [[key, item]] : []));
-    } catch { return {}; }
+    } catch { /* Invalid trace metadata contributes no display fields. */ return {}; }
 }
 
 /** The summary's name and label for one stored span, whatever kind recorded it. */
@@ -306,7 +308,93 @@ export function createTraceReader(required: { open: () => Database.Database; now
         }
     };
 
-    return { summary, trace, failureCounts, pageTotals, close };
+    /** Compare labels on finished timings, including files from before launch tracking. */
+    function commits() {
+        const limit = 500;
+        try {
+            const rows = database()?.prepare(`SELECT "commit" FROM (
+                SELECT "commit", started_at FROM spans WHERE ended_at IS NOT NULL AND kind <> 'budget'
+                UNION ALL SELECT "commit", started_at FROM tool_calls WHERE ended_at IS NOT NULL
+                UNION ALL SELECT "commit", started_at FROM turns WHERE ended_at IS NOT NULL
+                UNION ALL SELECT "commit", started_at FROM runs WHERE ended_at IS NOT NULL
+            ) WHERE length("commit") BETWEEN 1 AND 128 AND "commit" = trim("commit")
+            GROUP BY "commit" ORDER BY max(started_at) DESC, "commit" LIMIT ?`).all(limit + 1) ?? [];
+            warned = false;
+            return { rows: rows.slice(0, limit), truncated: rows.length > limit };
+        } catch (error) {
+            unreadable({ error });
+            return { rows: [], truncated: false, recording: false };
+        }
+    }
+
+    /** Jini stores a metadata-safe diagnostic separately from potentially captured model output.
+     * Read only that column for failed runs on this page. Older files can have just the code. */
+    function aiRuns({ read }: { read: NonNullable<ObservabilityReader['readAiRuns']> }): typeof read {
+        return async query => {
+            const page = await read(query);
+            const failed = page.rows.filter(row => row.outcome === 'failed' && row.endedAt !== null);
+            if (!failed.length) return page;
+            try {
+                const db = database();
+                if (!db?.prepare("SELECT 1 FROM pragma_table_info('runs') WHERE name = 'diagnostic_message'").get()) return page;
+                const messages = db.prepare<[number, string], { idx: number; text: string }>(`SELECT visible.key AS idx,
+                    substr(r.diagnostic_message, 1, ?) AS text FROM json_each(?) visible JOIN runs r
+                    ON r.trace_id = visible.value ->> 0 AND r.run_id = visible.value ->> 1 AND r.started_at = visible.value ->> 2
+                    WHERE r.outcome = 'failed' AND r.diagnostic_message IS NOT NULL AND r.tags NOT LIKE '%"cli:%'`)
+                    .all(assistantFailureDetailMaxChars, JSON.stringify(failed.map(row => [row.traceId, row.runId, row.startedAt])));
+                const reasons = new Map(messages.map(({ idx, text }) => [failed[idx], text]));
+                warned = false;
+                return { ...page, rows: page.rows.map(row => {
+                    const text = reasons.get(row);
+                    if (!text || row.endedAt === null) return row;
+                    const modelFailure: FailureFacts = { lastFailedAt: row.endedAt, stillFailing: true,
+                        reasons: [{ text, count: 1, lastAt: row.endedAt }] };
+                    return { ...row, modelFailure };
+                }) };
+            } catch (error) {
+                unreadable({ error });
+                return page;
+            }
+        };
+    }
+
+    /** Join only the launches in Jini's bounded page. A separate page of recent launches can miss older steps. */
+    function startup({ read }: { read: NonNullable<ObservabilityReader['readStartupSteps']> }): typeof read {
+        return async query => {
+            const page = await read(query);
+            const groups = new Map<string, AppStartupStepRow[]>();
+            // The store returns newest first. Keep legacy unlinked rows in the flat response only.
+            for (const row of page.rows) {
+                if (!row.launchId) continue;
+                const steps = groups.get(row.launchId) ?? [];
+                steps.push(row);
+                groups.set(row.launchId, steps);
+            }
+            if (!groups.size) return { ...page, launches: [] };
+            try {
+                // Measure the entire launch even when the page ends mid-launch. Phases overlap their children.
+                const launches = database()?.prepare<[string], { launchId: string; appVersion: string | null;
+                    computerModel: string | null; os: string; arch: string; startedAt: number; totalMs: number; stepCount: number }>(`
+                    WITH bounds AS (
+                        SELECT launch_id, min(started_at) AS first, max(started_at + duration_ms) AS last, count(*) AS stepCount
+                        FROM startup_steps WHERE launch_id IN (SELECT value FROM json_each(?)) GROUP BY launch_id
+                    )
+                    SELECT launch_id AS launchId, app_version AS appVersion, computer_model AS computerModel, os, arch,
+                        first AS startedAt, last - first AS totalMs, stepCount
+                    FROM bounds JOIN launches USING (launch_id) ORDER BY first DESC, launch_id`).all(JSON.stringify([...groups.keys()])) ?? [];
+                const details = new Map(launches.map(({ launchId, appVersion, computerModel, os, arch }) =>
+                    [launchId, { appVersion, computerModel, os, arch }]));
+                warned = false;
+                return { ...page, rows: page.rows.map(row => ({ ...row, ...details.get(row.launchId ?? '') })),
+                    launches: launches.map(launch => ({ ...launch, steps: groups.get(launch.launchId)?.reverse() })) };
+            } catch (error) {
+                unreadable({ error });
+                return { ...page, launches: [] };
+            }
+        };
+    }
+
+    return { summary, trace, failureCounts, pageTotals, commits, aiRuns, startup, close };
 }
 export type TraceReader = ReturnType<typeof createTraceReader>;
 

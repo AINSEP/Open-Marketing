@@ -11,7 +11,10 @@ it("parses all three real data-only provider manifests and their API-key cards",
   expect(extension).toMatchObject({ version: 1, provides: ["model"], enabled: true, admitted: true, capabilities: {} });
   const provider = modelProviderSchema.parse(extension.modelProvider);
   expect(provider.protocol).toBe(id);
-  expect(provider.models.length).toBeGreaterThan(0);
+  expect(extension.modelProvider).not.toHaveProperty("models");
+  expect(provider.models).toEqual([]);
+  const installed = modelProviderSchema.parse({ ...extension.modelProvider, models: [{ id: "fixture", label: "Fixture", efforts: [] }] });
+  expect(installed.models.length).toBeGreaterThan(0);
   expect(extension.credentialCards).toHaveLength(1);
   for (const raw of extension.credentialCards) {
    const card = cardSchema.parse(raw);

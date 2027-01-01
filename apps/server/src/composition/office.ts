@@ -98,7 +98,14 @@ function registerTools({ calls, files }: { calls: AsyncLocalStorage<OfficeCall>;
     // Only deck.open and deck.present move an assistant to a page, and it has neither tool.
     const cannotNavigate = () => { throw new OfficeError('missing-capability', 'The assistant cannot open the Slides page. Give the user the deck link instead.'); };
     const slides = files.slides({ context: () => current().context });
-    registerSlidesTools({ registry, policy: { authorize: () => 'allow' }, caller: ({ signal }) => ({ actor: current().actor, signal }), ...slides,
+    registerSlidesTools({ registry, policy: { authorize: () => 'allow' }, ...slides,
+        // Studio draws structured decks in the editor. Assistant exports use the server's slide documents and capture.
+        caller: ({ signal }) => ({ actor: current().actor, signal, chatScope: {
+            renderDeck: ({ deck, format, slideId }, renderSignal) => {
+                const index = slideId ? deck.slides.findIndex(slide => slide.id === slideId) : 0;
+                return slides.renderer.render(deck, slides.documents, format, index, renderSignal);
+            },
+        } }),
         store: { get workspaceId() { return current().decks.workspaceId; }, list: () => current().decks.list(), get: input => current().decks.get(input), history: input => current().decks.history(input), create: (...input) => current().decks.create(...input),
             validateCreate: input => current().decks.validateCreate(input),
             edit: (...input) => current().decks.edit(...input), deleteDeck: input => current().decks.deleteDeck(input) },

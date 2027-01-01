@@ -21,7 +21,7 @@ export const eventSchema = z.strictObject({ eventId: opaqueId, schema: z.literal
 export const storedEventSchema = eventSchema.safeExtend({ properties: z.strictObject({ linkId: opaqueId.optional(), campaignId: opaqueId.optional(), destinationId: digestSchema.optional(), utmChannel: visitChannelSchema.optional() }) });
 /** Authenticator/storage outputs remain tainted until these strict schemas accept them. */
 export const visitSchema = z.strictObject({ visitId: opaqueId, scope: scopeSchema, anonymousId: opaqueId, subjectId: opaqueId.nullable(), expiresAt: epochSchema });
-export const touchSchema = z.strictObject({ touchId: opaqueId, eventId: opaqueId, occurredAt: epochSchema, linkId: opaqueId.nullable(), campaignId: opaqueId.nullable(), clickIdentifiers: z.strictObject({ gclid: clickId.optional(), gbraid: clickId.optional(), wbraid: clickId.optional(), fbclid: clickId.optional(),
+export const touchSchema = z.strictObject({ touchId: opaqueId, eventId: opaqueId, occurredAt: epochSchema, linkId: opaqueId.nullable(), campaignId: opaqueId.nullable(), clickIdentifiers: z.strictObject({ om_ad: opaqueId.optional(), gclid: clickId.optional(), gbraid: clickId.optional(), wbraid: clickId.optional(), fbclid: clickId.optional(),
   client_user_agent: contextValue.optional(), event_source_url: contextValue.optional() }) });
 export const storedDigestSchema = digestSchema;
 
@@ -89,8 +89,12 @@ export function mapTouch(required: { event: WebEvent; touchId: string }): Attrib
     const value = properties[key];
     if (typeof value === "string") clickIdentifiers[key] = value;
   }
+  // Keep the untrusted ad claim in the same erasable record as the click. Never ledger it.
+  const campaignId = campaignClaim({ properties });
+  const ad = opaqueId.safeParse(properties.om_ad);
+  if (ad.success && parseCampaignKey({ value: campaignId }).ok) clickIdentifiers.om_ad = ad.data;
   Object.assign(clickIdentifiers, contextPair({ properties }));
-  return { touchId: required.touchId, eventId: required.event.eventId, occurredAt: required.event.occurredAt, linkId: typeof properties.linkId === "string" ? properties.linkId : null, campaignId: campaignClaim({ properties }), clickIdentifiers };
+  return { touchId: required.touchId, eventId: required.event.eventId, occurredAt: required.event.occurredAt, linkId: typeof properties.linkId === "string" ? properties.linkId : null, campaignId, clickIdentifiers };
 }
 /** User agent + query/fragment-free page URL only as a pair, each <=1024 characters; otherwise neither is stored. */
 function contextPair(required: { properties: WebEvent["properties"] }): Record<string, string> {
@@ -119,7 +123,7 @@ function touchMatches(required: { expected: AttributionTouch; actual: Attributio
 }
 /** Normalize allowlisted click key order before equality/digest operations. */
 function canonicalClicks(required: { clicks: Readonly<Record<string, string>> }): Record<string, string> {
-  return Object.fromEntries([...clickKeys, ...contextKeys].filter(key => required.clicks[key] !== undefined).map(key => [key, required.clicks[key]]));
+  return Object.fromEntries([...clickKeys, "om_ad", ...contextKeys].filter(key => required.clicks[key] !== undefined).map(key => [key, required.clicks[key]]));
 }
 /** Replay excludes generated metadata; a digest retains no raw click identifiers.
  * @complexity O(p), bounded envelope; no randomness or I/O.

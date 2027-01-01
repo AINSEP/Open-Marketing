@@ -1,3 +1,4 @@
+import { installedProvider } from './model-provider.fixture.js';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { conversationRuntime, restartTurnContext } from './conversation-runtime.fixture.js';
@@ -15,7 +16,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ChatConversation } from '@jini-ai/chat/store';
 import type { ChatMessage as JiniMessage } from '@jini-ai/chat';
-import type { CallContext, ModelProvider, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
+import type { CallContext, Conversation, ModelProvider, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import { assistantSettingsStatusSchema, boundedJsonSchema, modelProviderSchema } from '@open-marketing/contracts';
 import { readCliRuntimes, selectedCli, selectedProviderEnv } from '../src/cli-runtimes.js';
 import type { CliInventory, AssistantSettings, AssistantSettingsStatus } from '@open-marketing/contracts';
@@ -89,6 +90,9 @@ it('merges chat behavior across assistant and older settings writes', async () =
    settings: { chatBehavior: { alwaysOn: false, stopOnClose: true, compactHistory: false, multipleAgents: false } },
   });
   expect(value({ result: await compactChatHistoryOnStartup({ context, db: f.sql }) })).toBe(false);
+  const observe = vi.fn();
+  await compactChatHistoryOnStartup({ context, db: f.sql, observer: { observe } });
+  expect(observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'server.boot.chat_history_compaction', outcome: 'disabled_by_setting' }));
   const changed = value({ result: await change.invoke({ context: agent, input: { ...defaults, model: 'stale',
    behaviorOnly: true, chatBehavior: { alwaysOn: true } } }) });
   expect(changed).toMatchObject({ settings: { model: defaults.model,
@@ -175,8 +179,7 @@ function value<T>(required: { result: Outcome<T> }): T { if (!required.result.ok
 
 /** Reuse provider manifests as declaration fixtures; the catalog/state doubles never access keys. */
 const providerDeclarations: Record<string, ModelProvider> = Object.fromEntries(['anthropic', 'openai', 'google'].map(id => {
- const manifest = JSON.parse(readFileSync(new URL(`../../../content/agent-plugins/${id}/plugin.json`, import.meta.url), 'utf8'));
- return [id, modelProviderSchema.parse(manifest.extensions['io.github.ainsep.openmarketing'].modelProvider)];
+ return [id, installedProvider({ provider: id })];
 }));
 function modelAddons(required: { providers: Record<string, ModelProvider> }): NonNullable<Parameters<typeof createConversations>[0]['addons']> {
  return { addons: { async list() { return { ok: true, value: { items: Object.entries(required.providers).map(([id, declaration]) => ({
@@ -453,7 +456,10 @@ it('reads saved tool steps after the engine event records are removed', async ()
   value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: 1, kind: 'tool_requested' }),
    payload: { type: 'tool_requested', call: { operationId, name: 'read_records', input: {} } } } }) });
   value({ result: await f.runs.record({ context, event: { ...event({ runId, sequence: 2, kind: 'tool_result' }),
-   payload: { type: 'tool_result', operationId, result: { status: 'completed', output: {} } } } }) });
+   payload: { type: 'tool_result', operationId, result: { status: 'completed', output: {
+    rows: [{ spendMicros: '9007199254740993', spend: 4, password: 'private', body: 'private' }], csv: 'private'.repeat(2000),
+    files: [{ libraryId: 'asset', name: 'chart.csv', reference: 'LIB:asset', path: '/api/media/asset/content' },
+     { name: 'private', url: 'https://example.com' }] } } } } }) });
   value({ result: await f.runs.record({ context, event: event({ runId, sequence: 3, kind: 'ended' }) }) });
   f.native.prepare('DELETE FROM jini_event_log_entries WHERE run_id = ?').run(runId);
   f.native.prepare('DELETE FROM jini_event_log_runs WHERE run_id = ?').run(runId);
@@ -461,8 +467,10 @@ it('reads saved tool steps after the engine event records are removed', async ()
   const history = value({ result: await f.conversations.read({ context, conversationId: conversationId!, query: { limit: 10 } }) });
   expect(history.messages.at(-1)).toMatchObject({ toolSteps: [
    { kind: 'request', operationId, name: 'read_records' },
-   { kind: 'result', operationId, status: 'completed' },
+   { kind: 'result', operationId, status: 'completed', preview: {
+    columns: ['spendMicros', 'spend'], rows: [{ spendMicros: '9007199254740993', spend: 4 }], files: [{ name: 'chart.csv', url: '/api/media/asset/content' }] } },
   ] });
+  expect(JSON.stringify(history.messages)).not.toContain('private');
  } finally { f.close(); }
 });
 it('restores all 30 charts of a long chat', async () => {
@@ -754,9 +762,11 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
    return new Response(frames.map(data => 'event: ' + data.type + '\ndata: ' + JSON.stringify(data) + '\n\n').join(''), { headers: { 'content-type': 'text/event-stream' } });
   } };
  const io = createNodeBootIo({ projectRoot, studioRoot, ready() {} });
+ const modelLookup = vi.fn().mockResolvedValueOnce([{ id: 'claude-sonnet-5-5', label: 'Fixture', efforts: [] }])
+  .mockResolvedValue([{ id: 'replacement', label: 'Replacement', efforts: [] }]);
  const loadPluginModule = vi.fn(io.agentPlugins!.loadModule);
  const boot = await bootServer({ env: { OM_STATE_ROOT: stateRoot }, clock: { now: () => Date.now() }, ids: { next: () => randomUUID() }, observer: { observe() {} },
-  io: { ...io, agentPlugins: { ...io.agentPlugins!, loadModule: loadPluginModule }, modelUpstream: upstream } });
+  io: { ...io, agentPlugins: { ...io.agentPlugins!, loadModule: loadPluginModule }, modelLookup, modelUpstream: upstream } });
  try {
   const server = value({ result: boot }); const origin = new URL(server.studioUrl).origin;
   const owner = value({ result: await readLocalOwner({ fs, stateRoot }) });
@@ -765,8 +775,20 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
    const response = await fetch(origin + required.path, { method: 'POST', headers, body: JSON.stringify(required.body) });
    expect(response.status).toBe(200); return await response.json();
   }
-  await post({ path: '/api/addons/v1/integrations/token', body: { pluginId: 'anthropic', connectionId: 'fixture-key', plaintext: 'sealed-fixture-key' } });
+  async function catalog() {
+   const reply = await (await fetch(origin + '/api/assistant/settings', { headers })).json();
+   expect(JSON.stringify(reply)).not.toContain('sealed-fixture-key');
+   return reply.value.runtimes.find((runtime: { id: string }) => runtime.id === 'anthropic');
+  }
+  expect(await catalog()).toMatchObject({ models: [], diagnostic: 'Connect in Integrations' });
+  expect(modelLookup).not.toHaveBeenCalled();
+  await post({ path: '/api/addons/v1/integrations/token', body: { pluginId: 'anthropic', connectionId: 'fixture-key', plaintext: 'sealed-fixture-key-1' } });
   await post({ path: '/api/assistant/settings', body: { mode: 'model', model: 'claude-sonnet-5-5', connectionId: 'fixture-key' } });
+  expect(await catalog()).toMatchObject({ models: [{ id: 'claude-sonnet-5-5', reasoning: [] }] });
+  expect(modelLookup).toHaveBeenCalledTimes(1);
+  await post({ path: '/api/addons/v1/integrations/token', body: { pluginId: 'anthropic', connectionId: 'fixture-key', plaintext: 'sealed-fixture-key', replace: true } });
+  expect((await catalog()).models.map((model: { id: string }) => model.id)).toEqual(['replacement', 'claude-sonnet-5-5']);
+  expect(modelLookup).toHaveBeenCalledTimes(2);
   loadPluginModule.mockClear();
   const receipt = await post({ path: '/api/runs', body: { prompt: 'fixture prompt' } });
   let page: { ok: boolean; value: { status: string; events: RunEvent[] } } | undefined;
@@ -786,6 +808,7 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
   expect(JSON.stringify(page)).not.toContain('sealed-fixture-key');
   const saved = await (await fetch(origin + '/api/conversations/' + receipt.value.conversationId + '?limit=100', { headers })).json();
   expect(saved.value.messages.at(-1).text).toBe('Composed fixture answer.');
+  expect(saved.value.usageTotals).toMatchObject({ runs: 1, inputTokens: 1, outputTokens: 1 });
   const continued = await post({ path: '/api/runs', body: { prompt: 'Continue saved chat', conversationId: receipt.value.conversationId } });
   expect(continued.value.conversationId).toBe(receipt.value.conversationId);
   for (let count = 0; count < 100; count++) {
@@ -794,10 +817,12 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
    await new Promise<void>(resolve => setTimeout(resolve, 20));
   }
   expect(page?.value.status).toBe('completed'); expect(upstreamRequests).toHaveLength(2);
+  expect(modelLookup).toHaveBeenCalledTimes(2);
   expect(JSON.parse(upstreamRequests[1].body).messages).toEqual([{ role: 'user', content: 'fixture prompt' },
    { role: 'assistant', content: 'Composed fixture answer.' }, { role: 'user', content: expect.stringMatching(/^Continue saved chat\n\nWorkspace time at the start of this turn: .*\(UTC\)/) }]);
   const reloaded = await (await fetch(origin + '/api/conversations/' + continued.value.conversationId + '?limit=100', { headers })).json();
   expect(reloaded.value.messages.map((message: { text: string }) => message.text)).toEqual(['fixture prompt', 'Composed fixture answer.', 'Continue saved chat', 'Composed fixture answer.']);
+  expect(reloaded.value.usageTotals).toMatchObject({ runs: 2, inputTokens: 2, outputTokens: 2 });
   expect(JSON.stringify(reloaded)).not.toContain('sealed-fixture-key');
  } finally { if (boot.ok) await boot.value.stop({}); await removeStateRoot({ path: directory }); }
 });
@@ -833,6 +858,7 @@ it('freezes one provider connection at acceptance, persists usage, and excludes 
   expect(usage).toEqual({ kind: 'usage', inputTokens: 20, outputTokens: 10, durationMs: 8000 });
   const second = value({ result: await f.runs.start({ context, prompt: 'next', conversationId: first.conversationId, async launch(input) { return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
   const history = value({ result: await f.conversations.read({ context, conversationId: first.conversationId!, query: { limit: 1 } }) });
+  expect(history.usageTotals).toEqual({ runs: 1, inputTokens: 20, outputTokens: 10, durationMs: 8000 });
   expect(history.messages.length).toBe(1);
   const next = value({ result: await f.conversations.read({ context, conversationId: first.conversationId!, query: { limit: 1, cursor: history.cursor! } }) });
   expect(next.messages[0].usage).toMatchObject({ inputTokens: 20, outputTokens: 10 });
@@ -863,6 +889,13 @@ it('rolls back a terminal event when usage storage fails and permits the same ev
   expect(f.native.prepare('SELECT cursor FROM jini_event_log_entries WHERE run_id=?').all(receipt.runId)).toEqual([]);
   expect(f.native.prepare('SELECT next_cursor FROM jini_event_log_runs WHERE run_id=?').all(receipt.runId)).toEqual([]);
   f.eventReads.usageEvidence = usageEvidence;
+  f.native.exec("CREATE TRIGGER fail_projection BEFORE UPDATE OF duration_ms ON om_chat_turns BEGIN SELECT RAISE(ABORT,'projection failed'); END");
+  expect(await f.runs.record({ context, event: ended })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+  expect(f.native.prepare('SELECT COUNT(*) FROM om_chat_usage_totals').pluck().get()).toBe(0);
+  f.native.exec('DROP TRIGGER fail_projection');
+  value({ result: await f.runs.record({ context, event: ended }) });
+  expect(f.native.prepare('SELECT runs,input_tokens,output_tokens FROM om_chat_usage_totals').get())
+   .toEqual({ runs: 1, input_tokens: null, output_tokens: null });
   value({ result: await f.runs.record({ context, event: ended }) });
   expect(value({ result: await f.runs.events({ context, runId: receipt.runId, after: 0 }) }))
    .toMatchObject({ status: 'completed', events: [ended], usage: { kind: 'usage' } });
@@ -1083,6 +1116,24 @@ it.each([
  expect(selectedCli({ catalog, settings, requireReady: true })).toEqual({ ok: false, error: { code: 'unavailable', message, retryable } });
 });
 
+it('distinguishes fallback models with a missing CLI key from other discovery failures', async () => {
+ const inventory = cliInventoryFixture();
+ const runtime = inventory.runtimes[1];
+ runtime.modelsSource = 'fallback';
+ runtime.authStatus = 'unknown';
+ runtime.models = [{ id: 'offline', label: 'Offline' }];
+ const settings: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: runtime.runtimeId, model: 'offline',
+  connectionId: null, cliProviderKeys: { opencode: ['subq'] } };
+ const read = async () => (await readCliRuntimes({ context, addons: cliAddons(), settings,
+  inventory: async () => ({ ok: true, value: inventory }) })).runtimes.find(row => row.runtimeId === runtime.runtimeId);
+ runtime.missingProviderEnv = ['SUBQ_API_KEY'];
+ expect(await read()).toMatchObject({ available: true, authStatus: 'unknown', fallbackReason: 'provider_key_missing', missingProviderEnv: ['SUBQ_API_KEY'] });
+ delete runtime.missingProviderEnv;
+ expect(await read()).toMatchObject({ available: true, fallbackReason: 'live_models_unavailable' });
+ expect(await read()).not.toHaveProperty('missingProviderEnv');
+ runtime.modelsSource = 'live';
+ expect(await read()).not.toHaveProperty('fallbackReason');
+});
 it('names a selected provider key that is not set and keeps the runtime selectable', async () => {
  const inventory = cliInventoryFixture();
  inventory.runtimes[0].missingProviderEnv = ['SUBQ_API_KEY'];
@@ -1508,6 +1559,13 @@ it('reports each turn\'s own token counts and leaves unreported ones absent', as
   await appendUsage({ ...request, kind: 'completion', usage: { ...emptyUsage(), input: 10, output: 5, stopped: true } });
   value({ result: await f.runs.record({ context, event: event({ runId: third.runId, sequence: 1, kind: 'ended' }) }) });
   expect(value({ result: await f.conversations.usage({ context, runId: third.runId }) })).toMatchObject({ inputTokens: 10, outputTokens: 5 });
+  const read = async () => value({ result: await f.conversations.read({ context, conversationId: first.conversationId!, query: { limit: 1 } }) });
+  const totals = { runs: 3, inputTokens: 38, outputTokens: 12 };
+  expect(await read()).toMatchObject({ usageTotals: totals });
+  for (let pass = 0; pass < 2; pass++) {
+   f.native.exec('DELETE FROM jini_event_log_entries; DELETE FROM jini_event_log_runs; DELETE FROM om_model_usage; DELETE FROM om_assistant_runs;');
+   expect(await read()).toMatchObject({ usageTotals: totals });
+  }
   expect(await store.get({ id: first.conversationId! })).toBeTruthy();
  } finally { f.close(); }
 });
@@ -1646,5 +1704,30 @@ it('passes a CLI the picker is waiting on to discovery, ahead of the saved one',
  try {
   value({ result: await f.conversations.settings({ context, prefer: 'claude' }) });
   expect(cliInventory).toHaveBeenLastCalledWith(expect.objectContaining({ preferredRuntimeId: 'claude' }));
+ } finally { f.close(); }
+});
+
+it('pages long replies by UTF-8 response size without losing messages at the cursor', async () => {
+ const f = await fixture({});
+ try {
+  const { conversationId } = value({ result: await f.conversations.create({ context }) });
+  const store = f.conversations.store({ context });
+  const ids = ['first', 'second', 'third'];
+  for (const id of ids) await store.appendMessage({ conversationId, message: { id, role: 'assistant', content: '語'.repeat(44_000) } });
+  const services = { conversations: f.conversations } as OwnerServices;
+  const seen: string[] = [];
+  let cursor: string | null = null;
+  for (let index = 0; index < ids.length; index++) {
+   const response = await handleOwnerRequest({ context, services, request: { method: 'GET', path: '/api/conversations/' + conversationId,
+    query: { limit: '100', ...(cursor ? { cursor } : {}) } } });
+   expect(response.status).toBe(200);
+   expect(Buffer.byteLength(JSON.stringify(response.body))).toBeLessThanOrEqual(256 * 1024);
+   const page: Conversation = value({ result: response.body as Outcome<Conversation> });
+   seen.push(...page.messages.map(message => message.id));
+   cursor = page.cursor;
+   if (!cursor) break;
+  }
+  expect(seen).toEqual(ids);
+  expect(cursor).toBeNull();
  } finally { f.close(); }
 });

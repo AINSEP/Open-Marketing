@@ -36,7 +36,7 @@ export function useLaunchSetup(host: LaunchSetupProps) {
     setSelection('');
     setPageId('');
     setStatus('Loading launch setup…');
-    void run.current({ name: 'om_campaign_setup_check', input: {}, schema: setupCheckTargetsSchema }).catch(() => undefined).then(result => {
+    void run.current({ name: 'om_campaign_setup_check', input: {}, schema: setupCheckTargetsSchema }).catch(() => /* An unavailable first page cannot establish setup targets. */ undefined).then(result => {
       if (!active) return;
       if (!result?.ok) { setStatus('Could not load launch setup.'); return; }
       setTargets(result.value);
@@ -52,7 +52,7 @@ export function useLaunchSetup(host: LaunchSetupProps) {
     if (!cursor || operation.waiting) return;
     const started = generation.current;
     const result = await operation.run({ name: 'om_campaign_setup_check', target: JSON.stringify([cursor]),
-      input: { cursor }, schema: setupCheckTargetsSchema }).catch(() => undefined);
+      input: { cursor }, schema: setupCheckTargetsSchema }).catch(() => /* A failed continuation leaves the target list incomplete. */ undefined);
     if (started !== generation.current) return;
     if (!result?.ok) { setStatus('Could not load launch setup.'); return; }
     const items = [...targets.items, ...result.value.items];
@@ -70,7 +70,7 @@ export function useLaunchSetup(host: LaunchSetupProps) {
     const started = generation.current;
     const result = await operation.run({ name: 'om_campaign_setup_check', target: JSON.stringify([selection, pageId.trim()]), input: {
       pluginId, connectionId, accountId, ...(pageId.trim() ? { pageId: pageId.trim() } : {}),
-    }, schema: setupCheckOutputSchema }).catch(() => undefined);
+    }, schema: setupCheckOutputSchema }).catch(() => /* A failed check cannot confirm that setup is complete. */ undefined);
     if (started !== generation.current) return;
     if (result?.ok) setReport(result.value);
     else setStatus('Could not check launch setup. Try again.');

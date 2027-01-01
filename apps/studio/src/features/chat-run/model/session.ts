@@ -146,13 +146,14 @@ function composerTurn(input: Parameters<ChatTransport['startRun']>[0]) {
   const replyLength = replyLengthSchema.safeParse(input.context?.replyLength).data;
   return { text, watchText: message?.content, displayId: message?.id, attachments: attachments.data, signal: input.signal, replyLength };
 }
+const transcriptLimit = 200;
 const startingNotice = 'Still starting… Checking saved chat for your message.';
 const SECRET_REFUSAL = 'This looks like a key or token, so it was not sent. Your draft is still here. Ask me for the connection card to save it.';
 export function validReceipt(receipt: StudioRun): boolean { return isSafeUiValue({ value: receipt, maxCharacters: 4096 }) && idSchema.safeParse(receipt.runId).success && epochSchema.safeParse(receipt.expiresAt).success && ["requested", "pending"].includes(receipt.status); }
 /** Append/replace a full shared ChatMessage, bounded to the latest 200 messages. */
 export function mergeMessage(required: { messages: readonly ChatMessage[]; message: ChatMessage }): readonly ChatMessage[] {
   const previous = required.messages.findIndex(message => message.id === required.message.id);
-  if (previous === -1) return [...required.messages, required.message].slice(-200);
+  if (previous === -1) return [...required.messages, required.message].slice(-transcriptLimit);
   return required.messages.map((message, index) => index === previous ? required.message : message);
 }
 /** Headless chat lifecycle; stopping observation never asserts remote no-charge/no-effect.
@@ -769,18 +770,36 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (!parsed || !parsed.success || parsed.data.conversation.conversationId !== input.conversationId) return;
     if (isSafeUiValue({ value: parsed.data, maxCharacters: 262144 })) return parsed.data;
   }
+  // The store pages oldest first. Keep the same rolling window as live turns and
+  // publish it only once the last page arrives. Charts travel on the first page.
+  async function readTranscript(input: { conversationId: string; signal: AbortSignal }) {
+    const first = await readConversation(input);
+    if (!first?.cursor) return first;
+    const seen = new Set<string>();
+    let cursor: string | null = first.cursor;
+    let messages = first.messages;
+    while (cursor) {
+      if (input.signal.aborted || seen.has(cursor)) return;
+      seen.add(cursor);
+      const page = await readConversation({ ...input, cursor });
+      if (!page) return;
+      messages = [...messages, ...page.messages].slice(-transcriptLimit);
+      cursor = page.cursor;
+    }
+    return { ...first, messages, cursor };
+  }
   async function selectConversation(input: { conversationId: string }, options?: { canCommit(): boolean }): Promise<void> {
     if (disposed || isActive({ status: state.status })) return;
     const blocked = 'The assistant could not switch chats. Your current chat is still open.';
     if (options?.canCommit() === false) { update({ notice: blocked }); return; }
     historyController?.abort(); const controller = required.runtime.abort(); historyController = controller;
-    const saved = await readConversation({ ...input, signal: controller.signal }).catch(error => dropped({ operation: 'studio.chat.switch', error }));
+    const saved = await readTranscript({ ...input, signal: controller.signal }).catch(error => dropped({ operation: 'studio.chat.switch', error }));
     if (controller.signal.aborted || disposed) return;
     if (options?.canCommit() === false) { update({ notice: blocked }); return; }
     if (!saved) { update({ notice: historyLoadFailedNotice }); return; }
     const cached = state.activeConversation?.conversationId === input.conversationId ? state.activeConversation : state.conversations.find(row => row.conversationId === input.conversationId);
     update({ transcriptVersion: state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: input.conversationId, activeConversation: newestConversation({ cached, incoming: saved.conversation }), mcpSurfaces: [], surfaces: saved.surfaces ?? [], omittedChartRunIds: saved.omittedChartRunIds, messages: saved.messages, cards: [], tools: [], status: 'idle', mode: null, turnOutcome: undefined,
-      notice: saved.cursor ? 'Saved conversation. Showing the first 100 messages.' : 'Saved conversation.' });
+      notice: 'Saved conversation.' });
   }
   /** Validate the acknowledged receipt before admitting observation or scheduling expiry. */
   function acceptStartReceipt(input: { result: Outcome<StudioRun>; controller: AbortController; frontendSessionId?: string }): ActiveRun | null {

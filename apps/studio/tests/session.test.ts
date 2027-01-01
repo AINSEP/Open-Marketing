@@ -444,3 +444,50 @@ it("opens the new chat it splits off, and stays put when that chat cannot be mad
   expect(session.getSnapshot().conversationId).toBe("split-1");
   session.dispose();
 });
+
+it('restores the latest 200 saved messages across pages with their tool, card and failure records', async () => {
+  const messages = Array.from({ length: 212 }, (_, index) => ({
+    id: 'message-' + index, role: index % 2 ? 'assistant' as const : 'user' as const, text: 'Message ' + index,
+  }));
+  const last = { ...messages[211], runId: 'last-run', runStatus: 'failed' as const,
+    approvalCardIds: ['last-card'], toolSteps: [
+      { kind: 'request' as const, operationId: 'read', name: 'om_doc_read' },
+      { kind: 'result' as const, operationId: 'read', status: 'failed' as const },
+    ] };
+  const read = vi.fn<NonNullable<StudioApiPort['conversation']>>(async ({ conversationId, cursor }) => {
+    const offset = Number(cursor ?? 0);
+    return { ok: true, value: {
+      conversation: { conversationId, title: 'Planning', createdAt: 1, updatedAt: 2 },
+      messages: [...messages.slice(0, -1), last].slice(offset, offset + 100),
+      cursor: offset < 200 ? String(offset + 100) : null,
+    } };
+  });
+  const { session } = setup({ override: { conversation: read } });
+  try {
+    await session.selectConversation({ conversationId: 'planning' });
+    const restored = session.getSnapshot().messages;
+    expect(restored.at(-1)).toEqual(last);
+    expect(restored.map(message => message.id)).toEqual(messages.slice(-200).map(message => message.id));
+    expect(read.mock.calls.map(([input]) => input.cursor)).toEqual([undefined, '100', '200']);
+  } finally { session.dispose(); }
+});
+
+it('keeps the current transcript when a continuation fails or repeats its cursor', async () => {
+  const { session } = setup({ override: {
+    async conversation({ conversationId, cursor }) {
+      if (cursor && conversationId === 'broken') return { ok: false, error: { code: 'unavailable', retryable: true, message: 'Offline' } };
+      return { ok: true, value: {
+        conversation: { conversationId, title: 'Planning', createdAt: 1, updatedAt: 2 },
+        messages: [{ id: 'first', role: 'user', text: conversationId }],
+        cursor: conversationId === 'original' ? null : 'more',
+      } };
+    },
+  } });
+  try {
+    await session.selectConversation({ conversationId: 'original' });
+    for (const conversationId of ['broken', 'repeated']) {
+      await session.selectConversation({ conversationId });
+      expect(session.getSnapshot()).toMatchObject({ conversationId: 'original', messages: [{ text: 'original' }] });
+    }
+  } finally { session.dispose(); }
+});

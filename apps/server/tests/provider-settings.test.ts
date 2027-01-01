@@ -1,3 +1,6 @@
+import type { MailProviderModule } from '@jini-ai/platform/mail';
+import { emailReadinessDefinition } from '../src/composition/email-readiness.js';
+import { emailDraftDefinitions } from '../src/composition/email-drafts.js';
 /** Written-only owner boundary and real scoped settings/connection SQL regressions. */
 import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
@@ -226,5 +229,61 @@ it('rejects malformed bodies and unknown routes without reflecting reader errors
         expect(response.status).toBe(400);
         expect(JSON.stringify(response)).not.toContain('synthetic-secret');
         expect(await handleProviderSettingsRequest({ ...f, request: { method: 'GET', path: '/api/addons/v1/provider-settings/unknown' } })).toMatchObject({ status: 404 });
+    } finally { f.close(); }
+});
+
+it('locks reviewed drafts until cancellation, then accepts only the current revision', async () => {
+    const f = fixture({});
+    f.native.exec(readFileSync(new URL('../migrations/0011_email_drafts.sql', import.meta.url), 'utf8'));
+    let now = 1000;
+    const [save, list, schedule, cancel] = emailDraftDefinitions({ ...f, clock: { now: () => now } });
+    const input = { subject: 'Hello', body: 'Draft', recipient: 'reader@example.test' };
+    const key = { draftId: 'draft', revision: 1 };
+    const review = { ...key, scheduledAt: 2000, timeZone: 'UTC' };
+    try {
+        expect(await save.invoke({ context, input })).toMatchObject({ error: { code: 'invalid_input' } });
+        expect(await save.invoke({ context, input, operationId: 'draft' })).toMatchObject({ value: { ...key, delivery: 'not_supported' } });
+        expect(await schedule.invoke({ context, input: review })).toMatchObject({ error: { code: 'forbidden' } });
+        f.add({ pluginId: 'example-mail' });
+        f.connect({ pluginId: 'example-mail', connectionId: 'mail' });
+        await putMailProviderSettings({ ...f, selected: 'example-mail', alertFrom: 'sender@example.test' });
+        expect(await schedule.invoke({ context, input: review })).toMatchObject({ value: { revision: 2, state: 'scheduled_for_review',
+            review: { from: 'sender@example.test', cost: { minorUnits: 0 } } } });
+        const scheduled = { ...key, revision: 2 };
+        expect(await save.invoke({ context, input: { ...input, edit: scheduled } })).toMatchObject({ error: { code: 'conflict' } });
+        now = 2000;
+        expect(await list.invoke({ context, input: {} })).toMatchObject({ value: { items: [{ state: 'due_for_review', delivery: 'not_supported' }] } });
+        expect(await cancel.invoke({ context, input: scheduled })).toMatchObject({ value: { revision: 3, state: 'draft' } });
+        expect(await save.invoke({ context, input: { ...input, edit: key } })).toMatchObject({ error: { code: 'conflict' } });
+        expect(await save.invoke({ context, input: { ...input, subject: 'Updated', edit: { ...key, revision: 3 } } }))
+            .toMatchObject({ value: { revision: 4, subject: 'Updated' } });
+        expect(await schedule.invoke({ context, input: review })).toMatchObject({ error: { code: 'invalid_input' } });
+    } finally { f.close(); }
+});
+
+it('checks only the configured sender domain and stops when the selected provider changes', async () => {
+    const f = fixture({});
+    const pluginId = 'example-mail';
+    const baseUrl = 'https://mail.example.test';
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ verified: true }, { headers: { 'x-test': 'yes' } }));
+    const current = vi.fn(async () => true);
+    const provider = { id: pluginId, async domainStatus({ httpClient }, { domain }) {
+        const response = await httpClient.send({ request: { method: 'GET', url: baseUrl + '/domains/' + domain, headers: {}, timeoutMs: 4000 } });
+        return { status: 'ok', value: { domain, state: JSON.parse(response.bodyText).verified ? 'verified' : 'pending' } };
+    } } as MailProviderModule;
+    const state = { enabled: true, admitted: true, bundled: false, revision: 'revision', metadata: { credentialCards: [{ baseUrl }] } };
+    const tool = emailReadinessDefinition({ ...f, fetch, current, load: async () => ({ ok: true, value: { state, provider } }),
+        integrations: { access: async () => ({ ok: true, value: { accessToken: 'fixture-token' } }) } });
+    const check = () => tool.invoke({ context, input: {} });
+    try {
+        expect(await check()).toMatchObject({ value: { domainStatus: 'not_configured' } });
+        f.add({ pluginId });
+        f.connect({ pluginId, connectionId: 'mail' });
+        await putMailProviderSettings({ ...f, selected: pluginId, alertFrom: 'sender@example.test' });
+        expect(await check()).toMatchObject({ value: { domainStatus: 'verified', sending: 'not_supported' } });
+        expect(fetch).toHaveBeenCalledWith(baseUrl + '/domains/example.test', expect.objectContaining({ method: 'GET', redirect: 'error' }));
+        current.mockResolvedValue(false);
+        expect(await check()).toMatchObject({ value: { domainStatus: 'unknown' } });
+        expect(fetch).toHaveBeenCalledOnce();
     } finally { f.close(); }
 });

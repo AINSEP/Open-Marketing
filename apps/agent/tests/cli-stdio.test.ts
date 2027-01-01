@@ -35,7 +35,7 @@ function fakeStdio(required: { permissionNames: string[]; work: Promise<void>[];
     const work = serveCliStdio({ profile: other.profile, env, stdin, stdout, fetch: async () => { throw new Error('Wrong profile opened the run listener'); } })
      .then(() => serveCliStdio({ profile: registration.profile, env, stdin, stdout, fetch }));
     required.work.push(work);
-    void work.catch(() => child.kill());
+    void work.catch(() => /* The test retains work for assertions and this handler only stops the child. */ child.kill());
     return child;
    },
   };
