@@ -8,7 +8,7 @@ import type { StudioApiPort, StudioRun } from "../../../shared/api/index.js";
 import { parseStudioSnapshot, isSafeUiValue } from "../../../shared/api/index.js";
 import { postWithFrontendRecovery } from './frontend-start.js';
 import { unconfirmedStartNotice } from './localized-transport.js';
-import { type ChatState, type ChatSession, type ActiveRun, type Dependencies, isActive, type SessionStore } from './session-types.js';
+import { type ChatState, type ChatSession, type ActiveRun, type Dependencies, isActive, waitingForCard, type SessionStore } from './session-types.js';
 import { reattachObservationMs, noProgressMs, runStoppedNotice, type StartResult, unconfirmedStart, type ReplyLength, composerTurn, startingNotice, SECRET_REFUSAL, validReceipt, mergeMessage, matchingFrontendReceipt, voidedRun, redactChatText, prepareMessage, afterSecuring, typedText, excludedPlugins, displayStatus, safeFailureCode } from './run-rules.js';
 import { createPreferences } from './runtime-preferences.js';
 import { createSelection } from './conversation-selection.js';
@@ -27,6 +27,8 @@ export function createChatSession(required: Dependencies): ChatSession {
   const lifetime = required.runtime.abort();
   const cancelling = new Map<string, AbortController>();
   const owners = new Map<string, string | null>();
+  // Keep only live waits, until return, frontend invalidation, receipt expiry or disposal.
+  const waiting = new Map<string, { run: ActiveRun; transcript: Partial<ChatState> }>();
   let lastRun: ActiveRun | null = null;
   let frontendRun: { runId: string; expiresAt: number; frontendSessionId: string } | null = null;
   const frontendCardIds = new Set<string>();
@@ -40,9 +42,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   const update = (patch: Partial<ChatState>): void => {
     if (disposed) return;
     if (patch.transcriptVersion !== undefined && patch.conversationId !== undefined) {
-      observation.reset();
-      clearLocalRun();
-      lastRun = null;
+      leaveTranscript();
     }
     state = { ...state, ...(Object.hasOwn(patch, 'secureNotice') ? { secureNoticeVars: undefined } : {}),
       ...(patch.status && patch.status !== 'running' ? { waitingForProgress: false } : {}),
@@ -53,6 +53,41 @@ export function createChatSession(required: Dependencies): ChatSession {
   function clearCancellation({ runId }: { runId: string }): void {
     cancelling.get(runId)?.abort();
     cancelling.delete(runId);
+  }
+  function leaveTranscript() {
+    parkCard();
+    observation.reset();
+    clearLocalRun();
+    lastRun = null;
+  }
+  function parkCard() {
+    const { conversationId, messages, cards, tools, surfaces, mcpSurfaces, omittedChartRunIds, mode, notice, activeConversation } = state;
+    if (!conversationId || !lastRun || !waitingForCard({ state })) return;
+    const run = lastRun;
+    const timer = required.runtime.timers.schedule({ delayMs: run.receipt.expiresAt - required.runtime.clock.now({}),
+      callback: () => waiting.delete(conversationId) });
+    waiting.set(conversationId, { run: { ...run, timer }, transcript: {
+      conversationId, messages, cards, tools, surfaces, mcpSurfaces, omittedChartRunIds, mode, notice, activeConversation,
+    } });
+  }
+  function forgetWait({ conversationId }: { conversationId: string }) {
+    const entry = waiting.get(conversationId);
+    if (entry) required.runtime.timers.cancel({ handle: entry.run.timer });
+    waiting.delete(conversationId);
+    return entry;
+  }
+  function restore(input: { conversationId: string }): boolean {
+    const entry = forgetWait(input);
+    if (!entry || entry.run.receipt.expiresAt <= required.runtime.clock.now({}) || entry.run.frontendSessionId !== required.frontendSessionId?.()) return false;
+    const run = reconnect({ run: entry.run });
+    leaveTranscript();
+    active = lastRun = run;
+    state = { ...state, ...entry.transcript, transcriptVersion: state.transcriptVersion + 1, status: 'running',
+      unconfirmedMessage: undefined, turnOutcome: undefined, cancellationNotice: undefined, waitingForProgress: false };
+    noteProgress({ run });
+    observation.changed();
+    void consumeSafely({ run });
+    return true;
   }
   const clearRun = (): void => {
     if (!active) return;
@@ -66,13 +101,24 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (progressTimer !== null) required.runtime.timers.cancel({ handle: progressTimer });
     progressTimer = null;
   }
+  function waitingForInput({ run }: { run: ActiveRun }) {
+    return !!run.pendingCards
+      || state.cards.some(card => run.cardIds.has(card.cardId));
+  }
+  function cardDelivered({ runId }: { runId: string }) {
+    const conversationId = owners.get(runId);
+    const run = active?.receipt.runId === runId ? active : conversationId && waiting.get(conversationId)?.run;
+    if (!run || run.receipt.runId !== runId) return;
+    run.pendingCards = Math.max(0, (run.pendingCards ?? 0) - 1);
+    if (active === run) noteProgress({ run });
+  }
   function noteProgress({ run }: { run: ActiveRun }): void {
     clearProgressTimer();
     if (state.waitingForProgress) update({ waitingForProgress: false });
-    if (state.cards.some(card => run.cardIds.has(card.cardId))) return;
+    if (waitingForInput({ run })) return;
     progressTimer = required.runtime.timers.schedule({ delayMs: noProgressMs, callback: () => {
       progressTimer = null;
-      if (active === run && state.status === 'running' && !state.cards.some(card => run.cardIds.has(card.cardId))) {
+      if (active === run && state.status === 'running' && !waitingForInput({ run })) {
         update({ waitingForProgress: true });
       }
     } });
@@ -330,7 +376,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   }
   function beginRun({ receipt, controller, frontendSessionId }: { receipt: StudioRun; controller: AbortController; frontendSessionId?: string }) {
       const timer = required.runtime.timers.schedule({ delayMs: receipt.expiresAt - required.runtime.clock.now({}), callback: () => expire({ runId: receipt.runId }) });
-      active = { frontendSessionId, receipt: receipt, controller, timer, sequence: 0, count: 0, bytes: 0, cardIds: new Set(frontendCardIds), seen: new Map(),
+      active = { pendingCards: state.mcpSurfaces?.length, frontendSessionId, receipt: receipt, controller, timer, sequence: 0, count: 0, bytes: 0, cardIds: new Set(frontendCardIds), seen: new Map(),
         navigation: frontendSessionId ? { handled: new Set() } : undefined };
       lastRun = active;
       const conversationId = receipt.conversationId ?? state.conversationId;
@@ -343,7 +389,7 @@ export function createChatSession(required: Dependencies): ChatSession {
   const store: SessionStore = { get state() { return state; }, get disposed() { return disposed; }, update };
   const preferences = createPreferences(required, { store, lifetime, secureFailure });
   const { settingsSettled, runtimePending, runtimeSettled, refreshRuntime, selectRuntime } = preferences;
-  const selection = createSelection(required, { store, refresh, supersedeNavigation, dropped });
+  const selection = createSelection(required, { store, restore, refresh, supersedeNavigation, dropped });
   const { selectConversation, refreshHistory, readConversation } = selection;
   const observation = createObservation(required, {
     get state() { return state; }, get disposed() { return disposed; }, update,
@@ -358,26 +404,35 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (!known && isActive({ status: state.status })) throw new Error('A reply is still running.');
       owners.set(runId, state.conversationId);
   }
+  function reconnect({ run }: { run: ActiveRun }): ActiveRun {
+    const { runId, expiresAt } = run.receipt;
+    return { ...run, navigation: undefined, controller: required.runtime.abort(),
+      timer: required.runtime.timers.schedule({ delayMs: expiresAt - required.runtime.clock.now({}), callback: () => expire({ runId }) }) };
+  }
   function resume({ run, handlers, signal }: { run: ActiveRun; handlers: import('@jini-ai/chat').RunHandlers; signal?: AbortSignal }) {
       const { runId } = run.receipt;
       const alreadyObserving = active?.receipt.runId === runId;
       if (!alreadyObserving) {
-        active = { ...run, navigation: undefined, controller: required.runtime.abort(), timer: required.runtime.timers.schedule({ delayMs: run.receipt.expiresAt - required.runtime.clock.now({}), callback: () => expire({ runId }) }) };
+        active = reconnect({ run });
         lastRun = active; update({ status: 'running' });
         noteProgress({ run: active });
       }
       observe({ handlers, signal });
       if (!alreadyObserving && active) void consumeSafely({ run: active });
   }
-  function receiveMcp({ value }: { value: unknown }) {
-      const mcp = mcpUiSurfaceFrameSchema.safeParse(value);
-      if (mcp.success) {
-        const run = active ? { runId: active.receipt.runId, frontendSessionId: active.frontendSessionId } : frontendRun;
-        if (!run || !['starting', 'running'].includes(state.status) || run.runId !== mcp.data.runId || run.frontendSessionId !== mcp.data.frontendSessionId) return true;
-        update({ mcpSurfaces: [...(state.mcpSurfaces ?? []).filter(surface => surface.resource.resource.uri !== mcp.data.resource.resource.uri), mcp.data].slice(-20) });
-        return true;
-      }
-      return false;
+  function receiveMcp({ input }: { input: unknown }) {
+    const mcp = mcpUiSurfaceFrameSchema.safeParse(input);
+    if (!mcp.success) return false;
+    const { runId, frontendSessionId, resource } = mcp.data;
+    if (runId !== observedRunId() || frontendSessionId !== surfaceFrontend()) return true;
+    // A result replaces the form at the same URI. Only a new exchange adds a wait.
+    const previous = state.mcpSurfaces ?? [];
+    const others = previous.filter(surface => surface.resource.resource.uri !== resource.resource.uri);
+    if (active && others.length === previous.length) active.pendingCards = (active.pendingCards ?? 0) + 1;
+    if (!previous.length) void refreshHistory().catch(error => dropped({ operation: 'studio.chat.history', error }));
+    update({ mcpSurfaces: [...others, mcp.data].slice(-20), waitingForProgress: false });
+    if (active) noteProgress({ run: active });
+    return true;
   }
   function surfaceFrontend() { return active?.frontendSessionId ?? frontendRun?.frontendSessionId; }
   const transport: ChatTransport = {
@@ -410,18 +465,21 @@ export function createChatSession(required: Dependencies): ChatSession {
       return { running: 'running', completed: 'succeeded', cancelled: 'canceled', interrupted: 'failed' }[result.value.status] as ChatRunStatus;
     },
     async stopRun(runId) {
+      if (selectedRunId() !== runId) return;
       const result = await requestStop({ runId });
       if (result && !result.ok && selectedRunId() !== runId) throw new Error(result.error.message);
     },
   };
   return {
-    transport, secureMessage, refuseSend: input => { secureFailure({ message: input.message }); },
+    transport, cardDelivered, secureMessage, refuseSend: input => { secureFailure({ message: input.message }); },
     currentRun() { if (disposed) return null; return active ? { runId: active.receipt.runId, expiresAt: active.receipt.expiresAt, frontendSessionId: active.frontendSessionId } : state.status === 'starting' ? frontendRun : null; },
     receiveFrontendBinding(input) {
       if (disposed || state.status !== 'starting' || input.frontendSessionId !== required.frontendSessionId?.() || !idSchema.safeParse(input.runId).success || !epochSchema.safeParse(input.expiresAt).success || input.expiresAt <= required.runtime.clock.now({})) return;
       frontendRun = input;
     },
     voidFrontendRun(input) {
+      const conversationId = owners.get(input.runId);
+      if (conversationId && waiting.get(conversationId)?.run.receipt.runId === input.runId) forgetWait({ conversationId });
       if (input.runId !== (active?.receipt.runId ?? frontendRun?.runId)) return;
       // Cancellation displays in Jini's transcript. Interruption displays in Studio's footer.
       if (input.status === 'cancelled') emit({ kind: 'status', code: 'run_terminal', label: runStoppedNotice });
@@ -430,7 +488,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       finishDisplay({ footerOnly: ended.footerOnly });
     },
     receiveSurface(input) {
-      if (receiveMcp({ value: input.input })) return;
+      if (receiveMcp(input)) return;
       const parsed = a2uiSurfacePayloadSchema.safeParse(input.input);
       const runId = active?.receipt.runId ?? (state.status === 'starting' ? frontendRun?.runId : undefined);
       const frontendSessionId = surfaceFrontend();
@@ -464,7 +522,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (runId) { await requestStop({ runId }); return; }
       if (state.status === 'starting') update({ ...clearLocalRun(), status: 'cancelled', notice: 'Local request cancelled.', secureNotice: undefined });
     },
-    dispose() { lifetime.abort(); observation.release(); selection.dispose(); preferences.dispose(); clearPending(); clearRun(); frontendRun = null; frontendCardIds.clear(); disposed = true; listeners.clear(); },
+    dispose() { for (const conversationId of waiting.keys()) forgetWait({ conversationId }); lifetime.abort(); observation.release(); selection.dispose(); preferences.dispose(); clearPending(); clearRun(); frontendRun = null; frontendCardIds.clear(); disposed = true; listeners.clear(); },
   };
 }
 export { type ChatState, type ChatSession, isActive } from './session-types.js';

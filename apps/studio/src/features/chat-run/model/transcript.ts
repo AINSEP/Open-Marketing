@@ -29,6 +29,14 @@ export function transcriptMessage({ message, sample, events }: TranscriptInput,
  */
 export function savedMessages(required: { state: ChatState; sample?: boolean }, optional: { t?: Parameters<typeof localizeChatRunNotice>[0]['t'] } = {}): JiniMessage[] {
   const messages = required.state.messages.map(message => transcriptMessage({ message, sample: required.sample }, optional));
+  // Jini reattaches the last running assistant row on mount, even before the first text delta.
+  const runId = required.state.status === 'running' && required.state.mcpSurfaces?.at(-1)?.runId;
+  if (runId) {
+    const id = runId + '-reply';
+    const reply = messages.find(message => message.id === id);
+    if (reply) Object.assign(reply, { runId, runStatus: 'running' });
+    else messages.push({ id, role: 'assistant', content: '', events: [], runId, runStatus: 'running' });
+  }
   return attachSlots({ state: required.state, messages });
 }
 

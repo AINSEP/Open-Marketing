@@ -54,6 +54,7 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
     if (retained && visible !== messages) setMessages(current => retainUnconfirmedMessage({ messages: current, retained }));
   }, [messages, retained, setMessages, visible]);
   function cancel(): void {
+    if (session.getSnapshot().transcriptVersion !== state.transcriptVersion) return;
     if (session.currentRun()) void session.cancel();
     else pane.conversation.cancel();
   }
@@ -112,8 +113,9 @@ interface TranscriptHost {
 /** Renderers are scoped to one dock and unregister on teardown and provider changes. */
 export function useDockRegistry(required: TranscriptHost & { providers?: ChartProviderRegistry }) {
   const { api, runtime, sample, session, watch, resolveName, chartsLoading, siteProvider, providers } = required;
-  const host = useMemo(() => ({ api, runtime, sample, session, watch, resolveName, chartsLoading, siteProvider }),
-    [api, runtime, sample, session, watch, resolveName, chartsLoading, siteProvider]);
+  const version = session.getSnapshot().transcriptVersion;
+  const host = useMemo(() => ({ version, api, runtime, sample, session, watch, resolveName, chartsLoading, siteProvider }),
+    [version, api, runtime, sample, session, watch, resolveName, chartsLoading, siteProvider]);
   const registry = useMemo(() => {
     const owned = createExtEventRendererRegistry({});
     registerRenderers({ registry: owned, host, providers });
@@ -183,12 +185,12 @@ function SurfaceSlot(required: { render: ExtEventRenderProps; host: TranscriptHo
 /** Creation-time registration makes the first memoized MessageRow see its slots. Layout-effect
  * setup replaces these entries and owns cleanup, including React StrictMode effect replay.
  */
-function registerRenderers(required: { registry: ExtEventRendererRegistry; host: TranscriptHost; providers?: ChartProviderRegistry }): () => void {
+function registerRenderers(required: { registry: ExtEventRendererRegistry; host: TranscriptHost & { version: number }; providers?: ChartProviderRegistry }): () => void {
   const dispose = [required.registry.register({ name: AGENT_FAILURE_EVENT, renderer: render => createElement(AgentFailureCard, {
     ...render, useTHook: useChatT, useAgentFailureCardHook: useAgentFailureCard, formatUserFacingError, redactionOptions: {},
   }) }, { terminalNotice: hasAgentFailureNotice }), registerMcpUiSurfaceRenderer({ registry: required.registry,
     sandboxProxyUrl: sandboxProxyUrl({ location: window.location }),
-    onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: postMcpUiAnswer }, { path: mcpUiAnswerPath }),
+    onToolCall: createMcpUiToolCaller({ baseUrl: '', fetch: cardAnswerTransport({ session: required.host.session, version: required.host.version, post: postMcpUiAnswer }) }, { path: mcpUiAnswerPath }),
   }), required.registry.register({ name: addonInstallSlot, renderer: render => createElement(DockAddonInstall, render) }, { slotKey: slotIdentity }),
     required.registry.register({ name: 'om.approval', renderer: render => createElement(ApprovalSlot, { render, host: required.host }) }),
     required.registry.register({ name: 'om.browser-handoff', renderer: render => createElement(BrowserHandoffLink, { data: render.events.at(-1) }) }),
@@ -208,6 +210,16 @@ function BrowserHandoffLink({ data }: { data: unknown }) {
 
 const mcpUiAnswerPath = '/api/frontend-sessions/mcp-ui/tool-calls';
 /** Jini request ABI. Only the bound answer exchange may use this transport. */
+export function cardAnswerTransport({ session, post, version = session.getSnapshot().transcriptVersion }: { session: ChatSession; post: typeof fetch; version?: number }): typeof fetch {
+  return async (input, init) => {
+    if (session.getSnapshot().transcriptVersion !== version) throw new Error('Invalid MCP-UI answer route');
+    const run = session.currentRun();
+    const result = await post(input, init);
+    if (result.status === 202 && run) session.cardDelivered(run);
+    return result;
+  };
+}
+
 const postMcpUiAnswer: typeof fetch = async (input, init) => {
   if (input !== mcpUiAnswerPath || init?.method !== 'POST') throw new Error('Invalid MCP-UI answer route');
   return window.fetch(mcpUiAnswerPath, { ...init, method: 'POST', credentials: 'same-origin', redirect: 'error' });

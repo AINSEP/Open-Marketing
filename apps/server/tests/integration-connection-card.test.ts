@@ -68,7 +68,7 @@ async function fixture(required: { attach?: boolean; saveKind?: CredentialCard['
         const attached = await frontend.handle({ context: owner, request: { method: 'GET', path: '/api/frontend-sessions/stream', query: { capabilities: 'page.find_elements' } } });
         stream = attached.stream!.chunks[Symbol.asyncIterator]();
         const attachment = await next();
-        expect(frontend.bindRun({ context: agent, runId: 'run', expiresAt: 601000, frontendSessionId: attachment.sessionId, frontendBindToken: attachment.bindToken })).toMatchObject({ ok: true });
+        expect(frontend.bindRun({ context: agent, conversationId: 'first', runId: 'run', expiresAt: 601000, frontendSessionId: attachment.sessionId, frontendBindToken: attachment.bindToken })).toMatchObject({ ok: true });
         await next();
     }
     const answer = (params: Record<string, unknown>, context = owner) => frontend.handle({ context, request: { method: 'POST', path: '/api/frontend-sessions/mcp-ui/tool-calls', body: { toolName: definition.name, params } } });
@@ -126,6 +126,18 @@ it('saves the Workspace OAuth client card built from its real manifest', async (
         expect(await f.credentialStore.repo.get({ context: owner, connectionId: 'oauth-client.google-workspace' })).toMatchObject({
             ok: true, value: { pluginId: 'google-workspace', connectionId: 'oauth-client.google-workspace', status: 'connected' },
         });
+    } finally { await f.dispose(); }
+});
+it('binds a second conversation during a pending form without redirecting its answer', async () => {
+    const f = await fixture();
+    try {
+        const frame = await f.start();
+        const second = { ...owner, runId: 'second-run' };
+        expect(f.frontend.bindRun({ context: second, runId: second.runId, conversationId: 'second', expiresAt: 601000,
+            frontendSessionId: frame.frontendSessionId, frontendBindToken: 'fixture-binding' })).toEqual({ ok: true, value: undefined });
+        expect(await f.next()).toMatchObject({ type: 'bound', runId: second.runId });
+        expect((await f.answer({ __exchangeId: exchangeId({ frame }), token: fakeToken })).status).toBe(202);
+        expect(await f.next()).toMatchObject({ type: 'mcp-ui', runId: 'run' });
     } finally { await f.dispose(); }
 });
 it('saves sealed, enables the plugin, returns metadata only and keeps the request detached', async () => {

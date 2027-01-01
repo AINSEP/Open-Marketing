@@ -1,7 +1,7 @@
 import { conversationListSchema, conversationSchema, conversationSummarySchema } from "@open-marketing/contracts";
 import type { ConversationSummary, Conversation, Outcome } from "@open-marketing/contracts";
 import { isSafeUiValue } from "../../../shared/api/index.js";
-import { type ChatSession, type Dependencies, isActive, type SessionStore } from './session-types.js';
+import { type ChatSession, type Dependencies, isActive, waitingForCard, type SessionStore } from './session-types.js';
 import { transcriptLimit } from './run-rules.js';
 import { createFork } from './conversation-fork.js';
 
@@ -14,6 +14,7 @@ export function newestConversation(required: { cached?: ConversationSummary | nu
 
 export function createSelection(required: Pick<Dependencies, 'api' | 'runtime'>, { store, ...actions }: {
   store: SessionStore;
+  restore(input: { conversationId: string }): boolean;
   refresh: ChatSession['refresh'];
   supersedeNavigation(): void;
   dropped(input: { operation: string; error: unknown }): undefined;
@@ -64,14 +65,21 @@ export function createSelection(required: Pick<Dependencies, 'api' | 'runtime'>,
     }
     return { ...first, messages, cursor };
   }
+  function navigationBlocked() {
+    return store.disposed || (isActive(store.state) && !waitingForCard(store));
+  }
+  function alreadyWaitingHere({ conversationId }: { conversationId: string }) {
+    return waitingForCard(store) && conversationId === store.state.conversationId;
+  }
   function canCommit(options?: { canCommit(): boolean }) { return options?.canCommit() !== false; }
   async function selectConversation(input: { conversationId: string }, options?: { canCommit(): boolean }): Promise<void> {
-    if (store.disposed || isActive({ status: store.state.status })) return;
+    if (navigationBlocked() || alreadyWaitingHere(input)) return;
     const blocked = 'The assistant could not switch chats. Your current chat is still open.';
     if (!canCommit(options)) { update({ notice: blocked }); return; }
     historyController?.abort(); const controller = required.runtime.abort(); historyController = controller;
+    if (actions.restore(input)) return;
     const saved = await readTranscript({ ...input, signal: controller.signal }).catch(error => dropped({ operation: 'studio.chat.switch', error }));
-    if (controller.signal.aborted || store.disposed) return;
+    if (controller.signal.aborted || navigationBlocked()) return;
     if (!canCommit(options)) { update({ notice: blocked }); return; }
     if (!saved) { update({ notice: historyLoadFailedNotice }); return; }
     openTranscript(input, saved);
@@ -146,7 +154,7 @@ export function createSelection(required: Pick<Dependencies, 'api' | 'runtime'>,
       remove: request => required.api.moveConversation?.({ ...request, move: 'archive' }),
     }),
     async newConversation() {
-      if (store.disposed || isActive({ status: store.state.status })) return;
+      if (navigationBlocked()) return;
       supersedeNavigation();
       historyController?.abort();
       update({ transcriptVersion: store.state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: null, activeConversation: null, mcpSurfaces: [], surfaces: [], omittedChartRunIds: undefined, messages: [], cards: [], tools: [], status: 'idle', mode: null, turnOutcome: undefined, notice: 'New conversation.' });

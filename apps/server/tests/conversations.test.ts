@@ -1731,3 +1731,22 @@ it('pages long replies by UTF-8 response size without losing messages at the cur
   expect(cursor).toBeNull();
  } finally { f.close(); }
 });
+
+it('retains the API pick on its provider when a CLI replaces the active settings', async () => {
+ const addons = cliAddons();
+ const installed = addons.agentPluginState;
+ addons.agentPluginState = async input => {
+  const state = await installed(input);
+  return state && { ...state, metadata: { ...state.metadata, modelProvider: providerDeclarations[input.pluginId] } };
+ };
+ const f = await fixture({ adapter: 'sqlite', addons, cliInventory: async () => ({ ok: true, value: cliInventoryFixture() }) });
+ try {
+  const api: AssistantSettings = { mode: 'model', provider: 'openai', model: 'gpt-5.2', connectionId: null };
+  value({ result: await f.conversations.setSettings({ context, settings: api }) });
+  const local: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-codex-model', connectionId: null };
+  value({ result: await f.conversations.setSettings({ context, settings: local }) });
+  const fresh = value({ result: await f.conversations.settings({ context }) });
+  expect(fresh.settings.mode).toBe('cli');
+  expect(fresh.runtimes?.find(runtime => runtime.id === api.provider)?.savedSelection).toEqual({ model: api.model });
+ } finally { f.close(); }
+});

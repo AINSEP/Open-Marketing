@@ -1,9 +1,12 @@
 /** @vitest-environment jsdom */
+import { renderHook } from '@testing-library/react';
+import { useOMChatHistory } from '../src/widgets/om-chat/dock-history.hooks.js';
 import { expect, it } from 'vitest';
 import { buildFormSurface } from '@jini-ai/ui/mcp-ui/surfaces';
 import { createChatSession, checkedFrontendFrame } from '../src/features/chat-run/index.js';
 import { savedMessages } from '../src/widgets/om-chat/OMChatPane.hooks.js';
 import { createSampleStudioApi } from '../src/shared/api/index.js';
+import { cardAnswerTransport } from '../src/widgets/om-chat/dock-transcript.hooks.js';
 import { testRuntime } from './support/runtime.js';
 
 const resource = buildFormSurface({ uri: 'ui://fixture/card', title: 'Connect fixture', fields: [{ kind: 'string', name: 'token', label: 'Token', secret: true }],
@@ -70,4 +73,106 @@ it('refuses a pasted token when secure ingress is unavailable, before transcript
         expect(f.session.getSnapshot().secureNotice).toContain('Token save failed.');
         expect(JSON.stringify([f.prompts, f.session.getSnapshot().messages])).not.toContain(token);
     } finally { f.session.dispose(); }
+});
+
+function waitingChats() {
+    const host = testRuntime();
+    const starts: (string | undefined)[] = [], stops: string[] = [];
+    const session = createChatSession({ runtime: host.runtime, frontendSessionId: () => 'frontend',
+        api: { ...createSampleStudioApi({ runtime: host.runtime }),
+            async conversation({ conversationId }) {
+                return { ok: true, value: { conversation: { conversationId, title: 'History', createdAt: 1, updatedAt: 1 },
+                    messages: [{ id: 'past', role: 'user', text: 'Earlier' }], cursor: null } };
+            },
+            async start({ conversationId }) {
+                starts.push(conversationId);
+                return { ok: true, value: { runId: starts.length === 1 ? 'run' : 'other', conversationId: conversationId ?? 'chat', status: 'pending', expiresAt: 301000 } };
+            },
+            async cancel({ runId }) { stops.push(runId); return { ok: true, value: { runId, status: 'cancelled' } }; },
+            async *events({ signal }) {
+                await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+                yield* [];
+            },
+        }, async navigate({ action }) { return { status: 'completed', actionId: action.actionId, target: action.target }; } });
+    const start = () => session.transport.startRun({ signal: new AbortController().signal, history: [{ id: 'user', role: 'user', content: 'Connect fixture' }] },
+        { onEvent() {}, onDone() {}, onError() {} });
+    return { host, session, start, starts, stops };
+}
+
+it('keeps a waiting exchange in its own chat across New chat, history, send and Stop', async () => {
+    const { session, start, starts, stops } = waitingChats();
+    try {
+        await start();
+        session.receiveSurface({ input: frame });
+        const sent: unknown[] = [];
+        const answer = () => cardAnswerTransport({ session, post: async (_url, init) => {
+            sent.push(init?.body);
+            return new Response(null, { status: 202 });
+        } });
+        const stale = answer();
+        const body = JSON.stringify({ params: { __exchangeId: 'exchange' } });
+        const dock = renderHook(() => useOMChatHistory({ session, state: session.getSnapshot(), open: true, busy: true, loading: false }));
+        expect(dock.result.current.navigationDisabled).toBe(false);
+        await dock.result.current.create();
+        dock.unmount();
+        expect(session.getSnapshot()).toMatchObject({ conversationId: null, messages: [], mcpSurfaces: [] });
+        await session.cancel();
+        await session.selectConversation({ conversationId: 'older' });
+        expect(session.getSnapshot().messages[0]?.text).toBe('Earlier');
+        await start();
+        session.receiveSurface({ input: frame });
+        expect(session.getSnapshot().mcpSurfaces).toEqual([]);
+        await expect(stale('fixture', { body })).rejects.toThrow();
+        expect(sent).toEqual([]);
+        await session.transport.stopRun('run');
+        expect(stops).toEqual([]);
+        await session.cancel();
+        expect(stops).toEqual(['other']);
+        await session.selectConversation({ conversationId: 'chat' });
+        expect(session.currentRun()?.runId).toBe('run');
+        expect(session.getSnapshot().mcpSurfaces).toEqual([frame]);
+        expect(savedMessages({ state: session.getSnapshot() }).at(-1)).toMatchObject({ runId: 'run', runStatus: 'running',
+            events: [{ kind: 'ext', name: 'mcp-ui', data: resource }] });
+        await answer()('fixture', { body });
+        expect(sent).toEqual([body]);
+        await session.send({ text: 'Still held' });
+        expect(starts).toEqual([undefined, 'older']);
+        await session.cancel();
+        expect(stops).toEqual(['other', 'run']);
+    } finally { session.dispose(); }
+});
+
+it('opens history directly from a waiting card and rejects a send crossing the switch', async () => {
+    const { session, start, starts } = waitingChats();
+    try {
+        await start();
+        session.receiveSurface({ input: frame });
+        await session.selectConversation({ conversationId: 'older' });
+        expect(session.getSnapshot().conversationId).toBe('older');
+        const pending = session.send({ text: 'For older only' });
+        await session.newConversation();
+        await pending;
+        expect(starts).toEqual([undefined]);
+        await session.selectConversation({ conversationId: 'chat' });
+        expect(session.getSnapshot().mcpSurfaces).toEqual([frame]);
+    } finally { session.dispose(); }
+});
+
+it('pauses the progress warning while a card waits and restarts it after delivery', async () => {
+    const { host, session, start } = waitingChats();
+    try {
+        await start();
+        host.advance({ ms: 60000 });
+        expect(session.getSnapshot().waitingForProgress).toBe(true);
+        session.receiveSurface({ input: frame });
+        expect.soft(session.getSnapshot().waitingForProgress).toBeFalsy();
+        host.advance({ ms: 61000 });
+        expect.soft(session.getSnapshot().waitingForProgress).toBeFalsy();
+        const post = cardAnswerTransport({ session, post: async () => new Response(null, { status: 202 }) });
+        await post('fixture');
+        host.advance({ ms: 59999 });
+        expect.soft(session.getSnapshot().waitingForProgress).toBeFalsy();
+        host.advance({ ms: 1 });
+        expect(session.getSnapshot().waitingForProgress).toBe(true);
+    } finally { session.dispose(); }
 });
