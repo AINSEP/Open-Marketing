@@ -2,7 +2,7 @@ import { META_TOOLS } from '@jini-ai/mcp';
 import assert from 'node:assert/strict';
 import { analyticsSurface } from './hard/analytics-evidence.mjs';
 import { createHash } from 'node:crypto';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { z } from 'zod';
@@ -286,7 +286,8 @@ function budgetAllows({ files, config, activeRun }) {
 }
 
 export function modelUpstream({ config, files, fault, release }) {
-  let index = 0;
+  // A restarted fixture server continues the script after the turns it already answered.
+  let index = existsSync(files.capture) ? readFileSync(files.capture, 'utf8').split('\n').filter(Boolean).length : 0;
   let liveRunning = false;
   const endpoint = upstreamUrl({ model: config.model });
   async function live({ input, body, digest }) {

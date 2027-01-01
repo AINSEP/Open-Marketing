@@ -192,9 +192,7 @@ async function dispatchRequest(required: {
             return;
         }
         slot.phase = 'handler';
-        const response = await required.handle({ ...request.value, onTrace: ({ traceId }) => {
-            if (/^[a-f0-9]{32}$/.test(traceId)) Object.assign(trace, { traceId });
-        } });
+        const response = await required.handle({ ...request.value, onTrace: traceAdopter({ trace, incoming: required.incoming }) });
         slot.phase = 'response';
         outcome = response.unavailableReason === 'stopping' ? 'unavailable.stopping' : String(response.status);
         if (!response.unavailableReason) errorCode = serverErrorCode({ response });
@@ -206,6 +204,14 @@ async function dispatchRequest(required: {
     } finally {
         observeRequest({ ...required, outcome, cause, errorCode });
     }
+}
+
+/** A caller's own trace id stays the incident id. Otherwise use the active span's, so the incident leads to its trace. */
+function traceAdopter({ trace, incoming }: { trace: ResolvedTraceIds; incoming: IncomingMessage }): NonNullable<HttpRequest['onTrace']> {
+    const fromCaller = incoming.headers['x-trace-id'] === trace.traceId;
+    return ({ traceId }) => {
+        if (!fromCaller && /^[a-f0-9]{32}$/.test(traceId)) Object.assign(trace, { traceId });
+    };
 }
 
 function rejectedRequest({ status }: { status: 403 | 415 }): HttpResponse {

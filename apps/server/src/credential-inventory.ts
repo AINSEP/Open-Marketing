@@ -9,10 +9,17 @@ import { modelBrokerServiceId, type Integrations } from './integrations.js';
 import { serviceDefinition } from './om-tools/service-definition.js';
 import type { OmToolDefinition } from './om-tool-types.js';
 
-const page = z.strictObject({ kind: z.enum(['connection', 'cli-provider-key']), limit: z.int().min(1).max(50).optional(),
-    cursor: idSchema.optional(), target: z.string().min(3).max(129).optional() });
-const lookup = z.union([z.strictObject({ kind: z.literal('connection'), connectionId: idSchema }),
-    z.strictObject({ kind: z.literal('cli-provider-key'), target: z.string().min(3).max(129) })]);
+const keyTarget = z.string().min(3).max(129);
+const page = z.strictObject({
+    kind: z.enum(['connection', 'cli-provider-key']).describe('Which saved credentials to list.'),
+    limit: z.int().min(1).max(50).optional().describe('Most items to return. Defaults to 25.'),
+    cursor: idSchema.optional().describe('Cursor from the previous page. Omit for the first page.'),
+    target: keyTarget.optional().describe('Only for cli-provider-key: "<cli id>/<provider id>" to show one pair.'),
+});
+const lookup = z.union([z.strictObject({ kind: z.literal('connection').describe('Check a saved connection.'),
+    connectionId: idSchema.describe('Connection id from credential_list.') }),
+    z.strictObject({ kind: z.literal('cli-provider-key').describe('Check a saved chat CLI key.'),
+        target: keyTarget.describe('"<cli id>/<provider id>" from credential_list. Never a key.') })]);
 const result = z.strictObject({ status: z.enum(['valid', 'invalid', 'missing', 'unavailable']) });
 const cliPage = z.strictObject({ items: z.array(z.strictObject({ target: idSchema, status: z.enum(['saved', 'incomplete', 'missing']) })).max(50),
     cursor: idSchema.nullable() });
