@@ -6,7 +6,7 @@ import { diskCommands, selectDiskTests } from '../scripts/disk-tests.mjs';
 import inventory from '../disk-tests.json' with { type: 'json' };
 
 const jobs = ({ name }) => parse(readFileSync(new URL('../../.github/workflows/' + name + '.yml', import.meta.url), 'utf8')).jobs;
-const step = jobs({ name: 'changed-areas' }).diff.steps.find(entry => entry.id === 'paths');
+const step = jobs({ name: 'changed-areas' }).diff.steps.find(({ id }) => id === 'paths');
 
 function changed({ files, disk = [] }) {
   const script = step.run.slice(step.run.indexOf('const files ='), step.run.lastIndexOf('\nJS'));
@@ -16,7 +16,7 @@ function changed({ files, disk = [] }) {
     execFileSync: () => files.join('\0'),
     appendFileSync,
   });
-  return Object.fromEntries(appendFileSync.mock.calls[0][1].trim().split('\n').map(line => line.split('=')));
+  return Object.fromEntries(Array.from(appendFileSync.mock.calls[0][1].matchAll(/^([^=\n]+)=(.*)$/gm), ({ 1: key, 2: value }) => [key, value]));
 }
 
 it('selects the server and Studio for playbook data outside the import graph', () => {
@@ -31,7 +31,7 @@ it('selects the server and Studio for playbook data outside the import graph', (
 it('runs selected files independently of changed-only filtering', () => {
   const workflow = jobs({ name: 'tests' });
   for (const job of ['unit', 'plugins', 'checks', 'charts']) {
-    const run = workflow[job].steps.find(entry => entry.run?.includes('disk-tests.mjs'));
+    const run = workflow[job].steps.find(({ run }) => run?.includes('disk-tests.mjs'));
     expect(run?.if).toContain('!cancelled()');
     expect(run.run).not.toContain('--changed');
   }

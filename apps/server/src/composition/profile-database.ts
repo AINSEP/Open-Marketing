@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { LocalFilesystem } from './local-auth.js';
+import { localFailure, provisionLocalOwner, type LocalCredentials, type LocalFilesystem } from './local-auth.js';
 
 async function present({ fs, path }: { fs: LocalFilesystem; path: string }): Promise<boolean> {
     try {
@@ -24,4 +24,14 @@ export async function profileDatabase({ fs, appDb, stateRoot }: {
         if (await has({ name: marker })) return 'missing';
     }
     return await has({ name: 'owner.json' }) && await has({ name: 'server.json' }) ? 'missing' : 'fresh';
+}
+
+/** The saved-workspace check runs before an owner is provisioned, so a lost database is never silently recreated.
+ * `databaseMustExist` sits beside the owner: the credentials themselves are hashed and must stay unchanged. */
+export async function provisionProfileOwner(required: Parameters<typeof provisionLocalOwner>[0] & { appDb: string }) {
+    const profile = await profileDatabase(required);
+    const owner = profile === 'missing'
+        ? localFailure<LocalCredentials>({ message: 'This workspace has saved data, but its database file om.sqlite is missing.' })
+        : await provisionLocalOwner(required);
+    return owner.ok ? { ...owner, databaseMustExist: profile === 'existing' } : owner;
 }

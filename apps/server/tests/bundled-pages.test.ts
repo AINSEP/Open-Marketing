@@ -23,6 +23,13 @@ function sourcePages({ projectRoot }: { projectRoot: string }) {
     return expected;
 }
 
+/** One script's relative imports, so a page's transitive assets are checked too. */
+function relativeImports({ root, file }: { root: string; file: string }) {
+    const imports = ts.preProcessFile(readFileSync(join(root, file), 'utf8'), true, true).importedFiles;
+    return imports.filter(({ fileName }) => fileName.startsWith('.'))
+        .map(({ fileName }) => posix.join(posix.dirname(file), fileName));
+}
+
 function checkAssets({ root, html }: { root: string; html: string }) {
     const files = new Set(globSync('**/*', { cwd: root, withFileTypes: true })
         .filter(entry => entry.isFile()).map(entry => portable({ path: relative(root, join(entry.parentPath, entry.name)) })));
@@ -33,11 +40,19 @@ function checkAssets({ root, html }: { root: string; html: string }) {
     for (const file of pending) {
         expect.soft(files.has(file), file).toBe(true);
         if (!files.has(file) || !/\.m?js$/.test(file)) continue;
-        const path = join(root, file);
-        const imports = ts.preProcessFile(readFileSync(path, 'utf8'), true, true).importedFiles;
-        for (const { fileName } of imports) {
-            if (fileName.startsWith('.')) pending.add(posix.join(posix.dirname(file), fileName));
-        }
+        for (const asset of relativeImports({ root, file })) pending.add(asset);
+    }
+}
+
+/** Check each asset-declaring page of one installed plugin and record which pages were seen. */
+function checkPluginPages({ root, missing, checked }: { root: string; missing: Set<string>; checked: Set<string> }) {
+    const { name } = JSON.parse(readFileSync(join(root, 'plugin.json'), 'utf8'));
+    for (const page of globSync('**/*.html', { cwd: root })) {
+        const html = readFileSync(join(root, page), 'utf8');
+        if (!html.includes('data-assets')) continue;
+        checked.add(portable({ path: page }));
+        missing.delete(name + '/' + portable({ path: page }));
+        checkAssets({ root, html });
     }
 }
 
@@ -49,15 +64,7 @@ it('installs every bundled page asset and its transitive relative imports', asyn
         const missing = sourcePages(fixture.io);
         const checked = new Set<string>();
         for (const manifest of manifests) {
-            const root = dirname(join(fixture.stateRoot, manifest));
-            const { name } = JSON.parse(readFileSync(join(root, 'plugin.json'), 'utf8'));
-            for (const page of globSync('**/*.html', { cwd: root })) {
-                const html = readFileSync(join(root, page), 'utf8');
-                if (!html.includes('data-assets')) continue;
-                checked.add(portable({ path: page }));
-                missing.delete(name + '/' + portable({ path: page }));
-                checkAssets({ root, html });
-            }
+            checkPluginPages({ root: dirname(join(fixture.stateRoot, manifest)), missing, checked });
         }
         expect([...missing]).toEqual([]);
         expect([...checked]).toContain('ui/calendar.html');

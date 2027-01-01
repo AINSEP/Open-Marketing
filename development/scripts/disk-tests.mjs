@@ -3,12 +3,19 @@ import { globSync, readFileSync } from 'node:fs';
 import { matchesGlob, relative } from 'node:path';
 import inventory from '../disk-tests.json' with { type: 'json' };
 
+/** A reader is selected when any changed file matches one of its declared inputs. */
+function reads({ entry, files }) {
+  for (const pattern of entry.inputs) {
+    for (const file of files) if (matchesGlob(file, pattern)) return true;
+  }
+  return false;
+}
+
 /** Include readers reached through shared fixtures as well as tests that open data directly. */
 export function selectDiskTests({ files }) {
   const tests = new Set();
   for (const entry of inventory) {
-    if (entry.via === 'forceRerunTriggers') continue;
-    if (!entry.inputs.some(pattern => files.some(file => matchesGlob(file, pattern)))) continue;
+    if (entry.via === 'forceRerunTriggers' || !reads({ entry, files })) continue;
     for (const test of globSync(entry.tests)) tests.add(test);
   }
   return [...tests].sort();
@@ -35,17 +42,22 @@ export function diskCommands({ job, tests }) {
   }));
 }
 
+/** Every directory runs even after a failure, so one run reports all of them. */
+function runCommands({ commands }) {
+  for (const { cwd, args } of commands) {
+    console.log(cwd, ...args);
+    const result = spawnSync('pnpm', args, { cwd, stdio: 'inherit' });
+    if (result.error) console.error(result.error.message);
+    if (result.status !== 0) process.exitCode = 1;
+  }
+}
+
 if (import.meta.main) {
   const job = process.argv[2];
   if (job === 'select') {
     const files = readFileSync(0, 'utf8').split('\0').filter(Boolean);
     console.log(JSON.stringify(selectDiskTests({ files })));
   } else {
-    for (const { cwd, args } of diskCommands({ job, tests: JSON.parse(process.env.DISK_TESTS) })) {
-      console.log(cwd, ...args);
-      const result = spawnSync('pnpm', args, { cwd, stdio: 'inherit' });
-      if (result.error) console.error(result.error.message);
-      if (result.status !== 0) process.exitCode = 1;
-    }
+    runCommands({ commands: diskCommands({ job, tests: JSON.parse(process.env.DISK_TESTS) }) });
   }
 }
