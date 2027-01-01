@@ -157,7 +157,9 @@ export function createToolInvocation(required: {
      */
     async function invokeDefinition(input: { operation: Operation; definition: OmToolDefinition; context: CallContext; signal?: AbortSignal; ownerAssistantWrite?: boolean }): Promise<Outcome<unknown>> {
         const { operation, definition } = input;
-        const signal = operationSignal({ operation, signal: input.signal });
+        // Once dispatch starts, only pure reads may be interrupted by a lost connection.
+        const signal = operationSignal({ operation, signal: operation.policy === 'read' ? input.signal : undefined });
+        if (operation.policy === 'read') return cancellableRead({ ...input, signal });
         if (operation.policy !== 'spend' && operation.policy !== 'generation') return invokeOrdinary({ ...input, signal });
         if (!operation.approvalId) return localFailure({ code: 'forbidden', message: 'Spend approval is required' });
         if (!definition.safety || !definition.prepareEffect) return invokeOrdinary({ ...input, signal });
@@ -188,4 +190,18 @@ function invokeOrdinary(input: { operation: Operation; definition: OmToolDefinit
         ...(operation.approvalId ? { reviewed: structuredClone(operation.request) } : {}),
         ...(input.ownerAssistantWrite && definition.prepareReview ? { prepared: structuredClone(operation.request) } : {}),
     });
+}
+
+/** Forward cancellation to the adapter and close the read receipt even if its transport stalls.
+ * Late results cannot change the receipt. Writes always await their actual outcome. */
+async function cancellableRead(input: Parameters<typeof invokeOrdinary>[0]): Promise<Outcome<unknown>> {
+    const { signal } = input;
+    const cancelled = Promise.withResolvers<Outcome<never>>();
+    const abort = () => cancelled.resolve(localFailure({ code: 'cancelled', message: 'Tool read cancelled' }));
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+        if (signal.aborted) abort();
+        else return await Promise.race([invokeOrdinary(input), cancelled.promise]);
+        return await cancelled.promise;
+    } finally { signal.removeEventListener('abort', abort); }
 }

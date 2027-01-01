@@ -7,11 +7,11 @@ import type { ChildProcess } from 'node:child_process';
 import type { EventEmitter } from 'node:events';
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
-import { cliFailureSchema, cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliProviderEnvValue, cliSavedKeyNameAllowed, cliLaunchSchema, cliLaunchAuditSchema, savableCliKeySchema, savedCliKeyNamesMax } from '@open-marketing/contracts';
+import { cliExitSchema, cliFailureSchema, cliHostEnvironmentSchema, cliInventorySchema, cliProviderEnvAllowed, cliSavedKeyNameAllowed, cliLaunchSchema, cliLaunchAuditSchema, savableCliKeySchema, savedCliKeyNamesMax } from '@open-marketing/contracts';
 import type { AssistantSettings, CliHostEnvironment, CliLaunch, CliInventory, CliLaunchAudit, CliRuntime, CliSession, ObserverPort, Outcome } from '@open-marketing/contracts';
 import { AGENT_DEFS, resolveMultipleAgents } from '@jini-ai/agent-runtime';
 import type { SavedProviderKeySource } from '@jini-ai/agent-runtime/provider-env';
-import { overlaySavedKeys, readSavedKeys } from './cli-saved-keys.js';
+import { resolveCliKeys } from './cli-saved-keys.js';
 import { concreteModelOptions } from '@jini-ai/agent-runtime/model-selection';
 import { assessNativeToolPolicy } from '@jini-ai/agent-runtime/native-tool-policy';
 import type { NativeAgentRuntime, DetectedAgent } from '@jini-ai/agent-runtime';
@@ -20,7 +20,7 @@ import type { AgentCleanupFailureContext, AgentExecutor, createAgentExecutor, Ru
 import type { CliTurnRunner } from './model.js';
 import { createCliApprovals } from './cli-approvals.js';
 import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
-import { prepareCliWorkspace, stageCliImages } from './cli-attachments.js';
+import { prepareCliWorkspace, stageResolvedImages } from './cli-attachments.js';
 import { replyGuidance } from './reply-language.js';
 import { nativeBrowserGuidance, nativeBrowserOptions, supportsNativeBrowserExtension } from './cli-browser.js';
 import type { AttachmentFiles } from './cli-attachments.js';
@@ -35,6 +35,7 @@ import type { CliDiscovery } from './cli-discovery.js';
 
 type CliInput = Parameters<CliTurnRunner['run']>[0];
 interface Dependencies {
+ now(): number;
  native: NativeAgentRuntime; lifecycle: RunLifecycle; cwd: string; system: string;
  retainFailureSecrets: ReturnType<typeof createCliFailureSecrets>['retain'];
  observer?: ObserverPort;
@@ -45,6 +46,7 @@ interface Dependencies {
  /** Keys a person saved on the secure card, read back from the server's sealed store on every resolution. */
  savedKeys?: SavedProviderKeySource;
  attachmentFiles: AttachmentFiles;
+ stageImages: Parameters<typeof stageResolvedImages>[0]['stage'];
  executors: ReturnType<typeof createCliExecutors>;
  stdioRegistration?: CliStdioRegistration;
  prepareBridge(required: Pick<Parameters<typeof prepareCliBridge>[0], 'tools' | 'signal' | 'executeTool'>): Promise<CliBridge>;
@@ -58,14 +60,6 @@ function normalizedSelection(required: { selection: ProviderSelection }): Provid
  const known = new Set(AGENT_DEFS.map(def => def.id));
  const pairs = Object.entries(required.selection).filter(([runtimeId]) => known.has(runtimeId)).map(([runtimeId, names]) => [runtimeId, [...new Set(names)].filter(name => cliProviderEnvAllowed({ name })).slice(0, 16)] as const);
  return Object.fromEntries(pairs.filter(([, names]) => names.length));
-}
-function pickProviderValues(required: { env?: Readonly<Record<string, string | undefined>>; names: readonly string[] }): Record<string, string> {
- const pairs = required.names.map(name => [name, cliProviderEnvValue({ value: required.env?.[name] })] as const);
- return Object.fromEntries(pairs.filter((pair): pair is readonly [string, string] => pair[1] !== undefined));
-}
-/** Failures of the optional sources read as "unset"; no error text (which could echo a value) is kept. */
-async function guarded<T>(required: { read(): T | Promise<T> }): Promise<T | undefined> {
- try { return await required.read(); } catch { return undefined; }
 }
 /** One login-shell read per run: provider resolution and the flat host projection share the result. */
 function memoLogin(required: { deps: Dependencies; input: CliInput }): Dependencies {
@@ -83,22 +77,12 @@ function memoLogin(required: { deps: Dependencies; input: CliInput }): Dependenc
  * beyond one run, so a rotated key is picked up by the next scan or launch. Values are returned to the caller only; never logged or stored.
  * Owner-selected names are explicit consent to read exactly those names from the login shell, whatever the launch capabilities say.
  */
-async function resolveOwnerSelected(required: { deps: Dependencies; selection: ProviderSelection }): Promise<ProviderValues> {
- const { deps } = required;
- const selection = normalizedSelection(required);
- const names = [...new Set(Object.values(selection).flat())];
- if (!names.length) return {};
- const login = await guarded({ read: () => deps.loginEnvironment?.({ env: deps.native.hostEnv }) });
- const found = pickProviderValues({ env: login, names });
- const rest = names.filter(name => !(name in found));
- const fallback = rest.length && deps.providerEnvSource ? pickProviderValues({ env: await guarded({ read: () => deps.providerEnvSource?.({ names: rest }) }), names: rest }) : {};
- const values = { ...found, ...fallback };
- return Object.fromEntries(Object.entries(selection).map(([runtimeId, list]) => [runtimeId, pickProviderValues({ env: values, names: list })]));
-}
 /** Keys saved on the secure card need no other opt-in and win over the login shell and the held environment. */
 async function resolveProviderEnv(required: { deps: Dependencies; selection: ProviderSelection }): Promise<ProviderValues> {
- const [selected, saved] = await Promise.all([resolveOwnerSelected(required), readSavedKeys(required.deps)]);
- return overlaySavedKeys({ selected, saved });
+ const { native, loginEnvironment, providerEnvSource, savedKeys } = required.deps;
+ return resolveCliKeys({ selection: normalizedSelection(required), baseEnv: native.hostEnv, savedKeys,
+  loginShell: loginEnvironment ? () => loginEnvironment({ env: native.hostEnv }) : null,
+  source: providerEnvSource ? ({ names }) => providerEnvSource({ names: [...names] }) : undefined });
 }
 /** Selected names that resolved to no value, per runtime. */
 function missingProviderNames(required: { selection: ProviderSelection; values: ProviderValues }): Record<string, string[]> {
@@ -134,7 +118,7 @@ function runtimeFacts(required: { detected: DetectedAgent; native: NativeAgentRu
   supportsNativeToolAccess: agent.supportsNativeToolAccess === true, fullAccessOnly: agent.fullCliAccessOnly === true,
   ...(agent.fullCliAccessNote ? { notice: agent.fullCliAccessNote } : {}), httpBridge: agent.mcpHttp === true,
   ...bridgeTransport({ agent, stdio: required.stdioRegistration }),
-  ...(required.missing?.length && agent.modelsSource !== 'fallback' ? { missingProviderEnv: required.missing.slice(0, 16) } : {}),
+  ...(required.missing?.length && agent.available ? { missingProviderEnv: required.missing.slice(0, 16) } : {}),
   ...savableKeys({ keys: def?.providerKeys }) };
 }
 /** Projects the definition's key table; the server's secure card offers exactly these. The table comes from a
@@ -225,7 +209,7 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   const pending = startCliDiscovery({ agentIds, preferredRuntimeId, detect: query => probe(query, { force }), boost: query => probe(query, {}) });
   pending.all.then(value => {
    if (detecting === pending) { detected = value; discoveryFailed = false; }
-  }, () => {
+  }, () => { /* Discard the failed scan so the next inventory request retries it. */
    if (detecting === pending) { discoveryFailed = true; scanPrint = ''; }
   }).finally(() => {
    if (detecting !== pending) return;
@@ -250,6 +234,17 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
   try { return await scan({ prepared: input.prepared }).one({ runtimeId: input.runtimeId }); }
   catch { throw { code: 'unavailable', category: 'cli_failed' }; }
  }
+ let lastFallback: string | undefined;
+ function noteFallback({ rows }: { rows: DetectedAgent[] }): void {
+  const reason = rows.some(row => row.modelsSource === 'fallback')
+   ? detecting ? 'discovery_pending' : 'catalog_unavailable' : undefined;
+  if (reason === lastFallback) return;
+  lastFallback = reason;
+  if (!reason) return;
+  try { required.observer?.observe({ operation: 'agent.cli.inventory', outcome: 'fallback',
+   traceId: 'inventory', correlationId: 'inventory', vendorMessage: reason }); }
+  catch { /* Discovery remains available without diagnostics. */ }
+ }
  function currentRows(): DetectedAgent[] {
   const base = detected ?? AGENT_DEFS.filter(def => agentIds.includes(def.id)).map(def => ({ ...def, models: def.fallbackModels, modelsSource: 'fallback' as const, available: false, authStatus: 'unknown' as const }));
   return detecting ? mergeDiscoveredRows({ base, fresh: detecting.rows() }) : base;
@@ -258,8 +253,13 @@ export function createCliRuntime(required: Dependencies): CliTurnRunner & { inve
  function snapshot(input: { missing?: Record<string, string[]>; rows?: DetectedAgent[] } = {}): Outcome<CliInventory> {
   if (!input.rows && discoveryFailed && !detecting) return { ok: false, error: { code: 'unavailable', message: 'Local CLI discovery unavailable', retryable: true } };
   const rows = input.rows ?? currentRows();
-  const runtimes = rows.slice(0, 64).map(agent => ({ ...runtimeFacts({ ...required, detected: agent, missing: input.missing?.[agent.id] }),
-   discoveryPending: detecting !== undefined && !detecting.settled({ runtimeId: agent.id }) }));
+  noteFallback({ rows });
+  const runtimes = rows.slice(0, 64).map(agent => {
+   const discoveryPending = detecting !== undefined && !detecting.settled({ runtimeId: agent.id });
+   // Both a pending placeholder and a completed scan can have fallback models.
+   const missing = discoveryPending ? undefined : input.missing?.[agent.id];
+   return { ...runtimeFacts({ ...required, detected: agent, missing }), discoveryPending };
+  });
   return { ok: true, value: cliInventorySchema.parse({ runtimes, launches }) };
  }
  async function inventory(input: { refresh?: boolean; providerEnv?: ProviderSelection; preferredRuntimeId?: string }): Promise<Outcome<CliInventory>> {
@@ -297,7 +297,7 @@ function launchSelection(required: { launch: unknown; last: ProviderSelection })
  return normalizedSelection({ selection: { ...required.last, [launch.data.runtimeId]: launch.data.providerEnv ?? [] } });
 }
 type NativeTurn = { deps: Dependencies; input: CliInput; launches: CliLaunchAudit[]; providerValues: ProviderValues };
-type NativeAttempt = NativeTurn & { runId: string; cwd: string; launch: CliLaunch; browser: ReturnType<typeof nativeBrowserOptions>; sessionKey: string;
+type NativeAttempt = NativeTurn & { attempt: number; runId: string; cwd: string; launch: CliLaunch; browser: ReturnType<typeof nativeBrowserOptions>; sessionKey: string;
  attachments?: Awaited<ReturnType<typeof prepareCliAttachments>>; resume?: CliSession; exactSecrets: string[]; reached: ReachStage };
 
 function traceCli({ input, deps, outcome, detail }: Pick<NativeTurn, 'input' | 'deps'> & CliAttemptProgress): void {
@@ -321,10 +321,11 @@ async function executeNative(required: NativeTurn): Promise<CliSession | undefin
   const resume = def?.resumesSessionViaCli && prior?.sessionKey === sessionKey ? prior : undefined;
   const reached = createCliStages({ report: report => input.onReport?.(report) });
   const attempt = { ...required, attachments, cwd, launch, browser, sessionKey, reached };
+  let attemptNumber = 0;
   const runAttempt = async ({ runId, resume }: { runId: string; resume?: CliSession }) => {
    const exactSecrets = [input.run.runBearer ?? '', input.run.frontendBindToken ?? '', ...Object.values(required.providerValues[launch.runtimeId] ?? {})].filter(Boolean);
    const process = nativeProcessFailure({ exactSecrets });
-   const native = { ...attempt, runId, resume, exactSecrets };
+   const native = { ...attempt, attempt: ++attemptNumber, runId, resume, exactSecrets };
    const release = deps.retainFailureSecrets({ runId, exactSecrets });
    return executeNativeAttempt({
     input, runId, resume, exactSecrets, reached, detail: process.detail, lifecycle: deps.lifecycle, prepareBridge: deps.prepareBridge,
@@ -337,7 +338,7 @@ async function executeNative(required: NativeTurn): Promise<CliSession | undefin
   };
   const first = await runAttempt({ runId: input.run.runId, resume });
   if (!first.retry) return first.session;
-  input.onReport?.({ retries: 1 });
+  input.onReport?.({ retries: 1, nativeEvent: undefined });
   return await retryNative({ runAttempt, runId: input.run.runId, prior: first });
  } finally { await attachments?.close(); }
 }
@@ -362,7 +363,7 @@ async function prepareCliAttachments(required: { deps: Dependencies; input: CliI
  const documents = input.documents ?? [];
  if (!images.length && !documents.length) return undefined;
  const fs = deps.attachmentFiles;
- const staged = await stageCliImages({ fs, root: required.cwd, run: input.run, images });
+ const staged = await stageResolvedImages({ stage: deps.stageImages, root: required.cwd, images, signal: input.signal });
  try {
   const documentPaths: string[] = [];
   for (const [index, document] of documents.entries()) {
@@ -373,7 +374,7 @@ async function prepareCliAttachments(required: { deps: Dependencies; input: CliI
    await fs.writeFile(path, document.bytes, { mode: 0o400, flag: 'wx', signal: input.signal });
    documentPaths.push(path);
   }
-  return { ...staged, documentPaths };
+  return { ...staged, paths: [...staged.paths], documentPaths };
  } catch (error) { await staged.close(); throw error; }
 }
 type ExecutorDependencies = Pick<Dependencies, 'native' | 'lifecycle' | 'stdioRegistration'> & {
@@ -387,8 +388,34 @@ type ActiveAttempt = NativeAttempt & { bridge: CliBridge; signal: AbortSignal; f
  /** Live-session commands Jini translated from one that carried the frozen choice. */
  translated: Set<string> };
 
+/** Only a fixed diagnostic at the end of the masked stream can leave the turn. */
+function exitReporter(required: ActiveAttempt) {
+ const { deps, input, attempt } = required;
+ let started: number;
+ try { started = deps.now(); }
+ catch { /* Clock failure must not prevent a launch. */ return () => {}; }
+ return ({ code, signal }: { code: number | null; signal: string | null }) => {
+  try {
+   const text = required.process.detail({}) ?? '';
+   const tail = cliExitSchema.shape.stderrTail.options.find(word => word && text.endsWith(word));
+   const process = { exitCode: code, signal, durationMs: Math.max(0, deps.now() - started), attempt,
+    stderrTail: tail ?? (text && !/^(Exit code \d+|Signal SIG\w+)\.$/.test(text) ? '[masked]' as const : '' as const) };
+   const { correlationId, traceId } = input.run.context;
+   deps.observer?.observe({ operation: 'agent.cli.progress', outcome: 'child_exited', correlationId, traceId, runId: input.run.runId, process });
+  } catch { /* Exit handling must still drain the child. */ }
+ };
+}
+
 function observeNativeChild(required: ActiveAttempt & { child: ChildProcess; audit: CliLaunchAudit }): void {
  const { child, signal } = required;
+ const reportExit = exitReporter(required);
+ let pending: Parameters<typeof reportExit>[0] | undefined;
+ const drained = () => {
+  if (!pending) return;
+  const exit = pending;
+  pending = undefined;
+  reportExit(exit);
+ };
  const spawned = () => {
   traceCli({ ...required, outcome: 'child_spawned' });
   required.launches.push(required.audit);
@@ -397,7 +424,8 @@ function observeNativeChild(required: ActiveAttempt & { child: ChildProcess; aud
  // Retain Node's event ABI at the listener boundary.
  const exited: Parameters<EventEmitter['once']>[1] = (code: number | null, signal: NodeJS.Signals | null) => {
   required.process.exited({ code, signal });
-  traceCli({ ...required, outcome: 'child_exited' });
+  pending = { code, signal };
+  child.once('close', drained);
   waitForNativeTerminal(required);
  };
  const failed = (error: Error) => {
@@ -407,6 +435,8 @@ function observeNativeChild(required: ActiveAttempt & { child: ChildProcess; aud
  const releaseStderr = captureStderr({ child, process: required.process });
  const detach = () => {
   child.off('spawn', spawned); child.off('exit', exited); child.off('error', failed);
+  child.off('close', drained);
+  drained();
   releaseStderr();
  };
  signal.addEventListener('abort', detach, { once: true });
@@ -595,7 +625,7 @@ const subagentSafety = 'Subagents use the same tools and approvals; approval car
 export type CliLaunchEnvironment = CliHostEnvironment & Record<string, string | undefined>;
 async function nativeEnvironment({ deps, launch, providerValues }: { deps: Dependencies; launch: CliLaunch; providerValues: ProviderValues }): Promise<CliLaunchEnvironment> {
  const base = deps.native.hostEnv;
- const env = launch.nativeCapabilities.loginEnvironment ? await deps.loginEnvironment?.({ env: base }).catch(() => base) ?? base : base;
+ const env = launch.nativeCapabilities.loginEnvironment ? await deps.loginEnvironment?.({ env: base }).catch(() => /* The native environment remains available without login shell enrichment. */ base) ?? base : base;
  const flat = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, env[key]])));
  const extra = Object.entries(providerValues[launch.runtimeId] ?? {}).filter(([name]) => cliSavedKeyNameAllowed({ name }) && !(name in flat));
  return { ...flat, ...Object.fromEntries(extra) };

@@ -527,7 +527,7 @@ it.each([
 /** Existing real SQLite/Jini acceptance plus canonical memory media; no process/model effects. */
 async function attachmentRunFixture() {
     const f = await ownerFixture({});
-    for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql', '0020_chat_history.sql', '0022_run_receipts.sql']) f.native.exec(await fs.readFile(new URL('../migrations/' + file, import.meta.url), 'utf8'));
+    for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql', '0020_chat_history.sql', '0022_run_receipts.sql', '0027_chat_usage.sql']) f.native.exec(await fs.readFile(new URL('../migrations/' + file, import.meta.url), 'utf8'));
     const kernel = f.db.kernel as unknown as KyselyKernel<AssistantDatabase>;
     const eventReads = bindAssistantEventReads({ kernel });
     const conversations = createConversations({ eventReads, kernel, ids: f.ids, observer: f.observer,
@@ -950,7 +950,7 @@ it('queries a CSV from the previous turn with the installed Spreadsheets server'
                 clock: f.clock, grants: { verify: async () => ({ ok: true, value: grant }) }, tools });
             const body = response.body as { result: { content: { text: string }[] } };
             const text = body.result.content[0].text;
-            try { return JSON.parse(text); } catch { return text; }
+            try { return JSON.parse(text); } catch { /* The test client also receives non-JSON response bodies. */ return text; }
         };
         // The first catalog read can return a diagnostic placeholder while the local MCP handshake finishes.
         const spreadsheet = await vi.waitFor(async () => {
@@ -1140,4 +1140,27 @@ it('creates a split chat that already holds the earlier excerpts', async () => {
         const saved = value({ result: await fixture.conversations.read({ context: fixture.context, conversationId, query: { limit: 10 } }) });
         expect(saved.messages).toEqual([expect.objectContaining({ id: 'fork-' + conversationId, role: 'assistant', text: expect.stringContaining('You: plan a launch') })]);
     } finally { await fixture.close(); }
+});
+
+it('selects the latest matching lead file beyond the first page of a saved chat', async () => {
+    const f = await documentFixture();
+    try {
+        const name = 'audience.csv';
+        const upload = async ({ batch }: { batch: string }) => value<ChatAttachmentRef>({ result: await (await f.postFile({
+            filename: name, bytes: new TextEncoder().encode('name,orders\n' + batch + ',3\n'), batch,
+        })).json() });
+        const first = await upload({ batch: 'first' });
+        const latest = await upload({ batch: 'latest' });
+        const { conversationId } = value({ result: await f.conversations.create({ context: f.context }) });
+        const store = f.conversations.store({ context: f.context });
+        const uploads = new Map([[0, [first]], [100, [latest]]]);
+        for (let index = 0; index <= 100; index++) {
+            const attachments = uploads.get(index);
+            await store.appendMessage({ conversationId, message: { id: 'turn-' + index, role: 'user', content: 'Review', attachments } });
+        }
+        const { runId } = value({ result: await f.runs.start({ context: f.context, conversationId, prompt: 'Use the latest audience.csv', launch: f.launch }) });
+        const context: CallContext = { ...f.context, runId, principal: { kind: 'agent', runId, agentInstanceId: 'agent' } };
+        expect(first.path).not.toBe(latest.path);
+        expect(await f.runs.leadAttachmentIdByName({ context, name })).toBe(latest.path);
+    } finally { await f.close(); }
 });

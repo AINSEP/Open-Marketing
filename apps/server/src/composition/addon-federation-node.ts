@@ -48,7 +48,7 @@ async function openStdio(required: Parameters<AddonFederationEffects['openStdio'
     env: { ...required.server.env }, cwd: required.server.cwd, stderr: 'ignore', maxBufferSize: maxResponseBytes });
   let receive: (input: { message: string }) => void = () => undefined;
   let closed: (input: { reason: string }) => void = () => undefined;
-  const close = (): void => { void transport.close().catch(() => closed({ reason: 'MCP channel close failed' })); };
+  const close = (): void => { void transport.close().catch(() => /* The channel owner receives the close failure without transport details. */ closed({ reason: 'MCP channel close failed' })); };
   transport.onmessage = message => receive({ message: JSON.stringify(message) });
   transport.onclose = () => { required.signal?.removeEventListener('abort', close); closed({ reason: 'MCP channel closed' }); };
   transport.onerror = () => { closed({ reason: 'MCP channel failed' }); close(); };
@@ -56,7 +56,7 @@ async function openStdio(required: Parameters<AddonFederationEffects['openStdio'
   try { await transport.start(); required.signal?.throwIfAborted(); }
   catch { required.signal?.removeEventListener('abort', close); close(); throw new Error('MCP process unavailable'); }
   return {
-    send({ message }) { void transport.send(JSONRPCMessageSchema.parse(JSON.parse(message))).catch(() => { closed({ reason: 'MCP send failed' }); close(); }); },
+    send({ message }) { void transport.send(JSONRPCMessageSchema.parse(JSON.parse(message))).catch(() => { /* A failed send invalidates the channel and signals its owner. */ closed({ reason: 'MCP send failed' }); close(); }); },
     onMessage({ listener }) { receive = listener; }, onClose({ listener }) { closed = listener; }, close,
   };
 }

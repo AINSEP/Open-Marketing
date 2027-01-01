@@ -47,7 +47,7 @@ async function visiblePackageFile(required: { root: string; realpath: typeof rea
         const real = await required.realpath(resolve(required.root, path));
         const local = relative(required.root, real);
         return local !== '..' && !local.startsWith('..' + sep) && !local.startsWith(sep);
-    } catch { return false; }
+    } catch { /* Reject paths whose containment cannot be verified. */ return false; }
 }
 
 const placeholder = /^(?:\$\{|<|\{\{|process\.|import\.meta|os\.|env\b|config\.|this\.|input\.|args\.|your|example|placeholder|changeme|x{4}|\*{3})/i;

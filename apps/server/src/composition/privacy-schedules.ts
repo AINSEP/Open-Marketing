@@ -108,7 +108,7 @@ export type MentionCheck = 'clear' | 'remaining' | 'waiting' | 'unchecked';
  * @example eraseScheduledMentions({ context, subjectId, subjectIds, contacts, leads, subjects, unit }, { schedules }) */
 export async function eraseScheduledMentions(required: Sources & Subject & { unit: UnitOfWork },
     optional: { schedules?: ScheduleErasurePort } = {}): Promise<MentionCheck> {
-    return checkMentions(required, optional).catch(() => 'unchecked' as const);
+    return checkMentions(required, optional).catch(() => /* Failed inspection is inconclusive and cannot certify erasure. */ 'unchecked' as const);
 }
 
 async function checkMentions(required: Sources & Subject & { unit: UnitOfWork },

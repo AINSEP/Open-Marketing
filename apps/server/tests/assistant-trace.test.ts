@@ -50,11 +50,12 @@ it('records a CLI model, each reported token count, retries and both waits', () 
     f.observe({ after: 5, kind: 'tool_result', payload: { ...call, result: { status: 'pending' } } });
     f.observe({ after: 300, kind: 'tool_result', payload: { ...call, result: { status: 'completed' } } });
     f.observe({ after: 5, kind: 'ended', payload: { usage: { inputTokens: 12, outputTokens: 3, reasoningTokens: 2 },
-        cliRun: { model: 'fixture-concrete', retries: 1 } } });
+        cliRun: { model: 'fixture-concrete', retries: 1, nativeEvent: { eventId: 'run:fresh:7', kind: 'end', status: 'succeeded', code: 0 } } } });
     expect(f.of({ kind: 'model_turn' }).at(-1)).toMatchObject({ model: 'fixture-concrete', stopReason: 'stop',
         usage: { inputTokens: 12, outputTokens: 3, reasoningTokens: 2, cacheReadTokens: null, cacheWriteTokens: null } });
     expect(f.ends).toEqual([{ outcome: 'succeeded', failed: false, attributes: { 'om.ai.provider': 'anthropic', 'om.ai.model': 'fixture-concrete',
-        'om.ai.cli': 'claude', 'om.ai.retries': 1, 'om.queue_wait_ms': 25, 'om.approval_wait_ms': 300,
+        'om.ai.cli': 'claude', 'om.ai.retries': 1, 'om.ai.native_event_id': 'run:fresh:7',
+        'om.ai.native_kind': 'end', 'om.ai.native_status': 'succeeded', 'om.ai.native_code': 0, 'om.queue_wait_ms': 25, 'om.approval_wait_ms': 300,
         'om.ai.input_tokens': 12, 'om.ai.output_tokens': 3, 'om.ai.reasoning_tokens': 2 } }]);
 });
 

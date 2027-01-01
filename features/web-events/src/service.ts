@@ -8,7 +8,7 @@ import { bindVisit, boundary, destinationIdentity, failure, mapTouch, touchSchem
 /** Collect one first-party landing, authenticate visit binding and expose scoped attribution.
  * Factory is inert. Authority/token/storage failures are sanitized typed Outcomes.
  * @example createWebEventService({ repo, tokens, collectionAuthority, observedCampaigns, clock, ids })
- * @complexity Bounded envelope validation; at most one observed-campaign batch per read/write.
+ * @complexity Bounded envelope validation; at most one observation batch per grain.
  */
 export function createWebEventService(required: { repo: WebEventRepoPort; tokens: VisitTokenPort; collectionAuthority: CollectionAuthorityPort; observedCampaigns: ObservedCampaignPort; clock: ClockPort; ids: IdPort }): WebEventService {
   return {
@@ -38,7 +38,7 @@ export function createWebEventService(required: { repo: WebEventRepoPort; tokens
         const projected = await boundary({ options, work: () => attributedTouches({ context, touches: [stored.data], observedCampaigns: required.observedCampaigns }, options) });
         if (projected.ok) return { ok: true, value: projected.value[0] };
         // Service ingestion has already committed. Keep unverifiable credit out of its acknowledgement.
-        return context.principal.kind === "service" ? { ok: true, value: { ...stored.data, campaignId: null } } : projected;
+        return context.principal.kind === "service" ? { ok: true, value: projectTouch({ touch: stored.data, membership: new Set(), ads: new Set() }) } : projected;
       } });
     },
     async bindVisitor(input, options) {
@@ -87,7 +87,7 @@ export function createWebEventService(required: { repo: WebEventRepoPort; tokens
 }
 
 /** Observation changes affect the returned projection, never stored claims or replay identity.
- * O(n) time/space, n<=100; one scoped batch. Tainted adapter results must be a requested subset. */
+ * O(n) time/space, n<=100; one scoped batch per grain. Tainted adapter results must be a requested subset. */
 async function attributedTouches(required: { context: CallContext; touches: readonly AttributionTouch[]; observedCampaigns: ObservedCampaignPort }, options?: CallOptions): Promise<Outcome<readonly AttributionTouch[]>> {
   if (options?.signal?.aborted) return failure({ code: "cancelled" });
   const parsed = z.array(touchSchema).max(100).safeParse(required.touches);
@@ -105,7 +105,36 @@ async function attributedTouches(required: { context: CallContext; touches: read
   if (accepted.length !== observed.data.length || accepted.some(value => !requested.has(value))) return failure({ code: "unavailable" });
   if (options?.signal?.aborted) return failure({ code: "cancelled" });
   const membership = new Set(accepted);
-  return { ok: true, value: parsed.data.map(touch => ({ ...touch, campaignId: attributedCampaign({ touch, membership }) })) };
+  const ads = await observedAds({ ...required, touches: parsed.data }, options);
+  if (options?.signal?.aborted) return failure({ code: "cancelled" });
+  return { ok: true, value: parsed.data.map(touch => projectTouch({ touch, membership, ads })) };
+}
+
+/** A separate bounded lookup preserves campaign credit when ad observations are missing. */
+async function observedAds(input: { context: CallContext; touches: readonly AttributionTouch[]; observedCampaigns: ObservedCampaignPort }, options?: CallOptions) {
+  const keys = input.touches.flatMap(touch => {
+    const campaign = parseCampaignKey({ value: touch.campaignId });
+    const adId = touch.clickIdentifiers.om_ad;
+    return campaign.ok && adId ? [{ ...campaign.value, adId }] : [];
+  });
+  const ads = new Set<string>();
+  if (!keys.length) return ads;
+  const read = await boundary({ options, work: () => input.observedCampaigns.observed({ context: structuredClone(input.context), keys }, options) });
+  if (!read.ok) return ads;
+  const observed = z.array(campaignKeySchema.extend({ adId: z.string().min(1).max(256) })).max(100).safeParse(read.value);
+  if (!observed.success) return ads;
+  for (const { adId, ...key } of observed.data) {
+    const encoded = encodeCampaignKey({ key });
+    if (encoded.ok) ads.add(JSON.stringify([encoded.value, adId]));
+  }
+  return ads;
+}
+
+function projectTouch({ touch, membership, ads }: { touch: AttributionTouch; membership: ReadonlySet<string>; ads: ReadonlySet<string> }): AttributionTouch {
+  const { om_ad, ...clickIdentifiers } = touch.clickIdentifiers;
+  const verified = om_ad && ads.has(JSON.stringify([touch.campaignId, om_ad]));
+  const campaignId = verified ? touch.campaignId : attributedCampaign({ touch, membership });
+  return { ...touch, campaignId, clickIdentifiers, ...(verified ? { adId: om_ad } : {}) };
 }
 
 /** Ordinary OM IDs were scope-verified by ingress; vendor keys still require observation. O(1). */

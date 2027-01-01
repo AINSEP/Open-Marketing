@@ -9,6 +9,7 @@ const clickIdentifierSchema = z.string().min(1).max(2048).regex(/^[A-Za-z0-9._-]
  * and purged on erasure. client_user_agent is server-supplied after visitor consent; ingress rejects it from browsers. */
 export const landingPropertiesSchema = z.strictObject({
   linkId: z.string().min(1).max(256).regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/).refine(value => value.trim() === value).optional(),
+  om_ad: z.string().max(256).optional(),
   campaignId: z.string().max(256).optional(),
   utm_source: z.string().max(256).optional(), utm_medium: z.string().max(256).optional(),
   om_a: z.string().max(256).optional(), utm_id: z.string().max(256).optional(),
@@ -48,6 +49,8 @@ export interface AttributionTouch {
   readonly occurredAt: number;
   readonly linkId: string | null;
   readonly campaignId: string | null;
+  /** Projected only after scoped ad membership is confirmed. */
+  readonly adId?: string;
   readonly clickIdentifiers: Readonly<Record<string, string>>;
 }
 export const visitSummaryWindowSchema = timeWindowSchema.refine(window => window.end - window.start <= 366 * 86_400_000);

@@ -185,7 +185,7 @@ export async function perform(required: { live: Live; tab: TabState; dispatch: D
   running.catch(() => undefined); // a click held by a dialog settles later
   let status: BrowserActReceipt["status"] = "sent";
   try { if (await settle({ tab, running }, { prior: required.dispatch.priorDialog }) === "done") await delay({ ms: settleMs }); }
-  catch { status = "unknown"; }
+  catch { /* An action may have taken effect before its reply was lost. */ status = "unknown"; }
   // A failed action gets one short look for a download it may have started, not the full download timeout.
   const waitMs = status === "unknown" ? settleMs : downloadWaitMs;
   const staged = exactDownload ? await Promise.race([exactDownload, delay({ ms: waitMs }).then(() => undefined)]) : undefined;

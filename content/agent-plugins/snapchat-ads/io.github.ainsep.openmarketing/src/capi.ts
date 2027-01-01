@@ -93,7 +93,7 @@ async function dispatch(required: { dependencies: SnapchatCapiDependencies; prep
         const accepted = response.value.status >= 200 && response.value.status < 300 && z.object({ status: z.literal("VALID") }).safeParse(response.value.body).success;
         return { ok: true, value: { status: accepted ? "delivered" : "unknown" } };
       } }, optional);
-  } catch { return sent ? unknown() : failure({ code: "unavailable" }); }
+  } catch { /* Once dispatched the write may have succeeded and must not be retried blindly. */ return sent ? unknown() : failure({ code: "unavailable" }); }
 }
 /** Never emit URL, token, email digest or provider body. Host egress audit is authoritative. O(1). */
 function observe(required: { dependencies: SnapchatCapiDependencies; context: ServiceContext; result: Outcome<SnapchatConversionOutcome> }): void {

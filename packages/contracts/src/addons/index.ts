@@ -1,7 +1,6 @@
 /** Pure add-on wire contracts. Hosts, credential resolution and dispatch live on the server. */
 import { z } from "zod";
-import { addonAttachmentNameSchema, addonPackageMaxBytes, boundedJsonSchema, cliAllowedToolsSchema, cliBrowserGuidanceSchema, cliDisallowedToolsSchema, cliProviderEnvNameSchema, cliProviderIdSchema, modelProtocolSchema, toolDescriptorSchema } from "../api/index.js";
-import { decimalToMicros } from "../metrics/index.js";
+import { addonAttachmentNameSchema, addonPackageMaxBytes, boundedJsonSchema, cliAllowedToolsSchema, cliBrowserGuidanceSchema, cliDisallowedToolsSchema, cliProviderEnvNameSchema, cliProviderIdSchema, modelProtocolSchema, modelPrice, toolDescriptorSchema } from "../api/index.js";
 import { effectCategorySchema } from "../capabilities/index.js";
 import type { DailyLimitRequirement, MoneyExposure, PluginCapabilityDependencies } from "../capabilities/index.js";
 import { digestSchema, epochSchema, idSchema, pageQuerySchema, parseBoundary } from "../values/index.js";
@@ -138,7 +137,7 @@ const modelOrigin = urlWithProtocol({ allowed: ({ url }) => url.protocol === 'ht
 const assetPath = z.string().max(240).regex(/^io\.github\.ainsep\.openmarketing\/assets\/[A-Za-z0-9_-]+\.(svg|png|html|json)$/);
 /** An optional whole-value pattern, for an address or a key whose SDK would otherwise print a mistyped one. */
 const fieldPattern = z.string().min(3).max(512).refine(value => {
- try { return value.startsWith('^') && value.endsWith('$') && Boolean(new RegExp(value)); } catch { return false; }
+ try { return value.startsWith('^') && value.endsWith('$') && Boolean(new RegExp(value)); } catch { /* Invalid patterns cannot serve as add-on validators. */ return false; }
 }, 'Invalid field pattern');
 const choice = z.string().max(64);
 /** Jini's provider-setting shapes, so a card can carry a provider's own conditional requirements. */
@@ -148,13 +147,20 @@ const field = z.object({ name, label: text, hint: text.optional(), required: z.b
  options: z.array(z.object({ value: choice.min(1), label: text })).min(1).max(16).optional(), default: choice.optional(),
  pattern: fieldPattern.optional(), requiredWhen: requiredWhen.optional(), requiredUnless: requiredUnless.optional() });
 const secretField = field.omit({ type: true, options: true, default: true });
-// Zod's scalar refinement ABI reuses exact nonnegative money validation; no price arithmetic here.
-const modelPrice = z.string().max(32).refine(value => decimalToMicros({ value, rounding: 'reject' }).ok);
+const requestPath = z.array(name).min(1).max(4);
+const tokenBudget = z.number().int().positive().max(1_000_000);
 /** Data-only provider declaration. Request fragments are bounded JSON objects, not execution authority.
  * Absent pricing means unknown cost; observedOn records the price source's verification date.
  */
 export const modelProviderSchema = z.object({
  protocol: modelProtocolSchema, endpoint: modelOrigin, label: text,
+ reasoning: z.object({
+  effortPath: requestPath.optional(),
+  budget: z.object({
+   path: requestPath,
+   tokens: z.object({ low: tokenBudget, medium: tokenBudget, high: tokenBudget }),
+  }).optional(),
+ }).optional(),
  models: z.array(z.object({
   id: idSchema, label: text,
   efforts: z.array(z.object({ id: idSchema, label: text, request: boundedJsonSchema.pipe(z.record(z.string(), z.json())) })).max(8),
@@ -163,7 +169,7 @@ export const modelProviderSchema = z.object({
    cachedInputUsdPerMTok: modelPrice.optional(), cacheWriteUsdPerMTok: z.record(idSchema, modelPrice).optional(),
    source: httpsUrl, observedOn: z.iso.date(),
   }).optional(),
- })).min(1).max(64),
+ })).max(64).default([]),
 });
 export type ModelProvider = z.infer<typeof modelProviderSchema>;
 
@@ -206,7 +212,7 @@ export const cardSchema = z.object({
  additionalHosts: z.array(credentialOrigin).max(8).optional(), fields: z.array(field).max(16).optional(),
  secretFields: z.array(secretField).max(16).optional(),
  tokenPattern: z.string().min(3).max(512).refine(value => {
-  try { return value.startsWith("^") && value.endsWith("$") && Boolean(new RegExp(value)); } catch { return false; }
+  try { return value.startsWith("^") && value.endsWith("$") && Boolean(new RegExp(value)); } catch { /* Invalid patterns cannot serve as add-on validators. */ return false; }
  }, "Invalid token pattern").optional(),
  saveKind: credentialSaveKindSchema,
  saveTarget: idSchema.optional(), permissions: z.array(z.string().min(1).max(120)).max(16).optional(), icon: assetPath.optional(),

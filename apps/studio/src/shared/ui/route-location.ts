@@ -64,6 +64,14 @@ function deckUrl(required: { route: string }): string | null {
 /** Fired when a route rewrites the current entry in place, so Back/Forward keep their trail. */
 export const routeReplacedEvent = 'om-route-replaced';
 
+/** A push creates a new entry even when its address matches a previous visit. */
+export const routePushedEvent = 'om-route-pushed';
+
+export function routePosition({ history }: Pick<Window, 'history'>): number {
+  const position: unknown = history.state?.omRoutePosition;
+  return typeof position === 'number' && Number.isSafeInteger(position) ? position : 0;
+}
+
 function announce(required: { host: RouteHost; type?: string }): void {
   // pushState fires no event; page tabs, selections and Back/Forward still listen for hashchange.
   const change = required.host.document.createEvent('Event');
@@ -78,7 +86,8 @@ export function goToRoute(required: { route: string }, optional: { replace?: boo
   const { pathname, search, hash } = host.location;
   if (url === pathname + search + hash) return;
   if (optional.replace) { host.history.replaceState(host.history.state, '', url); announce({ host, type: routeReplacedEvent }); return; }
-  host.history.pushState(host.history.state, '', url);
+  host.history.pushState({ ...host.history.state, omRoutePosition: routePosition(host) + 1 }, '', url);
+  announce({ host, type: routePushedEvent });
   announce({ host });
 }
 

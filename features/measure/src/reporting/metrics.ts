@@ -13,7 +13,9 @@ export type MetricSyncReceipt = { syncId: string; status: "stored" | "existing" 
 export const campaignResultsQuerySchema = z.strictObject({ pluginId: idSchema.describe('Plugin that supplies reporting for this account.'), connectionId: idSchema.describe('Connected integration ID holding reporting access.'), accountId: idSchema.describe('Bound ad account to report on.'), days: reportingDaysSchema.describe('Account-local calendar day range, up to 31 days.') });
 export type CampaignResultsQuery = z.infer<typeof campaignResultsQuerySchema>;
 export const metricsReadSchema = z.strictObject({ context: callContextSchema, query: campaignResultsQuerySchema.extend({ grain: metricGrainSchema }) });
-export const metricsObservedSchema = z.strictObject({ context: callContextSchema, keys: z.array(campaignKeySchema).max(100) });
+const observedKeySchema = campaignKeySchema.extend({ adId: idSchema.optional() });
+export type ObservedKey = z.infer<typeof observedKeySchema>;
+export const metricsObservedSchema = z.strictObject({ context: callContextSchema, keys: z.array(observedKeySchema).max(100) });
 export const metricsAppendSchema = z.strictObject({ context: callContextSchema, request: metricSyncRequestSchema, batch: metricBatchSchema });
 export const metricDaySchema = z.strictObject({ day: z.iso.date(), syncId: syncIdSchema, previousSyncId: syncIdSchema.nullable(), batch: metricBatchSchema })
   .refine(value => value.day >= value.batch.days.start && value.day < value.batch.days.end);
@@ -31,9 +33,9 @@ export interface MetricsRepoPort {
   append(required: z.infer<typeof metricsAppendSchema>, optional?: CallOptions): Promise<Outcome<MetricSyncReceipt>>;
   readDays(required: z.infer<typeof metricsReadSchema>, optional?: CallOptions): Promise<Outcome<readonly MetricDay[]>>;
   readReach(required: z.infer<typeof metricsReadSchema>, optional?: CallOptions): Promise<Outcome<readonly MetricReach[]>>;
-  /** Requested campaign keys seen in the latest 31 calendar days per plugin/account.
+  /** Requested campaign or exact ad keys seen in the latest 31 calendar days per plugin/account.
    * Historical membership does not establish current admission or fill missing metrics. */
-  observedCampaigns(required: { context: CallContext; keys: readonly CampaignKey[] }, optional?: CallOptions): Promise<Outcome<readonly CampaignKey[]>>;
+  observedCampaigns(required: { context: CallContext; keys: readonly ObservedKey[] }, optional?: CallOptions): Promise<Outcome<readonly ObservedKey[]>>;
 }
 /** Caller supplies creation-date cohort counts, in the account timezone, for every
  * requested CampaignKey (including explicit zeros). Missing evidence is unavailable.
@@ -73,12 +75,15 @@ export function parseMetricsAppend(required: z.infer<typeof metricsAppendSchema>
 }
 /** Pure scope identity; principal identity never partitions account evidence. */
 export function metricsScope({ context }: { context: CallContext }): string { return JSON.stringify([context.scope.ownerId, context.scope.workspaceId]); }
+export function observationGrain(key: ObservedKey) {
+  return key.adId === undefined ? "campaign" : "ad";
+}
 /** Group <=100 validated keys for one bounded read per plugin/account, without a connection claim.
  * O(keys) time/space; shared by SQL and memory adapters. */
-export function metricCampaignGroups({ keys }: { keys: readonly CampaignKey[] }): CampaignKey[][] {
-  const groups = new Map<string, CampaignKey[]>();
+export function metricCampaignGroups({ keys }: { keys: readonly ObservedKey[] }): ObservedKey[][] {
+  const groups = new Map<string, ObservedKey[]>();
   for (const key of keys) {
-    const identity = JSON.stringify([key.pluginId, key.accountId]);
+    const identity = JSON.stringify([key.pluginId, key.accountId, observationGrain(key)]);
     const group = groups.get(identity) ?? [];
     group.push(key);
     groups.set(identity, group);
@@ -87,14 +92,17 @@ export function metricCampaignGroups({ keys }: { keys: readonly CampaignKey[] })
 }
 /** Return requested membership only, preserving missing data as absent.
  * O(rows + keys) time/space, <=31 batches of <=5,000 rows per group. */
-export function observedMetricCampaigns(required: { keys: readonly CampaignKey[]; batches: readonly MetricBatch[] }): CampaignKey[] {
+export function observedMetricCampaigns(required: { keys: readonly ObservedKey[]; batches: readonly MetricBatch[] }): ObservedKey[] {
   const observed = new Set<string>();
   for (const batch of required.batches) {
     for (const row of batch.rows) {
-      if (row.entity.grain === "campaign") observed.add(JSON.stringify([batch.pluginId, batch.accountId, row.entity.vendorCampaignId]));
+      const { entity } = row;
+      if (entity.grain !== "campaign" && entity.grain !== "ad") continue;
+      const adId = entity.grain === "ad" ? entity.vendorAdId : null;
+      observed.add(JSON.stringify([batch.pluginId, batch.accountId, entity.vendorCampaignId, adId]));
     }
   }
-  return required.keys.filter(key => observed.has(JSON.stringify([key.pluginId, key.accountId, key.vendorCampaignId])));
+  return required.keys.filter(key => observed.has(JSON.stringify([key.pluginId, key.accountId, key.vendorCampaignId, key.adId])));
 }
 /** Enumerate a validated half-open calendar window without reading wall time. O(days), <=31. */
 export function reportingDays({ days }: { days: CampaignResultsQuery["days"] }): string[] {

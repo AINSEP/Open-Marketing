@@ -1,3 +1,4 @@
+import type { ObserverPort } from '@open-marketing/contracts';
 import { createAgentCrashRecorder } from '../src/composition/crash-channel.js';
 import { agentScratchRoot } from '../src/composition/diagnostic-files.js';
 /** Written-only I4 process/authority/CLI coverage. Build agent/features before execution. */
@@ -648,4 +649,20 @@ it('passes the CLI-stop fault to the agent only in development and test', () => 
  expect(agentFault({ env: { NODE_ENV: 'development', OM_FAULT } })).toBe('run-stop');
  expect(agentFault({ env: { NODE_ENV: 'production', OM_FAULT } })).toBeUndefined();
  expect(agentFault({ env: { NODE_ENV: 'test', OM_FAULT: 'http.approval:unavailable' } })).toBeUndefined();
+});
+
+it('records scratch preparation errors and keeps the launch refusal unchanged', async () => {
+    const stateRoot = randomUUID();
+    const scratch = await agentScratchRoot({ stateRoot });
+    const saved: object[] = [];
+    const observer: ObserverPort = { observe(event) { saved.push(event); throw Error('offline'); } };
+    const effects = createNodeAgentEffects({ projectRoot, stateRoot, ids: { next: randomUUID }, observer });
+    await fs.writeFile(scratch, 'fixture-key', { flag: 'wx' });
+    try {
+        const result = await effects.launch({ serverUrl: 'http://127.0.0.1:31000', instanceId: 'fixture',
+            controlToken: 'fixture-control', grantKey: 'fixture-grant', exited() {} });
+        expect(result).toMatchObject({ ok: false, error: { message: 'Sandbox agent launch failed' } });
+        expect(saved).toMatchObject([{ operation: 'server.agent.launch', vendorMessage: 'Error EEXIST' }]);
+        expect(JSON.stringify(saved)).not.toMatch(/fixture-key|fixture-control|fixture-grant/);
+    } finally { await fs.unlink(scratch); }
 });

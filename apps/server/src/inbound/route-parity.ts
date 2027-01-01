@@ -89,7 +89,7 @@ const exempt = [
         'GET /api/connectors/oauth/start/:id', 'GET /api/connectors/oauth/callback/:id',
         'GET /api/addons/v1/integrations/oauth/callback', 'POST /api/addons/v1/integrations/oauth/callback']],
     ['streaming-transport', 'Run start, context, stream and correlated frontend acknowledgements', [
-        'POST /api/runs', 'POST /api/runs/:id/surfaces', 'GET /api/frontend-sessions/stream', 'POST /api/frontend-sessions/:id/responses',
+        'POST /api/runs', 'POST /api/runs/:id/navigation', 'POST /api/runs/:id/surfaces', 'GET /api/frontend-sessions/stream', 'POST /api/frontend-sessions/:id/responses',
         'POST /api/frontend-sessions/mcp-ui/tool-calls', 'GET /api/agent/v1/runs/:id/context', 'POST /api/agent/v1/runs/:id/events',
         ...Object.values(modelProtocols).map(protocol => 'POST /api/agent/v1/model/:providerId' + protocol.inboundSuffix.replace('{model}', ':model'))]],
     ['binary-ingress', 'Owner media bytes through the same canonical library', ['POST /api/media/upload']],
@@ -102,7 +102,7 @@ const exempt = [
         'GET /api/agent/v1/runs/:id/context/documents/:assetId', 'GET /:studioAsset']],
     ['bytes-download', 'Slides page reads that return whole decks, drawn slides or file bytes; every edit goes through an om_deck_* tool', ['POST /api/addons/v1/office-command']],
     ['secret-once', 'Owner enters sealed credentials or receives launch credentials', [
-        'POST ' + localAccessPath, 'POST /api/addons/v1/integrations/token', 'POST /api/addons/v1/integrations/token-paste',
+        'POST ' + localAccessPath, 'POST /api/cli-provider-keys/save', 'POST /api/addons/v1/integrations/token', 'POST /api/addons/v1/integrations/token-paste',
         'POST /api/addons/v1/integrations/plugin-secret [values=object]', 'POST /api/addons/v1/integrations/oauth/client [client=object]',
         'POST /api/addons/v1/budget-alerts/link', diagnosticExportRoutes.credential]],
     ['human-act', 'Authenticated owner reads or withdraws a retained connector approval', ['GET ' + connectorGrantsPath, 'POST ' + connectorGrantsPath]],

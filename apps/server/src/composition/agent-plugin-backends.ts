@@ -29,7 +29,7 @@ import type { ConversionDeliveryOutcome, ConversionDeliveryPort } from '@open-ma
 import { dispatchDecision } from '@open-marketing/policy';
 import type { PolicyService } from '@open-marketing/policy';
 import type { MediaLibrary } from '@open-marketing/media-library';
-import type { ContactService } from '@open-marketing/contacts';
+import { createSqlContactRepo, normalizeEmail, normalizePhoneE164, type ContactService } from '@open-marketing/contacts';
 import type { PaidSendingAllowances } from '@open-marketing/safety';
 import type { Addons, AgentPluginState } from '../addons.js';
 import { pluginBackendCredentialServiceId } from '../integrations.js';
@@ -54,6 +54,9 @@ import { bindCatalogAudit } from './catalog.js';
 import { bindCampaignActivationJobs, pluginOperationKey, type ActivationIntent, type ActivationReadback } from './campaign-activation-jobs.js';
 
 export type { AgentPluginState } from '../addons.js';
+import type { ContactSync, ContactSyncCall, ContactSyncOperation } from '@open-marketing/contracts';
+import { contactSyncDefinitions } from './contact-sync.js';
+import { audienceMessageDefinitions } from './audience-messages.js';
 import type { Audience } from './audience-segments.js';
 import { changedExclusion, matchesAudienceSelection } from './audience-segments.js';
 import type { SavedAudienceExclusion } from '@open-marketing/contracts';
@@ -63,13 +66,13 @@ type ConversionStorage = { unit: UnitOfWork; policyForTransaction(required: { un
 export type AgentPluginEffects = { organicImageDestination?: OrganicImageDestination; fetch: typeof fetch; loadModule(required: { moduleUrl: string }): Promise<object>;
     moduleDigest(required: { moduleUrl: string }): Promise<string>;
     wait(required: { milliseconds: number }, optional?: CallOptions): Promise<Outcome<void>> };
-type Dependencies = AgentPluginEffects & { activationHost?: CampaignActivationHost; trace?: WorkTrace } & { egressLane: ReturnType<typeof createEgressLane>; addons: Pick<Addons, 'list'>; projectRoot: string; clock: ClockPort; observer: ObserverPort;
+type Dependencies = AgentPluginEffects & { crmContacts?: ContactService; activationHost?: CampaignActivationHost; trace?: WorkTrace } & { egressLane: ReturnType<typeof createEgressLane>; addons: Pick<Addons, 'list'>; projectRoot: string; clock: ClockPort; observer: ObserverPort;
     state(required: { context: CallContext; pluginId: string }): Promise<AgentPluginState | null>;
     discoverAgentPlugins?: DiscoverAgentPlugins;
     integrations: Pick<Integrations, 'access'> & {
         list?(required: { context: CallContext; query: PageQuery }, optional?: CallOptions): Promise<Outcome<Page<{ connectionId: string; pluginId: string; status: string }>>> };
     accounts: AccountBindingLookupPort; accountList?: AccountBindingListPort; publicOrigin?: string; safetyRepo: Pick<SafetyRepoPort, 'snapshot'>;
-    jobs: ReturnType<typeof bindAgentPluginJobs>; audience?: () => Pick<Audience, 'get' | 'sendCampaignExclusion'> | undefined; activationReadback?: ActivationReadback; media?: Pick<MediaLibrary, 'readImage'>; messaging?: { contacts: Pick<ContactService, 'resolve'>; policy: Pick<PolicyService, 'snapshot'>; paidSending: Pick<PaidSendingAllowances, 'reserve' | 'settle'> }; safety?: SafetyService; confirmations?: ConfirmationExchangePort; accountLocks: AccountDispatchLockPort; subjectLane: ReturnType<typeof createSubjectLane> }
+    jobs: ReturnType<typeof bindAgentPluginJobs>; audience?: () => (Pick<Audience, 'get' | 'sendCampaignExclusion'> & Partial<Pick<Audience, 'messageMembers'>>) | undefined; activationReadback?: ActivationReadback; media?: Pick<MediaLibrary, 'readImage'>; messaging?: { contacts: Pick<ContactService, 'resolve'>; policy: Pick<PolicyService, 'snapshot'>; paidSending: Pick<PaidSendingAllowances, 'reserve' | 'settle'> }; safety?: SafetyService; confirmations?: ConfirmationExchangePort; accountLocks: AccountDispatchLockPort; subjectLane: ReturnType<typeof createSubjectLane> }
     & ({ mode: 'production' } & ConversionStorage | { mode: 'read_only' | 'sandbox' | 'paused_campaigns' } & Partial<ConversionStorage>);
 type Namespace = Record<string, unknown>;
 type Factory<T> = (required: Record<string, unknown>) => T;
@@ -191,6 +194,9 @@ export function bindAgentPluginBackends(required: Dependencies) {
             if (activation) definitions.push(activation.definition);
             if (required.unit || required.organicImageDestination) definitions.push(...organicImageDefinitions(required));
             if (required.unit) definitions.push(...emailDefinitions({ dependencies: required, unit: required.unit }));
+            definitions.push(...segmentMessages(required));
+            if (required.unit && required.crmContacts && required.mode !== 'read_only')
+                definitions.push(...contactSyncDefinitions({ run: call => runContactSync(call, required) }));
             definitions.push(campaignReconciliation({ dependencies: required, activationReadback: activation?.readback }), messageSendDefinition({ dependencies: required }),
                 messageConnectionsDefinition({ dependencies: required }), messagePreviewDefinition({ dependencies: required }));
             return { ok: true, value: definitions };
@@ -230,7 +236,7 @@ function messageSendDefinition(required: { dependencies: Dependencies }): OmTool
     return { name: 'om_message_send', bindOperationId: true, capability: 'Send one message', description: `Send one exact message to a known contact after owner approval.
 Use when: The user has reviewed the recipient, channel and content and wants the message sent.
 Don't use when: You only want to see how many SMS segments the text uses — use om_message_preview instead.
-To reach everyone with a tag or in a segment: One call reaches one contact. List the people first with om_audience_segment_members or om_leads_list, then send to each of them.
+For marketing SMS to a segment or tag use om_audience_message_prepare.
 Arguments: Use the connection and account IDs from om_message_connections, and the recipient's international phone number. maxCost is the approved ceiling in USD cents.
 Returns: A delivery result with status and deliveryId when available. Read reason on failed results and reconcile unknown delivery before retrying. Reason address_removed means the number is no longer saved for that contact: read the contact and ask which saved number to use. Reason unknown_recipient means no contact has that number.
 Side effects: May send the reviewed message and incur charges within the approved ceiling after consent checks. It does not add contacts or consent.
@@ -253,6 +259,21 @@ Fails when: The message input is invalid (invalid_input) or sending is unavailab
         } }),
     };
 }
+function segmentMessages(dependencies: Dependencies): OmToolDefinition[] {
+    const members = dependencies.audience?.()?.messageMembers;
+    if (!members || !dependencies.unit || !dependencies.messaging || dependencies.mode === 'read_only') return [];
+    return audienceMessageDefinitions({ members, unit: dependencies.unit, clock: dependencies.clock, policy: dependencies.messaging.policy, digest: canonicalDigest,
+        ready: async ({ context, input, signal }) => (await messageExecution({ dependencies, context, input, signal }))?.messageChannel === 'sms',
+        deliver: ({ context, input, signal, target, operationId }) => {
+            const { pluginId, connectionId, accountId, content, maxCost } = input;
+            return dependencies.jobs.dispatch({ context, pluginId, input: { operationId, connectionId, accountId,
+                arguments: { subjectId: target.subjectId, identifierDigest: target.identifierDigest, messageDigest: hash({ value: content }), maxCost } },
+                execute: () => dispatchMessage({ dependencies, context, signal, expectedSubject: target.subjectId,
+                    input: { operationId, pluginId, connectionId, accountId, recipient: target.recipient, intent: 'marketing',
+                        purpose: 'marketing_sms', message: { content }, maxCost } }) });
+        } });
+}
+
 function messageFailed(required: { reason: string }): Outcome<{ status: 'failed'; reason: string }> {
     return { ok: true, value: { status: 'failed', reason: required.reason } };
 }
@@ -264,7 +285,7 @@ const recipientRefusals: Readonly<Record<string, string>> = {
 /** Resolve a known contact, then keep merged consent current under the same lane as STOP ingress.
  * No plugin call or reservation precedes the decision. @complexity One resolve + bounded lineage.
  */
-async function dispatchMessage(required: MessageCall): Promise<Outcome<unknown>> {
+async function dispatchMessage(required: MessageCall & { expectedSubject?: string }): Promise<Outcome<unknown>> {
     const messaging = required.dependencies.messaging!;
     const contact = await messaging.contacts.resolve({ context: required.context, identifier: { kind: 'phone', raw: required.input.recipient }, savedOnly: true }, { signal: required.signal });
     if (!contact.ok) return messageFailed({ reason: recipientRefusals[contact.error.message] ?? 'recipient_unavailable' });
@@ -272,6 +293,10 @@ async function dispatchMessage(required: MessageCall): Promise<Outcome<unknown>>
     if (!execution) return messageFailed({ reason: 'not_implemented' });
     const subjectId = contact.value.subjectId;
     return required.dependencies.subjectLane.run({ context: required.context, subjectIds: [subjectId], work: async ({ subjectIds }) => {
+        if (required.expectedSubject) {
+            const fresh = await messaging.contacts.resolve({ context: required.context, identifier: { kind: 'phone', raw: required.input.recipient }, savedOnly: true });
+            if (!fresh.ok || fresh.value.subjectId !== required.expectedSubject || execution.messageChannel !== 'sms') return messageFailed({ reason: 'recipient_changed' });
+        }
         const policy = await messaging.policy.snapshot({ context: required.context, subjectId }, { signal: required.signal });
         if (!policy.ok) return messageFailed({ reason: 'policy_unavailable' });
         const decision = dispatchDecision({ subject: { scope: required.context.scope, subjectId }, policy: policy.value,
@@ -414,7 +439,7 @@ async function callMessage(required: MessageCall & { execution: Execution }): Pr
         const timer = new AbortController(), deadline = new AbortController();
         timers.push(timer);
         void required.dependencies.wait({ milliseconds: timeoutMs }, { signal: timer.signal }).then(
-            () => { if (!timer.signal.aborted) deadline.abort(); }, () => { if (!timer.signal.aborted) deadline.abort(); });
+            () => { if (!timer.signal.aborted) deadline.abort(); }, () => { /* Timer failure must enforce the deadline too. */ if (!timer.signal.aborted) deadline.abort(); });
         return deadline.signal;
     };
     try {
@@ -471,7 +496,7 @@ async function campaignPluginId(required: { dependencies: Dependencies; context:
 /** Canonical envelopes share the installed package identity; legacy declarations stay non-executable.
  * @complexity O(n) time/space, <=100 rows. No factory or I/O runs during declaration parsing.
  */
-function capabilityContributions(required: { module: Namespace; state: AgentPluginState; pluginId: string; pluginDigest: string; privateCapability?: AudienceCapability }): Contribution[] {
+function capabilityContributions(required: { module: Namespace; state: AgentPluginState; pluginId: string; pluginDigest: string; privateCapability?: AudienceCapability | 'lead.submissions-read.v1' }): Contribution[] {
     const rows = z.array(z.union([idSchema, z.record(z.string(), z.unknown())])).max(100).parse(required.state.capabilities ?? []);
     const seen = new Set<string>();
     const capabilities = rows.flatMap(row => {
@@ -504,6 +529,8 @@ function capabilityContributions(required: { module: Namespace; state: AgentPlug
 
 /** Catalog reads and explicitly exposed writes only; admission and cards remain server-owned. */
 export function assistantCapability(required: { capabilityId: string; effects: readonly string[] }): boolean {
+    // Only the inbox importer consumes contact details. Assistant replies contain counts.
+    if (required.capabilityId === 'lead.submissions-read.v1') return false;
     if (required.capabilityId === 'campaign.activation-evidence.v1' || required.capabilityId === 'campaign.limit-readback.v1') return false;
     return required.effects.length === 1 && required.effects[0] === 'read' || assistantWriteCapabilities.has(required.capabilityId);
 }
@@ -525,7 +552,7 @@ async function readCapability(required: CapabilityInvocation, optional?: CallOpt
     if (!context.ok) return context;
     const id = capabilityIdSchema.safeParse(required.capabilityId);
     if (!id.success || !capabilityCatalog[id.data].input) return localFailure({ code: 'invalid_input', message: 'Capability has no callable schema' });
-    const definitions = await pluginDefinitions(required);
+    const definitions = await pluginDefinitions({ ...required, privateCapability: id.data === 'lead.submissions-read.v1' ? id.data : undefined });
     const name = capabilityToolName({ pluginId: required.pluginId, capabilityId: required.capabilityId });
     const [tool, duplicate] = definitions.filter(tool => tool.name === name);
     if (!tool || duplicate || tool.typedCapability !== required.capabilityId || tool.unavailableReason || tool.policy !== 'read')
@@ -1482,7 +1509,7 @@ async function conversionCurrent(required: { authority: ConversionAuthority; inp
 /** Isolate installed metadata, module evaluation and descriptor validation per plugin.
  * @complexity One module load and <=100 descriptors; failures expose no paths or raw errors.
  */
-async function pluginDefinitions(required: { dependencies: Dependencies; context: CallContext; pluginId: string; egress?: EgressAttempt; privateCapability?: AudienceCapability }, options?: { discovery: AgentPluginDiscovery }): Promise<OmToolDefinition[]> {
+async function pluginDefinitions(required: { dependencies: Dependencies; context: CallContext; pluginId: string; egress?: EgressAttempt; privateCapability?: AudienceCapability | 'lead.submissions-read.v1' }, options?: { discovery: AgentPluginDiscovery }): Promise<OmToolDefinition[]> {
     const { dependencies, context, pluginId } = required;
     try {
         const loaded = await (options ? options.discovery.state({ pluginId }) : dependencies.state({ context, pluginId }));
@@ -2010,4 +2037,48 @@ export function jobCompletion(required: { result: Outcome<unknown> }): { state: 
     if (z.object({ status: z.literal('unknown') }).safeParse(required.result.value).success) return { state: 'reconcile' };
     if (z.object({ status: z.literal('failed') }).safeParse(required.result.value).success) return { state: 'failed' };
     return { state: 'succeeded' };
+}
+
+const syncCommand = z.strictObject({ effect: z.enum(['read', 'write']), operationId: idSchema, name: idSchema, args: z.record(z.string(), boundedJsonSchema) });
+
+async function runContactSync(call: ContactSyncCall, dependencies: Dependencies): Promise<Outcome<unknown>> {
+    const { context, signal, binding: { pluginId, connectionId, accountId } } = call;
+    const { unit, crmContacts: contacts } = dependencies;
+    const execution = await pluginExecution({ dependencies, context, pluginId, connection: { connectionId, accountId }, effects: ['read'] }, { signal });
+    if (!execution || !unit || !contacts) return localFailure({ code: 'forbidden', message: 'CRM account unavailable' });
+    execution.module = { ...await dependencies.loadModule({ moduleUrl: pluginModuleUrl(execution) + '?revision=' + execution.state.revision }) };
+    if (typeof execution.module.synchronizeContacts !== 'function') return localFailure({ message: 'Contact sync unavailable' });
+    const sync = exported<ContactSync>({ module: execution.module, name: 'synchronizeContacts' });
+    const repo = createSqlContactRepo({ uow: unit });
+    const denied = () => localFailure<never>({ code: 'forbidden', message: 'CRM write unavailable' });
+    const writable = async () => Boolean(call.review) && await bindingCurrent(execution);
+    return sync(call, {
+        unit, digest: canonicalDigest, normalizeEmail, normalizePhoneE164,
+        identifiersFor: input => repo.identifiersFor({ ...input, context }),
+        resolve: input => contacts.resolve({ ...input, context }),
+        list: input => contacts.list({ ...input, context }),
+        upsert: async input => await writable() ? contacts.upsert({ ...input, context }) : denied(),
+        editAddress: async input => await writable() ? contacts.editAddress({ ...input, context }) : denied(),
+        invoke: async input => input.effect === 'write' && !await writable() ? denied() : invokeContactSync(input, { ...execution }),
+    });
+}
+
+/** Keep addresses out of job payloads and dispatch through the declared account capability. */
+async function invokeContactSync(request: ContactSyncOperation, execution: Execution): Promise<Outcome<unknown>> {
+    const { name, args, operationId, effect } = syncCommand.parse(request);
+    const { dependencies, context, pluginId, input: { connectionId, accountId } } = execution;
+    const read = effect === 'read';
+    const capability = read ? 'crm.records-read.v1' : 'crm.records-write.v1';
+    const tool = contributions(execution).find(({ name: key, capabilityId }) => key === name && capabilityId === capability);
+    if (!tool || tool.effects.join() !== effect) return localFailure({ code: 'forbidden', message: 'Missing CRM capability' });
+    const parsed = tool.parse({ input: args });
+    if (!parsed.ok) return parsed;
+    execution.contribution = tool;
+    execution.input = { operationId, connectionId, accountId, arguments: args };
+    const allowed = invocationAllowed(execution);
+    if (!allowed.ok) return allowed;
+    if (read) return executePlugin(execution);
+    return writeWithBarrier({ execution, execute: () => dependencies.jobs.dispatch({ context, pluginId,
+        input: { operationId, connectionId, accountId, arguments: { name, digest: canonicalDigest({ value: args }) } },
+        execute: () => executePlugin(execution) }) });
 }

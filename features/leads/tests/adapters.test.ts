@@ -13,6 +13,14 @@ describe("SQL durability", () => {
   const cleanups: (() => void)[] = [];
   afterEach(() => { for (const close of cleanups.splice(0).reverse()) close(); });
   function setup(required: Parameters<typeof sqliteFixture>[0] = {}) { const fixture = sqliteFixture(required); cleanups.push(fixture.close); return fixture; }
+  it("removes the ad from durable attribution on individual lead erasure", async () => {
+    const fixture = setup();
+    const repo = createSqlLeadsRepo({ unitOfWork: fixture.database });
+    const attribution = { ...record().lead.attribution, adId: "winner" };
+    const lead = value(await repo.capture(record({ lead: { attribution } })));
+    value(await repo.purgeLead({ context, leadId: lead.leadId }));
+    expect(value(await repo.get({ context, leadId: lead.leadId }))?.attribution).toEqual(record().lead.attribution);
+  });
   it("rolls capture and CAS updates back when the ledger insert fails", async () => {
     const fixture = setup();
     const repo = createSqlLeadsRepo({ unitOfWork: fixture.database });

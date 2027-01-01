@@ -5,7 +5,7 @@ import { useHashSelection } from '../../../shared/ui/hash-selection.hooks.js';
 function readJson<T>({ value, schema }: { value: string | null; schema: z.ZodType<T> }): T | undefined {
   if (!value || value.length > 1024) return undefined;
   try { return schema.safeParse(JSON.parse(value)).data; }
-  catch { return undefined; }
+  catch { /* Invalid saved filters leave the inbox at its default selection. */ return undefined; }
 }
 
 export function useInboxFilters() {

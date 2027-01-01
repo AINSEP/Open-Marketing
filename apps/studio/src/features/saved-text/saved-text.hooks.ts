@@ -19,7 +19,7 @@ export function useSavedText({ api, runtime }: { api: StudioApiPort; runtime: St
         if (signal.aborted) return;
         const parsed = savedTextPage.safeParse(result?.ok && result.value.status === 'completed' ? result.value.output : undefined);
         setResult({ api, runtime, request, page: parsed.data });
-      } catch {
+      } catch { /* The missing page signals a failed read to the current view. */
         if (!signal.aborted) setResult({ api, runtime, request });
       }
     }

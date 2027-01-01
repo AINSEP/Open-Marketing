@@ -35,7 +35,7 @@ function parseStored<T>(required: { raw: unknown; schema: z.ZodType<T> }): T | n
     try {
         const parsed = required.schema.safeParse(JSON.parse(String(required.raw)));
         return parsed.success ? parsed.data : null;
-    } catch { return null; }
+    } catch { /* Malformed settings have the same invalid state as a schema mismatch. */ return null; }
 }
 
 /** Two scoped indexed reads in one transaction; invalid values use the unselected/default state. */

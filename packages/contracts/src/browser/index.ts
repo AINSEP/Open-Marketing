@@ -234,3 +234,6 @@ export type BrowserBackendList = z.infer<typeof browserBackendListSchema>;
 export const browserBackendFormSchema = z.strictObject({ pluginId: idSchema, id: idSchema, label: settingText,
   fields: z.array(browserDriverSettingFieldSchema).max(8), values: z.record(z.string(), z.string().max(1024)) });
 export type BrowserBackendForm = z.infer<typeof browserBackendFormSchema>;
+
+export { desktopCommandSchema, desktopHelloSchema, desktopMessageSchema } from "./desktop.js";
+export type { DesktopCommand, DesktopMessage, DesktopRequest, DesktopEvent, DesktopHello } from "./desktop.js";

@@ -34,7 +34,7 @@ const bindings = {
 
 function preferenceFrom({ storage }: { storage?: Pick<Storage, 'getItem'> }): Preference {
   try { return watchPreferenceSchema.parse(storage?.getItem(preferenceKey)); }
-  catch { return 'auto'; }
+  catch { /* Missing or corrupt preferences use automatic watching. */ return 'auto'; }
 }
 function bindingFor({ name }: { name: string }) { return bindings[name as keyof typeof bindings]; }
 

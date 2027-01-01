@@ -47,6 +47,6 @@ export function showBootFailure(required: Pick<AppError, "code" | "message">, po
   else if (event.url === quitUrl) ports.quit();
  } });
  window.onClosed({ listener: () => ports.quit() });
- void window.loadUrl({ url: `data:text/html;charset=utf-8,${encodeURIComponent(bootFailureHtml(required))}` }).then(() => window.show(), () => window.show());
+ void window.loadUrl({ url: `data:text/html;charset=utf-8,${encodeURIComponent(bootFailureHtml(required))}` }).then(() => window.show(), () => /* Even a failed fallback page must leave the owner a window they can close. */ window.show());
  return window;
 }

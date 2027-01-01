@@ -70,6 +70,54 @@ it('records one launch per server start with the app, system and computer, and n
     for (const secret of [hostname(), userInfo().username, homedir(), fixture.directory]) if (secret.length > 3) expect(text).not.toContain(secret);
 });
 
+it('links startup steps to the computer and version and times HTTP listener binding once', async () => {
+    const fixture = await fixtureRoot();
+    const started = await fixture.start({ env: { OM_APP_VERSION: '1.2.3' } });
+    if (!started.ok) throw new Error(started.error.message);
+    const { read } = await owner({ fixture, studioUrl: started.value.studioUrl });
+    await recorded({ fixture });
+    const launch = launches({ fixture })[0]!;
+    const steps = await vi.waitFor(async () => {
+        const page = await read({ path: '/startup?since=0&until=' + Date.now() });
+        expect(page.rows).toContainEqual(expect.objectContaining({ name: 'readiness' }));
+        return page.rows as Record<string, unknown>[];
+    }, { timeout: 20000 });
+    expect.soft(steps.filter(step => step.name === 'HTTP listener')).toHaveLength(1);
+    for (const step of steps) expect(step).toMatchObject({ launchId: launch.launch_id,
+        appVersion: '1.2.3', computerModel: launch.computer_model, os: process.platform, arch: process.arch });
+});
+
+it('groups desktop and server startup by launch and measures elapsed time including overlapping steps', async () => {
+    const fixture = await fixtureRoot();
+    // Jini's launch identity belongs to the process, so the first start needs its own process.
+    const first = await serve({ fixture, env: { OM_APP_VERSION: '1.0' } });
+    await recorded({ fixture });
+    first.kill('SIGTERM');
+    await exited({ child: first });
+    fixture.advance({ milliseconds: Date.now() - fixture.clock.now({}) });
+    const now = fixture.clock.now({});
+    const second = await fixture.start({ env: { OM_APP_VERSION: '2.0', OM_DESKTOP_STARTUP: JSON.stringify({ startedAt: now - 123, endedAt: now }) } });
+    if (!second.ok) throw new Error(second.error.message);
+    const { read } = await owner({ fixture, studioUrl: second.value.studioUrl });
+    const page = await vi.waitFor(async () => {
+        const result = await read({ path: '/startup?limit=2000&since=0&until=' + Date.now() });
+        expect((result.rows as Rows).filter(row => row.name === 'readiness')).toHaveLength(2);
+        return result;
+    }, { timeout: 20000 });
+    expect(page.launches).toHaveLength(2);
+    const groups = page.launches as { launchId: string; appVersion: string; totalMs: number; steps: Rows }[];
+    expect(groups.map(group => group.appVersion)).toEqual(['2.0', '1.0']);
+    expect(groups[0]!.steps).toContainEqual(expect.objectContaining({ role: 'main', durationMs: 123 }));
+    for (const group of groups) expect(group.steps.every(step => step.launchId === group.launchId)).toBe(true);
+    // Only the stopped process has flushed every queued step by the time of both reads.
+    const { launchId, totalMs, steps } = groups[1]!;
+    expect(totalMs).toBe(Math.max(...steps.map(step => Number(step.startedAt) + Number(step.durationMs))) - Math.min(...steps.map(step => Number(step.startedAt))));
+    const limited = await read({ path: '/startup?appVersion=1.0&limit=1&since=0&until=' + Date.now() });
+    expect(limited.rows).toHaveLength(1);
+    expect(limited.launches).toMatchObject([{ launchId, totalMs, stepCount: steps.length }]);
+}, 120000);
+type Rows = Record<string, unknown>[];
+
 it('stamps browser-mode timings with the app version and known commit', async () => {
     const fixture = await fixtureRoot();
     const { version } = JSON.parse(await fs.readFile(new URL('../../desktop/package.json', import.meta.url), 'utf8'));

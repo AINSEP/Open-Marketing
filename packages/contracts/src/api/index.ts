@@ -1,3 +1,4 @@
+import { decimalToMicros } from "../metrics/index.js";
 import { isCatalogEnvName } from '@jini-ai/core/provider-keys';
 import { themePackCapability } from './theme-packs.js';
 import { z } from "zod";
@@ -93,9 +94,15 @@ export const cliProviderIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/)
 export const cliSavedKeyNameSchema = z.string().max(128).refine(name => cliSavedKeyNameAllowed({ name }), 'Not an allowed saved key name');
 /** A provider key a CLI declaration accepts and whether the owner shares it. Names only, never values. */
 const cliProviderKeyStatusSchema = z.strictObject({ provider: cliProviderIdSchema, env: cliProviderEnvNameSchema, shared: z.boolean() });
-export const assistantModelSchema = z.strictObject({ id: idSchema, label: z.string().min(1).max(80), reasoning: z.array(reasoningOptionSchema).max(8).optional() });
+// Zod's scalar refinement ABI reuses exact nonnegative money validation; no price arithmetic here.
+export const modelPrice = z.string().max(32).refine(value => decimalToMicros({ value, rounding: 'reject' }).ok);
+const modelRates = z.strictObject({ inputUsdPerMTok: modelPrice, outputUsdPerMTok: modelPrice });
+export const assistantModelSchema = z.strictObject({ pricing: modelRates.optional(), id: idSchema, label: z.string().min(1).max(80), reasoning: z.array(reasoningOptionSchema).max(8).optional() });
 export const assistantCliSelectionSchema = z.strictObject({ model: idSchema, effort: idSchema.optional() });
-const assistantRuntimeSchema = z.strictObject({ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), nativeBrowserLabel: z.string().min(1).max(80).optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional(), providerKeys: z.array(cliProviderKeyStatusSchema).max(16).optional(), savedSelection: assistantCliSelectionSchema.optional() });
+const assistantRuntimeSchema = z.strictObject({
+ fallbackReason: z.enum(['provider_key_missing', 'live_models_unavailable']).optional(),
+ missingProviderEnv: z.array(cliProviderEnvNameSchema).max(16).optional(),
+ discoveryPending: z.boolean().optional(), supportsSubagents: z.boolean().optional(), nativeBrowserLabel: z.string().min(1).max(80).optional(), mode: z.enum(['model', 'cli']).optional(), provider: assistantProviderSchema.optional(), runtimeId: idSchema.optional(), installed: z.boolean().optional(), modelsSource: z.enum(['live', 'fallback', 'cache', 'unknown']).optional(), fullAccessOnly: z.boolean().optional(), notice: z.string().max(500).optional(), id: assistantProviderSchema, name: z.string().max(80), available: z.boolean(), authStatus: z.enum(['ok', 'missing', 'unknown']), models: z.array(assistantModelSchema).max(64), reasoningOptions: z.array(reasoningOptionSchema).max(8), diagnostic: z.string().max(200).optional(), providerKeys: z.array(cliProviderKeyStatusSchema).max(16).optional(), savedSelection: assistantCliSelectionSchema.optional() });
 export const addonPackageMaxBytes = 32 * 1024 * 1024;
 export const addonZipExtension = /\.zip$/i;
 export const addonAttachmentNameSchema = z.string().min(1).max(255).regex(/^[^\u0000-\u001f\u007f/\\]+$/);
@@ -134,9 +141,17 @@ export const mediaDetailsSchema = z.strictObject({ title: z.string().trim().min(
 export type MediaItem = z.infer<typeof mediaItemSchema>;
 export type MediaPage = z.infer<typeof mediaPageSchema>;
 export type MediaDetails = z.infer<typeof mediaDetailsSchema>;
+const metric = z.enum(['spendMicros', 'spend', 'clicks', 'impressions', 'conversions', 'leads', 'count', 'total', 'revision', 'updatedAt']);
+export const chatToolPreviewSchema = z.strictObject({
+ columns: z.array(metric).max(metric.options.length).optional(),
+ rows: z.array(z.partialRecord(metric, z.union([z.number(), z.string().regex(/^(0|[1-9]\d{0,37})$/)]).nullable())).max(10).optional(),
+ truncated: z.boolean().optional(),
+ files: z.array(z.strictObject({ name: z.string().min(1).max(160).regex(/^[^/\\\r\n]+$/u),
+  url: z.string().regex(/^\/api\/media\/[a-zA-Z0-9_-]{1,256}\/content$/u) })).max(5).optional(),
+});
 export const chatToolStepSchema = z.discriminatedUnion('kind', [
  z.strictObject({ kind: z.literal('request'), operationId: idSchema, name: idSchema }),
- z.strictObject({ kind: z.literal('result'), operationId: idSchema, status: z.enum(['completed', 'failed', 'unknown']) }),
+ z.strictObject({ kind: z.literal('result'), operationId: idSchema, status: z.enum(['completed', 'failed', 'unknown']), preview: chatToolPreviewSchema.optional() }),
 ]);
 export type ChatToolStep = z.infer<typeof chatToolStepSchema>;
 /** Why a saved reply failed, so reopening the chat says what the live run said. */
@@ -384,7 +399,9 @@ export type ConversationSummary = z.infer<typeof conversationSummarySchema>;
 export const conversationCursorSchema = z.string().min(1).max(8192);
 export const conversationListSchema = z.strictObject({ items: z.array(conversationSummarySchema).max(100), cursor: conversationCursorSchema.nullable() });
 export type ConversationList = z.infer<typeof conversationListSchema>;
-export const conversationSchema = z.strictObject({ conversation: conversationSummarySchema, messages: z.array(chatMessageSchema).max(100), surfaces: z.array(a2uiSurfacePayloadSchema).max(100).optional(),
+// All settled model and CLI turns in the conversation, independent of the message page.
+const usageTotalsSchema = assistantUsageSchema.omit({ kind: true }).extend({ runs: z.number().int().nonnegative() });
+export const conversationSchema = z.strictObject({ conversation: conversationSummarySchema, usageTotals: usageTotalsSchema.optional(), messages: z.array(chatMessageSchema).max(100), surfaces: z.array(a2uiSurfacePayloadSchema).max(100).optional(),
   omittedChartRunIds: z.array(idSchema).max(100).optional().describe('Runs whose saved charts did not fit in this response.'), cursor: conversationCursorSchema.nullable() });
 export type Conversation = z.infer<typeof conversationSchema>;
 export const conversationReadSchema = z.strictObject({ conversationId: idSchema, limit: z.number().int().min(1).max(100), cursor: conversationCursorSchema.optional() });

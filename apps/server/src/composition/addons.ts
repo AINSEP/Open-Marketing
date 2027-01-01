@@ -99,7 +99,7 @@ const chartManifestSchema = z.looseObject({ version: z.string(), description: z.
  * @example const binding = bindServerAddons({ context, db, unit, stateRoot, projectRoot, clock, effects, observer, yamlReader, sessions, audit, runningJobs });
  * @complexity <=1000 catalog entries, <=100 MCP rows; no vendor calls on disabled bundled load.
  */
-export function bindServerAddons(required: { context: CallContext; db: CredentialSqlPort; unit: UnitOfWork; stateRoot: string; projectRoot: string;
+export function bindServerAddons(required: { spreadsheetSqlEngine?: 'duckdb'; context: CallContext; db: CredentialSqlPort; unit: UnitOfWork; stateRoot: string; projectRoot: string;
     clock: ClockPort; effects: AddonEffects; observer: ObserverPort; yamlReader: YamlReaderPort; federationCatalogFailed?(input: { context: CallContext; pluginId: string }): Promise<boolean>; sessions: ExternalMcpSessions; audit: PluginAuditPort;
     runningJobs: AddonDependencies['runningJobs']; changed?(input: { context: CallContext; pluginId: string }): void; oauthOverlay?: ReadonlyMap<string, unknown>; syncOAuthProvider?: SyncAddonOAuth; readChoices?: ReadAddonChoices; timeStep?: TimeBootStep }) {
     const scopeId = scopeKey({ context: required.context });
@@ -676,7 +676,9 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
         const args = server.args && await Promise.all(server.args.map(value => resolve({ value })));
         // Detached bundled launchers need the host's public runtime URL to resolve the SDK.
         const bundled = bundledDefaults.get(plugin.pluginId)?.archiveDigest === plugin.archiveDigest;
-        const runtime = bundled ? { env: { JINI_PLUGIN_MCP_MODULE: import.meta.resolve('@jini-ai/mcp'), ...server.env } } : {};
+        const engine: Record<string, string> = bundledDefaults.get(plugin.pluginId)?.registryStdio?.sqlEngineEnv
+            && required.spreadsheetSqlEngine === 'duckdb' ? { SPREADSHEET_SQL_ENGINE: 'duckdb' } : {};
+        const runtime = bundled ? { env: { JINI_PLUGIN_MCP_MODULE: import.meta.resolve('@jini-ai/mcp'), ...server.env, ...engine } } : {};
         return { ...connection, server: { ...server, command, args, ...runtime } };
     }
 
@@ -1047,7 +1049,7 @@ export function bindServerAddons(required: { context: CallContext; db: Credentia
      * the rest of the catalog restore. Catalog and disable errors still propagate. */
     async function restore(input: { addon: AddonSummary }): Promise<void> {
         try { await packages[input.addon.kind].setEnabled({ context: required.context, ...input, enabled: input.addon.enabled }); }
-        catch {
+        catch { /* Keep the add-on disabled if its previous state cannot be restored. */
             await repo.save({ context: required.context, addon: { ...input.addon, enabled: false } });
             await packages[input.addon.kind].setEnabled({ context: required.context, addon: input.addon, enabled: false });
             reportRestore({ operation: 'addons.restore', outcome: 'package_disabled' });
@@ -1090,7 +1092,7 @@ function refuseAgentInstall(required: { error: unknown }): never {
         throw addonFailure(agentDowngrade).error;
     throw required.error;
 }
-type RegistryStdio = { sourceDir: string; entry: string };
+type RegistryStdio = { sqlEngineEnv?: boolean; sourceDir: string; entry: string };
 type BundledDefault = { archiveDigest: string; enabled: boolean; registryStdio?: RegistryStdio };
 const bundledExtensionSchema = z.object({ capabilities: z.union([
     z.array(z.unknown()), z.record(z.string(), z.object({ binding: z.string().optional() }).passthrough()),
@@ -1103,6 +1105,7 @@ const packageSourceSchema = z.strictObject({ registryPackage: z.string().max(128
     // Once sign-in exists, creating or updating an event with invitations must ask through a send card.
     includeMcp: z.boolean().optional(),
     runtimePaths: z.array(z.string().min(1).max(128)).min(1).max(16).optional(),
+    sqlEngineEnv: z.boolean().optional(),
     stdioEntry: z.string().min(1).max(128).regex(/\/[^/]+\.cjs$/).optional() });
 /** What a package says it provides. Listed for packages backed by a Jini provider plugin and for model
  * packages, switched on or not, because Studio places their connection controls by it. */
@@ -1229,7 +1232,7 @@ async function resolveRegistryBundle({ effects, path, valid }: { effects: AddonE
     z.literal('plugin.json').parse(basename(manifestPath));
     const sourceDir = dirname(await effects.filesystem.realpath(manifestPath));
     const entries = await effects.filesystem.readdir(sourceDir, { withFileTypes: true });
-    return { sourceDir, entries, pages, runtimePaths, stdioEntry, includeMcp: source.includeMcp, stdioRuntime: stdioEntry ? { sourceDir, entry: stdioEntry } : undefined };
+    return { sourceDir, entries, pages, runtimePaths, stdioEntry, includeMcp: source.includeMcp, stdioRuntime: stdioEntry ? { sqlEngineEnv: source.sqlEngineEnv, sourceDir, entry: stdioEntry } : undefined };
 }
 
 /** Only validated, package-relative binding paths are copied; caches cannot be declared back in. */

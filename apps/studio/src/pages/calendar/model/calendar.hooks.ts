@@ -1,3 +1,5 @@
+import { pagePluginOff } from '../../../shared/api/installed-addons.hooks.js';
+import calendarPlugin from '@jini-ai/agent-plugins/calendar' with { type: 'json' };
 import { useEffect, useRef, useState } from 'react';
 import type { Outcome } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../../shared/api/index.js';
@@ -35,11 +37,14 @@ export function useCalendarPage(props: CalendarPageProps) {
         let stopWatching = (): void => undefined;
         setView({ kind: 'loading' });
         void openCalendar({ api, runtime, locale, host, container: element, signal: controller.signal, release })
-            .catch((error: unknown) => calendarUnavailable({ message: error instanceof Error ? error.message : 'The Calendar page could not open' }))
-            .then(result => {
+            .catch((error: unknown): Outcome<never> => ({ ok: false, error: { code: 'protocol_mismatch', retryable: false,
+                message: error instanceof Error ? error.message : 'The Calendar page could not open' } }))
+            .then(async result => {
                 if (controller.signal.aborted) { if (result.ok) result.value.destroy(); return; }
                 if (!result.ok) {
-                    setView(calendarFailure({ error: result.error }));
+                    const off = await pagePluginOff({ api, signal: controller.signal, id: calendarPlugin.name, error: result.error });
+                    if (controller.signal.aborted) return;
+                    setView(calendarFailure({ error: result.error, off }));
                     setFailures(count => count + 1);
                     return;
                 }

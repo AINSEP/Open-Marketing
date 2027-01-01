@@ -87,7 +87,7 @@ export function bindMediaSharing(input: { plugins?: ShareRuntime; db: Pick<SqlSe
     }
     const connections: MediaShareConnections = plugins.connections ?? {
         async current(request) {
-            if (!await enabled(request)) return undefined;
+            if (!await enabled(request)) return null;
             const result = await integrations.list({ context: contextFor(request), query: { pluginId: request.provider, limit: 100 } }, { signal: request.signal });
             if (!result.ok) throw new Error('Sharing connections unavailable');
             return result.value.items.find(item => item.status === 'saved')?.connectionId;

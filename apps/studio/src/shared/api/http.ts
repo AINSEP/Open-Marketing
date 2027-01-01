@@ -237,7 +237,7 @@ async function request<T>(required: {
         const result = transportResult({ ...interruption(), result: received, status: response.status, runStart });
         outcome = result.ok ? 'succeeded' : result.error.code;
         return withIncident({ result, response });
-    } catch {
+    } catch { /* Transport interruption is conveyed by the incident result. */
         const result = interruptedRequest({ ...interruption(), received: false });
         outcome = result.error.code;
         return { ...result, ...(startDispatched && { acceptanceUnknown: true as const }) };

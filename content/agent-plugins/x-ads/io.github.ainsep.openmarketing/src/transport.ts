@@ -221,7 +221,7 @@ async function readText(required: { response: Response; signal: AbortSignal }): 
   const { response, signal } = required;
   if (!response.body) return failure({ code: "protocol_mismatch" });
   // The reader helper does not cancel a body whose signal already fired.
-  if (signal.aborted) void response.body.cancel().catch(() => undefined);
+  if (signal.aborted) void response.body.cancel().catch(() => /* Stream cleanup cannot change the request outcome. */ undefined);
   try {
     const { text } = await readFetchResponseText({ response, maxResponseBytes: 1048576, strictUtf8: true, result: "details", signal });
     signal.throwIfAborted();
@@ -284,7 +284,7 @@ export const createCapabilities: PluginCapabilitiesFactory = required => {
       timeoutSignal: ({ timeoutMs }) => {
         const timer = new AbortController(), deadline = new AbortController();
         timers.push(timer);
-        void required.wait({ milliseconds: timeoutMs }, { signal: timer.signal }).then(() => { if (!timer.signal.aborted) deadline.abort(); }, () => { if (!timer.signal.aborted) deadline.abort(); });
+        void required.wait({ milliseconds: timeoutMs }, { signal: timer.signal }).then(() => { if (!timer.signal.aborted) deadline.abort(); }, () => { /* Timer failure must also enforce the request deadline. */ if (!timer.signal.aborted) deadline.abort(); });
         return deadline.signal;
       },
     };

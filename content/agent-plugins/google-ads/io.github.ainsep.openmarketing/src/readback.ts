@@ -93,10 +93,12 @@ export async function readHierarchy(required: { dependencies: GooglePluginDepend
   if (!children.ok) return children;
   const goals = await verifyConversionGoals({ ...required, campaignId, campaign });
   if (!goals.ok) return goals;
-  return projectHierarchy({ ...required, row, children: children.value, account: account.value });
+  const link = await linkedForm({ ...required, campaignId, campaign });
+  if (!link.ok) return link;
+  return projectHierarchy({ ...required, row: { ...row, ...link.value }, children: children.value, account: account.value });
 }
 function campaignQuery(required: { filter: string }): string {
-  return "SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign.manual_cpc, campaign.bidding_strategy_type, campaign.bidding_strategy, campaign.maximize_conversions.target_cpa_micros, campaign.maximize_conversion_value.target_roas, campaign.start_date_time, campaign.end_date_time, campaign.contains_eu_political_advertising, campaign.geo_target_type_setting.positive_geo_target_type, campaign.geo_target_type_setting.negative_geo_target_type, campaign.network_settings.target_google_search, campaign.network_settings.target_partner_search_network, campaign.network_settings.target_search_network, campaign.network_settings.target_content_network, campaign_budget.id, campaign_budget.amount_micros, campaign_budget.explicitly_shared, campaign_budget.period FROM campaign WHERE " + required.filter;
+  return "SELECT campaign.id, campaign.name, campaign.status, campaign.advertising_channel_type, campaign.manual_cpc, campaign.bidding_strategy_type, campaign.bidding_strategy, campaign.maximize_conversions.target_cpa_micros, campaign.maximize_conversion_value.target_roas, campaign.start_date_time, campaign.end_date_time, campaign.contains_eu_political_advertising, campaign.geo_target_type_setting.positive_geo_target_type, campaign.geo_target_type_setting.negative_geo_target_type, campaign.network_settings.target_google_search, campaign.network_settings.target_partner_search_network, campaign.network_settings.target_search_network, campaign.network_settings.target_content_network, campaign_budget.id, campaign_budget.amount_micros, campaign_budget.total_amount_micros, campaign_budget.explicitly_shared, campaign_budget.period FROM campaign WHERE " + required.filter;
 }
 /** Standard, target-free optimized strategies only; undefined also denotes legacy manual CPC. Pure O(1). */
 function optimizedObjective(required: { campaign: Row }): SearchPlan["objective"] {
@@ -127,24 +129,37 @@ async function verifyConversionGoals(required: { dependencies: GooglePluginDepen
   if (goals.data.some(goal => goal.biddable !== (goal.category === selected.category && goal.origin === selected.origin))) return failure({ code: "conflict", message: "Campaign conversion goal biddability changed" });
   return success({ value: undefined });
 }
-async function readChildren(required: { dependencies: GooglePluginDependencies; context: CallContext; operationId: string; campaignId: string }): Promise<Outcome<{ groups: Row[]; ads: Row[]; keywords: Row[]; locations: Row[] }>> {
+async function readChildren(required: { dependencies: GooglePluginDependencies; context: CallContext; operationId: string; campaignId: string }): Promise<Outcome<{ groups: Row[]; ads: Row[]; keywords: Row[]; locations: Row[]; gender?: SearchPlan["gender"] }>> {
   const filter = " WHERE campaign.id = " + required.campaignId;
   const groups = await search({ ...required, query: "SELECT ad_group.id, ad_group.status, ad_group.cpc_bid_micros FROM ad_group" + filter });
   if (!groups.ok) return groups;
   const ads = await search({ ...required, query: "SELECT ad_group.id, ad_group_ad.status, ad_group_ad.ad.id, ad_group_ad.ad.final_urls, ad_group_ad.ad.responsive_search_ad.headlines, ad_group_ad.ad.responsive_search_ad.descriptions FROM ad_group_ad" + filter });
   if (!ads.ok) return ads;
-  const keywords = await search({ ...required, query: "SELECT ad_group.id, ad_group_criterion.criterion_id, ad_group_criterion.status, ad_group_criterion.type, ad_group_criterion.negative, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type FROM ad_group_criterion" + filter });
+  const keywords = await search({ ...required, query: "SELECT ad_group.id, ad_group_criterion.criterion_id, ad_group_criterion.status, ad_group_criterion.type, ad_group_criterion.negative, ad_group_criterion.gender.type, ad_group_criterion.keyword.text, ad_group_criterion.keyword.match_type FROM ad_group_criterion" + filter });
   if (!keywords.ok) return keywords;
   const locations = await search({ ...required, query: "SELECT campaign_criterion.type, campaign_criterion.negative, campaign_criterion.location.geo_target_constant, campaign_criterion.proximity.geo_point.latitude_in_micro_degrees, campaign_criterion.proximity.geo_point.longitude_in_micro_degrees, campaign_criterion.proximity.radius, campaign_criterion.proximity.radius_units FROM campaign_criterion" + filter });
   if (!locations.ok) return locations;
-  return success({ value: { groups: groups.value, ads: ads.value, keywords: keywords.value, locations: locations.value } });
+  const split = splitCriteria({ rows: keywords.value, groups: groups.value });
+  if (!split.ok) return split;
+  return success({ value: { groups: groups.value, ads: ads.value, ...split.value, locations: locations.value } });
 }
-function projectHierarchy(required: { dependencies: GooglePluginDependencies; row: Row; children: { groups: Row[]; ads: Row[]; keywords: Row[]; locations: Row[] }; account: { customerId: string; currency: string; timezone: string; testAccount: boolean } }): Outcome<Hierarchy> {
-  const { children, account, row } = required;
+function projectHierarchy(required: { dependencies: GooglePluginDependencies; row: Row; children: { groups: Row[]; ads: Row[]; keywords: Row[]; locations: Row[]; gender?: SearchPlan["gender"] }; account: { customerId: string; currency: string; timezone: string; testAccount: boolean } }): Outcome<Hierarchy> {
+  const { children } = required;
   if (children.groups.length !== 1 || children.ads.length < 1 || children.ads.length > 3) return failure({ code: "conflict", message: "Expected one controlled group and one to three RSAs" });
+  return projectControlled(required);
+}
+
+function observedOptions({ form, gender }: { form: unknown; gender?: SearchPlan["gender"] }) {
+  return { ...(form ? { nativeLeadForm: form } : {}), ...(gender ? { gender } : {}) };
+}
+
+function projectControlled(required: Parameters<typeof projectHierarchy>[0]): Outcome<Hierarchy> {
+  const { children, account, row } = required;
   const campaign = asRecord({ value: row.campaign });
   if (!supportedControls({ campaign, children })) return failure({ code: "unavailable", message: "Unsupported bidding, network or targeting control" });
   const budget = asRecord({ value: row.campaignBudget });
+  const amount = budgetFields({ budget });
+  if (!amount.ok) return amount;
   const group = asRecord({ value: children.groups[0].adGroup });
   if ([...children.ads, ...children.keywords].some(child => asRecord({ value: child.adGroup }).id !== group.id)) return failure({ code: "conflict", message: "Google child group differs from the observed campaign group" });
   const ads = projectAds({ rows: children.ads, groupId: group.id });
@@ -154,7 +169,8 @@ function projectHierarchy(required: { dependencies: GooglePluginDependencies; ro
   if (!geography.ok) return geography;
   const objective = optimizedObjective({ campaign });
   const plan = parse<SearchPlan>({ schema: planSchema, input: {
-    name: campaign.name, currency: account.currency, averageDailyBudgetMicros: budget.amountMicros,
+    ...observedOptions({ form: row.nativeLeadForm, gender: children.gender }),
+    name: campaign.name, currency: account.currency, ...amount.value,
     ...(objective ? { objective } : { cpcBidMicros: group.cpcBidMicros }),
     ...dates.value, ...geography.value,
     keywords: children.keywords.map(row => asRecord({ value: asRecord({ value: row.adGroupCriterion }).keyword })),
@@ -166,7 +182,7 @@ function projectHierarchy(required: { dependencies: GooglePluginDependencies; ro
   const hierarchy = parse<Hierarchy>({ schema: hierarchySchema, input: {
     ...account, campaignId: String(campaign.id), budgetId: String(budget.id), name: campaign.name, status: campaign.status,
     channel: campaign.advertisingChannelType, searchPartners: network.targetSearchNetwork ?? false, displayNetwork: network.targetContentNetwork ?? false,
-    averageDailyBudgetMicros: budget.amountMicros, sharedBudget: budget.explicitlyShared ?? false, period: budget.period,
+    ...amount.value, sharedBudget: budget.explicitlyShared ?? false, period: budget.period,
     ...dates.value, childIds: ["group:" + group.id, ...ads.childIds, ...children.keywords.map(row => "keyword:" + asRecord({ value: row.adGroup }).id + "~" + asRecord({ value: row.adGroupCriterion }).criterionId)],
     childStatuses: [group.status, ...ads.childStatuses, ...children.keywords.map(row => asRecord({ value: row.adGroupCriterion }).status)],
     observedAt: required.dependencies.clock.now({}), planDigest: planDigest({ plan: plan.value }),
@@ -263,4 +279,65 @@ export function localInstant(required: { value: unknown; timezone: string }): Ou
 export function asRecord(required: { value: unknown }): Row {
   if (!required.value || typeof required.value !== "object" || Array.isArray(required.value)) return {};
   return required.value as Row;
+}
+
+type FormRead = { dependencies: Pick<GooglePluginDependencies, "binding" | "transport">; context: CallContext; operationId: string };
+async function formAsset(input: FormRead & { resource: string }): Promise<Outcome<{ nativeLeadForm: { formName: string | undefined; formId: string; pageId: string } }>> {
+  const rows = await search({ ...input, query: "SELECT asset.id, asset.resource_name, asset.name, asset.lead_form_asset.headline FROM asset WHERE asset.type = 'LEAD_FORM' AND asset.resource_name = '" + input.resource + "'" });
+  if (!rows.ok) return rows;
+  const parsed = z.array(z.object({ asset: z.object({ resourceName: z.literal(input.resource), id: z.string().regex(/^[1-9][0-9]{0,18}$/),
+    name: z.string().max(500).optional(), leadFormAsset: z.object({ headline: z.string().max(500) }).optional() }) })).length(1).safeParse(rows.value);
+  if (!parsed.success) return failure({ code: "conflict", message: "Cannot confirm linked lead form" });
+  const { id, name, leadFormAsset } = parsed.data[0].asset;
+  const pageId = input.dependencies.binding.customerId;
+  if (input.resource !== "customers/" + pageId + "/assets/" + id) return failure({ code: "conflict", message: "Unexpected form identity" });
+  return success({ value: { nativeLeadForm: { formId: id, pageId, formName: name?.trim() || leadFormAsset?.headline } } });
+}
+
+export async function verifyForm(input: FormRead & { form: SearchPlan["nativeLeadForm"] }): Promise<Outcome<void>> {
+  if (!input.form) return success({ value: undefined });
+  const found = await formAsset({ ...input, resource: "customers/" + input.form.pageId + "/assets/" + input.form.formId });
+  if (!found.ok) return found;
+  return found.value.nativeLeadForm.formName === input.form.formName ? success({ value: undefined })
+    : failure({ code: "conflict", message: "Selected lead form changed" });
+}
+
+async function linkedForm(input: FormRead & { campaignId: string; campaign: Row }): Promise<Outcome<Row>> {
+  if (optimizedObjective(input) !== "leads") return success({ value: {} });
+  const account = "customers/" + input.dependencies.binding.customerId;
+  const rows = await search({ ...input, query: "SELECT campaign_asset.asset FROM campaign_asset WHERE campaign_asset.campaign = '" +
+    account + "/campaigns/" + input.campaignId + "' AND campaign_asset.field_type = 'LEAD_FORM' AND campaign_asset.status = 'ENABLED'" });
+  if (!rows.ok) return rows;
+  if (!rows.value.length) return success({ value: {} });
+  const links = z.array(z.object({ campaignAsset: z.object({ asset: z.string().regex(/^customers\/[0-9]{10}\/assets\/[1-9][0-9]{0,18}$/) }) })).length(1).safeParse(rows.value);
+  if (!links.success) return failure({ code: "conflict", message: "Unexpected campaign form links" });
+  return formAsset({ ...input, resource: links.data[0].campaignAsset.asset });
+}
+
+function budgetFields({ budget }: { budget: Row }): Outcome<Row> {
+  if (budget.period === "CUSTOM_PERIOD" && budget.amountMicros === undefined && budget.totalAmountMicros)
+    return success({ value: { totalAmountMicros: budget.totalAmountMicros } });
+  if (budget.period === "DAILY" && budget.totalAmountMicros === undefined && budget.amountMicros)
+    return success({ value: { averageDailyBudgetMicros: budget.amountMicros } });
+  return failure({ code: "conflict", message: "Ambiguous campaign budget period" });
+}
+
+function splitCriteria({ rows, groups }: { rows: Row[]; groups: Row[] }): Outcome<{ keywords: Row[]; gender?: SearchPlan["gender"] }> {
+  const keywords: Row[] = [];
+  const excluded: string[] = [];
+  const group = asRecord({ value: groups[0]?.adGroup });
+  for (const row of rows) {
+    const criterion = asRecord({ value: row.adGroupCriterion });
+    if (criterion.type !== "GENDER") { keywords.push(row); continue; }
+    const type = asRecord({ value: criterion.gender }).type;
+    if (criterion.negative !== true || criterion.status !== "ENABLED" || asRecord({ value: row.adGroup }).id !== group.id || typeof type !== "string")
+      return failure({ code: "conflict", message: "Gender exclusion changed" });
+    excluded.push(type);
+  }
+  if (!excluded.length) return success({ value: { keywords } });
+  switch (JSON.stringify(excluded.sort())) {
+    case '["FEMALE","UNDETERMINED"]': return success({ value: { keywords, gender: "male" as const } });
+    case '["MALE","UNDETERMINED"]': return success({ value: { keywords, gender: "female" as const } });
+    default: return failure({ code: "conflict", message: "Unexpected gender criteria" });
+  }
 }

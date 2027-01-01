@@ -62,7 +62,7 @@ async function captureAcceptanceEvidence(required: {
 export function latestPaidTouch(required: { touches: readonly AttributionTouch[] }): LeadAttribution {
     for (const touch of required.touches) {
         const campaign = parseCampaignKey({ value: touch.campaignId });
-        if (campaign.ok) return { campaign: campaign.value, touchId: touch.touchId, touchedAt: touch.occurredAt, modelVersion: 'last_paid_touch_30d.v1' };
+        if (campaign.ok) return { campaign: campaign.value, ...(touch.adId ? { adId: touch.adId } : {}), touchId: touch.touchId, touchedAt: touch.occurredAt, modelVersion: 'last_paid_touch_30d.v1' };
     }
     return { campaign: null, touchId: null, touchedAt: null, modelVersion: 'last_paid_touch_30d.v1' };
 }

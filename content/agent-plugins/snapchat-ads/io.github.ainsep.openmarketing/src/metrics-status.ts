@@ -31,7 +31,7 @@ export function midnight(required: { day: string; timezone: string }): string | 
       instant += target - Date.parse(local + "Z");
     }
     return null;
-  } catch { return null; }
+  } catch { /* An invalid zone cannot supply a reliable local date boundary. */ return null; }
 }
 function localTime(required: { instant: number; timezone: string }): string {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: required.timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).format(required.instant).replace(" ", "T");

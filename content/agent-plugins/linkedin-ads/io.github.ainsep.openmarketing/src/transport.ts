@@ -141,7 +141,7 @@ async function dispatch(required: { dependencies: LinkedInDependencies; prepared
         return sendRequest({ dependencies, prepared, credential: credential.value }, optional);
       },
     }, optional);
-  } catch { result = uncertain({ prepared, sent }); }
+  } catch { /* The transport may have sent the request before losing the response. */ result = uncertain({ prepared, sent }); }
   observe({ dependencies, prepared, result });
   return result;
 }

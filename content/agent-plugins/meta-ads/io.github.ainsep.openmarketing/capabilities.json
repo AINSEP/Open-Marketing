@@ -6,7 +6,7 @@
       "capabilityId": "campaign.create-paused.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "c186a42da070354a052fffba240978559b050e7e9ac664872188fc71ae0e31a8",
+      "schemaFingerprint": "1fad0958457411c4214e16a7a05661363e0d3748105e4475f8f761fb79f9b918",
       "admitted": true,
       "effects": [
         "write"
@@ -56,7 +56,7 @@
       "capabilityId": "conversion.signup-trial.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "afe102014d02cb37e300eea40779e409eef2ab8e184cdc0c06b06ceffef072df",
+      "schemaFingerprint": "1d9cf24cd4dedbc20bde74a604e93eda0b9f514e8049e4a30e43bda5d9e98d6c",
       "admitted": true,
       "effects": [
         "conversion"
@@ -136,7 +136,7 @@
       "capabilityId": "campaign.validate.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "8c0b2cda70bec0595990fe849e561b446fd638dfe3fd374bda0de8fcec0fdba3",
+      "schemaFingerprint": "1f1f587ea85fbbcd4379dcd43e091ad6abb3fe8d6ec475428dc83353ed1d7434",
       "admitted": true,
       "effects": [
         "read"
@@ -146,7 +146,7 @@
       "capabilityId": "report.metrics.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "8c0b2cda70bec0595990fe849e561b446fd638dfe3fd374bda0de8fcec0fdba3",
+      "schemaFingerprint": "1f1f587ea85fbbcd4379dcd43e091ad6abb3fe8d6ec475428dc83353ed1d7434",
       "admitted": true,
       "effects": [
         "read"
@@ -156,7 +156,7 @@
       "capabilityId": "campaign.status.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "8c0b2cda70bec0595990fe849e561b446fd638dfe3fd374bda0de8fcec0fdba3",
+      "schemaFingerprint": "1f1f587ea85fbbcd4379dcd43e091ad6abb3fe8d6ec475428dc83353ed1d7434",
       "admitted": true,
       "effects": [
         "read"
@@ -166,7 +166,7 @@
       "capabilityId": "tracking.tag.v1",
       "version": 1,
       "pluginId": "meta-ads",
-      "schemaFingerprint": "8c0b2cda70bec0595990fe849e561b446fd638dfe3fd374bda0de8fcec0fdba3",
+      "schemaFingerprint": "1f1f587ea85fbbcd4379dcd43e091ad6abb3fe8d6ec475428dc83353ed1d7434",
       "admitted": true,
       "effects": [
         "read"

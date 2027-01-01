@@ -1,3 +1,4 @@
+import { unsentRefusal } from './unsent-refusal.js';
 import { idSchema, parseBoundary, type AppError, type CallContext, type Outcome } from '@open-marketing/contracts';
 import type { Asset, MediaLibrary } from '@open-marketing/media-library';
 import { z } from 'zod';
@@ -46,7 +47,7 @@ Fails when: Trash is already empty (conflict), or there are too many items or to
         prepareReview: input => prepareTrash({ ...input, media }),
         async invoke({ context, signal, reviewed }) {
             const review = parseBoundary({ schema: reviewSchema, input: reviewed?.arguments.trashBatch });
-            if (!review.ok) return review;
+            if (!review.ok) return unsentRefusal({ result: review });
             const { succeeded, failed } = await applyBatch({ media, context, signal, review: review.value, remove: 'trash' });
             return { ok: true, value: { moved: succeeded, failed } };
         },
@@ -55,7 +56,7 @@ Fails when: Trash is already empty (conflict), or there are too many items or to
         prepareReview: input => prepareEmpty({ ...input, media }),
         async invoke({ context, signal, reviewed }) {
             const review = parseBoundary({ schema: reviewSchema, input: reviewed?.arguments.emptyTrash });
-            if (!review.ok) return review;
+            if (!review.ok) return unsentRefusal({ result: review });
             const { succeeded, failed } = await applyBatch({ media, context, signal, review: review.value, remove: 'purge' });
             return { ok: true, value: { removed: succeeded, failed } };
         },

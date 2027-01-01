@@ -1,3 +1,4 @@
+import { rejectFixtureKey } from './fake-services/cli-key-card.mjs';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 import { installHiggsfieldFixture } from './fake-services/higgsfield.mjs';
@@ -322,6 +323,10 @@ async function main() {
   await configureScenarioFixtures({ io, config, fault });
   demoHiggsfield({ io, env, config, fault });
   guardBrowserModules({ io, config, fault });
+  // Scripted and replay runs must never send fixture credentials to a vendor.
+  if (!config.live) io.modelLookup = async ({ pluginId }) => pluginId === config.model.provider
+    ? [{ id: config.model.model, label: config.model.model, efforts: [] }] : [];
+  if (!config.live) io.credentialProbe = rejectFixtureKey;
   io.modelUpstream = modelUpstream({ config, files, fault,
     release: ({ signal }) => awaitRelease({ file: join(env.OM_STATE_ROOT, 'e2e-release'), signal, exists: existsSync }) });
   // A PID witness contains no bootstrap material and survives a clean exit for lifecycle assertions.

@@ -39,7 +39,7 @@ function providerEntry(required: ProviderInput): ChartProviderEntry<HTMLElement>
     let predicate: ChartSupport | undefined;
     const supports: ChartSupport = input => {
         try { return predicate?.(input) !== false; }
-        catch { return false; }
+        catch { /* A broken support probe cannot claim this chart. */ return false; }
     };
     return { id, kinds, enabled: true, supports,
         load: () => pending ??= loadProvider(required).then(provider => {

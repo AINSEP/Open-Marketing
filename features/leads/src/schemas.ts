@@ -7,8 +7,8 @@ export const leadTagSchema = z.string().trim().min(1).max(64).regex(/^[^\p{C}]+$
 export const leadTagsSchema = z.array(leadTagSchema).min(1).max(32);
 export const leadStageSchema = z.enum(["new", "qualified", "won", "disqualified", "spam"]);
 export const leadSourceSchema = z.strictObject({ kind: z.enum(["form", "call", "booking", "manual"]), ref: opaqueId });
-export const leadAttributionSchema = z.strictObject({ campaign: campaignKeySchema.nullable(), touchId: opaqueId.nullable(), touchedAt: epochSchema.nullable(), modelVersion: z.literal("last_paid_touch_30d.v1") })
-  .refine(value => value.campaign === null ? value.touchId === null && value.touchedAt === null : value.touchId !== null && value.touchedAt !== null);
+export const leadAttributionSchema = z.strictObject({ campaign: campaignKeySchema.nullable(), adId: opaqueId.optional(), touchId: opaqueId.nullable(), touchedAt: epochSchema.nullable(), modelVersion: z.literal("last_paid_touch_30d.v1") })
+  .refine(value => value.campaign === null ? value.adId === undefined && value.touchId === null && value.touchedAt === null : value.touchId !== null && value.touchedAt !== null);
 export const leadSchema = z.strictObject({ scope: scopeSchema, leadId: opaqueId, subjectId: opaqueId.nullable(), source: leadSourceSchema, occurredAt: epochSchema, createdAt: epochSchema, attribution: leadAttributionSchema, stage: leadStageSchema, revision: epochSchema.min(1), lastEventId: opaqueId, erased: z.boolean(), manual: manualLeadProfileSchema.optional(), tags: leadTagsSchema.optional() })
   .refine(value => value.erased === (value.subjectId === null))
   .refine(value => !value.tags || !value.erased)
@@ -32,17 +32,18 @@ export const inboxPageSchema = pageQuerySchema.safeExtend({ cursor: opaqueId.opt
 export const listSchema = z.strictObject({ context: callContextSchema, query: z.strictObject({
   stage: leadStageSchema.optional().describe("Only leads in this stage."), page: inboxPageSchema.describe("Pagination for the filtered results."), tag: leadTagSchema.optional().describe("Only leads with this tag."), leadId: opaqueId.optional().describe("Only the lead with this exact ID."),
   source: manualLeadProfileSchema.shape.source.optional().describe("Filter by the saved manual Source label."), campaign: campaignKeySchema.optional().describe("Filter by verified campaign attribution."),
+  adId: opaqueId.optional().describe("Exact observed ad ID. Supply the owning campaign as well."),
   createdAt: timeWindowSchema.optional().describe("Filter by lead creation time."),
   /** Case-insensitive text match on the manual name or Source. */
   query: z.string().trim().min(1).max(100).optional().describe("Case-insensitive text match on manual lead name or Source."), subjectId: opaqueId.optional().describe("Only leads for this contact subject ID."),
-}).describe("Filters and pagination for the lead inbox.") });
+}).refine(query => !query.adId || !!query.campaign).describe("Filters and pagination for the lead inbox.") });
 export const changeTagSchema = z.strictObject({ context: callContextSchema, changeId: opaqueId.describe("Stable ID for this tag change."), tag: leadTagSchema.describe("Exact inbox tag to add or remove."),
   leadIds: z.array(opaqueId).min(1).max(100).refine(ids => new Set(ids).size === ids.length).describe("Unique IDs of selected leads."), present: z.boolean() });
 export const undoTagSchema = z.strictObject({ context: callContextSchema, changeId: opaqueId, undoes: opaqueId });
 export const historySchema = getSchema.extend({ page: pageQuerySchema.safeExtend({ cursor: z.string().max(16).regex(/^[1-9][0-9]*$/).refine(value => Number.isSafeInteger(Number(value))).optional().describe("Cursor from the prior lead history page.") }).describe("Pagination for the stage history.") });
 export const purgeSchema = z.strictObject({ context: callContextSchema, subjectId: opaqueId });
 /** Half-open creation-time cohort for one attributed plugin/account; 32 days covers 31 local days across DST. */
-export const cohortSchema = z.strictObject({ context: callContextSchema, pluginId: campaignKeySchema.shape.pluginId, accountId: campaignKeySchema.shape.accountId,
+export const cohortSchema = z.strictObject({ context: callContextSchema, adId: opaqueId.optional(), pluginId: campaignKeySchema.shape.pluginId, accountId: campaignKeySchema.shape.accountId,
   createdAt: z.strictObject({ start: epochSchema, end: epochSchema }).refine(range => range.end > range.start && range.end - range.start <= 32 * 86400000) });
 /** Aggregate counts only: <=5,000 campaign groups plus the workspace-wide unattributed bucket. */
 export const leadCohortCountsSchema = z.strictObject({ counts: z.array(z.strictObject({ vendorCampaignId: campaignKeySchema.shape.vendorCampaignId, count: epochSchema })).max(5000), unattributed: epochSchema });

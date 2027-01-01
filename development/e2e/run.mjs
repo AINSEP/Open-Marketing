@@ -1,3 +1,4 @@
+import { selectModel } from './model.mjs';
 import assert from 'node:assert/strict';
 import { appendFile, mkdir, readFile, readdir, realpath, copyFile, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -116,29 +117,6 @@ async function bundledManifest({ directory }) {
   const extension = manifest.extensions?.['io.github.ainsep.openmarketing'];
   return { id: manifest.name, provider: extension?.modelProvider,
     credentialCards: extension?.credentialCards ?? manifest.extensions?.jini?.credentialCards ?? [] };
-}
-
-// The chat picker no longer offers the retired "default" level and rewrites a saved one to its first level when the dock opens,
-// which landed inside a turn's state check; seed an advertised level instead.
-/** The picker preselects "medium" and no longer offers "default"; any other seed is rewritten to it inside a turn. */
-function seedEffort({ efforts = [] }) {
-  const ids = efforts.map(({ id }) => id);
-  return ids.includes('medium') ? 'medium' : ids.find(id => id !== 'default') ?? ids[0];
-}
-
-function selectModel({ plugins, env, live, replayModel }) {
-  const selection = replayModel ?? (live ? { provider: env.OM_E2E_MODEL_PROVIDER, model: env.OM_E2E_MODEL } : undefined);
-  const plugin = plugins.find(({ id, provider }) => selection ? id === selection.provider : provider?.protocol === 'openai');
-  const models = plugin?.provider?.models ?? [];
-  const model = selection ? models.find(({ id }) => id === selection.model) : models[0];
-  assert(plugin && model, 'Select an installed model plugin and model using the E2E configuration');
-  const { protocol, endpoint } = plugin.provider;
-  const url = new URL(endpoint);
-  assert(url.protocol === 'https:' && url.origin === endpoint, 'Model plugin endpoint must be a bare HTTPS origin');
-  assert(!live || model.pricing?.inputUsdPerMTok && model.pricing?.outputUsdPerMTok,
-    'Live model must have input and output pricing in its installed declaration');
-  return { provider: plugin.id, model: model.id, protocol, endpoint, effort: replayModel?.effort ?? seedEffort({ efforts: model.efforts }),
-    ...(model.pricing ? { pricing: model.pricing } : {}) };
 }
 
 function modelConfiguration({ plugins, options, env }) {
@@ -408,7 +386,7 @@ async function exerciseAndVerify({ ctx, options }) {
 async function failureSnapshot({ page, destination }) {
   if (!page) return;
   await page.screenshot({ path: join(destination, 'failure.png'), timeout: 10_000 }).catch(() => { /* Failure evidence is optional. Keep the original scenario error. */ return undefined; });
-  const text = await page.locator('body').innerText({ timeout: 5_000 }).catch(() => '');
+  const text = await page.locator('body').innerText({ timeout: 5_000 }).catch(() => /* A missing page body provides no diagnostic text. */ '');
   if (text) await writeFile(join(destination, 'failure-page.txt'), text + '\n', { mode: 0o600 });
 }
 

@@ -11,7 +11,7 @@ export type AllowanceOwnerProposal = z.infer<typeof proposalSchema> & { active()
 
 function parseProposal({ text }: { text: unknown }) {
   if (typeof text !== 'string' || text.length > 120) return;
-  try { return proposalSchema.safeParse(JSON.parse(text)).data; } catch { return undefined; }
+  try { return proposalSchema.safeParse(JSON.parse(text)).data; } catch { /* Malformed proposals cannot be handed off for review. */ return undefined; }
 }
 
 function allowanceControl({ root }: { root: ParentNode }): HTMLElement | undefined {

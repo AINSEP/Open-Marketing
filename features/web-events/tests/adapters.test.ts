@@ -111,8 +111,13 @@ describe("SQL storage and transactions", () => {
     await repo.bindVisitor({ context, visitId: visit.visitId, subjectId: "subject" });
     await repo.recordTouch({ context, event: event(), touch: touch() });
     await repo.recordTouch({ context: otherWorkspace, event: event(), touch: touch() });
+    const ad = event({ eventId: "ad-event", properties: { campaignId: encodedCampaign(), om_ad: "winner" } });
+    expect(await repo.recordTouch({ context, event: ad, touch: { ...touch({ event: ad, touchId: "ad-touch" }), clickIdentifiers: { om_ad: "winner" } } })).toMatchObject({ ok: true });
+    expect(JSON.stringify(fixture.db.prepare("SELECT click_identifiers FROM web_touch").all())).toContain("winner");
     const immutable = fixture.db.prepare("SELECT payload, semantic_digest FROM web_event").all();
+    expect(JSON.stringify(immutable)).not.toContain("winner");
     await repo.purgeSubject({ context, subjectId: "subject" });
+    expect(JSON.stringify(fixture.db.prepare("SELECT click_identifiers FROM web_touch").all())).not.toContain("winner");
     expect(fixture.db.prepare("SELECT click_identifiers FROM web_touch WHERE workspace_id = ?").get(context.scope.workspaceId)).toEqual({ click_identifiers: "{}" });
     expect(fixture.db.prepare("SELECT * FROM web_visit").all()).toEqual([]);
     expect(fixture.db.prepare("SELECT payload, semantic_digest FROM web_event").all()).toEqual(immutable);

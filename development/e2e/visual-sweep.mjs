@@ -51,7 +51,7 @@ async function inspectScreen({ page, scope, dark, evidence }) {
   const pending = scope.getByText(settling).filter({ visible: true })
     .or(scope.locator('[aria-label]').filter({ visible: true }).and(scope.getByLabel(settling)));
   await pending.first().waitFor({ state: 'hidden', timeout: 30_000 })
-    .catch(() => findings.push('Loading or checking did not settle'));
+    .catch(() => /* The finding records the timeout for the sweep report. */ findings.push('Loading or checking did not settle'));
   findings.push(...await page.evaluate(inspectDom, { dark }));
   if (evidence) await page.screenshot({ path: evidence });
   const empty = await emptyAction({ page, scope }).catch(error => 'Empty-state action failed: ' + error.message.split('\n')[0]);

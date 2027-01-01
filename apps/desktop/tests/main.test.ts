@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { expect, it, vi } from "vitest";
@@ -8,10 +9,10 @@ const child = Object.assign(new EventEmitter(), {
 });
 
 vi.mock("node:child_process", () => ({
- spawn: () => {
+ spawn: vi.fn(() => {
   queueMicrotask(() => child.stdout.write('OM_READY {"studioUrl":"http://127.0.0.1:43120/"}\n'));
   return child;
- },
+ }),
  spawnSync: vi.fn(),
 }));
 vi.mock("../src/desktop-log.js", () => ({ createDesktopLog: () => ({ info: vi.fn(), error: vi.fn() }) }));
@@ -26,7 +27,7 @@ vi.mock("../src/lifecycle.js", async importOriginal => {
 
 const quit = vi.fn();
 const app = Object.assign(new EventEmitter(), {
- isPackaged: false, name: "Open Marketing", getPath: () => "/fixture", getVersion: () => "0.0.0", getLocale: () => "en",
+ isPackaged: false, name: "Open Marketing", getPath: () => process.cwd(), getVersion: () => "0.0.0", getLocale: () => "en",
  whenReady: async () => {}, requestSingleInstanceLock: () => true, quit,
 });
 const windows: TestWindow[] = [];
@@ -57,6 +58,7 @@ vi.mock("electron", () => ({
 }));
 
 it("keeps the failure window available after the local server crashes on Linux", async () => {
+ vi.stubEnv("OM_TRACE_PATH", undefined);
  vi.stubEnv("OM_MODE", "local-sandbox");
  vi.stubEnv("OM_STUDIO_DEV_URL", undefined);
  vi.stubEnv("OM_NODE_EXECUTABLE", process.execPath);
@@ -66,6 +68,12 @@ it("keeps the failure window available after the local server crashes on Linux",
   await import("../src/main.js");
   await vi.waitFor(() => expect(windows[0]?.show).toHaveBeenCalledOnce());
 
+  const serverEnv = vi.mocked(spawn).mock.calls[0]?.[2]?.env;
+  expect(serverEnv?.OM_DESKTOP_LOGS).toBe(process.cwd());
+  expect(serverEnv).not.toHaveProperty("OM_TRACE_PATH");
+  const timing = JSON.parse(serverEnv?.OM_DESKTOP_STARTUP ?? "{}");
+  expect(timing).toEqual({ startedAt: expect.any(Number), endedAt: expect.any(Number) });
+  expect(timing.startedAt).toBeLessThanOrEqual(timing.endedAt);
   child.stderr.end();
   child.emit("exit", 1, null);
   await vi.waitFor(() => expect(windows[0].isDestroyed()).toBe(true));

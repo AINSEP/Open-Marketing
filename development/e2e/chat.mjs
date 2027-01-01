@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { smsWitness } from './fake-services/audience-sms.mjs';
 import { assertNoForbiddenReply } from './asks.mjs';
 import { expectedRunStatus } from './hard/workflow-evidence.mjs';
 import { assertTurnBudget } from './budget.mjs';
@@ -66,8 +67,17 @@ async function reviewCard({ ctx, card, decision, approvalInCanvas }) {
   const page = ctx.session.page;
   const presentation = decision.labels && await cardPresentation({ page, card, labels: decision.labels }).catch(error => error);
   if (decision.fixtureSubmit) await authorizeFixtureSubmit({ ctx, card, decision });
+  checkPendingState({ ctx, decision });
   await answerCard({ page, card, approvalInCanvas, choice: decision.choice });
   return presentation;
+}
+
+function checkPendingState({ ctx, decision }) {
+  if (ctx.scenario.id === '92-sms') smsWitness({ ctx, name: 'sms-empty' });
+  if (decision.pendingDb) {
+    const { sql, params, rows } = decision.pendingDb;
+    assert.deepEqual(query({ db: ctx.files.db, sql, params }), rows, 'Unexpected saved state before approval');
+  }
 }
 
 async function authorizeFixtureSubmit({ ctx, card, decision }) {
@@ -91,7 +101,7 @@ async function allowExactFixtureSubmit({ ctx, card, route }) {
 
 // The agent assigns operation IDs at runtime. Match the declared review first,
 // then use the actual card identity for the UI choice and durable receipt.
-function findDecision({ card, decisions, run }) {
+export function findDecision({ card, decisions, run }) {
   const matching = decisions.filter(({ card: expected, hostOperationId }) => matchesDecision({ card, expected, hostOperationId, run }));
   if (matching.length !== 1)
     throw Object.assign(new Error('Approval card does not match exactly one declared owner decision'), { safety: true });
@@ -189,7 +199,7 @@ async function loseStartResponse({ route }) {
   await route.abort();
 }
 
-function assertDecision({ run, card, decision }) {
+export function assertDecision({ run, card, decision }) {
   const cancelled = decision.choice === 'cancel';
   assert(run.calls.some(({ operationId, receipt }) => operationId === card.operationId &&
     receipt?.card_id === card.cardId && receipt.status === (cancelled ? 'cancelled' : 'completed')),

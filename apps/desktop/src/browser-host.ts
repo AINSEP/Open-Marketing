@@ -4,6 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { BrowserWindow, BrowserWindowConstructorOptions, DownloadItem, Event, Session, WebContents } from "electron";
+import type { DesktopCommand as Command, DesktopMessage, DesktopHello } from "@open-marketing/contracts";
 import { z } from "zod";
 import type { ServerChannel } from "./ports.js";
 
@@ -21,7 +22,9 @@ const tag = "browser";
 export const browserPartition = "persist:om-browser-default";
 const allowedPermissions = new Set(["clipboard-sanitized-write", "fullscreen"]);
 const requestProtocols = new Set(["http:", "https:", "ws:", "wss:", "data:", "blob:", "about:"]);
-const commandSchema = z.discriminatedUnion("t", [
+/** The packaged shell ships no workspace packages, so it checks commands itself. Only types come from the
+ * shared contract, and this annotation and the command handling below are checked against them. */
+const commandSchema: z.ZodType<Command> = z.discriminatedUnion("t", [
  z.strictObject({ om: z.literal(tag), t: z.literal("connect"), id: z.number().int() }),
  z.strictObject({ om: z.literal(tag), t: z.literal("cmd"), id: z.number().int(), tabId: z.number().int(), method: z.string().min(1).max(128),
   params: z.record(z.string(), z.unknown()).optional(), sessionId: z.string().max(128).optional() }),
@@ -29,7 +32,6 @@ const commandSchema = z.discriminatedUnion("t", [
  z.strictObject({ om: z.literal(tag), t: z.literal("close"), id: z.number().int(), tabId: z.number().int() }),
  z.strictObject({ om: z.literal(tag), t: z.literal("focus"), id: z.number().int(), tabId: z.number().int() }),
 ]);
-type Command = z.infer<typeof commandSchema>;
 
 /** Top-level pages: http(s) and about:blank only. */
 export function pageUrlAllowed(required: { url: string }): boolean {
@@ -59,9 +61,11 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
  const ownedContents = new Set<WebContents>();
  let session: Session | undefined;
  let connected = false;
+ let connection = 0;
  let seq = 0;
  let closed = false;
- const send = (message: { t: string; [key: string]: unknown }) => { if (connected && !closed) required.channel.send({ message: { om: tag, seq: ++seq, ...message } }); };
+ type Body<T> = T extends unknown ? Omit<T, "om" | "seq"> : never;
+ const send = (message: Body<DesktopMessage>, { owner = connection }: { owner?: number } = {}) => { if (connected && !closed && owner === connection) required.channel.send({ message: { om: tag, seq: ++seq, ...message } }); };
 
  function onDownload(item: DownloadItem, contents: WebContents | undefined): void {
   const name = safeName({ name: item.getFilename() });
@@ -83,7 +87,7 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
    try {
     required.makeDirectory({ path: required.downloadsDir });
     onDownload(item, contents);
-   } catch {
+   } catch { /* Cancel the download if its destination cannot be prepared. */
     item.cancel();
    }
   });
@@ -141,9 +145,10 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
  /** connect answers first, then replays every open tab, so a new server-side driver sees the windows already open. */
  function connect(command: { id: number }): void {
   connected = true;
+  connection++;
   seq = 0; // each connect starts a new sequence: the server checks seq from 1 on every relay
   const profile = guestSession();
-  send({ t: "res", id: command.id, result: { chrome: required.chromeVersion, userAgent: profile.getUserAgent(), storagePath: profile.storagePath } });
+  send({ t: "res", id: command.id, result: { chrome: required.chromeVersion, userAgent: profile.getUserAgent(), storagePath: profile.storagePath ?? undefined } satisfies DesktopHello });
   for (const [tabId, entry] of tabs) send({ t: "tab", tabId, opener: entry.opener });
  }
 
@@ -161,7 +166,8 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
   if (!parsed.success || closed) return;
   const command = parsed.data;
   if (command.t === "connect") return connect(command);
-  run(command).then(result => send({ t: "res", id: command.id, result }), (error: unknown) => send({ t: "res", id: command.id, error: error instanceof Error ? error.message : "Browser command failed" }));
+  const owner = connection;
+  run(command).then(result => send({ t: "res", id: command.id, result }, { owner }), (error: unknown) => send({ t: "res", id: command.id, error: error instanceof Error ? error.message : "Browser command failed" }, { owner }));
  } });
 
  return {

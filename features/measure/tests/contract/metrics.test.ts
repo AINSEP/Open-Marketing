@@ -16,6 +16,12 @@ function createSqlFixture(required: Record<string, never>) {
 
 metricsRepoSuite({ name: "memory metrics repository", create: () => createMemoryMetricsRepo({}) });
 metricsRepoSuite({ name: "SQLite metrics repository", create: () => createSqlMetricsRepo({ database: createSqlFixture({}).database }) });
+it("does not promote a campaign observation to ad evidence", async () => {
+  const repo = createSqlMetricsRepo(createSqlFixture({}));
+  await append({ repo });
+  const key = { pluginId: metricsBatch.pluginId, accountId: metricsBatch.accountId, vendorCampaignId: "campaign-1", adId: "ad-1" };
+  expect(await repo.observedCampaigns({ context, keys: [key] })).toEqual({ ok: true, value: [] });
+});
 it("decodes each stored SQL day once per read and uses portable ordering", async () => {
   const fixture = createSqlFixture({}), repo = createSqlMetricsRepo(fixture);
   await append({ repo });

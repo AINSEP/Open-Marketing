@@ -1,3 +1,4 @@
+import { changedCatches } from './changed-catches.mjs';
 import parser from '@typescript-eslint/parser';
 import { ESLint } from 'eslint';
 import { readFileSync } from 'node:fs';
@@ -27,7 +28,8 @@ export function lintSources({ root }) {
 }
 /** Resolve each file's effective gates; no extension or untracked source can disappear. */
 export async function lintWorkspace({ cwd = process.cwd() } = {}) {
-  const eslint = new ESLint({ cwd });
+  const ranges = changedCatches({ cwd, base: process.env.OM_PR_BASE_SHA || 'HEAD' });
+  const eslint = new ESLint({ cwd, overrideConfig: { settings: { changedCatches: ranges } } });
   const { files, failures } = lintSources({ root: cwd });
   failures.push(...outputIntegrity({ root: cwd }));
   for (const file of files) {

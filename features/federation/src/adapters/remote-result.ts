@@ -90,7 +90,7 @@ async function fitOversizedImage({ image, maxBytes, fitImage }: { image: ImageBl
   let fitted: { mimeType: string; data: string } | undefined;
   try {
     fitted = await fitImage({ mimeType: image.mimeType, data: image.data, maxBytes });
-  } catch {
+  } catch { /* An unreadable image cannot supply a bounded preview. */
     return undefined;
   }
   if (!fitted) return undefined;

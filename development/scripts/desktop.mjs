@@ -31,7 +31,7 @@ function findCloudRun({ commit }) {
         const runs = JSON.parse(listed.stdout);
         if (!Array.isArray(runs)) return undefined;
         return runs.find(candidate => candidate?.workflowName === 'tests' && Number.isInteger(candidate.databaseId));
-    } catch {
+    } catch { /* Malformed workflow output cannot identify a downloadable build. */
         return undefined;
     }
 }

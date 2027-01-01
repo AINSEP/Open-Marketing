@@ -71,7 +71,7 @@ function endpoint({ url }) {
 
 /** Other operations fall through to the shared fail-closed fetch guard. */
 export function configureVendorCoverage({ plugins, scenario }) {
-  const fixtures = { '64-instagram': instagramReads, '65-twilio': twilioReads, '66-whatsapp': whatsappReads, '99-publish': instagramReads,
+  const fixtures = { '64-instagram': instagramReads, '65-twilio': twilioReads, '92-sms': twilioReads, '66-whatsapp': whatsappReads, '99-publish': instagramReads,
     '99-pagephoto': pagePhotoReads };
   const reads = Object.hasOwn(fixtures, scenario) && fixtures[scenario]();
   if (!reads) return;

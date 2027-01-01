@@ -2,7 +2,7 @@ import { META_TOOLS } from '@jini-ai/mcp';
 import assert from 'node:assert/strict';
 import { analyticsSurface } from './hard/analytics-evidence.mjs';
 import { createHash } from 'node:crypto';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { z } from 'zod';
@@ -41,7 +41,7 @@ function requestDigest({ body }) {
 
 function decodeResult({ value }) {
   if (typeof value !== 'string') return value;
-  try { return JSON.parse(value); } catch { return value; }
+  try { return JSON.parse(value); } catch { /* The fixture also accepts plain text responses. */ return value; }
 }
 
 function resultName({ name, input }) {
@@ -248,7 +248,37 @@ function recordResponse({ response, input, body, config, files, digest }) {
   return new Response(stream, { status: response.status, headers: response.headers });
 }
 
+// The chat picker no longer offers the retired "default" level and rewrites a saved one to its first level when the dock opens,
+// which landed inside a turn's state check; seed an advertised level instead.
+/** The picker preselects "medium" and no longer offers "default"; any other seed is rewritten to it inside a turn. */
+function seedEffort({ efforts = [] }) {
+  const ids = efforts.map(({ id }) => id);
+  return ids.includes('medium') ? 'medium' : ids.find(id => id !== 'default') ?? ids[0];
+}
+
+export function selectModel({ plugins, env, live, replayModel }) {
+  const selection = replayModel ?? (live ? { provider: env.OM_E2E_MODEL_PROVIDER, model: env.OM_E2E_MODEL } : undefined);
+  const plugin = plugins.find(({ id, provider }) => selection ? id === selection.provider : provider?.protocol === 'openai');
+  const declared = plugin?.provider?.models;
+  const models = declared?.length ? declared : [{ id: selection?.model ?? 'fixture-chat' }];
+  const model = selection ? models.find(({ id }) => id === selection.model) : models[0];
+  assert(plugin?.provider && model?.id, 'Select an installed model plugin and model using the E2E configuration');
+  const { protocol, endpoint } = plugin.provider;
+  const url = new URL(endpoint);
+  assert(url.protocol === 'https:' && url.origin === endpoint, 'Model plugin endpoint must be a bare HTTPS origin');
+  assert(!live || hasRates({ pricing: model.pricing }),
+    'Live model must have input and output pricing in its installed declaration');
+  return { provider: plugin.id, model: model.id, protocol, endpoint, effort: replayModel?.effort ?? seedEffort({ efforts: model.efforts }),
+    ...(model.pricing ? { pricing: model.pricing } : {}) };
+}
+
+function hasRates({ pricing }) {
+  return [pricing?.inputUsdPerMTok, pricing?.outputUsdPerMTok].every(rate =>
+    typeof rate === 'string' && /^\d+(?:\.\d+)?$/.test(rate) && Number.isFinite(Number(rate)));
+}
+
 function budgetAllows({ files, config, activeRun }) {
+  if (!hasRates({ pricing: config.model.pricing })) return false;
   const [current] = query({ db: files.db, sql: "SELECT request_id FROM om_model_usage WHERE run_id=? AND kind='intent' ORDER BY rowid DESC LIMIT 1",
     params: [activeRun] });
   const spend = usage({ db: files.db, pricing: config.model.pricing, inFlight: current?.request_id });
@@ -256,7 +286,8 @@ function budgetAllows({ files, config, activeRun }) {
 }
 
 export function modelUpstream({ config, files, fault, release }) {
-  let index = 0;
+  // A restarted fixture server continues the script after the turns it already answered.
+  let index = existsSync(files.capture) ? readFileSync(files.capture, 'utf8').split('\n').filter(Boolean).length : 0;
   let liveRunning = false;
   const endpoint = upstreamUrl({ model: config.model });
   async function live({ input, body, digest }) {

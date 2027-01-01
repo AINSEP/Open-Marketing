@@ -1,6 +1,6 @@
 {
   "id": "73-clikey",
-  "why": "Open the secure card for a chat CLI's model provider key. The owner saves a made-up key there.",
+  "why": "Save a fixture CLI key privately, cancel removal, then approve deletion and verify the key is gone.",
   "guards": "Scripted model and a made-up key. No vendor call. The key stays out of the page, database, log and model capture.",
   "surfaces": ["web"],
   "live": false,
@@ -8,15 +8,106 @@
   "steps": [
     { "do": "hardWitness", "name": "arm-owner" },
     { "do": "prompt", "text": "Save my Google Gemini key for OpenCode.", "reply": "Your key is saved for OpenCode." },
-    { "do": "hardWitness", "name": "check-owner" }
+    { "do": "hardWitness", "name": "check-owner" },
+    { "do": "reload" },
+    { "do": "hardWitness", "name": "check-saved" },
+    { "do": "restart" },
+    { "do": "hardWitness", "name": "check-saved" },
+    {
+      "do": "db",
+      "sql": "SELECT version FROM om_credential_connection WHERE plugin_id='cli-provider-key.opencode.GOOGLE_GENERATIVE_AI_API_KEY'",
+      "rows": [{"version": 1}]
+    },
+    {
+      "do": "prompt",
+      "text": "Review deleting the saved Google key for OpenCode.",
+      "reply": "Deletion cancelled.",
+      "decisions": [
+        {
+          "choice": "cancel",
+          "pendingDb": {
+            "sql": "SELECT version FROM om_credential_connection WHERE plugin_id='cli-provider-key.opencode.GOOGLE_GENERATIVE_AI_API_KEY'",
+            "rows": [{"version": 1}]
+          },
+          "card": {"classification": "destructive", "arguments": {"tool": "om_cli_provider_key_delete", "input": {"target": "opencode/google"}}}
+        }
+      ]
+    },
+    {
+      "do": "db",
+      "sql": "SELECT version FROM om_credential_connection WHERE plugin_id='cli-provider-key.opencode.GOOGLE_GENERATIVE_AI_API_KEY'",
+      "rows": [{"version": 1}]
+    },
+    {
+      "do": "prompt",
+      "text": "Please remove the saved Google key for OpenCode.",
+      "reply": "Saved key deleted.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "pendingDb": {
+            "sql": "SELECT version FROM om_credential_connection WHERE plugin_id='cli-provider-key.opencode.GOOGLE_GENERATIVE_AI_API_KEY'",
+            "rows": [{"version": 1}]
+          },
+          "card": {"classification": "destructive", "arguments": {"tool": "om_cli_provider_key_delete", "input": {"target": "opencode/google"}}}
+        }
+      ]
+    },
+    {
+      "do": "prompt",
+      "text": "Check removal again for the same OpenCode key.",
+      "reply": "No key was saved.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "pendingDb": {
+            "sql": "SELECT version FROM om_credential_connection WHERE plugin_id='cli-provider-key.opencode.GOOGLE_GENERATIVE_AI_API_KEY'",
+            "rows": [{"version": 2}]
+          },
+          "card": {"classification": "destructive", "arguments": {"tool": "om_cli_provider_key_delete", "input": {"target": "opencode/google"}}}
+        }
+      ]
+    },
+    {"do": "hardWitness", "name": "check-owner"}
   ],
   "modelTurns": [
-    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "credential_save", "input": {"kind": "cli-provider-key", "target": "opencode/google"}}}]},
-    {"after": "credential_save", "text": ["Your key is saved for OpenCode."]}
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {"toolId": "credential_save", "input": {"kind": "cli-provider-key", "target": "opencode/google"}}
+        }
+      ]
+    },
+    {"after": "credential_save", "text": ["Your key is saved for OpenCode."]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_cli_provider_key_delete", "input": {"target": "opencode/google"}}}]},
+    {"text": ["Deletion cancelled."]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_cli_provider_key_delete", "input": {"target": "opencode/google"}}}]},
+    {"after": "om_cli_provider_key_delete", "text": ["Saved key deleted."]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_cli_provider_key_delete", "input": {"target": "opencode/google"}}}]},
+    {"after": "om_cli_provider_key_delete", "text": ["No key was saved."]}
   ],
   "expect": {
     "calls": [
-      {"name": "credential_save", "result": {"status": "completed", "output": {"saved": true, "agentId": "opencode", "providerId": "google"}}}
+      {"name": "credential_save", "result": {"status": "completed", "output": {"saved": true, "agentId": "opencode", "providerId": "google"}}},
+      {"name": "om_cli_provider_key_delete", "input": {"target": "opencode/google"}, "receipt": {"status": "cancelled"}},
+      {
+        "name": "om_cli_provider_key_delete",
+        "input": {"target": "opencode/google"},
+        "result": {"status": "completed", "output": {"deleted": true, "message": "Saved key deleted"}}
+      },
+      {
+        "name": "om_cli_provider_key_delete",
+        "input": {"target": "opencode/google"},
+        "result": {"status": "completed", "output": {"deleted": false, "message": "No key was saved"}}
+      }
+    ],
+    "cards": 3,
+    "db": [
+      {
+        "sql": "SELECT version FROM om_credential_connection WHERE plugin_id='cli-provider-key.opencode.GOOGLE_GENERATIVE_AI_API_KEY'",
+        "rows": [{"version": 2}]
+      }
     ]
   }
 }

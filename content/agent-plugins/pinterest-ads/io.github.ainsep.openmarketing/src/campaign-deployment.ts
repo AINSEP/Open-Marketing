@@ -179,7 +179,7 @@ function endpoint(required: { input: Checked; step: Step }): string { return "ht
 /** Snapshot journal records; opaque persistence failures cannot discard locally held candidate IDs. O(1). */
 async function checkpoint(required: { input: Checked & Pick<Input, "checkpoint">; step: Step; phase: "dispatch" | "acknowledged"; references: PinterestDeploymentReferences }): Promise<boolean> {
   try { return (await required.input.checkpoint({ step: required.step, phase: required.phase, references: { ...required.references } })).ok; }
-  catch { return false; }
+  catch { /* An unconfirmed checkpoint cannot authorize the next deployment step. */ return false; }
 }
 /** Credential lookup precedes host-fenced fetch; all failures after intent become unknown receipts. O(b). */
 async function send(required: { input: Checked; request: PinterestWriteRequest }, optional?: CallOptions): Promise<Outcome<{ status: number; body: unknown }>> {

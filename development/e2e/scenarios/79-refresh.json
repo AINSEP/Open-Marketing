@@ -1,0 +1,241 @@
+{
+  "id": "79-refresh",
+  "why": "Opening a saved chart preserves its original rows. Refresh replaces them with stored campaign results and advances the revision once.",
+  "guards": "Fixture account only. No approval, posting or sharing.",
+  "surfaces": [
+    "web"
+  ],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "plaintext": "EAAFixtureOnlyGraphToken0123456789FixtureOnlyGraphToken0123456789"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "operationId": "e2e-bind-fixture-meta",
+      "ownerChoice": "allow",
+      "input": {
+        "pluginId": "meta-ads",
+        "connectionId": "fixture-meta",
+        "accountId": "123"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_reports_save",
+      "operationId": "weekly-report",
+      "input": {
+        "name": "Weekly spend",
+        "spec": {
+          "kind": "bar",
+          "categoryKey": "campaign",
+          "series": [
+            {
+              "key": "spend"
+            }
+          ],
+          "data": [
+            {
+              "campaign": "Winter",
+              "spend": 1
+            }
+          ]
+        },
+        "source": {
+          "kind": "campaign_results",
+          "pluginId": "meta-ads",
+          "connectionId": "fixture-meta",
+          "accountId": "123",
+          "lastDays": 7
+        }
+      },
+      "save": "weekly"
+    },
+    {
+      "do": "tool",
+      "name": "om_measure_refresh",
+      "input": {
+        "query": {
+          "pluginId": "meta-ads",
+          "connectionId": "fixture-meta",
+          "accountId": "123",
+          "days": {
+            "start": "{{startDay}}",
+            "end": "{{endDay}}"
+          }
+        }
+      }
+    },
+    {
+      "do": "db",
+      "sql": "SELECT json_extract(r.value,'$.entity.vendorCampaignId') AS id, json_extract(r.value,'$.metrics.spend') AS spend, json_extract(r.value,'$.metrics.impressions') AS impressions, json_extract(r.value,'$.metrics.clicks') AS clicks FROM measure_metrics_partition p, json_each(p.batch_json,'$.rows') r WHERE p.account_id='123' AND p.grain='campaign'",
+      "rows": [
+        {
+          "id": "201",
+          "spend": "12340000",
+          "impressions": "1000",
+          "clicks": "23"
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Open Weekly spend and show the saved rows without refreshing."
+    },
+    {
+      "do": "db",
+      "sql": "SELECT revision, updated_at = ? AS unchanged, json_extract(payload,'$.refreshedAt') AS refreshed, json_extract(payload,'$.spec.data') AS data FROM server_saved_report WHERE report_id = ?",
+      "params": [
+        "{{weekly.updatedAt}}",
+        "{{weekly.reportId}}"
+      ],
+      "rows": [
+        {
+          "revision": 1,
+          "unchanged": 1,
+          "refreshed": null,
+          "data": "[{\"campaign\":\"Winter\",\"spend\":1}]"
+        }
+      ]
+    },
+    {
+      "do": "prompt",
+      "text": "Now refresh Weekly spend from the stored campaign results."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_reports_get",
+            "input": {
+              "reportId": "{{weekly.reportId}}"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_reports_get",
+      "text": [
+        "The saved row is Winter with spend of 1."
+      ]
+    },
+    {
+      "calls": [
+        {
+          "name": "execute_delegated_tool",
+          "input": {
+            "toolId": "om_reports_refresh",
+            "input": {
+              "reportId": "{{weekly.reportId}}",
+              "revision": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_reports_refresh",
+      "text": [
+        "Updated Weekly spend. Campaign 201 spent 12.34 USD."
+      ]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_reports_get",
+        "result": {
+          "status": "completed",
+          "output": {
+            "name": "Weekly spend",
+            "revision": 1,
+            "spec": {
+              "data": [
+                {
+                  "campaign": "Winter",
+                  "spend": 1
+                }
+              ]
+            },
+            "source": {
+              "kind": "campaign_results",
+              "pluginId": "meta-ads",
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "lastDays": 7
+            }
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      },
+      {
+        "name": "om_reports_refresh",
+        "result": {
+          "status": "completed",
+          "output": {
+            "name": "Weekly spend",
+            "revision": 2,
+            "spec": {
+              "data": [
+                {
+                  "campaign": "201",
+                  "spend": 12.34,
+                  "impressions": 1000,
+                  "clicks": 23
+                }
+              ]
+            },
+            "source": {
+              "kind": "campaign_results",
+              "pluginId": "meta-ads",
+              "connectionId": "fixture-meta",
+              "accountId": "123",
+              "lastDays": 7
+            }
+          }
+        },
+        "receipt": {
+          "status": "completed"
+        }
+      }
+    ],
+    "cards": 0,
+    "db": [
+      {
+        "sql": "SELECT revision, json_extract(payload,'$.refreshedAt') = updated_at AS refreshed, json_extract(r.value,'$.campaign') AS campaign, json_extract(r.value,'$.spend') AS spend, json_extract(r.value,'$.impressions') AS impressions, json_extract(r.value,'$.clicks') AS clicks FROM server_saved_report, json_each(payload,'$.spec.data') r WHERE report_id = ?",
+        "params": [
+          "{{weekly.reportId}}"
+        ],
+        "rows": [
+          {
+            "revision": 2,
+            "refreshed": 1,
+            "campaign": "201",
+            "spend": 12.34,
+            "impressions": 1000,
+            "clicks": 23
+          }
+        ]
+      }
+    ],
+    "traffic": [
+      "/graph/v26.0/act_123/insights"
+    ],
+    "noPost": true
+  }
+}

@@ -35,7 +35,7 @@ async function jpeg({ bytes, width, quality }: { bytes: Uint8Array; width: numbe
         pipeline = catalogImagePipeline({ bytes, maxPixels: sourceMaxPixels });
         const output = await pipeline.resize({ width, withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality }).toBuffer();
         return output.toString('base64');
-    } catch {
+    } catch { /* Image previews are optional and must not replace the tool result. */
         return undefined;
     } finally {
         pipeline?.destroy();

@@ -18,6 +18,7 @@ import { initialWindowBounds, type ElectronEffects } from "./electron-host.js";
 import { createSignalGroup } from "./process-group.js";
 import { buildMenuTemplate } from "./app-menu.js";
 import { spellCheckLabels } from "./spellcheck-labels.js";
+import { bindUpdateBridge } from "./update-bridge.js";
 import { createDesktopUpdates } from "./updates.js";
 import { localPortCandidates, localPortFirst, localPortRangeLabel, pickLocalPort } from "./local-port.js";
 import { showBootFailure } from "./boot-failure.js";
@@ -58,7 +59,7 @@ const logTarget = {
  files: {
   makeDirectory: ({ path }) => { mkdirSync(path, { recursive: true, mode: 0o700 }); },
   append: ({ path, text }) => { appendFileSync(path, text, { mode: 0o600 }); },
-  size: ({ path }) => { try { return statSync(path).size; } catch { return 0; } },
+  size: ({ path }) => { try { return statSync(path).size; } catch { /* A missing log has no bytes to rotate. */ return 0; } },
   rename: ({ from, to }) => { renameSync(from, to); },
   remove: ({ path }) => { rmSync(path, { force: true }); },
  },
@@ -88,7 +89,7 @@ function showError(required: AppError): void {
 }
 
 const boundsStore = createBoundsStore({ files: {
- read: ({ path }) => { try { return readFileSync(path, "utf8"); } catch { return undefined; } },
+ read: ({ path }) => { try { return readFileSync(path, "utf8"); } catch { /* Without saved bounds the window opens at its default size. */ return undefined; } },
  write: ({ path, text }) => { writeFileSync(path, text, { mode: 0o600 }); },
 } });
 
@@ -219,21 +220,17 @@ const studioDevUrl = !app.isPackaged && process.env.OM_STUDIO_DEV_URL ? process.
 const studioDevServer = () => studioDevUrl ? { OM_STUDIO_DEV_URL: studioDevUrl } : {};
 const serverDevLoader = studioDevUrl && process.env.OM_DEV_SERVER_LOADER;
 
-/** Source launches may opt into a full trace. Every other launch keeps the local metadata log. */
-function localTraceEnvironment() {
+/** Source launches may opt into a full trace. Otherwise the server keeps metadata beside the app DB.
+ * A full or read-only disk must not stop startup. The server handles that fallback too. */
+function localTraceEnvironment({ env }: { env: NodeJS.ProcessEnv }) {
+ const child = { ...env };
  const { OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV } = process.env;
- if (app.isPackaged || !OM_TRACE_PATH) {
-  // A full or read-only disk must not stop the app from starting.
-  try {
-   const directory = app.getPath("logs");
-   mkdirSync(directory, { recursive: true, mode: 0o700 });
-   return { OM_TRACE_PATH: join(directory, "trace.sqlite"), OM_TRACE_CAPTURE: "metadata" };
-  } catch {
-   log.error({ message: "The local trace log folder could not be created; starting without it" });
-   return {};
-  }
- }
- return { OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV: studioDevUrl ? 'development' : NODE_ENV };
+ delete child.OM_TRACE_PATH;
+ delete child.OM_TRACE_SCENARIO;
+ delete child.OM_TRACE_COMMIT;
+ delete child.OM_TRACE_CAPTURE;
+ if (app.isPackaged || !OM_TRACE_PATH) return child;
+ return { ...child, OM_TRACE_PATH, OM_TRACE_SCENARIO, OM_TRACE_COMMIT, NODE_ENV: studioDevUrl ? 'development' : NODE_ENV };
 }
 
 function diagnosticStorageEnvironment() {
@@ -292,7 +289,7 @@ function recordUncleanRuns(): void {
  const release = markRun({
   path: join(app.getPath("userData"), "running-marker"),
   files: {
-   read: ({ path }) => { try { return readFileSync(path, "utf8"); } catch { return undefined; } },
+   read: ({ path }) => { try { return readFileSync(path, "utf8"); } catch { /* An unreadable marker provides no evidence of a previous crash. */ return undefined; } },
    write: ({ path, text }) => { mkdirSync(app.getPath("userData"), { recursive: true }); writeFileSync(path, text, { mode: 0o600 }); },
    remove: ({ path }) => { rmSync(path, { force: true }); },
   },
@@ -341,7 +338,9 @@ async function start(): Promise<void> {
   server: {
    platform: process.platform,
    spawn: required => spawn(required.nodeExecutable, serverDevLoader ? ["--import", serverDevLoader, required.serverEntry] : [required.serverEntry],
-    { env: { ...hostLoginEnvironment(), ...required.env, OM_PORT: String(localServerPort), OM_APP_VERSION: app.getVersion(), ...studioDevServer(), ...localTraceEnvironment(), ...diagnosticStorageEnvironment() }, shell: false, detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
+    { env: { ...hostLoginEnvironment(), ...localTraceEnvironment({ env: required.env }), OM_PORT: String(localServerPort), OM_APP_VERSION: app.getVersion(),
+      OM_DESKTOP_STARTUP: JSON.stringify({ startedAt: Math.round(performance.timeOrigin), endedAt: Date.now() }),
+      ...studioDevServer(), ...diagnosticStorageEnvironment() }, shell: false, detached: true, windowsHide: true, stdio: ["ignore", "pipe", "pipe", "ipc"] }),
    signalGroup: createSignalGroup({
     platform: process.platform,
     kill: required => { process.kill(required.pid, required.signal); },
@@ -354,6 +353,7 @@ async function start(): Promise<void> {
   },
   electron: {
    pickFolder,
+   bindUpdates: required => { if (updates) bindUpdateBridge({ ...required, updates, app }); },
    screen,
    createSession: required => session.fromPartition(required.partition, { cache: false }),
    openExternal: ({ url }) => { void shell.openExternal(url); },

@@ -104,3 +104,15 @@ describe("handler lifecycle", () => {
         await registry.dispose({});
     });
 });
+
+it('keeps thrown dispatch, claim and disposal causes even when recording throws', async () => {
+ const error = Error('private');
+ const record = vi.fn(() => { throw Error('offline'); });
+ const registry = createJobHandlerRegistry({ reporter: { record } });
+ const fail = async () => { throw error; };
+ registry.register({ name: 'write', handler: { handle: fail, handleClaim: fail, dispose: fail } });
+ expect(await registry.dispatch({ context, job })).toMatchObject({ ok: true, value: { state: 'reconcile' } });
+ expect((await registry.dispatchClaim!({ context, job, lease: storedJob({}) })).ok).toBe(false);
+ expect((await registry.dispose({})).ok).toBe(false);
+ expect(record.mock.calls).toEqual(['dispatch', 'claim', 'dispose'].map(step => [{ operation: 'job.handler', step, error }]));
+});

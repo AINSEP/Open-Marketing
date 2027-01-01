@@ -108,7 +108,7 @@ function StudioHeader(props: ComponentProps<NonNullable<PaneBinding['kit']['Dock
 function StudioConversationList(props: KitConversationListProps) {
   const { history, busy } = useDockHost();
   return <ConversationList {...props} conversations={props.conversations.map(history.historyTitle)} onTogglePin={undefined} hooks={defaultConversationListHooks}
-    onSearch={history.onSearch} emptyState={history.emptyState} createDisabled={busy} selectable={props.selectable && !busy}
+    onSearch={history.onSearch} emptyState={history.emptyState} createDisabled={history.navigationDisabled} selectable={props.selectable && !busy}
     onRename={busy ? undefined : props.onRename} onDelete={busy ? undefined : props.onDelete} />;
 }
 

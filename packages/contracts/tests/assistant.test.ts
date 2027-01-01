@@ -310,3 +310,14 @@ it('accepts the browser download guidance in the assistant tool result', () => {
  expect(toolResultPayloadSchema.safeParse({ type: 'tool_result', operationId: 'op',
   result: { status: 'failed', error: { code: 'unavailable', message } } }).success).toBe(true);
 });
+
+it("accepts a provider without a static catalog and invents no models", () => {
+ const { protocol, endpoint, label } = providerDeclaration;
+ expect(modelProviderSchema.parse({ protocol, endpoint, label }).models).toEqual([]);
+});
+
+it("preserves known rates in assistant choices and leaves missing rates absent", () => {
+ const pricing = { inputUsdPerMTok: "1", outputUsdPerMTok: "2" };
+ const models = [{ id: "known", label: "Known", pricing }, { id: "new", label: "New", reasoning: [] }];
+ expect(assistantSettingsStatusSchema.parse({ settings, models, ready: true, status: "ready" }).models).toEqual(models);
+});

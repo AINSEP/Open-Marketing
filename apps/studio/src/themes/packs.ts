@@ -35,7 +35,7 @@ function failure(required: { message: string; code?: 'invalid_input' | 'unavaila
 
 function parseJson(required: { text: string }): unknown {
   try { return JSON.parse(required.text); }
-  catch { return null; }
+  catch { /* Invalid theme JSON supplies no usable pack. */ return null; }
 }
 
 function cssDeclarations(required: { css: string }): Outcome<readonly Declaration[]> {

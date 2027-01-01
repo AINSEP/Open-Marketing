@@ -5,7 +5,7 @@ export const DOCK_OPEN_KEY = 'om.chat-dock.v1';
 /** Per-tab preference, best effort; blocked storage means closed. */
 function readDock(): boolean {
   try { return window.sessionStorage.getItem(DOCK_OPEN_KEY) === 'true'; }
-  catch { return false; }
+  catch { /* Without session storage the dock starts closed. */ return false; }
 }
 
 /** Whether the chat dock is open survives a reload of this tab. */

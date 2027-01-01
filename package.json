@@ -9,6 +9,7 @@
     "pnpm": "10.24.0"
   },
   "scripts": {
+    "explain-failure": "tsx apps/server/src/cli/explain-failure.ts",
     "lint:ox": "oxlint -c .oxlintrc.json",
     "om:lint": "node development/scripts/run-all.mjs \"pnpm lint:ox\" \"node --max-old-space-size=6144 development/scripts/lint.mjs\"",
     "om:boundaries": "node development/scripts/run-all.mjs \"node development/scripts/boundaries.mjs\" \"node development/scripts/jini-first.mjs\"",

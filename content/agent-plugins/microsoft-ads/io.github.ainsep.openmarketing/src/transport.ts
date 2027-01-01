@@ -165,7 +165,7 @@ export async function readBounded(required: { response: Response; maxBytes: numb
   if (!reader) return failure({ code: "protocol_mismatch" });
   // A response already returned at the deadline can still supply late receipt evidence.
   const signal = required.signal?.aborted ? undefined : required.signal;
-  const cancel = () => { void reader.cancel().catch(() => undefined); };
+  const cancel = () => { void reader.cancel().catch(() => /* Stream cleanup cannot change the request outcome. */ undefined); };
   signal?.addEventListener("abort", cancel, { once: true });
   try {
     return await collectBody({ reader, maxBytes: required.maxBytes, signal });

@@ -132,7 +132,7 @@ function creationRequest(required: { input: Checked; step: "group" | "campaign" 
 /** Redact thrown checkpoint faults; a durable-append failure always stops creation. O(1) I/O. */
 async function checkpoint(required: { input: Checked & Pick<CampaignDeploymentRequired, "checkpoint">; step: string; phase: "dispatch" | "acknowledged"; references: References }): Promise<boolean> {
   try { return (await required.input.checkpoint({ step: required.step, phase: required.phase, references: { ...required.references }, record: { step: required.step, phase: required.phase } })).ok; }
-  catch { return false; }
+  catch { /* An unconfirmed checkpoint cannot authorize the next deployment step. */ return false; }
 }
 /** Fresh credentials per call; host fetch supplies final admission/halt/approval fence and durable audit.
  * @complexity One broker access + one <=15s, <=1MiB transport; no token retained or logged.

@@ -18,7 +18,7 @@
       "capabilityId": "campaign.create-draft.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "a1ea6bbb1e980a9d6cc62693b4da19b59c57ec301b8dd8d3370d4414c7e7161e",
+      "schemaFingerprint": "6bff4a7d2aebde16e89dead11ddd284229781b9788a9a1c748895ac1a6b2b0d7",
       "admitted": true,
       "effects": [
         "write"
@@ -58,7 +58,7 @@
       "capabilityId": "campaign.stop-only.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "ff2df8b98e1bbb8c515d0db508eff2f48919a6d220c4a3c6d2ce12e9256b5724",
+      "schemaFingerprint": "2ed498d4afe23662ddad6afc14eb5b854ef399354ddaaa6991400fbf21e69c11",
       "admitted": true,
       "effects": [
         "halt_stop"
@@ -98,7 +98,7 @@
       "capabilityId": "conversion.deliver.v1",
       "version": 1,
       "pluginId": "linkedin-ads",
-      "schemaFingerprint": "85b1013401209fc260ba105286daf21f15d3d18322ac885acaf50d0a17a79302",
+      "schemaFingerprint": "48e0e37bb762effad5c78f7b818732e9cafd01c3cce1aa125a79e77a5815e980",
       "admitted": true,
       "effects": [
         "conversion"

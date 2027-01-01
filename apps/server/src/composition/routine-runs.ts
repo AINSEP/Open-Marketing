@@ -1,3 +1,4 @@
+import { report, type Reporter } from '../observability/evidence.js';
 import { createHash } from 'node:crypto';
 import type { RoutineJobHandler } from '@jini-ai/daemon';
 import { approvalPayloadSchema, type CallContext, type ClockPort, type ConfirmationCard, type IdPort, type RunEvent, type UnitOfWork } from '@open-marketing/contracts';
@@ -12,7 +13,7 @@ type AgentRunInput = { prompt: string; notifyWhen: 'always' | 'judged' };
 const verdictRequest = '\n\nEnd your reply with only a JSON object {"notify": boolean, "text": string}: whether the owner needs to hear about this, and what to tell them.';
 /** Mirrors the Jini handler factory's starter. */
 export type StartAgentRun = (context: JobStart) => { refs?: Record<string, string>; completion: Promise<Result> };
-type Deps = { runs: OwnerRunPort; context: CallContext; unit: UnitOfWork; clock: ClockPort; ids: IdPort };
+type Deps = { reporter?: Reporter; runs: OwnerRunPort; context: CallContext; unit: UnitOfWork; clock: ClockPort; ids: IdPort };
 type Transcript = { status: string; text: string; cards: Map<string, ConfirmationCard>; settled: Map<string, string> };
 type Delivery = { conversationId?: string; late: boolean };
 
@@ -75,10 +76,21 @@ export function createRoutineRuns(required: Deps) {
         return job.slotAt !== null && !!last && job.slotAt > last.from && job.slotAt <= last.to;
     }
 
+    function cancellation(job: JobStart) {
+        const error: unknown = job.signal.reason;
+        const source = error instanceof Error && 'cancelSource' in error ? error.cancelSource : undefined;
+        const step = typeof source === 'string' && ['user', 'shutdown', 'lease_lost', 'limit'].includes(source) ? source : 'unknown';
+        report({ reporter: required.reporter, error, operation: 'routine.cancel', step, runId: job.runId });
+    }
+
     const start: StartAgentRun = job => {
         if (overlapped(job)) return { completion: Promise.resolve(failed({ code: 'ROUTINE_STILL_RUNNING', message: 'Skipped: the previous run was still going.' })) };
         const from = now();
+        const stopped = () => cancellation(job);
+        if (job.signal.aborted) stopped();
+        else job.signal.addEventListener('abort', stopped, { once: true });
         const completion = perform(job).finally(() => {
+            job.signal.removeEventListener('abort', stopped);
             windows.set(job.routine.id, { from, to: now() });
             inflight.delete(completion);
         });

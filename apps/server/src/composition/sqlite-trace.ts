@@ -40,11 +40,11 @@ const traceEnv = z.object({
 });
 
 // The always-on local log: names, timing, codes and masked error text, pruned by age and size.
-const defaultMaxAgeMs = 60 * 24 * 60 * 60 * 1000;
+const defaultMaxAgeMs = 30 * 24 * 60 * 60 * 1000;
 const traceSizeLimit = 250 * 1024 * 1024;
 
 export function traceRetentionLimits({ capture, traceMaxAgeMs }: { capture: 'metadata' | 'full'; traceMaxAgeMs?: number | null }) {
-    const maxAgeMs = traceMaxAgeMs === undefined && capture === 'metadata' ? defaultMaxAgeMs : traceMaxAgeMs;
+    const maxAgeMs = capture === 'metadata' && traceMaxAgeMs !== null ? Math.min(defaultMaxAgeMs, traceMaxAgeMs ?? defaultMaxAgeMs) : traceMaxAgeMs;
     return maxAgeMs == null ? {} : { maxAgeMs, maxBytes: traceSizeLimit };
 }
 
@@ -125,7 +125,7 @@ function gitCommit({ projectRoot }: { projectRoot: string }): string {
         return execFileSync('git', ['rev-parse', 'HEAD'], {
             cwd: projectRoot, encoding: 'utf8', timeout: 1000, stdio: ['ignore', 'pipe', 'ignore'],
         }).trim();
-    } catch { return 'unknown'; }
+    } catch { /* Packaged launches may have no repository metadata. */ return 'unknown'; }
 }
 
 type TraceInput = NonNullable<Extract<ReturnType<typeof traceConfiguration>, { ok: true }>['value']>;

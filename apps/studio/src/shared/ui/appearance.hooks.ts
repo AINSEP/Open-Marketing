@@ -42,7 +42,7 @@ function readAccents(required: AppearanceHost): Partial<Record<AdminThemeId, Adm
     const value: unknown = JSON.parse(stored);
     if (!value || typeof value !== "object" || Array.isArray(value)) return {};
     return Object.fromEntries(THEMES.map(theme => [theme.id, parseAccent({ value: (value as Record<string, unknown>)[theme.id] })]));
-  } catch { return {}; }
+  } catch { /* A corrupt accent map leaves the theme defaults intact. */ return {}; }
 }
 
 /** Theme default relinquishes the override; CSS handles subsequent System scheme flips. */

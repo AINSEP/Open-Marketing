@@ -67,7 +67,7 @@ it('offers Try again only when the report list could not be read', async () => {
 
 it('lists pinned charts with Jini’s table fallback, refreshes from ad data, exports CSV, and deletes through the approval runner', async () => {
   const refreshed = { ...report, revision: 2, refreshedAt: Date.UTC(2026, 11, 16, 12), spec: { ...report.spec, data: [{ campaign: 'Fall', spend: 30 }] } };
-  const f = setup({ outputs: { om_reports_list: () => ({ items: [report], cursor: null }), om_reports_get: () => refreshed,
+  const f = setup({ outputs: { om_reports_list: () => ({ items: [report], cursor: null }), om_reports_refresh: () => refreshed,
     om_reports_export_csv: () => ({ reportId: 'report-1', filename: 'Spend-by-campaign.csv', csv: 'campaign,Spend (USD)\r\nSpring,12\r\n', rows: 1 }) } });
   f.run.mockResolvedValue({ ok: true, value: { reportId: 'report-1', deleted: true } });
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
@@ -78,7 +78,7 @@ it('lists pinned charts with Jini’s table fallback, refreshes from ad data, ex
     expect(within(card).getByText('Spring')).toBeTruthy();
     fireEvent.click(within(card).getByRole('button', { name: 'Refresh' }));
     await within(card).findByText('Fall');
-    expect(f.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_reports_get', input: { reportId: 'report-1', refresh: true } }) }));
+    expect(f.tool).toHaveBeenCalledWith(expect.objectContaining({ call: expect.objectContaining({ name: 'om_reports_refresh', input: { reportId: 'report-1', revision: 1 } }) }));
     fireEvent.click(within(card).getByRole('button', { name: 'Export CSV' }));
     await waitFor(() => expect(click).toHaveBeenCalledOnce());
     const link = click.mock.instances[0] as unknown as HTMLAnchorElement;

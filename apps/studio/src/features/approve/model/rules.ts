@@ -6,7 +6,7 @@ import type { ApprovalResponse, ConfirmationCard, Outcome } from "@open-marketin
 import { isSafeUiValue } from "../../../shared/api/index.js";
 import { formatDateTime } from '../../../shared/ui/format-date.js';
 
-function denied<T>(): Outcome<T> { return { ok: false, error: { code: "forbidden", message: "Card is unavailable, expired, or does not permit this choice", retryable: false } }; }
+function denied<T>({ code = "forbidden" }: { code?: "forbidden" | "expired" } = {}): Outcome<T> { return { ok: false, error: { code, message: "Card is unavailable, expired, or does not permit this choice", retryable: false } }; }
 /** Reject unsafe display data intact. Client checks add friction and never grant authority. */
 export function readApprovalCard(required: { input: unknown }): Outcome<ConfirmationCard> {
   if (!isSafeUiValue({ value: required.input, maxCharacters: 131072 })) return denied();
@@ -25,7 +25,8 @@ export function prepareApproval(required: { card: unknown; choice: ApprovalRespo
   const parsed = readApprovalCard({ input: required.card });
   if (!parsed.ok) return parsed;
   const card = parsed.value;
-  if (card.decision || required.now >= card.expiresAt || !card.allowedChoices.includes(required.choice)) return denied();
+  if (card.decision || !card.allowedChoices.includes(required.choice)) return denied();
+  if (required.now >= card.expiresAt) return denied({ code: "expired" });
   return { ok: true, value: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: required.choice } };
 }
 
@@ -108,7 +109,7 @@ export function useLaunchSummary(required: { card: unknown; compact?: boolean })
       return { key: String(index), vendor: humanizeSkillCategory(target.pluginId), account: t('Account {account}', { account: target.accountId }),
         connection: humanizeSkillCategory(target.connectionId),
         budgetText: budgetLabel({ review, target, locale, t }),
-        state: t(review?.state === 'draft' ? 'Draft · non-serving' : review?.state === 'paused' ? 'Paused · non-serving' : 'Paused or draft · non-serving'),
+        state: destinationState({ state: review?.state, t }),
         ages: audience.ages ? t('Ages {ages}', { ages: numbers.format(audience.ages.min) + '–' + numbers.format(audience.ages.max) }) : undefined,
         ...audienceLabels({ review: audience, t }),
         geography: t('Geography: {geography}', { geography: review?.geography ?? requestedGeography(campaign.audience) }),
@@ -120,6 +121,10 @@ export function useLaunchSummary(required: { card: unknown; compact?: boolean })
   };
 }
 
+function destinationState({ state, t }: { state?: 'draft' | 'paused'; t: ReturnType<typeof useApprovalText> }) {
+  return t(state === 'draft' ? 'Draft · non-serving' : state === 'paused' ? 'Paused · non-serving' : 'Paused or draft · non-serving');
+}
+
 function validationLabel({ evidence, compact, t }: { evidence: z.infer<typeof campaignValidationEvidenceSchema> | undefined; compact?: boolean; t: ReturnType<typeof useApprovalText> }) {
   if (evidence?.status !== 'validated') return t('Not checked by the ad platform');
   return compact ? undefined : t('Checked by the ad platform');
@@ -129,7 +134,7 @@ export function summaryMoney(required: { money: { currency: string; minorUnits: 
   try {
     const format = new Intl.NumberFormat(required.locale === 'en' ? 'en-US' : required.locale ?? 'en-US', { style: 'currency', currency: required.money.currency });
     return format.format(required.money.minorUnits / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));
-  } catch { const args = { amount: new Intl.NumberFormat(required.locale ?? 'en-US').format(required.money.minorUnits), currency: required.money.currency };
+  } catch { /* Unsupported currencies still need the original amount and currency displayed. */ const args = { amount: new Intl.NumberFormat(required.locale ?? 'en-US').format(required.money.minorUnits), currency: required.money.currency };
     const t = required.t ?? approvalTranslator({ locale: required.locale });
     return t('{amount} minor units {currency}', args); }
 }

@@ -154,7 +154,7 @@
     {
       "calls": [
         {
-          "name": "execute_readonly_delegated_tool",
+          "name": "execute_delegated_tool",
           "input": {
             "toolId": "om_reports_export_csv",
             "input": {
@@ -233,8 +233,16 @@
           "output": {
             "filename": "Spend-by-campaign.csv",
             "csv": "campaign,Spend (USD)\r\nSpring,12.5\r\nSummer,7\r\n",
-            "rows": 2
+            "rows": 2,
+            "files": [
+              {
+                "name": "Spend-by-campaign.csv"
+              }
+            ]
           }
+        },
+        "receipt": {
+          "status": "completed"
         }
       },
       {

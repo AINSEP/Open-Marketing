@@ -46,7 +46,7 @@ export function useInstalledAddons({ api, runtime, enabled, addonRevision }: {
     const controller = request.host.runtime.abort();
     void readCatalog({ api: request.host.api, signal: controller.signal }).then(items => {
       if (!controller.signal.aborted) setSnapshot({ request, items, error: '' });
-    }, () => {
+    }, () => { /* A stale rejection must not overwrite a newer catalog. */
       if (controller.signal.aborted) return;
       setSnapshot(previous => ({ request, items: previous?.request.host === request.host ? previous.items : emptyCatalog,
         error: 'Add-ons could not be loaded.' }));
@@ -62,3 +62,15 @@ export function useInstalledAddons({ api, runtime, enabled, addonRevision }: {
 }
 
 export type InstalledAddons = ReturnType<typeof useInstalledAddons>;
+
+/** A failed page request alone cannot establish whether its plugin is disabled. */
+export async function pagePluginOff(input: { api: StudioApiPort; signal: AbortSignal; id: string; error: import('@open-marketing/contracts').AppError }) {
+  if (input.error.code !== 'invalid_input' && input.error.code !== 'unavailable') return false;
+  try {
+    const items = await readCatalog(input);
+    return items.some(item => item.kind === 'agent-plugin' && item.id === input.id && !item.enabled);
+  } catch {
+    // Without a catalog verdict, keep the original page failure and its retry action.
+    return false;
+  }
+}

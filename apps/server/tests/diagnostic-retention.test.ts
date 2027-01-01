@@ -63,7 +63,7 @@ it('cleans only aged, owned diagnostics and preserves all other data and active 
         expect(await readdir(stateRoot)).toEqual(expect.arrayContaining(['credentials.key', 'records.sqlite']));
         expect(await readdir(stateRoot)).not.toContain('server-crash.json');
         expect(await readdir(stateRoot)).not.toContain('agent-crash.json');
-        expect(traceRetentionLimits({ capture: 'metadata', traceMaxAgeMs: retention.traceMaxAgeMs })).toMatchObject({ maxAgeMs: 60 * day });
+        expect(traceRetentionLimits({ capture: 'metadata', traceMaxAgeMs: retention.traceMaxAgeMs })).toEqual({ maxAgeMs: 30 * day, maxBytes: 250 * 1024 * 1024 });
 
         expect(await retention.set({ settings: { enabled: false, days: 30 } })).toMatchObject({ value: { traceRestartRequired: true } });
         await retention.runOnce();
@@ -109,3 +109,8 @@ it('requires a signed-in owner to write either storage policy over HTTP, even wi
         }
     } finally { await fixture.close(); }
 }, 30_000);
+
+it('bounds metadata traces alone and preserves shorter configured retention', () => {
+ expect(traceRetentionLimits({ capture: 'metadata' })).toEqual({ maxAgeMs: 30 * day, maxBytes: 250 * 1024 * 1024 });
+ expect(traceRetentionLimits({ capture: 'metadata', traceMaxAgeMs: 7 * day })).toMatchObject({ maxAgeMs: 7 * day });
+});

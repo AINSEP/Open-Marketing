@@ -14,8 +14,8 @@ type ActiveIds = () => { traceId: string; spanId: string } | undefined;
  * @example createLogObserver({ clock, write: ({ text }) => process.stdout.write(text) });
  */
 export function createLogObserver({ clock, write }: { clock: ClockPort; write(required: { text: string }): void },
-    { activeIds }: { activeIds?: ActiveIds } = {}): ObserverPort {
-    return { observe(event) {
+    { activeIds }: { activeIds?: ActiveIds } = {}): ObserverPort & { includeMaskedCause: true } {
+    return { includeMaskedCause: true, observe(event) {
         if (event.operation.startsWith('server.db.') && routine.has(event.outcome)) return;
         const timestamp = clock.now({});
         write({ text: JSON.stringify({ timestamp, time: new Date(timestamp).toISOString(), level: failures.test(event.outcome) ? 'error' : 'info',

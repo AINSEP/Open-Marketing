@@ -60,5 +60,5 @@ function parsedWindow({ raw }) {
     const value = JSON.parse(raw);
     const day = /^\d{4}-\d{2}-\d{2}$/;
     return day.test(value?.since) && day.test(value?.until) && value.since <= value.until ? value : undefined;
-  } catch { return undefined; }
+  } catch { /* Malformed fixture input cannot specify a date range. */ return undefined; }
 }

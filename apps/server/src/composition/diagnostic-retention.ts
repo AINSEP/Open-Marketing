@@ -84,7 +84,7 @@ export async function createDiagnosticRetention(required: Input) {
     }
 
     async function failureNoticesEnabled() {
-        return (await preference.read().catch(() => ({ failureNotices: false }))).failureNotices !== false;
+        return (await preference.read().catch(() => /* Unreadable preferences do not authorize failure notices. */ ({ failureNotices: false }))).failureNotices !== false;
     }
     return { read, set, failureNoticesEnabled, traceMaxAgeMs: maxAge,
         start: files.start, stop: () => { stopped = true; return files.stop(); }, runOnce: () => files.runOnce({ dryRun: false }),

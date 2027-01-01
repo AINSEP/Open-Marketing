@@ -117,7 +117,8 @@ it('sends nothing to Sentry, Langfuse, PostHog or an OpenTelemetry collector unt
     const logs: string[] = [];
     const spies = (['log', 'info', 'warn', 'error'] as const).map(level => vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { logs.push(args.map(String).join(' ')); }));
     const boot = await bootServer({ env: { OM_STATE_ROOT: stateRoot }, clock: { now: () => Date.now() }, ids: { next: () => randomUUID() }, observer: { observe() {} },
-        io: { ...io, loadPluginModule: loaded, agentPlugins: { ...io.agentPlugins!, loadModule }, modelUpstream: upstream } });
+        io: { ...io, loadPluginModule: loaded, agentPlugins: { ...io.agentPlugins!, loadModule }, modelLookup: async () => [{ id: 'claude-sonnet-5-5', label: 'Fixture', efforts: [] }],
+            modelUpstream: upstream } });
     try {
         if (!boot.ok) throw new Error(boot.error.message);
         const origin = new URL(boot.value.studioUrl).origin;

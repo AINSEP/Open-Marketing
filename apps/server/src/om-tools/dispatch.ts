@@ -57,7 +57,7 @@ export function createOmTools(required: Dependencies): OmTools {
         launch: ({ work }) => {
             const pending = work();
             active.add(pending);
-            void pending.then(() => active.delete(pending), () => active.delete(pending));
+            void pending.then(() => active.delete(pending), () => /* Settlement only releases tracking and the operation owns its outcome. */ active.delete(pending));
         },
     });
     const unknownTool = createUnknownToolRecord({ clock: required.clock, trace: required.trace });
@@ -67,7 +67,7 @@ export function createOmTools(required: Dependencies): OmTools {
     const boundary = <T>(input: { context: CallContext; operation: string; run(): Promise<Outcome<T>> }) => {
         const pending = addonBoundary({ ...input, dependencies: required });
         active.add(pending);
-        void pending.then(() => active.delete(pending), () => active.delete(pending));
+        void pending.then(() => active.delete(pending), () => /* The caller receives the original promise including its rejection. */ active.delete(pending));
         return pending;
     };
 

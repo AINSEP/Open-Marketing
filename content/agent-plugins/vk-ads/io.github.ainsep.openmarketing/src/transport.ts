@@ -119,7 +119,7 @@ async function request(required: Runtime & { path: string; token: VkToken }, opt
   const headers = { Authorization: "Bearer " + token.accessToken };
   const response = await dependencies.fetch("https://ads.vk.ru" + required.path, { method: "GET", headers, redirect: "error", signal: optional.signal });
   if (response.status !== 200) {
-    void response.body?.cancel().catch(() => undefined);
+    void response.body?.cancel().catch(() => /* Stream cleanup cannot change the request outcome. */ undefined);
     return failure({ code: rejection({ status: response.status }) });
   }
   return readBody({ response, signal: optional.signal });
@@ -149,7 +149,7 @@ async function readBody(required: { response: Response; signal: AbortSignal }): 
   const { response, signal } = required;
   if (!response.body) return failure({ code: "protocol_mismatch" });
   // The reader helper does not cancel a body whose signal already fired.
-  if (signal.aborted) void response.body.cancel().catch(() => undefined);
+  if (signal.aborted) void response.body.cancel().catch(() => /* Stream cleanup cannot change the request outcome. */ undefined);
   let text: string;
   try {
     ({ text } = await readFetchResponseText({ response, maxResponseBytes: 1048576, strictUtf8: true, result: "details", signal }));

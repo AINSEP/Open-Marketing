@@ -104,7 +104,7 @@ export function useObservability(host: ObservabilityHost, optional: { header?: O
     chooseGroup: (event: MouseEvent<HTMLElement>) => { const next = chosen(event); setSelection({ scope, group: group === next ? '' : next, example: '', steps: stepsAtOnce }); },
     chooseExample: (event: MouseEvent<HTMLElement>) => { const next = chosen(event); setSelection({ scope, group, example: example === next ? '' : next, steps: stepsAtOnce }); },
     showMoreSteps: () => setSelection(current => current && { ...current, steps: current.steps + stepsAtOnce }),
-    copyTraceId: () => { void globalThis.navigator.clipboard?.writeText(traceId).then(() => setCopiedSelection(selection), () => setCopiedSelection(current => current === selection ? undefined : current)); } };
+    copyTraceId: () => { void globalThis.navigator.clipboard?.writeText(traceId).then(() => setCopiedSelection(selection), () => /* Clear the copied indicator only for the selection that failed. */ setCopiedSelection(current => current === selection ? undefined : current)); } };
 }
 export type ObservabilityModel = ReturnType<typeof useObservability>;
 

@@ -43,7 +43,7 @@ export async function syncWaiting(required: Source & SyncKey & { now: number }):
         const assessment = assessSync({ history: histories.get(syncKey(required)), reconnectRequired: false,
             connectedAt: times.value.get(required.connectionId) ?? null });
         return (assessment?.nextAttemptAt ?? 0) > required.now;
-    } catch { return false; }
+    } catch { /* Missing history cannot establish a retry delay. */ return false; }
 }
 
 function problem(required: { key: SyncKey; assessment: SyncAssessment }): SyncProblem {

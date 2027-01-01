@@ -34,7 +34,7 @@ export function appendJournal(required: { state: SafetyState; context: CallConte
 // JINI gap: standalone repositories have no server calendar binding and retain the Intl default.
 export function validTimezone(required: { timezone: string; calendar?: SafetyCalendarPort }): boolean {
  if (required.calendar) return required.calendar.isValidTimezone({ timezone: required.timezone });
- try { new Intl.DateTimeFormat("en-CA", { timeZone: required.timezone }).format(0); return true; } catch { return false; }
+ try { new Intl.DateTimeFormat("en-CA", { timeZone: required.timezone }).format(0); return true; } catch { /* Intl throws when the supplied time zone is unsupported. */ return false; }
 }
 /** Explicit local calendar day including timezone; DST does not use a fixed 24-hour day. @complexity O(1). */
 export function localDay(required: { now: number; timezone: string; calendar?: SafetyCalendarPort }): string {

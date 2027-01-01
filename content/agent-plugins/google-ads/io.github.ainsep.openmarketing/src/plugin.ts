@@ -4,7 +4,7 @@ import { failure, parse, protect, success } from "./schema.ts";
 import { bindingSchema, contextSchema, toolSchemas } from "./schemas.ts";
 import { digest, effectFor, operationIdentity, validateHierarchy, validatePlan } from "./rules.ts";
 import { budgetOperations, createOperations, statusOperations } from "./mapping.ts";
-import { asRecord, planDigest, readAccount, readConversionGoals, readHierarchy, search } from "./readback.ts";
+import { asRecord, planDigest, readAccount, verifyForm, readConversionGoals, readHierarchy, search } from "./readback.ts";
 import type { AccountBinding, GooglePluginDependencies, Hierarchy, OperationRecord, Receipt, ToolArguments, ToolCall, ToolName } from "./types.ts";
 
 export interface GooglePlugin {
@@ -99,6 +99,8 @@ export async function prepareCreation(required: { dependencies: Pick<GooglePlugi
   const account = await readAccount({ ...required, operationId: call.arguments.operationId });
   if (!account.ok) return account;
   if (dependencies.binding.mode === "sandbox" && !account.value.testAccount) return failure({ code: "forbidden", message: "Sandbox creation requires a verified Google test account" });
+  const verified = await verifyForm({ ...required, operationId: call.arguments.operationId, form: plan.value.nativeLeadForm });
+  if (!verified.ok) return verified;
   const { objective, conversionGoalDigest } = plan.value;
   const goals = objective ? await readConversionGoals({ ...required, operationId: call.arguments.operationId,
     timezone: account.value.timezone, objective, expectedDigest: conversionGoalDigest }) : success({ value: [] });
@@ -107,6 +109,11 @@ export async function prepareCreation(required: { dependencies: Pick<GooglePlugi
   if (!effect.ok) return effect;
   const identity = operationIdentity({ binding: dependencies.binding, operationId: call.arguments.operationId });
   return success({ value: { effect: effect.value, operations: createOperations({ customerId: dependencies.binding.customerId, plan: plan.value, marker: identity.marker, timezone: account.value.timezone, conversionGoals: goals.value }) } });
+}
+function spendOperations({ call, hierarchy }: { call: ToolCall; hierarchy: Hierarchy }) {
+  return call.name === "set_budget" && "averageDailyBudgetMicros" in call.arguments
+    ? budgetOperations({ hierarchy, averageDailyBudgetMicros: call.arguments.averageDailyBudgetMicros })
+    : statusOperations({ hierarchy, status: "ENABLED" });
 }
 async function prepareSpend(required: { dependencies: GooglePluginDependencies; context: CallContext; call: ToolCall; hierarchy: Hierarchy }): Promise<Outcome<Prepared>> {
   const { dependencies, call, hierarchy } = required;
@@ -117,15 +124,13 @@ async function prepareSpend(required: { dependencies: GooglePluginDependencies; 
   const known = await dependencies.journal.findCampaign({ binding: dependencies.binding, campaignId: hierarchy.campaignId });
   if (!known.ok) return known;
   if (!known.value || !("plan" in known.value.arguments)) return failure({ code: "forbidden", message: "No durable controlled-plan mapping exists" });
-  const expected = planDigest({ plan: { ...known.value.arguments.plan, name: known.value.marker, averageDailyBudgetMicros: hierarchy.averageDailyBudgetMicros } });
+  const expected = planDigest({ plan: { ...known.value.arguments.plan, name: known.value.marker, ...(hierarchy.averageDailyBudgetMicros && { averageDailyBudgetMicros: hierarchy.averageDailyBudgetMicros }) } });
   if (hierarchy.planDigest !== expected) return failure({ code: "conflict", message: "Remote plan changed; exact review is required" });
   const evidence = await dependencies.authority.billing({ context: required.context, binding: dependencies.binding, hierarchy });
   if (!evidence.ok) return evidence;
   const effect = effectFor({ binding: dependencies.binding, call, hierarchy, evidence: evidence.value, now: dependencies.clock.now({}) });
   if (!effect.ok) return effect;
-  const operations = call.name === "set_budget" && "averageDailyBudgetMicros" in call.arguments
-    ? budgetOperations({ hierarchy, averageDailyBudgetMicros: call.arguments.averageDailyBudgetMicros })
-    : statusOperations({ hierarchy, status: "ENABLED" });
+  const operations = spendOperations({ call, hierarchy });
   return success({ value: { operations, effect: effect.value, hierarchy } });
 }
 /** Claim before send; concurrent duplicates return original status. Failed/unknown writes
@@ -167,7 +172,7 @@ async function sendMutation(required: { dependencies: GooglePluginDependencies; 
   try {
     const saved = await dependencies.journal.append({ record: { ...record, receipt } });
     if (!saved.ok) return success({ value: receipt });
-  } catch { return success({ value: receipt }); }
+  } catch { /* The original receipt remains authoritative if its checkpoint fails. */ return success({ value: receipt }); }
   if (value.partialFailureError || !Array.isArray(value.mutateOperationResponses) || value.mutateOperationResponses.length !== prepared.operations.length) return success({ value: receipt });
   const hierarchy = await readHierarchy({ ...required, operationId: record.operationId, campaignId: prepared.hierarchy?.campaignId, marker: record.marker });
   if (!hierarchy.ok) return success({ value: receipt });

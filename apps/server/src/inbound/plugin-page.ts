@@ -27,7 +27,7 @@ export function createPluginPage(required: { reader: PluginPageReader; entryPath
         if (stored) return stored;
         const read = required.reader.readFragment({ plugin, entryPath: required.entryPath });
         reads.set(plugin, read);
-        read.catch(() => reads.delete(plugin));
+        read.catch(() => /* Evict failed reads for retry while callers receive the original rejection. */ reads.delete(plugin));
         return read;
     };
     return {

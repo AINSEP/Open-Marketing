@@ -15,7 +15,7 @@ function unavailableRelay(): ReturnType<typeof vi.fn<OpenCdpRelay>> {
 
 it("opens the persistent OM Chrome profile on first use and reuses it until disposal", async () => {
   const close = vi.fn(async () => undefined);
-  const context = { close, pages: () => [], on: vi.fn() } as unknown as BrowserContext;
+  const context = { isClosed: () => false, close, pages: () => [], on: vi.fn() } as unknown as BrowserContext;
   const launch = vi.fn(async () => context);
   const openCdpRelay = unavailableRelay();
   const driver = createBrowserBackend({ ...profileIo, profileRoot: "/om/profiles/workspace", openCdpRelay }, { launch });
@@ -28,6 +28,24 @@ it("opens the persistent OM Chrome profile on first use and reuses it until disp
     expect(openCdpRelay).not.toHaveBeenCalled();
   } finally { await driver.dispose({}); }
   expect(close).toHaveBeenCalledOnce();
+});
+
+it("retries readiness if Chrome closed before the launch promise delivered its context", async () => {
+  const events = new EventEmitter();
+  let closed = false;
+  const first = Object.assign(events, { pages: () => [], isClosed: () => closed });
+  const ready = { pages: () => [], isClosed: () => false, on: vi.fn(), close: async () => undefined };
+  const launch = vi.fn(async () => ready as unknown as BrowserContext).mockImplementationOnce(async () => {
+    closed = true;
+    events.emit("close");
+    return first as unknown as BrowserContext;
+  });
+  const driver = createBrowserBackend({ ...profileIo, profileRoot: "/om/profiles/workspace", openCdpRelay: unavailableRelay() }, { launch });
+  try {
+    expect(await driver.tabs({ op: "list" })).toMatchObject({ ok: false, error: { code: "unavailable", retryable: true } });
+    expect(await driver.tabs({ op: "list" })).toMatchObject({ ok: true });
+    expect(launch).toHaveBeenCalledTimes(2);
+  } finally { await driver.dispose({}); }
 });
 
 it.each([
@@ -52,7 +70,7 @@ it.each([
   const url = "https://example.com/export";
   const page = { on: vi.fn(), goto: vi.fn().mockRejectedValue(new Error(`page.goto: ${vendorError} at ${url}`)),
     url: () => "about:blank", isClosed: () => false, opener: async () => null, title: async () => "" };
-  const context = { close: async () => undefined, pages: () => [page], newPage: async () => page, on: vi.fn() } as unknown as BrowserContext;
+  const context = { isClosed: () => false, close: async () => undefined, pages: () => [page], newPage: async () => page, on: vi.fn() } as unknown as BrowserContext;
   const driver = createBrowserBackend({ ...profileIo, profileRoot: "/om/profiles/workspace", openCdpRelay: unavailableRelay() }, {
     launch: async () => context,
   });
@@ -94,7 +112,7 @@ it.each([
   // Playwright appends a call log, which can repeat what was typed; only the first line may be kept.
   const page = { on: vi.fn(), goto: async () => { throw new Error(goto + "\nCall log:\n  - fill(\"typed-s3cret\")"); },
     url: () => "about:blank", isClosed: () => false, opener: async () => null, title: async () => "" };
-  const context = { close: async () => undefined, pages: () => [], on: vi.fn(),
+  const context = { isClosed: () => false, close: async () => undefined, pages: () => [], on: vi.fn(),
     newPage: async () => { if (newPage) throw new Error(newPage); return page; } } as unknown as BrowserContext;
   const driver = createBrowserBackend({ ...profileIo, profileRoot: "/om/profiles/workspace", openCdpRelay: unavailableRelay() },
     { launch: async () => context });
@@ -120,7 +138,7 @@ it("keeps only recent profile origins and titles across browser sessions until t
   const open = ({ hasPage }: { hasPage: boolean }) => createBrowserBackend({ ...storage, openCdpRelay: unavailableRelay() }, {
     launch: async () => {
       await mkdir(profile, { recursive: true });
-      return { close: async () => { events.removeAllListeners(); }, pages: () => hasPage ? [page] : [], on() {} } as unknown as BrowserContext;
+      return { isClosed: () => false, close: async () => { events.removeAllListeners(); }, pages: () => hasPage ? [page] : [], on() {} } as unknown as BrowserContext;
     },
   });
   const first = open({ hasPage: true });

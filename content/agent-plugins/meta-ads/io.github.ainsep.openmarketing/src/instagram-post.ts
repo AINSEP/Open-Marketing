@@ -8,7 +8,7 @@ export const localMediaMessage = "Instagram needs a publicly reachable media URL
 /** Reject local hostnames/IP literals without DNS lookup or fetching media. @complexity O(n) URL parsing, <=2KiB. */
 function publicMediaUrl(required: { value: string }): boolean {
   let url: URL;
-  try { url = new URL(required.value); } catch { return false; }
+  try { url = new URL(required.value); } catch { /* Malformed media URLs cannot identify a supported source. */ return false; }
   const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   if (url.protocol !== "https:") return false;
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return false;

@@ -38,6 +38,8 @@ describe('error rows', () => {
         expect(kept()).toEqual([
             { message: '[REDACTED:email]', operation: 'http.request', level: 'error', label: 'GET /api/status',
                 attributes: { 'om.error': 'HttpError', 'om.code': 'unavailable', 'http.status_code': 500 } },
+            { message: 'http_404', operation: 'http.refusal', level: 'error', label: 'GET /api/status',
+                attributes: { 'om.error': 'RefusalError', 'http.status_code': 404 } },
             { message: '[REDACTED:email]', operation: 'http.request', level: 'error', label: 'GET /api/status',
                 attributes: { 'om.error': 'TypeError' } },
         ]);
@@ -145,4 +147,13 @@ it('traces the first 40 seconds from process start, including the time before th
     expect(recordFinished).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         name: 'server.startup', startedAt: 1000, durationMs: 40_000, failed: false,
     }));
+});
+
+it('does not let an exporter acknowledge a refused local page error', async () => {
+ const local = { ...createNoopObservabilityPort({}), reportError: vi.fn(() => false) };
+ const port = { ...createNoopObservabilityPort({}), reportError: vi.fn(() => true) };
+ const event = { kind: 'error', name: 'studio.render_crash', at: 1, screen: 'settings', errorCode: 'render_crash' } as const;
+ expect(await keepPageError({ port, local, event })).toBe(false);
+ expect(local.reportError).toHaveBeenCalledTimes(1);
+ expect(port.reportError).toHaveBeenCalledTimes(1);
 });

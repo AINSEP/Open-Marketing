@@ -3,10 +3,10 @@
   "admitted": true,
   "capabilities": [
     {"capabilityId": "campaign.read.v1", "version": 1, "pluginId": "snapchat-ads", "schemaFingerprint": "7068bb2fdc3e2ee9cd64e1ec51f711e883af66135202b9e90f346da612a98c6d", "admitted": true, "effects": ["read"]},
-    {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "snapchat-ads", "schemaFingerprint": "555b3a0d5d9abf48eec7bf00a641327bdd0fd8e033d420eb2623bc25ec9ddcad", "admitted": true, "effects": ["read"]},
+    {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "snapchat-ads", "schemaFingerprint": "a80a734d7f1ae3e4606fb1e0f8babca4a6d4828f7aa6798acdeefe0f0649d203", "admitted": true, "effects": ["read"]},
     {"capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "snapchat-ads", "schemaFingerprint": "f457fe6b598df8a8338e338d0fb2209a819bf621e1e1017f3a352fecc154da70", "admitted": true, "effects": ["write"]},
-    {"capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "snapchat-ads", "schemaFingerprint": "93ef797ddc2595c61f4f7118be6158ae0000fa3f6259b5faa9a190a1c12629a0", "admitted": true, "effects": ["conversion"]}
-  , {"capabilityId":"report.metrics.v1","version":1,"pluginId":"snapchat-ads","schemaFingerprint":"d834263b9597c04b8ef311511f2cd712e7be4309357949c33c93fcbc6a4c153b","admitted":true,"effects":["read"]}, {"capabilityId":"campaign.status.v1","version":1,"pluginId":"snapchat-ads","schemaFingerprint":"d834263b9597c04b8ef311511f2cd712e7be4309357949c33c93fcbc6a4c153b","admitted":true,"effects":["read"]}],
+    {"capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "snapchat-ads", "schemaFingerprint": "13f29ea5409aa02255c86b2e2d9d3fe5f05519de043005ec2edcc54afbcf916b", "admitted": true, "effects": ["conversion"]}
+  , {"capabilityId":"report.metrics.v1","version":1,"pluginId":"snapchat-ads","schemaFingerprint":"e78db29f7699377009a004611bf51d81991b4b7ea3e171d299ad4618f4feef36","admitted":true,"effects":["read"]}, {"capabilityId":"campaign.status.v1","version":1,"pluginId":"snapchat-ads","schemaFingerprint":"e78db29f7699377009a004611bf51d81991b4b7ea3e171d299ad4618f4feef36","admitted":true,"effects":["read"]}],
   "tools": [
     {"name": "list_organizations", "effects": ["read"], "capabilityId": "campaign.read.v1"},
     {"name": "list_accounts", "effects": ["read"], "capabilityId": "campaign.read.v1"},

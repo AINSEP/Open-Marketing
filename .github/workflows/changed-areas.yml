@@ -8,6 +8,8 @@ on:
         value: ${{ jobs.diff.outputs.studio }}
       server:
         value: ${{ jobs.diff.outputs.server }}
+      connectors:
+        value: ${{ jobs.diff.outputs.connectors }}
       agent:
         value: ${{ jobs.diff.outputs.agent }}
       desktop:
@@ -28,6 +30,8 @@ on:
         value: ${{ jobs.diff.outputs.tooling }}
       lint_dirs:
         value: ${{ jobs.diff.outputs.lint_dirs }}
+      disk_tests:
+        value: ${{ jobs.diff.outputs.disk_tests }}
       unit_dirs:
         value: ${{ jobs.diff.outputs.unit_dirs }}
       plugin_dirs:
@@ -42,6 +46,7 @@ jobs:
       full: ${{ steps.paths.outputs.full }}
       studio: ${{ steps.paths.outputs.studio }}
       server: ${{ steps.paths.outputs.server }}
+      connectors: ${{ steps.paths.outputs.connectors }}
       agent: ${{ steps.paths.outputs.agent }}
       desktop: ${{ steps.paths.outputs.desktop }}
       features: ${{ steps.paths.outputs.features }}
@@ -52,6 +57,7 @@ jobs:
       desktop_build: ${{ steps.paths.outputs.desktop_build }}
       tooling: ${{ steps.paths.outputs.tooling }}
       lint_dirs: ${{ steps.paths.outputs.lint_dirs }}
+      disk_tests: ${{ steps.paths.outputs.disk_tests }}
       unit_dirs: ${{ steps.paths.outputs.unit_dirs }}
       plugin_dirs: ${{ steps.paths.outputs.plugin_dirs }}
     steps:
@@ -61,6 +67,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.2.0
+      - name: Select tests that read changed files from disk
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          tests=$(git diff --no-renames --name-only -z "$BASE" HEAD -- | node development/scripts/disk-tests.mjs select)
+          echo "DISK_TESTS=$tests" >> "$GITHUB_ENV"
       - id: paths
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -74,15 +87,22 @@ jobs:
             { encoding: 'utf8' }).split('\0').filter(Boolean);
           const source = /\.(?:[cm]?[jt]s|[jt]sx)$/;
           const unitFiles = files.filter(path => /\.(?:[cm]?[jt]s|[jt]sx|json|sql|ya?ml|rs|toml|snap|css)$/.test(path));
+          const diskTests = JSON.parse(process.env.DISK_TESTS ?? '[]');
+          unitFiles.push(...diskTests);
           const workspace = /^(apps|features|packages)\/[^/]+\//;
           const dirs = (paths, depth) => [...new Set(paths.map(path => path.split('/').slice(0, depth).join('/')))];
           const has = prefix => unitFiles.some(path => path.startsWith(prefix));
+          const connectors = has('content/connector-servers/');
+          const units = new Set(dirs(unitFiles.filter(path => workspace.test(path)), 2));
+          if (connectors) units.add('apps/server');
           const outputs = {
+            disk_tests: JSON.stringify(diskTests),
             full: files.some(path => /^(\.github\/(workflows|actions)\/|packages\/(contracts|campaign-wire)\/)/.test(path)
               || /(?:^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$/.test(path)
               || /^(?:\.[^/]+rc(?:\.[^/]+)?|\.(?:node-version|gitignore|gitattributes|editorconfig)|[^/]+\.(?:json|[cm]?[jt]s|ya?ml|toml|lock))$/.test(path)),
             studio: has('apps/studio/'),
-            server: has('apps/server/') || has('content/connector-servers/'),
+            server: has('apps/server/') || connectors,
+            connectors,
             agent: has('apps/agent/'),
             desktop: has('apps/desktop/'),
             features: has('features/'),
@@ -94,7 +114,7 @@ jobs:
             tooling: has('development/'),
             lint_dirs: JSON.stringify([...dirs(files.filter(path => workspace.test(path)), 2),
               ...dirs(files.filter(path => /^content\/(agent-plugins|plugins)\/[^/]+\//.test(path)), 3)]),
-            unit_dirs: JSON.stringify(dirs(unitFiles.filter(path => workspace.test(path)), 2)),
+            unit_dirs: JSON.stringify([...units]),
             plugin_dirs: JSON.stringify(dirs(unitFiles.filter(path => path.startsWith('content/agent-plugins/')), 3)),
           };
           appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(outputs).map(([key, value]) => key + '=' + value + '\n').join(''));

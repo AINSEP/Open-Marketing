@@ -17,7 +17,7 @@ export function dateLabels({ categories, locale }: { categories: string[]; local
   const options: Intl.DateTimeFormatOptions = { timeZone: 'UTC', month: 'short', day: 'numeric', year: years.size > 1 ? 'numeric' : undefined };
   let format: Intl.DateTimeFormat;
   try { format = new Intl.DateTimeFormat(locale ?? 'en-US', options); }
-  catch { format = new Intl.DateTimeFormat('en-US', options); }
+  catch { /* Unsupported chart locales use the default date format. */ format = new Intl.DateTimeFormat('en-US', options); }
   const labels = new Map(categories.map((value, index) => [value, dates[index] ? format.format(dates[index]) : value]));
   return ({ value }: { value: string }) => labels.get(value) ?? value;
 }

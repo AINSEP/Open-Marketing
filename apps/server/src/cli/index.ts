@@ -5,7 +5,7 @@ export type { CliRuntime } from './types.js';
 import { parseArgs } from "node:util";
 import { basename } from "node:path";
 import { z } from "zod";
-import { approvalChoiceSchema, boundedJsonSchema, chatAttachmentSchema, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxImages, digestSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema } from "@open-marketing/contracts";
+import { cliProviderEnvValue, approvalChoiceSchema, boundedJsonSchema, chatAttachmentSchema, chatDocumentExtension, chatDocumentMaxBytes, chatImageMaxBytes, chatMaxAttachments, chatMaxImages, digestSchema, idSchema, pageQuerySchema, parseBoundary, toolCallSchema } from "@open-marketing/contracts";
 import type { ApprovalResponse, ChatAttachmentRef, Outcome, PageQuery, RunEvent } from "@open-marketing/contracts";
 import { answerApproval, readCard } from "./approval.js";
 import { createSession, failure, requestOm, routes, terminalText } from "./http.js";
@@ -24,13 +24,15 @@ type Command =
   | { name: "campaign"; id: string }
   | { name: "answer"; cardId: string; choice: ApprovalResponse["choice"]; confirmDigest?: string }
   | { name: "halt"; accountId: string }
-  | { name: "observability-clear" }
+  | { name: "provider-key-save" | "provider-key-delete"; target: string }
+  | { name: "observability-clear"  }
   | { name: "tools-list"; query: PageQuery }
   | { name: "tools-show"; id: string }
   | { name: "tools-call"; id: string; inputFile: string }
   | { name: "ask"; prompt?: string; promptFile?: string; conversationId?: string; attach?: string[] };
 
 const help = [
+  "om provider-key save <cli/provider> (pipe the key to stdin)", "om provider-key delete <cli/provider>",
   "om status", "om campaigns list [--limit 1..100] [--cursor C]", "om campaigns show <id>",
   "om approvals list [--limit 1..100] [--cursor C]",
   "om approvals answer <card-id> --choice <allow|allow_chat|always_allow|cancel> [--confirm-digest <digest>]",
@@ -92,6 +94,8 @@ function commandName(required: { positionals: readonly string[] }): Outcome<{ na
     case "approvals list": return { ok: true, value: { name: "approvals", operands } };
     case "approvals answer": return { ok: true, value: { name: "answer", operands } };
     case "ads halt": return { ok: true, value: { name: "halt", operands } };
+    case "provider-key save": return { ok: true, value: { name: "provider-key-save", operands } };
+    case "provider-key delete": return { ok: true, value: { name: "provider-key-delete", operands } };
     case "observability clear": return { ok: true, value: { name: "observability-clear", operands } };
     case "settings generation show": return { ok: true, value: { name: "allowance", operands } };
     case "tools list": return { ok: true, value: { name: "tools-list", operands } };
@@ -119,6 +123,8 @@ function buildCommand(required: { name: Command["name"]; operands: readonly stri
       return commandInput({ ...required, name, allowed: ["limit", "cursor"], count: 0, schema: z.strictObject({ query: pageInput }), input: { query: { limit: values.limit ?? "100", cursor: values.cursor } } });
     case "tools-show":
       return commandInput({ ...required, name, allowed: [], count: 1, schema: z.strictObject({ id: pathId }), input: { id: operands[0] } });
+    case "provider-key-save": case "provider-key-delete":
+      return commandInput({ ...required, name, allowed: [], count: 1, schema: z.strictObject({ target: z.string().min(3).max(129) }), input: { target: operands[0] } });
     case "tools-call":
       return commandInput({ ...required, name, allowed: ["input-file"], count: 1, schema: z.strictObject({ id: pathId, inputFile: z.string().min(1).max(4096) }), input: { id: operands[0], inputFile: values["input-file"] } });
     case "campaign":
@@ -387,6 +393,8 @@ async function dispatch(required: { command: Command; session: HttpSession; runt
     case "answer": return answerApproval({ session, runtime, ...command });
     case "halt": return halt({ session, accountId: command.accountId });
     // The same call as `om tools call`, so the terminal shows the card and asks before anything is deleted.
+    case "provider-key-delete": return dispatchTool({ ...required, name: 'om_cli_provider_key_delete', input: { target: command.target } });
+    case "provider-key-save": return saveProviderKey({ ...required, target: command.target });
     case "observability-clear": return dispatchTool({ ...required, session, name: 'om_observability_clear_trace', input: {} });
     case "ask": return ask({ command, session, runtime });
     default: { const exhaustive: never = command; return exhaustive; }
@@ -451,4 +459,15 @@ export async function runOmCli(required: { argv: readonly string[]; runtime: Cli
     printResult({ runtime: required.runtime, result, json });
     return result;
   }
+}
+
+async function saveProviderKey(required: { session: HttpSession; runtime: CliRuntime; target: string }): Promise<Outcome<unknown>> {
+  if (required.runtime.stdinIsTerminal) return failure({ code: 'invalid_input', message: 'Pipe the key to stdin to avoid terminal echo' });
+  const read = await readPrompt({ runtime: required.runtime, path: '-' });
+  if (!read.ok) return read;
+  const key = cliProviderEnvValue({ value: read.value.trim() });
+  if (!key) return failure({ code: 'invalid_input', message: 'Provide one key on stdin' });
+  const result = await requestOm({ session: required.session, route: routes.saveProviderKey, body: { target: required.target, key }, signal: required.runtime.signal });
+  if (!result.ok && result.error.message.includes(key)) return failure({ code: result.error.code, message: 'Provider key save failed' });
+  return result;
 }

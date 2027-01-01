@@ -1,3 +1,4 @@
+import { unsentRefusal } from './unsent-refusal.js';
 import { chatDocumentMaxBytes, idSchema, localImportFailureText, pageQuerySchema, digestSchema, mediaDetailsSchema, mediaItemSchema, mediaStatusSchema, type CallContext, type Outcome } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { DOCUMENT_CONTENT_TYPES, sniffContentType } from '@jini-ai/cms/media';
@@ -170,7 +171,7 @@ Fails when: The asset ID is malformed (invalid_input) or the reviewed item canno
             prepareReview: input => mediaRemovalReview({ ...input, media, title: 'Move this media to Trash?' }),
             invoke: async ({ context, value, signal, reviewedArguments }) => {
                 const current = await recheckMediaRemoval({ media, context, ...value, signal, version: reviewedArguments?.fileVersion });
-                return current.ok ? mediaReceipt({ result: await media.trash({ context, ...value }, { signal }) }) : current;
+                return current.ok ? mediaReceipt({ result: await media.trash({ context, ...value }, { signal }) }) : unsentRefusal({ result: current });
             } }),
             search: { keywords: ['remove library file', 'move to trash', 'delete photo'],
                 queries: ['Can you move this photo to Trash?', 'Take this file out of my Library.'] } },
@@ -195,7 +196,7 @@ Fails when: The item has an active share or cannot be deleted in its current sta
             prepareReview: input => mediaRemovalReview({ ...input, media, title: 'Delete this media permanently?' }),
             invoke: async ({ context, value, signal, reviewedArguments }) => {
                 const current = await recheckMediaRemoval({ media, context, ...value, signal, version: reviewedArguments?.fileVersion });
-                if (!current.ok) return current;
+                if (!current.ok) return unsentRefusal({ result: current });
                 const result = await media.purge({ context, ...value, ifVersion: current.value }, { signal });
                 return result.ok ? { ok: true, value: { purged: true } } : result;
             } }),
