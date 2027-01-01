@@ -25,12 +25,19 @@ export function serverFailureSecrets({ env, ownerToken, sessionTokens }: {
 
 
 const knownErrorNames = new Set(['Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError',
- 'AggregateError', 'AbortError', 'TimeoutError', 'ZodError', 'SqliteError']);
+ 'JobStoreError', 'AggregateError', 'AbortError', 'TimeoutError', 'ZodError', 'SqliteError']);
 const knownErrorCodes = new Set([...Array.from(getSystemErrorMap().values(), ([code]) => code),
- 'ABORT_ERR', 'SQLITE_BUSY', 'SQLITE_LOCKED', 'SQLITE_CONSTRAINT', 'ERR_ENCODING_INVALID_ENCODED_DATA']);
+ 'unavailable', 'ABORT_ERR', 'SQLITE_BUSY', 'SQLITE_LOCKED', 'SQLITE_CONSTRAINT', 'ERR_ENCODING_INVALID_ENCODED_DATA']);
 
 /** For paths that may receive personal data or secrets, record only known error classes and codes. */
 export function failureCauseClass({ error }: { error: unknown }): string {
+ try {
+  const outer = classAndCode({ error });
+  return error instanceof Error && error.cause !== undefined ? outer + ' <- ' + classAndCode({ error: error.cause }) : outer;
+ } catch { /* Foreign errors may have throwing getters. */ return 'Error'; }
+}
+
+function classAndCode({ error }: { error: unknown }): string {
  if (!(error instanceof Error)) return 'Error';
  const name = knownErrorNames.has(error.name) ? error.name : 'Error';
  const code = 'code' in error && typeof error.code === 'string' && knownErrorCodes.has(error.code) ? error.code : '';

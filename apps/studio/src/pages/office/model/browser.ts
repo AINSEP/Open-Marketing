@@ -1,3 +1,4 @@
+import { captureOfficeSave } from './office-save-guard.js';
 /** Browser effects for the Slides page; main.ts injects the document, the API origin and the module loader. */
 import type { slidesLibrary } from './office-slides-library.js';
 import type { renderDeck } from '@jini-ai/office/slides/react';
@@ -11,7 +12,7 @@ import type { OfficeRoute, OfficeSaveFailure, officeInvoke } from './office.js';
 
 interface SlidesOptions { deleteDeck(required: { deckId: string; expectedRevision: number }): Promise<void>; onChanged(required: { listener: () => void }): () => void }
 /** The adapter `loadSlidesPage` from `@jini-ai/agent-plugins/office/slides/page.mjs` resolves to. */
-interface SlidesAdapter { mount(context: Readonly<Record<string, unknown>>): Promise<(() => void) | undefined> }
+interface SlidesAdapter { mount(context: Readonly<Record<string, unknown>> & Parameters<typeof captureOfficeSave>[0]): Promise<(() => void) | undefined> }
 export type OnSaveFailed = (failure: OfficeSaveFailure) => void;
 interface MountedOffice { readonly ready: Promise<unknown>; destroy(): void }
 /** The surface `mountOffice` from `@jini-ai/agent-plugins/office/ui/office.mjs` returns. */
@@ -51,7 +52,7 @@ export async function mountSlidesPage(required: SlidesOptions & {
         onSaveFailed: required.onSaveFailed,
         loaders: { slides: async () => {
             const page = await loadSlidesPage();
-            return { mount: context => page.mount({ ...context, openFile, deleteDeck, onChanged, library: files.library, ui: { renderStructured, ...slidesUiSlots, ...files.ui } }) };
+            return { mount: context => page.mount({ ...context, ...captureOfficeSave(context), openFile, deleteDeck, onChanged, library: files.library, ui: { renderStructured, ...slidesUiSlots, ...files.ui } }) };
         } },
     });
 }

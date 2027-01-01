@@ -10,6 +10,6 @@ export const readOnlyTools: ReadonlySet<string> = new Set([
   'om_contacts_resolve', 'om_copy_list', 'om_creative_status', 'om_email_drafts_list', 'om_jobs_get', 'om_jobs_list',
   'om_lead_conversions_get', 'om_leads_list', 'om_measure_account_default', 'om_measure_grants_list',
   'om_measure_results', 'om_paid_sending_allowance_get', 'om_posts_list', 'om_privacy_status',
-  'om_reports_export_csv', 'om_reports_get', 'om_reports_list', 'om_results_overview', 'om_safety_status',
+  'om_reports_get', 'om_reports_list', 'om_results_overview', 'om_safety_status',
   'om_tracking_readiness', 'om_web_events_snippet',
 ]);

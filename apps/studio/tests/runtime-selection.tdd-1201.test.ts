@@ -163,3 +163,39 @@ it('queues an effort edit behind the in-flight model save and persists it agains
 });
 
 it('keeps the model clicked while the preceding runtime choice is still saving', queuedModelChoice);
+
+it('returns to the chosen API provider and model after a CLI switch and reload', async () => {
+  let stored: AssistantSettings = initial;
+  let lastApi = initial as AssistantSettings;
+  const alternate = { ...right, models: [...right.models, { id: 'alternate', label: 'Alternate' }] };
+  function openSession() {
+    const host = testStudio();
+    const status = () => catalogue({ settings: stored, runtimes: [left, alternate, cli].map(runtime =>
+      runtime.id === lastApi.provider ? { ...runtime, savedSelection: { model: lastApi.model } } : runtime) });
+    host.props.api.settings = async () => ({ ok: true, value: status() });
+    host.props.api.setSettings = async ({ settings }) => {
+      stored = settings;
+      if (settings.mode === 'model') lastApi = settings;
+      return { ok: true, value: status() };
+    };
+    return host;
+  }
+  const first = openSession();
+  const pick = { provider: right.id, model: 'alternate' };
+  try {
+    const { session } = first.props;
+    await session.refresh();
+    expect(await session.selectRuntime(pick)).toBe(true);
+    expect(stored).toMatchObject(pick);
+    expect(await session.selectRuntime({ provider: cli.id, model: cli.models[0].id })).toBe(true);
+  } finally { first.dispose(); }
+  const reopened = openSession();
+  try {
+    await reopened.props.session.refresh();
+    expect(reopened.props.session.getSnapshot().settings?.settings.mode).toBe('cli');
+    const hook = renderHook(() => useOMChatPane({ ...reopened.props, sample: false, available: true, open: true, toggle() {} }));
+    await act(async () => hook.result.current.pane.onExecutionModeChange!('api'));
+    expect(reopened.props.session.getSnapshot().settings?.settings).toMatchObject({ mode: 'model', ...pick });
+    hook.unmount();
+  } finally { reopened.dispose(); }
+});

@@ -11,6 +11,8 @@ import { bootServer } from '../src/composition/index.js';
 import { bindOmCommandSurface, type SurfaceCommand } from '../src/composition/om-command-surface.js';
 import { createResultPages } from '../src/composition/om-result-pages.js';
 import { bundledCalendar, bundledOffice, bundledScheduler, createNodeBootIo } from '../src/composition/serve.js';
+import { createDatabaseBackup } from '../src/composition/database-backup.js';
+import { createDiagnosticRetention } from '../src/composition/diagnostic-retention.js';
 
 import { readRunAttachmentToolName } from '../src/om-tools/run-attachments.js';
 
@@ -162,6 +164,7 @@ async function withBootCatalog({ check }: { check: CatalogCheck }) {
     const shipped = {
         calendar: await bundledCalendar({ projectRoot }), office: await bundledOffice({ projectRoot }),
         routines: await bundledScheduler({ projectRoot }),
+        databaseBackup: createDatabaseBackup, diagnosticRetention: createDiagnosticRetention,
     };
     let commands: readonly SurfaceCommand[] = [];
     let names: ReadonlySet<string> = new Set();

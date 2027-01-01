@@ -1,9 +1,12 @@
+import { insertSchedule } from '../src/composition/organic-schedule-store.js';
+import { bindTextErasure } from '../src/composition/text-erasure.js';
+import { createSqlOutboxStore } from '@open-marketing/jobs';
 import { createJiniMediaAdapter } from '@open-marketing/media-library';
 import { rollbackUploadedMedia } from '@jini-ai/cms/media';
 import { catalogMediaRepos } from '../src/composition/media-record-store.js';
 import { DEFAULT_GC_GRACE_MS } from '@jini-ai/cms/media';
 import { omInputExamples } from '../src/om-tools/input-examples.js';
-import { strToU8, zipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { bindHostedConnectors } from '../src/composition/hosted-connectors.js';
 import { connectorCatalogDefinitions } from '../src/om-tools/connectors.js';
 import { createOAuthUrlGuard } from '@jini-ai/oauth';
@@ -298,6 +301,29 @@ it('restarts the grace period for bytes whose live owner was left on an old tomb
     } finally { await f.close(); }
 });
 
+it('retains both unlink failures when the recorder throws', async () => {
+    const f = await fixture();
+    const start = f.clock.now({});
+    const clock = vi.spyOn(f.clock, 'now');
+    try {
+        const uploads = [];
+        for (const last of [1, 2]) {
+            uploads.push(value({ result: await f.media.uploadLibraryFile({ context: f.owner,
+                bytes: Buffer.concat([imageBytes, Buffer.from([last])]), filename: `file-${last}.png` }) }));
+        }
+        for (const asset of uploads) {
+            value({ result: await f.media.trash({ context: f.owner, assetId: asset.record.id }) });
+            value({ result: await f.media.purge({ context: f.owner, assetId: asset.record.id }) });
+        }
+        const error = new Error('Fixture unlink refused');
+        vi.spyOn(f.mediaBlobStore, 'remove').mockRejectedValue(error);
+        const record = vi.fn(() => { throw Error('offline'); });
+        clock.mockReturnValue(start + DEFAULT_GC_GRACE_MS + 60 * 60_000);
+        await expect(f.reopenMedia().collectMediaBlobs({ reporter: { record } })).rejects.toThrow('Fixture unlink refused');
+        expect(record.mock.calls).toEqual(Array(2).fill([{ error, operation: 'media.cleanup', step: 'unlink' }]));
+    } finally { await f.close(); }
+});
+
 it('unlinks the other purged files when one unlink keeps failing', async () => {
     const f = await fixture();
     const start = f.clock.now({});
@@ -572,10 +598,12 @@ describe('deleted Library files that something still uses', () => {
         const { f, id, blob } = await purgeAfterUse({});
         try {
             const asked: (readonly string[])[] = [];
+            const records = vi.spyOn(f.observer, 'observe');
             await f.reopenMedia({ uses: [{ async mentions({ ids }) { asked.push(ids); return true; } }] }).collectMediaBlobs();
             const broken = f.reopenMedia({ uses: [{ async mentions() { throw new Error('Fixture store unreadable'); } }] });
             await expect(broken.collectMediaBlobs()).rejects.toThrow('Fixture store unreadable');
             expect(asked).toEqual([[id]]);
+            expect(records).toHaveBeenCalledWith(expect.objectContaining({ operation: 'server.media.cleanup', outcome: 'still_referenced' }));
             expect(Buffer.from(await f.readMediaBlob(blob))).toEqual(imageBytes);
         } finally { await f.close(); }
     });
@@ -2558,5 +2586,124 @@ it('keeps complete published image counts and pages Trash beyond 1000 rows', asy
         expect(await f.media.list({ context, query: { ...query, cursor: page.cursor! } }))
             .toMatchObject({ ok: true, value: { cursor: null, items: [{ record: { id: 'extra-1001' } }] } });
         expect(await f.media.listPublishedImages({ context })).toHaveLength(1);
+    } finally { await f.close(); }
+});
+
+it('continues long scheduled posts without losing a caption at the page boundary', async () => {
+    const f = await fixture();
+    try {
+        const text = '春'.repeat(9000);
+        const publisher = { tool: 'publish', connectionId: 'connection', accountId: 'account', arguments: { text } };
+        const data = { publisher, scheduledAt: Date.UTC(2028, 1, 29), timeZone: 'Asia/Tokyo', publisherRevision: 'one' };
+        for (const scheduleId of ['a', 'b', 'c']) {
+            await f.database.unit.transaction({ work: ({ session }) => insertSchedule({ context: f.owner, session, scheduleId,
+                jobId: 'job-' + scheduleId, revision: 1, state: 'cancelled', data }) });
+        }
+        const first = await f.call({ name: 'om_posts_list', input: {} });
+        expect(first).toMatchObject({ status: 'completed', output: { items: [{ scheduleId: 'a', publisher }, { scheduleId: 'b', publisher }], cursor: 'b' } });
+        expect(await f.call({ name: 'om_posts_list', input: { cursor: 'b' } })).toMatchObject({
+            status: 'completed', output: { items: [{ scheduleId: 'c', publisher }], cursor: null } });
+    } finally { await f.close(); }
+});
+
+it.each([{ name: 'Draft.md', mimeType: 'text/markdown;charset=utf-8' }, { name: 'Budget.csv', mimeType: 'text/csv' }])(
+    'saves a blank Office export as a readable file named $name', async ({ name, mimeType }) => {
+        const f = await fixture();
+        try {
+            const library = bindOfficeLibrary({ media: f.media });
+            const context = f.owner;
+            const saved = await library.save({ context, file: { name, mimeType, bytes: new Uint8Array() } });
+            const file = await library.read({ context, reference: saved.reference });
+            expect(file.name).toBe(name);
+            expect(new TextDecoder().decode(file.bytes)).toBe('\n');
+        } finally { await f.close(); }
+    });
+
+it('embeds a linked Office picture in the exported document', async () => {
+    const f = await fixture({ decodeWithSharp: true });
+    try {
+        const context = f.owner;
+        const bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#4499dd' } }).png().toBuffer();
+        const picture = value({ result: await f.services.media!.uploadAttachment!({ context, bytes,
+            filename: 'banner.png', kind: 'media', contentTypes: ['image/png'] }) });
+        const documents = await bindOfficeDocuments({ ...f.database, ids: f.ids })({ context });
+        const doc = await documents.create({ title: 'Brief',
+            html: '<p>Campaign</p><span data-library-image="library-image:' + picture.record.id + '" aria-label="Banner"></span>' });
+        const files = bindOfficeDocumentFiles({ media: f.media, env: {}, platform: 'linux' });
+        const saved = await files.exportDocument({ context, doc, format: 'docx' });
+        const file = await bindOfficeLibrary({ media: f.media }).read({ context, reference: saved.reference });
+        const entries = Object.entries(unzipSync(file.bytes));
+        expect(entries.some(([path, data]) => path.startsWith('word/media/') && bytes.equals(data))).toBe(true);
+    } finally { await f.close(); }
+});
+
+it.each([
+    { late: false, expected: 'published' },
+    { late: true, expected: 'awaiting_approval' },
+])('shows the $expected operation when saving the post handoff fails', async ({ late, expected }) => {
+    const f = await organicFixture();
+    try {
+        await f.call({ name: 'om_posts_schedule', operationId: 'lost-handoff', input: f.input });
+        f.native.exec("CREATE TRIGGER stop_handoff BEFORE UPDATE ON server_organic_schedule BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+        const at = f.input.scheduledAt + (late ? 3_600_001 : 0);
+        await f.due({ at });
+        expect(await f.items()).toMatchObject([{ state: expected, ...(late ? { cardId: expect.any(String) } : {}) }]);
+        await f.due({ at: at + 86_400_000 });
+        expect(f.publish).toHaveBeenCalledTimes(late ? 0 : 1);
+        expect(await f.items()).toMatchObject([{ state: late ? 'review_unavailable' : 'published' }]);
+    } finally { await f.close(); }
+});
+
+it('reports uncertainty after a lost post lease without a receipt', async () => {
+    const f = await organicFixture();
+    try {
+        await f.call({ name: 'om_posts_schedule', operationId: 'lost-lease', input: f.input });
+        const now = f.input.scheduledAt;
+        const store = createSqlOutboxStore({ database: f.database.unit });
+        expect(await store.claim({ now, leaseToken: 'lease', leaseExpiresAt: now + 30_000, maxAttempts: 5 }))
+            .toMatchObject({ operation: 'organic.review' });
+        await f.due({ at: now + 31_000 });
+        expect(f.publish).not.toHaveBeenCalled();
+        expect(await f.items()).toMatchObject([{ state: 'unknown' }]);
+    } finally { await f.close(); }
+});
+
+it('resumes idle background work after the clock moves back by days', async () => {
+    const f = await fixture();
+    const unit = f.database.unit;
+    const creative = f.services.creative!;
+    const textErasure = bindTextErasure({ unit, clock: f.clock, identity: f.identity });
+    const poll = vi.spyOn(creative.service, 'pollDue');
+    const erase = vi.spyOn(textErasure, 'advance');
+    const collectMediaBlobs = vi.fn(f.media.collectMediaBlobs);
+    let callback: () => void;
+    let settled: () => void;
+    const workers = createFormWorkers({ ...f, context: f.owner, unit, creative, textErasure, collectMediaBlobs,
+        schedule(input) { callback = input.callback; settled?.(); return () => {}; } });
+    const tick = () => new Promise<void>(resolve => { settled = resolve; callback(); });
+    try {
+        const original = f.clock.now({});
+        f.clock.now = () => original + 3 * 86_400_000;
+        value({ result: workers.start({}) });
+        await tick();
+        f.clock.now = () => original;
+        await tick();
+        await tick();
+        expect([poll.mock.calls.length, erase.mock.calls.length, collectMediaBlobs.mock.calls.length]).toEqual([2, 2, 2]);
+    } finally { await workers.stop({}); await f.close(); }
+});
+
+it('releases a draft when its post receipt survived a lost handoff', async () => {
+    const f = await organicFixture();
+    try {
+        const drafts = bindPostDrafts({ unit: f.database.unit, clock: f.clock });
+        const draft = value({ result: await drafts.save({ context: f.owner, operationId: 'draft', request: { text: 'Fixtures only' } }) });
+        const input = { ...f.input, draftId: draft.draftId };
+        await f.call({ name: 'om_posts_schedule', operationId: 'first-post', input });
+        f.native.exec("CREATE TRIGGER stop_handoff BEFORE UPDATE ON server_organic_schedule BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+        await f.due({ at: input.scheduledAt });
+        expect(f.publish).toHaveBeenCalledTimes(1);
+        expect(await f.dispatch({ context: f.owner, name: 'om_posts_schedule', operationId: 'next-post',
+            input: { ...input, scheduledAt: input.scheduledAt + 60_000 } })).toMatchObject({ ok: true, value: { status: 'completed' } });
     } finally { await f.close(); }
 });

@@ -84,7 +84,13 @@ export type ServiceContext = z.infer<typeof serviceContextSchema>;
 export interface CallOptions { readonly signal?: AbortSignal }
 export interface ClockPort { now(required: Record<string, never>): number }
 export interface IdPort { next(required: Record<string, never>): string }
-export interface ObserverEvent { readonly operation: string; readonly outcome: string; readonly correlationId: string; readonly traceId: string; readonly runId?: string;
+export const cliExitSchema = z.object({
+ exitCode: z.number().int().nullable(), signal: z.string().regex(/^SIG[A-Z0-9]{1,12}$/).nullable(),
+ durationMs: z.number().int().nonnegative(), attempt: z.number().int().positive(),
+ stderrTail: z.enum(['ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'EACCES', 'ENOENT', 'ENOSPC', 'rate limit', 'permission denied', 'out of memory', '[masked]', '']),
+});
+export interface ObserverEvent { readonly process?: z.infer<typeof cliExitSchema>;
+ readonly operation: string; readonly outcome: string; readonly correlationId: string; readonly traceId: string; readonly runId?: string;
  readonly operationId?: OperationId; readonly argumentsDigest?: string; readonly initiator?: Principal['kind'];
  /** Upstream HTTP status and redacted diagnostic from the server model broker. */
  readonly status?: number; readonly vendorMessage?: string;

@@ -1,3 +1,4 @@
+import type { Reporter } from '../observability/evidence.js';
 import { z } from 'zod';
 import { bindMediaBlobGc } from './media-blob-gc.js';
 import type { MediaUseSource } from './media-use.js';
@@ -95,7 +96,7 @@ async function activeRecords({ scope, context, repo }: { scope: CallContext['sco
  */
 export function bindCatalogMedia(required: { db: CampaignSqlPort; context: CallContext; clock: ClockPort; ids: IdPort;
     observer: ObserverPort; audit: AuditService; effects: MediaEffects; uses?: readonly MediaUseSource[] }): MediaLibrary & ChatMedia & ReturnType<typeof createJiniLibraryFiles> & {
-    collectMediaBlobs(): Promise<void>;
+    collectMediaBlobs(options?: { reporter?: Reporter }): Promise<void>;
     stageBrowserUpload: StageBrowserUpload;
     listPublishedDocuments(input: { context: CallContext }): Promise<readonly Asset['record'][]>;
     listPublishedImages(input: { context: CallContext }): Promise<readonly Asset['record'][]> } {

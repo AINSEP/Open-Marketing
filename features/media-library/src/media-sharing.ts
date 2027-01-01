@@ -24,7 +24,8 @@ export interface MediaShareProvider {
     revoke(input: ProviderCall & { remoteRef: string; url?: string }): Promise<void>;
 }
 export interface MediaShareConnections {
-    current(input: { context: CallContext; provider: string; signal?: AbortSignal }): Promise<string | undefined>;
+    /** Null means inactive. An active provider without a saved connection returns undefined. */
+    current(input: { context: CallContext; provider: string; signal?: AbortSignal }): Promise<string | undefined | null>;
     token(input: { context: CallContext; provider: string; connectionId: string; signal?: AbortSignal }): Promise<Outcome<string>>;
 }
 type Intent = { mediaId: string; provider: string; action: 'publish' | 'revoke'; reviewedDigest?: string; shareOperationId?: string };
@@ -48,9 +49,11 @@ type Revoke = Target & z.infer<typeof mediaShareRevokeSchema> & { operationId: s
 export function createMediaSharing(deps: Dependencies) {
     const providers = [...deps.providers].sort((a, b) => a.priority - b.priority);
     async function status(input: Target): Promise<Outcome<z.infer<typeof mediaShareStatusSchema>>> {
-        const [shares, choices] = await Promise.all([deps.store.list(input), Promise.all(providers.map(async ({ id, label, expiry }) => ({
-            id, label, expiry, connected: Boolean(await deps.connections.current({ ...input, provider: id })),
-        })))]);
+        const [shares, entries] = await Promise.all([deps.store.list(input), Promise.all(providers.map(async ({ id, label, expiry }) => {
+            const connection = await deps.connections.current({ ...input, provider: id });
+            return connection === null ? [] : [{ id, label, expiry, connected: Boolean(connection) }];
+        }))]);
+        const choices = entries.flat();
         return { ok: true, value: { providers: choices, shares: shares.map(share => ({
             provider: share.provider, createdAt: share.createdAt, ...(share.url ? { url: share.url } : {}),
             ...(share.expiresAt !== null ? { expiresAt: share.expiresAt } : {}),

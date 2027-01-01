@@ -19,15 +19,22 @@ export const suggest = z.boolean().optional()
     .describe('Save this as a suggestion that the owner accepts or undoes on the page. Omit it to change the text directly.');
 const section = z.number().int().positive().describe('Section number from om_doc_read.');
 
+/** Keep offsets in UTF-16 units, but leave a split character for the next page. */
+export function officeTextPage({ text, offset }: { text: string; offset: number }) {
+    const end = Math.min(offset + textPageSize, text.length);
+    const next = end < text.length && /[\uD800-\uDBFF]/u.test(text.charAt(end - 1)) ? end - 1 : end;
+    return { text: text.slice(offset, next), nextOffset: next < text.length ? next : undefined };
+}
+
 export function pageDocument({ document, offset }: { document: DocumentText; offset: number }) {
     const { title, revision, text, sections } = document;
     // JSON can escape a single UTF-16 code unit as six bytes.
-    const next = Math.min(offset + textPageSize, text.length);
-    const nextOffset = next < text.length ? next : undefined;
+    const page = officeTextPage({ text, offset });
+    const { nextOffset } = page;
     // Later parts leave out the headings: their numbers stay the same within a revision.
     const outline = offset > 0 ? {} : { sectionCount: sections.length,
-        sections: sections.slice(0, maxSections).map(({ heading, ...rest }) => ({ ...rest, heading: heading.slice(0, 80) })) };
-    return { title, revision, ...outline, offset, text: text.slice(offset, next),
+        sections: sections.slice(0, maxSections).map(({ heading, ...rest }) => ({ ...rest, heading: heading.slice(0, 80).replace(/[\uD800-\uDBFF]$/u, '') })) };
+    return { title, revision, ...outline, offset, text: page.text,
         ...(nextOffset !== undefined ? { nextOffset, message: 'Call om_doc_read again with the same ID and revision, and offset equal to nextOffset.' } : {}) };
 }
 

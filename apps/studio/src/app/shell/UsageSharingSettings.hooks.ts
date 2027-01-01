@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 
-export function useUsageSharingSettings({ api, runtime }: { api: StudioApiPort; runtime: StudioRuntime }) {
+export function useUsageSharingSettings({ api, runtime }: { api: Pick<StudioApiPort, 'usageSharing'>; runtime: Pick<StudioRuntime, 'abort'> }) {
   const sharing = api.usageSharing;
   const [enabled, setEnabled] = useState<boolean>();
+  const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [unavailable, setUnavailable] = useState(!sharing);
   const [failed, setFailed] = useState(false);
@@ -24,7 +25,8 @@ export function useUsageSharingSettings({ api, runtime }: { api: StudioApiPort; 
   }, [sharing, runtime, attempt]);
 
   async function toggle() {
-    if (!sharing || busy || enabled === undefined) return;
+    if (!sharing || saving.current || enabled === undefined) return;
+    saving.current = true;
     setBusy(true);
     setFailed(false);
     try {
@@ -32,7 +34,7 @@ export function useUsageSharingSettings({ api, runtime }: { api: StudioApiPort; 
       if (result.ok) setEnabled(result.value.enabled);
       else setFailed(true);
     } catch { setFailed(true); }
-    finally { setBusy(false); }
+    finally { saving.current = false; setBusy(false); }
   }
 
   return { enabled, busy, reading, unavailable: !sharing || unavailable, failed, toggle, retry };

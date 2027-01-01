@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { currentRoute, routeReplacedEvent } from '../../shared/ui/route-location.js';
+import { currentRoute, routePosition, routePushedEvent, routeReplacedEvent } from '../../shared/ui/route-location.js';
 
 export interface HistoryNav { readonly canBack: boolean; readonly canForward: boolean; readonly back: () => void; readonly forward: () => void }
 type HistoryHost = Pick<Window, 'history' | 'location' | 'addEventListener' | 'removeEventListener'>;
 interface Trail { readonly entries: readonly string[]; readonly index: number }
+
+// Adjacent visits can share an address. Replacing a tab keeps the same position.
+function entry(host: HistoryHost): string {
+  return routePosition(host) + ':' + currentRoute({ host });
+}
 
 /** Next trail after the hash moved: one step back or forward along the trail, otherwise a new page that drops the forward entries. */
 export function advanceTrail(required: { trail: Trail; hash: string }): Trail {
@@ -25,17 +30,23 @@ export function historyShortcut(required: { event: Pick<KeyboardEvent, 'key' | '
 /** Back and Forward over the window's own hash history. Moving through history never reloads, so chat state stays mounted. */
 export function useHistoryNav(required: { host?: HistoryHost | null; doc?: Document | null }): HistoryNav {
   const host = required.host ?? (typeof window === 'undefined' ? null : window);
-  const [trail, setTrail] = useState<Trail>(() => ({ entries: [host ? currentRoute({ host }) : ''], index: 0 }));
+  const [trail, setTrail] = useState<Trail>(() => ({ entries: [host ? entry(host) : ''], index: 0 }));
   useEffect(() => {
     if (!host) return undefined;
-    const listener = (): void => setTrail(previous => advanceTrail({ trail: previous, hash: currentRoute({ host }) }));
-    const replaced = (): void => setTrail(previous => ({ ...previous, entries: previous.entries.with(previous.index, currentRoute({ host })) }));
+    const listener = (): void => setTrail(previous => advanceTrail({ trail: previous, hash: entry(host) }));
+    const pushed = (): void => {
+      const next = entry(host);
+      setTrail(({ entries, index }) => ({ entries: [...entries.slice(0, index + 1), next], index: index + 1 }));
+    };
+    const replaced = (): void => setTrail(previous => ({ ...previous, entries: previous.entries.with(previous.index, entry(host)) }));
     host.addEventListener('hashchange', listener);
     host.addEventListener('popstate', listener);
+    host.addEventListener(routePushedEvent, pushed);
     host.addEventListener(routeReplacedEvent, replaced);
     return () => {
       host.removeEventListener('hashchange', listener);
       host.removeEventListener('popstate', listener);
+      host.removeEventListener(routePushedEvent, pushed);
       host.removeEventListener(routeReplacedEvent, replaced);
     };
   }, [host]);

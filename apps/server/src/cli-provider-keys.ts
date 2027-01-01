@@ -7,6 +7,8 @@ import { defineSecretCardTool } from '@jini-ai/ui/mcp-ui/secret-card';
 import { askThenReport } from '@jini-ai/daemon/surface-exchanges';
 import type { SurfaceExchangeStore } from '@jini-ai/core';
 import { isProviderKeySaved, providerKeyFields } from '@jini-ai/core/provider-keys';
+import { localFailure } from './composition/local-auth.js';
+import { cardRefusal } from './om-tools/unsent-refusal.js';
 import { serviceDefinition, workspaceItemReview } from './om-tools/service-definition.js';
 import { z } from 'zod';
 import { cliProviderEnvValue, parseBoundary, savedCliKeysQuerySchema, savedCliKeysSchema } from '@open-marketing/contracts';
@@ -34,13 +36,15 @@ type Dependencies = { integrations: Pick<Integrations, 'setHostSecret' | 'hostSe
     inventory(required: Record<string, never>): Promise<Outcome<CliInventory>> };
 
 /** The CLIs the card can save for: offered by an enabled plugin, with a key table reported by the helper. */
-export async function savableClis(required: { dependencies: KeyStore; context: CallContext }, optional?: { requireInventory: boolean }): Promise<CliProviderKeyCli[]> {
+export async function savableClis(required: { dependencies: KeyStore; context: CallContext }): Promise<Outcome<CliProviderKeyCli[]>> {
     const { dependencies } = required;
-    const [ids, inventory] = await Promise.all([dependencies.runtimeIds(required), dependencies.inventory({})]);
-    if (!inventory.ok && optional?.requireInventory) throw new Error('CLI inventory unavailable');
-    if (!inventory.ok) return [];
-    return inventory.value.runtimes.filter(runtime => ids.includes(runtime.runtimeId) && runtime.savableKeys?.length)
-        .map(runtime => ({ id: runtime.runtimeId, name: runtime.name, providerKeys: runtime.savableKeys }));
+    try {
+        const [ids, inventory] = await Promise.all([dependencies.runtimeIds(required), dependencies.inventory({})]);
+        if (!inventory.ok) return cardRefusal({ message: 'Provider list unavailable' });
+        const value = inventory.value.runtimes.filter(runtime => ids.includes(runtime.runtimeId) && runtime.savableKeys?.length)
+            .map(runtime => ({ id: runtime.runtimeId, name: runtime.name, providerKeys: runtime.savableKeys }));
+        return { ok: true, value };
+    } catch { return cardRefusal({ message: 'Provider list unavailable' }); }
 }
 
 type KeyStore = Pick<Dependencies, 'runtimeIds' | 'inventory' | 'integrations'>;
@@ -48,30 +52,38 @@ type TargetRequest = { dependencies: KeyStore; context: CallContext; target: str
 
 async function resolveTarget(required: TargetRequest) {
     const clis = await savableClis(required);
-    const targets = clis.flatMap(cli => (cli.providerKeys ?? []).map(provider => ({
+    if (!clis.ok) return clis;
+    const targets = clis.value.flatMap(cli => (cli.providerKeys ?? []).map(provider => ({
         target: cli.id + '/' + provider.providerId, agentId: cli.id, provider,
     })));
     const found = targets.find(entry => entry.target === required.target);
     if (found) return { ok: true as const, value: found };
     const valid = targets.slice(0, 12).map(entry => entry.target).join(', ') || 'none';
-    return { ok: false as const, error: { code: 'invalid_input' as const, message: 'Unknown CLI or provider. Valid targets: ' + valid, retryable: false } };
+    return localFailure<never>({ code: 'invalid_input', message: 'Unknown CLI or provider. Valid targets: ' + valid });
+}
+
+async function resolveDeleteTarget(required: TargetRequest) {
+    const target = await resolveTarget(required);
+    return !target.ok && target.error.code === 'invalid_input' ? cardRefusal(target.error) : target;
 }
 
 async function deleteKey(required: TargetRequest) {
     const { context, dependencies: { integrations } } = required;
     if (context.principal.kind !== 'owner' || context.principal.ownerId !== context.scope.ownerId)
-        return refusal({ message: 'Owner approval required' });
-    const target = await resolveTarget(required);
+        return cardRefusal({ message: 'Owner approval required' });
+    const target = await resolveDeleteTarget(required);
     if (!target.ok) return target;
     const { agentId, provider } = target.value;
     const names = new Set([provider.envName, ...providerKeyFields({ provider }).map(field => field.envName)]);
     const ids = [...names].map(envName => cliSecretId({ agentId, envName }));
-    const saved = await integrations.hostSecrets({ context, ids });
-    if (!saved.ok) return refusal({ message: 'Credential storage unavailable' });
+    let saved;
+    try { saved = await integrations.hostSecrets({ context, ids }); }
+    catch { return cardRefusal({ message: 'Credential storage unavailable' }); }
+    if (!saved.ok) return cardRefusal({ message: 'Credential storage unavailable' });
     const present = ids.filter(id => Object.hasOwn(saved.value, id));
     for (const id of present) {
         const result = await integrations.setHostSecret({ context, id, value: null });
-        if (!result.ok) return refusal({ message: 'Could not clear all provider fields' });
+        if (!result.ok) return localFailure<never>({ message: 'Could not clear all provider fields' });
     }
     return { ok: true as const, value: { deleted: present.length > 0, message: present.length ? 'Saved key deleted' : 'No key was saved' } };
 }
@@ -87,11 +99,11 @@ Returns: Whether a saved key was deleted or none was saved.
 Side effects: Clears all saved provider fields after owner approval. Does not revoke the vendor key.
 Fails when: The target is unknown (invalid_input) or storage is unavailable (unavailable)`,
         prepareReview: async ({ context, value }) => {
-            const target = await resolveTarget({ context, dependencies, ...value });
+            const target = await resolveDeleteTarget({ context, dependencies, ...value });
             return target.ok ? workspaceItemReview({ title: 'Delete this saved provider key?', kind: 'Chat CLI provider key', name: target.value.target }) : target;
         },
         invoke: async ({ context, value, reviewedArguments }) => reviewedArguments
-            ? deleteKey({ context, dependencies, ...value }) : refusal({ message: 'Owner approval required' }),
+            ? deleteKey({ context, dependencies, ...value }) : cardRefusal({ message: 'Owner approval required' }),
     }), exactApproval: true, search: { keywords: ['delete provider key', 'remove CLI key'], queries: ['Delete my saved CLI provider key.', 'Forget the API key for my chat CLI.'] } };
 }
 
@@ -139,23 +151,26 @@ Fails when: The target is unknown (the message lists valid ones) or the secure c
         search: { keywords: ['provider api key', 'CLI key', 'save model key'], queries: ['Save my provider API key for the chat CLI.', 'Replace the key my CLI uses.'] },
         async invoke(input) {
             const parsed = inputSchema.safeParse(input.input);
-            if (!parsed.success) return refusal({ message: 'Only kind and target are accepted' });
+            if (!parsed.success) return cardRefusal({ message: 'Only kind and target are accepted' });
             const context: CallContext = { ...input.context, principal: { kind: 'owner', ownerId: input.context.scope.ownerId } };
+            const clis = await savableClis({ dependencies, context });
+            if (!clis.ok) return clis;
+            let presented = false;
             try {
-                const handler = credentialSaveHandler({ dependencies, context, clis: await savableClis({ dependencies, context }) });
+                const handler = credentialSaveHandler({ dependencies, context, clis: clis.value });
                 const run = input.context.runId ?? 'cli-key';
                 const value = await handler({ executionId: run, principal: { id: context.scope.ownerId }, run: { id: run }, input: parsed.data, signal: input.signal! },
-                    { emitSurface: emission => dependencies.frontend.surface({ context: input.context, emission }) });
+                    { emitSurface: emission => {
+                        presented = true;
+                        return dependencies.frontend.surface({ context: input.context, emission });
+                    } });
                 return { ok: true, value: value as Record<string, unknown> };
             } catch (error) {
-                return refusal({ message: error instanceof ToolInputError ? error.message : 'Secure card unavailable; nothing was submitted' });
+                if (presented) return localFailure<never>({ message: 'Could not verify the key save' });
+                return cardRefusal({ message: error instanceof ToolInputError ? error.message : 'Secure card unavailable' });
             }
         },
     };
-}
-
-function refusal({ message }: { message: string }): Outcome<never> {
-    return { ok: false, error: { code: 'unavailable', message, retryable: false } };
 }
 
 type ReadRequest = { request: HttpRequest; authorized(required: { authorization?: string }): boolean;
@@ -194,7 +209,7 @@ const saveInput = inputSchema.pick({ target: true }).extend({ key: z.string().tr
 export async function handleCliKeySave(required: { dependencies: KeyStore; context: CallContext; request: HttpRequest }): Promise<HttpResponse> {
     const { context, request, dependencies } = required;
     if (context.principal.kind !== 'owner' || context.principal.ownerId !== context.scope.ownerId)
-        return { status: 403, body: refusal({ message: 'Owner required' }) };
+        return { status: 403, body: localFailure<never>({ message: 'Owner required' }) };
     try {
         const body = request.readBody ? await request.readBody({}) : { ok: true, value: request.body };
         const input = body.ok && saveInput.safeParse(body.value).data;
@@ -203,7 +218,7 @@ export async function handleCliKeySave(required: { dependencies: KeyStore; conte
         if (!resolved.ok) return { status: 400, body: resolved };
         const { agentId, provider } = resolved.value;
         if (!isProviderKeySaved({ provider, savedNames: new Set([provider.envName]) }))
-            return { status: 400, body: refusal({ message: 'Use the secure card for providers requiring multiple fields' }) };
+            return { status: 400, body: localFailure<never>({ message: 'Use the secure card for providers requiring multiple fields' }) };
         await saveKey({ dependencies, context, agentId, envName: provider.envName, value: input.key });
         return { status: 200, body: { ok: true, value: { saved: true } } };
     } catch { return failed({ status: 503, code: 'unavailable' }); }

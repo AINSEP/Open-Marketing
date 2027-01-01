@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { idSchema, toolFailureDetailSchema, unsentRequestDetail } from '@open-marketing/contracts';
-import type { CallContext, Outcome } from '@open-marketing/contracts';
+import type { AppError, CallContext, Outcome } from '@open-marketing/contracts';
 
 const unsentRefusals = new WeakSet<object>();
 
@@ -14,6 +14,12 @@ export function unsentRefusal<T>({ result }: { result: Outcome<T> }): Outcome<T>
     const refusal = { ...result };
     unsentRefusals.add(refusal);
     return refusal;
+}
+
+/** Only public card instructions belong in the model reply. Keep them within the transcript's single-line bound. */
+export function cardRefusal({ message, code = 'unavailable' }: { message: string; code?: AppError['code'] }): Outcome<never> {
+    const detail = (unsentRequestDetail + ' ' + message).replace(/\s+/g, ' ').trim().slice(0, 1000);
+    return unsentRefusal({ result: { ok: false, error: { code, message: detail, retryable: false } } });
 }
 
 export function isUnsentRefusal({ result }: { result: Outcome<unknown> }): boolean {

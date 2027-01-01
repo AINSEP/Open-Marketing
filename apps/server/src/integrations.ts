@@ -1,3 +1,4 @@
+import { isUnsentRefusal, unsentRefusal } from './om-tools/unsent-refusal.js';
 import { observeFailureCause } from './failure-detail.js';
 /** Server-only connection use cases. Plaintext leaves only through trusted credential access. */
 import { z } from 'zod';
@@ -110,14 +111,14 @@ export function createIntegrations(required: IntegrationDependencies): Integrati
         } }, options),
         hostSecrets: (input, options) => integrationBoundary({ dependencies: required, context: input.context, operation: 'integrations.host-secret.read-many',
             run: () => readHostSecrets({ dependencies: required, context: input.context, ids: input.ids }, options) }, options),
-        setOAuthClient: (input, options) => integrationBoundary({ dependencies: required, context: input.context, operation: 'integrations.oauth.client.set', run: async () => {
+        setOAuthClient: (input, options) => integrationBoundary<ClientStatus>({ dependencies: required, context: input.context, operation: 'integrations.oauth.client.set', run: async () => {
             const parsed = parseBoundary({ schema: oauthClientSetSchema, input: input.request });
-            if (!parsed.ok) return parsed;
-            if (input.context.principal.kind !== 'owner' || input.context.principal.ownerId !== input.context.scope.ownerId) return integrationFailure({ code: 'forbidden' });
-            if (!required.readCredentialCards) return integrationFailure({ code: 'unavailable' });
+            if (!parsed.ok) return unsentRefusal<never>({ result: parsed });
+            if (input.context.principal.kind !== 'owner' || input.context.principal.ownerId !== input.context.scope.ownerId) return integrationRefusal({ code: 'forbidden' });
+            if (!required.readCredentialCards) return integrationRefusal({ code: 'unavailable' });
             const manifest = await required.readCredentialCards({ context: input.context, pluginId: parsed.value.pluginId });
-            if (!manifest.ok) return manifest;
-            if (!manifest.value.credentialCards.some(card => card.saveKind === 'oauth-client')) return integrationFailure({ code: 'forbidden' });
+            if (!manifest.ok) return unsentRefusal<never>({ result: manifest });
+            if (!manifest.value.credentialCards.some(card => card.saveKind === 'oauth-client')) return integrationRefusal({ code: 'forbidden' });
             const saved = await connectCredentialToken({ ...required, context: input.context, pluginId: parsed.value.pluginId, connectionId: 'oauth-client.' + parsed.value.pluginId,
                 plaintext: JSON.stringify(parsed.value.client), purpose: 'oauth-client', clientFields: credentialOAuthClientFields({ cards: manifest.value.credentialCards }) }, options);
             const client = parsed.value.client as { clientId: string } | null; // Successful credential ingress validates the complete client shape.
@@ -125,13 +126,13 @@ export function createIntegrations(required: IntegrationDependencies): Integrati
         } }, options),
         startOAuth: (input, options) => integrationBoundary({ dependencies: required, context: input.context, operation: 'integrations.oauth.start', run: async () => {
             const parsed = parseBoundary({ schema: oauthStartSchema, input: input.request });
-            if (!parsed.ok) return parsed;
+            if (!parsed.ok) return unsentRefusal<never>({ result: parsed });
             const context = input.context;
-            if (context.principal.kind !== 'owner' || context.principal.ownerId !== context.scope.ownerId) return integrationFailure({ code: 'forbidden' });
+            if (context.principal.kind !== 'owner' || context.principal.ownerId !== context.scope.ownerId) return integrationRefusal({ code: 'forbidden' });
             const returnUri = required.redirectUri?.();
-            if (!returnUri) return integrationFailure({ code: 'unavailable' });
+            if (!returnUri) return integrationRefusal({ code: 'unavailable' });
             const preflight = await canStartOAuth({ ...parsed.value, dependencies: required, context, callbackUrl: returnUri }, options);
-            if (!preflight.ok) return preflight;
+            if (!preflight.ok) return unsentRefusal<never>({ result: preflight });
             const challenge = await required.service.beginConnect({ context, request: { ...parsed.value, returnUri } }, options);
             return challenge.ok ? parseBoundary({ schema: oauthChallengeSchema, input: challenge.value }) : challenge;
         } }, options),
@@ -296,17 +297,17 @@ export async function withConversionSettings(required: { context: CallContext; d
  */
 async function setPluginSecret(required: { dependencies: IntegrationDependencies; context: CallContext; request: unknown }, optional?: CallOptions): Promise<Outcome<PluginSecretStatus>> {
     const parsed = parseBoundary({ schema: pluginSecretSetSchema, input: required.request });
-    if (!parsed.ok) return parsed;
+    if (!parsed.ok) return unsentRefusal<never>({ result: parsed });
     const { context, dependencies } = required;
-    if (context.principal.kind !== 'owner' || context.principal.ownerId !== context.scope.ownerId) return integrationFailure({ code: 'forbidden' });
-    if (!dependencies.readCredentialCards) return integrationFailure({ code: 'unavailable' });
+    if (context.principal.kind !== 'owner' || context.principal.ownerId !== context.scope.ownerId) return integrationRefusal({ code: 'forbidden' });
+    if (!dependencies.readCredentialCards) return integrationRefusal({ code: 'unavailable' });
     const manifest = await dependencies.readCredentialCards({ context, pluginId: parsed.value.pluginId });
-    if (!manifest.ok) return manifest;
+    if (!manifest.ok) return unsentRefusal<never>({ result: manifest });
     const fields = manifest.value.credentialCards.filter(card => card.saveKind === 'plugin-secret').flatMap(card => card.secretFields ?? []);
-    if (!fields.length) return integrationFailure({ code: 'forbidden' });
+    if (!fields.length) return integrationRefusal({ code: 'forbidden' });
     const names = new Set(fields.map(field => field.name));
     const values = parsed.value.values;
-    if (values !== null && (Object.keys(values).some(name => !names.has(name)) || fields.some(field => field.required && !Object.hasOwn(values, field.name)))) return integrationFailure({ code: 'invalid_input' });
+    if (values !== null && (Object.keys(values).some(name => !names.has(name)) || fields.some(field => field.required && !Object.hasOwn(values, field.name)))) return integrationRefusal({ code: 'invalid_input' });
     return setCredentialPluginSecret({ ...dependencies, context, request: parsed.value }, optional);
 }
 
@@ -535,12 +536,17 @@ async function integrationBoundary<T>(required: {
     }
     if (!result.ok) {
         const code = appErrorSchema.shape.code.safeParse(result.error.code);
-        result = integrationFailure({ code: code.success ? code.data : 'unavailable' });
+        const sanitized = integrationFailure({ code: code.success ? code.data : 'unavailable' });
+        result = isUnsentRefusal({ result }) ? unsentRefusal({ result: sanitized }) : sanitized;
     }
     try { required.dependencies.observer.observe({ operation: required.operation, outcome: result.ok ? 'succeeded' : result.error.code,
         correlationId: required.context.correlationId, traceId: required.context.traceId, runId: required.context.runId }); }
     catch { /* Telemetry cannot change stored authority or expose operation data. */ }
     return result;
+}
+
+function integrationRefusal(required: { code: AppError['code'] }): Outcome<never> {
+    return unsentRefusal({ result: integrationFailure(required) });
 }
 
 function integrationFailure(required: { code: AppError['code'] }): { ok: false; error: AppError } {

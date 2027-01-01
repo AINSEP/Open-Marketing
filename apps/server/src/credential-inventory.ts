@@ -29,8 +29,9 @@ type Dependencies = {
 type Input = { dependencies: Dependencies; context: CallContext; signal?: AbortSignal };
 
 async function targets({ dependencies, context }: Input) {
-    const clis = await savableClis({ dependencies: dependencies.keys, context }, { requireInventory: true });
-    return clis.flatMap(cli => (cli.providerKeys ?? []).map(provider => ({
+    const clis = await savableClis({ dependencies: dependencies.keys, context });
+    if (!clis.ok) throw new Error('CLI inventory unavailable');
+    return clis.value.flatMap(cli => (cli.providerKeys ?? []).map(provider => ({
         target: cli.id + '/' + provider.providerId, agentId: cli.id, provider,
     })));
 }
@@ -108,7 +109,8 @@ Side effects: None.
 Fails when: Credential metadata is unavailable`,
         async invoke(input) {
             try { return await list({ ...input, dependencies }); }
-            catch { return localFailure({ message: 'Credential inventory unavailable' }); }
+            catch { /* The cause can name saved keys, so it must not leave here. */
+                return localFailure({ message: 'Credential inventory unavailable' }); }
         } }),
     serviceDefinition({ name: 'credential_verify', policy: 'read', schema: lookup, outputSchema: result,
         capability: `Verify one saved credential using a read-only provider model listing.
@@ -123,7 +125,7 @@ Fails when: Unsupported checks and temporary failures return unavailable`,
                 const status = value.kind === 'connection' ? await verifyConnection({ ...input, dependencies, ...value })
                     : await verifyCli({ ...input, dependencies, ...value });
                 return { ok: true, value: { status } };
-            } catch { /* Probe exceptions can echo credentials. Only the status may cross this boundary. */
+            } catch { /* Probe exceptions can echo credentials, so the cause must not cross this boundary. */
                 return { ok: true, value: { status: 'unavailable' } };
             }
         } })];

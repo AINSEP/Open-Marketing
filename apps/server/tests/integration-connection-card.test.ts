@@ -1,4 +1,5 @@
 /** Connection cards use fixture values only; no vendor calls or live credentials. */
+import { toolFailureDetailSchema } from '@open-marketing/contracts';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import Database from 'better-sqlite3';
@@ -28,7 +29,7 @@ const card: CredentialCard = { pluginId: 'fixture-plugin', target: 'fixture-toke
 const input = { pluginId: card.pluginId, target: card.target };
 const fakeToken = 'fixture-only-token-never-live';
 
-async function fixture(required: { attach?: boolean; saveKind?: CredentialCard['saveKind']; card?: CredentialCard } = {}) {
+async function fixture(required: { unreadable?: boolean; attach?: boolean; saveKind?: CredentialCard['saveKind']; card?: CredentialCard } = {}) {
     let sequence = 0; let now = 1000;
     const timers = new Set<{ delayMs: number; callback(): void }>();
     const schedule = (timer: { delayMs: number; callback(): void }) => { timers.add(timer); return () => { timers.delete(timer); }; };
@@ -49,7 +50,9 @@ async function fixture(required: { attach?: boolean; saveKind?: CredentialCard['
     const service = createCredentialService({ repo, sealer, keyring, locks, audit, clock, oauth: createMemoryOAuthClient({}) });
     const declared = required.card ?? (required.saveKind === 'oauth-client' ? { ...card, saveKind: required.saveKind, fields: [{ name: 'clientId', label: 'Client ID', type: 'string' as const, required: true }], secretFields: [{ name: 'clientSecret', label: 'Client secret', required: true }] } : { ...card, saveKind: required.saveKind ?? card.saveKind });
     if (!required.card && required.saveKind === 'plugin-secret') declared.secretFields = [{ name: 'token', label: 'Token', required: true }, { name: 'extra', label: 'Extra secret', required: true }];
-    const readCredentialCards = async () => ({ ok: true as const, value: { pluginId: declared.pluginId, credentialCards: [declared], credentialAssets: {} } });
+    const readCredentialCards = async () => required.unreadable
+        ? { ok: false as const, error: { code: 'unavailable' as const, message: fakeToken, retryable: false } }
+        : ({ ok: true as const, value: { pluginId: declared.pluginId, credentialCards: [declared], credentialAssets: {} } });
     const integrations = createIntegrations({ repo, sealer, locks, audit, service, db, observer, readCredentialCards, oauthProviders: new Map(), broker: createCredentialBroker({ repo, sealer, locks, audit }) });
     const enabled: unknown[] = [];
     const frontend = createFrontendSessions({ clock, ids, schedule, randomToken: () => 'fixture-binding', surfaceExchanges: store,
@@ -68,7 +71,7 @@ async function fixture(required: { attach?: boolean; saveKind?: CredentialCard['
         const attached = await frontend.handle({ context: owner, request: { method: 'GET', path: '/api/frontend-sessions/stream', query: { capabilities: 'page.find_elements' } } });
         stream = attached.stream!.chunks[Symbol.asyncIterator]();
         const attachment = await next();
-        expect(frontend.bindRun({ context: agent, runId: 'run', expiresAt: 601000, frontendSessionId: attachment.sessionId, frontendBindToken: attachment.bindToken })).toMatchObject({ ok: true });
+        expect(frontend.bindRun({ context: agent, conversationId: 'first', runId: 'run', expiresAt: 601000, frontendSessionId: attachment.sessionId, frontendBindToken: attachment.bindToken })).toMatchObject({ ok: true });
         await next();
     }
     const answer = (params: Record<string, unknown>, context = owner) => frontend.handle({ context, request: { method: 'POST', path: '/api/frontend-sessions/mcp-ui/tool-calls', body: { toolName: definition.name, params } } });
@@ -126,6 +129,18 @@ it('saves the Workspace OAuth client card built from its real manifest', async (
         expect(await f.credentialStore.repo.get({ context: owner, connectionId: 'oauth-client.google-workspace' })).toMatchObject({
             ok: true, value: { pluginId: 'google-workspace', connectionId: 'oauth-client.google-workspace', status: 'connected' },
         });
+    } finally { await f.dispose(); }
+});
+it('binds a second conversation during a pending form without redirecting its answer', async () => {
+    const f = await fixture();
+    try {
+        const frame = await f.start();
+        const second = { ...owner, runId: 'second-run' };
+        expect(f.frontend.bindRun({ context: second, runId: second.runId, conversationId: 'second', expiresAt: 601000,
+            frontendSessionId: frame.frontendSessionId, frontendBindToken: 'fixture-binding' })).toEqual({ ok: true, value: undefined });
+        expect(await f.next()).toMatchObject({ type: 'bound', runId: second.runId });
+        expect((await f.answer({ __exchangeId: exchangeId({ frame }), token: fakeToken })).status).toBe(202);
+        expect(await f.next()).toMatchObject({ type: 'mcp-ui', runId: 'run' });
     } finally { await f.dispose(); }
 });
 it('saves sealed, enables the plugin, returns metadata only and keeps the request detached', async () => {
@@ -443,5 +458,29 @@ it.each([true, false])('saves only a complete declared plugin secret map (%s)', 
         expect(await f.integrations.pluginSecretStatus({ context: owner, pluginId: card.pluginId })).toMatchObject({ value: { configured: complete } });
         expect(f.enabled).toEqual([]);
         expect(JSON.stringify([operation, f.events, await f.next()])).not.toMatch(/fixture-only-token|fixture-extra-secret|connectionId/);
+    } finally { await f.dispose(); }
+});
+
+it('offers a declared connection target and opens it on retry in the same run', async () => {
+    const f = await fixture({ saveKind: 'oauth-client' });
+    try {
+        await f.tools.dispatch({ context: agent, call: { name: 'integrations_request_connection', input: { ...input, target: 'wrong' }, operationId: 'wrong' } });
+        await vi.waitFor(async () => {
+            const result = await f.tools.operation({ context: agent, operationId: 'wrong' });
+            expect(result).toMatchObject({ value: { status: 'failed', error: { message: expect.stringContaining('Call this tool again with target: ' + card.target) } } });
+            if (result.ok && result.value.status === 'failed') toolFailureDetailSchema.parse(result.value.error.message);
+        });
+        expect(exchangeId({ frame: await f.start() })).toBeTruthy();
+    } finally { await f.dispose(); }
+});
+
+it('reports an unreadable target list without exposing the storage error', async () => {
+    const f = await fixture({ unreadable: true, attach: false });
+    try {
+        const operationId = 'unreadable';
+        await f.tools.dispatch({ context: agent, call: { name: 'integrations_request_connection', input, operationId } });
+        await vi.waitFor(async () => expect(await f.tools.operation({ context: agent, operationId }))
+            .toMatchObject({ value: { status: 'failed', error: { message: expect.stringContaining('Connection targets unavailable') } } }));
+        expect(JSON.stringify(f.events)).not.toContain(fakeToken);
     } finally { await f.dispose(); }
 });

@@ -118,3 +118,14 @@ it('production composition injects navigation capture into the sample Settings d
     expect(screen.getByText('Local events').closest('section')!.textContent).toMatch(/Screen opened.*Settings$/);
   } finally { await act(async () => { app.stop(); }); host.remove(); }
 });
+
+it('bounds error retries with one event id and counts a dropped report even if metrics throw', async () => {
+ const { runtime } = testRuntime();
+ const captureEvent = vi.fn().mockRejectedValueOnce(Error('offline')).mockResolvedValue(failed);
+ const metric = vi.fn(() => { throw Error('offline'); });
+ const instrumented = instrumentStudioApi({ api: { ...createSampleStudioApi({ runtime }), captureEvent }, runtime,
+  observability: { ...createNoopObservabilityPort({}), metric } });
+ expect(instrumented.runtime.track({ name: 'studio.render_crash' }, { properties: { screen: 'settings', errorCode: 'render_crash' } })).toBeUndefined();
+ await vi.waitFor(() => expect(metric).toHaveBeenCalledWith({ name: 'capture.dropped', value: 1 }, { kind: 'counter' }));
+ expect(captureEvent.mock.calls.map(([input]) => input.event.eventId)).toEqual(['test-1', 'test-1', 'test-1']);
+});

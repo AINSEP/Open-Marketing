@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
+import { readToolPage, type ToolPage } from '../../../shared/api/tool-pages.js';
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { formatDateTime } from '../../../shared/ui/format-date.js';
 import { z } from 'zod';
 import { confirmationCardSchema, idSchema, type ConfirmationCard, type ToolCall } from '@open-marketing/contracts';
@@ -18,8 +19,8 @@ const postReview = z.object({
   publisher: z.object({ accountId: idSchema, arguments: z.object({ text: z.string() }) }),
   reviewOperationId: idSchema, cardId: idSchema.optional(),
 });
-const mailPage = z.object({ items: mailDraft.array().max(20) });
-const postPage = z.object({ items: postReview.array().max(20) });
+const mailPage = z.object({ items: mailDraft.array().max(20), cursor: idSchema.nullable().optional() });
+const postPage = z.object({ items: postReview.array().max(20), cursor: idSchema.nullable().optional() });
 export type EmailDraft = z.infer<typeof mailDraft>;
 export type PostReview = z.infer<typeof postReview>;
 type Props = IntegrationsPageProps & { mail: ReturnType<typeof useMailProvider> };
@@ -41,45 +42,71 @@ async function readCard({ api, post, signal }: Props & { post: PostReview; signa
   return card.success && card.data.cardId === post.cardId && card.data.operationId === post.reviewOperationId ? card.data : null;
 }
 
+const unavailable = 'Drafts or post reviews could not be loaded.';
+const pendingStates = ['scheduled', 'awaiting_approval', 'publishing', 'processing'] as const;
+export function isPendingPost<T extends { state: string }>(post: T): post is T & { state: typeof pendingStates[number] } {
+  return pendingStates.some(pending => pending === post.state);
+}
+
+type ReviewPage<T> = ToolPage<T> & { cards?: ConfirmationCard[] };
+type PageRequest<T> = { previous?: ToolPage<T>; count: number; signal: AbortSignal };
+
+function useReviewList<T>({ read }: { read(request: PageRequest<T>): Promise<ReviewPage<T> | null> }) {
+  const [result, setResult] = useState<{ page?: ReviewPage<T>; error: string }>({ error: '' });
+  const revision = useRef(0);
+  async function load({ signal, more = false }: { signal: AbortSignal; more?: boolean }) {
+    const id = ++revision.current;
+    const previous = more ? result.page : undefined;
+    const count = more ? 20 : Math.max(20, result.page?.items.length ?? 0);
+    const page = await read({ previous, count, signal });
+    if (signal.aborted || id !== revision.current) return;
+    setResult(current => page ? { page, error: '' } : { ...current, error: unavailable });
+  }
+  function replace({ map }: { map(input: { row: T }): T }) {
+    setResult(current => current.page ? { ...current, page: { ...current.page, items: current.page.items.map(row => map({ row })) } } : current);
+  }
+  return { result, load, replace, hasMore: Boolean(result.page?.cursor), rows: result.page?.items ?? [] };
+}
+
+async function readSocial(props: Props, { previous, count, signal }: PageRequest<PostReview>) {
+  const page = await readToolPage({ count, signal,
+    read: input => call({ ...props, name: 'om_posts_list', input, schema: postPage, signal }) }, previous);
+  if (!page || signal.aborted) return null;
+  const cards = await Promise.all(page.items.map(post => readCard({ ...props, post, signal })));
+  return { ...page, cards: cards.filter((card): card is ConfirmationCard => card !== null) };
+}
+
 export function useDraftsAndReviews(props: Props) {
-  const [drafts, setDrafts] = useState<EmailDraft[]>([]);
-  const [posts, setPosts] = useState<PostReview[]>([]);
-  const [cards, setCards] = useState<ConfirmationCard[]>([]);
+  const mail = useReviewList<EmailDraft>({ read: ({ previous, count, signal }) => readToolPage({ count, signal,
+    read: input => call({ ...props, name: 'om_email_drafts_list', input, schema: mailPage, signal }) }, previous) });
+  const social = useReviewList<PostReview>({ read: request => readSocial(props, request) });
+  const drafts = mail.rows;
+  const posts = social.rows;
   const [status, setStatus] = useState('');
-  const [error, setError] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const lifecycle = useRef<AbortController | null>(null);
+  const source = useMemo(() => ({ api: props.api, runtime: props.runtime }), [props.api, props.runtime]);
   const writing = useRef(false);
-  const refreshId = useRef(0);
 
-  async function load({ signal }: { signal?: AbortSignal } = {}) {
-    const id = ++refreshId.current;
-    const [mail, social] = await Promise.all([
-      call({ ...props, name: 'om_email_drafts_list', input: {}, schema: mailPage, signal }),
-      call({ ...props, name: 'om_posts_list', input: {}, schema: postPage, signal }),
-    ]);
-    if (signal?.aborted || id !== refreshId.current) return;
-    if (!mail || !social) { setError('Drafts or post reviews could not be loaded.'); return; }
-    const nextCards = await Promise.all(social.items.map(post => readCard({ ...props, post, signal })));
-    if (signal?.aborted || id !== refreshId.current) return;
-    setError(''); setDrafts(mail.items); setPosts(social.items);
-    setCards(nextCards.filter((card): card is ConfirmationCard => card !== null));
+  function refresh() {
+    const signal = lifecycle.current?.signal;
+    if (!signal) return;
+    void mail.load({ signal });
+    void social.load({ signal });
   }
-
+  const reload = useEffectEvent(refresh);
   useEffect(() => {
-    const active = props.runtime.abort();
+    const active = source.runtime.abort();
     lifecycle.current = active;
-    void load({ signal: active.signal });
+    reload();
     return () => active.abort();
-  }, [props.api, props.runtime]);
-  const refresh = () => { void load({ signal: lifecycle.current?.signal }); };
-  const queued = posts.some(post => post.state === 'scheduled' || post.state === 'awaiting_approval');
+  }, [source]);
   useEffect(() => {
-    if (!queued) return;
-    const timer = props.runtime.timers.schedule({ delayMs: 2_000, callback: refresh });
+    if (!social.result.page?.items.some(post => isPendingPost(post))) return;
+    const timer = props.runtime.timers.schedule({ delayMs: 2_000, callback: () => reload() });
     return () => props.runtime.timers.cancel({ handle: timer });
-  }, [posts, queued, props.runtime]);
+  }, [social.result, props.runtime]);
 
   async function write({ name, input, notice }: { name: DraftWriteTool; input: ToolCall['input']; notice: string }) {
     if (writing.current) return;
@@ -89,10 +116,10 @@ export function useDraftsAndReviews(props: Props) {
       const value = await call({ ...props, name, input, schema: mailDraft, signal });
       if (signal?.aborted) return;
       if (!value) { setStatus('Change could not be confirmed. Refresh before trying again.'); return; }
-      setDrafts(rows => rows.map(row => row.draftId === value.draftId ? value : row));
+      mail.replace({ map: ({ row }) => row.draftId === value.draftId ? value : row });
       setStatus(notice);
       // Supersede any list read that began before this write was acknowledged.
-      void load({ signal });
+      refresh();
     } finally {
       writing.current = false;
       if (!signal?.aborted) setBusy(false);
@@ -110,7 +137,14 @@ export function useDraftsAndReviews(props: Props) {
     const row = drafts.find(item => item.draftId === selected);
     if (row) void write({ name: 'om_email_review_cancel', input: { draftId: row.draftId, revision: row.revision }, notice: 'Email review cancelled.' });
   };
-  return { drafts, posts: posts.filter(post => post.image), cards, status, error, refresh, edit, cancel, busy,
+  const mailError = mail.result.error, socialError = social.result.error;
+  const visible = posts.filter(post => post.image);
+  return { emptyMail: !mailError && !drafts.length, emptySocial: !socialError && !visible.length,
+    hasMoreDrafts: mail.hasMore, hasMorePosts: social.hasMore,
+    loadMoreDrafts: () => lifecycle.current && mail.load({ signal: lifecycle.current.signal, more: true }),
+    loadMorePosts: () => lifecycle.current && social.load({ signal: lifecycle.current.signal, more: true }),
+    drafts, posts: visible, cards: social.result.page?.cards ?? [],
+    status, mailError, socialError, error: mailError || socialError, refresh, edit, cancel, busy,
     draft: drafts.find(row => row.draftId === selected),
     select: (event: MouseEvent<HTMLButtonElement>) => { setSelected(event.currentTarget.value); setStatus(''); },
     candidate: props.mail.settings?.candidates.find(row => row.status === 'not_connected'),

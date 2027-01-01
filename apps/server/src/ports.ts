@@ -34,6 +34,7 @@ export interface HttpRequest {
 }
 /** JSON by default; contentType selects HTML/text/bytes. Headers never contain tainted values. */
 export interface HttpResponse {
+ readonly rule?: 'sandbox_navigation';
  readonly status: number;
  readonly body: unknown;
  readonly contentType?: string;

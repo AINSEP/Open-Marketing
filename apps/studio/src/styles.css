@@ -118,7 +118,6 @@
 .operation-review>.approval-card h3 { margin-top:0 }
 /* The button row sticks to the bottom in the card's own colour. Reversed, so Cancel sits before the action, at the right like the confirm dialog. */
 .operation-review>.approval-card fieldset { position:sticky; inset-block-end:calc(-1 * var(--jini-space-6)); flex-direction:row-reverse; padding-block:var(--jini-space-3); background:var(--jini-card-bg, var(--jini-panel-bg)) }
-.operation-review .approval-choice { min-height:var(--om-control-height); padding-block:var(--jini-space-1); border-radius:var(--jini-radius-sm) }
 .operation-review>.om-browser-stop { inline-size:100%; margin-top:var(--jini-space-3) }
 /* The column paints the entire document; only its inner content sticks and scrolls. */
 .sidebar {

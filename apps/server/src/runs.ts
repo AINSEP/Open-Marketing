@@ -198,9 +198,16 @@ async function conversationFileByName(input: { context: CallContext; deps: Depen
  if (current || input.context.principal.kind !== 'agent') return current;
  const row = await ownedRun({ ...input, runId: input.context.principal.runId });
  if (!row) return;
- const history = await input.deps.conversations.read({ context: input.context, conversationId: row.conversation_id, query: { limit: 100 } });
- if (!history.ok) return;
- return history.value.messages.flatMap(message => message.attachments ?? []).findLast(matches);
+ // Saved pages run oldest first. A newer upload can reuse a filename.
+ let latest: ChatAttachmentRef | undefined;
+ let cursor: string | undefined;
+ do {
+  const history = await input.deps.conversations.read({ context: input.context, conversationId: row.conversation_id, query: { limit: 100, cursor } });
+  if (!history.ok) return;
+  latest = history.value.messages.flatMap(message => message.attachments ?? []).findLast(matches) ?? latest;
+  cursor = history.value.cursor ?? undefined;
+ } while (cursor);
+ return latest;
 }
 
 function grantContext(required: { grant: RunGrantMetadata }): CallContext {

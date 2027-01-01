@@ -1,0 +1,26 @@
+{
+  "id": "79-tag",
+  "why": "A rejected Audience tag stays editable. Correcting it saves the label and clears the field.",
+  "guards": "One synthetic lead in a disposable workspace with unknown consent.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [
+    {"do": "tool", "name": "om_leads_add", "input": {"name": "春の展示会", "email": "spring@example.test", "source": "展示会", "consent": "unknown"}}
+  ],
+  "steps": [
+    {"do": "navigate", "route": "/audience"},
+    {"do": "click", "target": {"text": "春の展示会", "within": ".audience-person"}},
+    {"do": "fill", "target": {"label": "New tag"}, "value": "春\u200b夏"},
+    {"do": "click", "target": {"role": "button", "name": "Add tag"}},
+    {"do": "visible", "target": {"text": "Could not change the tag."}},
+    {"do": "value", "target": {"label": "New tag"}, "value": "春\u200b夏"},
+    {"do": "fill", "target": {"label": "New tag"}, "value": "春夏"},
+    {"do": "click", "target": {"role": "button", "name": "Add tag"}},
+    {"do": "visible", "target": {"text": "春夏", "within": ".audience-person"}},
+    {"do": "visible", "target": {"css": ".audience-tag-editor input:placeholder-shown"}},
+    {"do": "reload"},
+    {"do": "visible", "target": {"text": "春夏", "within": ".audience-person"}}
+  ],
+  "modelTurns": [],
+  "expect": {"noPost": true}
+}

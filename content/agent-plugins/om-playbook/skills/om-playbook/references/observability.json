@@ -10,6 +10,8 @@
     "om_observability_clear_trace",
     "om_diagnostic_export_get",
     "om_diagnostic_export_set",
+    "om_diagnostic_retention_get",
+    "om_diagnostic_retention_set",
     "om_diagnostics_memory_get"
   ],
   "approval": "Reading timings needs no approval. Turning on diagnostic export or reducing retention requires an approval card."

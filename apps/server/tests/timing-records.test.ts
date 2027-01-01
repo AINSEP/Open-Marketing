@@ -343,3 +343,13 @@ it('reads recorded errors and memory through the installed diagnostics routes', 
         await rm(dataDir, { recursive: true, force: true });
     }
 });
+
+it('names the navigation refusal without saving arbitrary response text', async () => {
+ const reportError = vi.fn(() => { throw Error('offline'); });
+ const timing = createTiming({ tracker: createNoopTracker({}), port: { ...createNoopObservabilityPort({}), reportError } });
+ const response = { status: 403, rule: 'sandbox_navigation' as const, body: { ok: false, error: { code: 'forbidden', message: 'private' } } };
+ const request = { method: 'POST' as const, path: '/api/runs/private/navigation' };
+ expect(await timing.request({ request, run: async () => response })).toBe(response);
+ expect(reportError).toHaveBeenCalledWith(expect.objectContaining({ error: expect.objectContaining({ message: 'sandbox_navigation' }),
+  context: expect.objectContaining({ label: 'POST /api/runs/:id/navigation' }) }));
+});

@@ -91,9 +91,10 @@ export function createRunFailure({ exactSecrets, trace }: {
     exactSecrets: readonly string[]; trace?: Pick<ModelTrace, 'requesting' | 'usage'>;
 }) {
     const secrets = [...exactSecrets];
-    let firstModelDetail: string | undefined;
+    let attemptDetail: string | undefined;
     const modelTrace: ModelTrace = {
         requesting(input) {
+            attemptDetail = undefined;
             if (!secrets.includes(input.apiKey)) secrets.push(input.apiKey);
             trace?.requesting(input);
         },
@@ -102,7 +103,7 @@ export function createRunFailure({ exactSecrets, trace }: {
             const status = error.status === undefined ? '' : ' (HTTP ' + error.status + ')';
             const detail = redactFailureText({ text: error.vendorMessage, exactSecrets: secrets,
                 maxChars: assistantFailureDetailMaxChars - status.length }) + status;
-            if (detail) firstModelDetail ??= detail.trim();
+            attemptDetail = detail.trim() || undefined;
         },
     };
     return {
@@ -112,7 +113,7 @@ export function createRunFailure({ exactSecrets, trace }: {
             const payload = terminalFailure({ payload: event.payload });
             if (!payload) return event;
             const { detail, ...rest } = payload;
-            const observed = payload.category === helperInterrupted.category ? undefined : firstModelDetail;
+            const observed = payload.category === helperInterrupted.category ? undefined : attemptDetail;
             const safe = observed || redactFailureText({ text: detail, exactSecrets: secrets });
             return { ...event, payload: safe ? { ...rest, detail: safe } : rest };
         },

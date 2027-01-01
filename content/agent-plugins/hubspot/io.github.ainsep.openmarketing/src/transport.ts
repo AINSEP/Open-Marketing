@@ -94,6 +94,7 @@ async function send(required: { dependencies: HubspotDependencies; prepared: Pre
 }
 function statusCode(required: { status: number }): AppError["code"] {
   const { status } = required;
+  if (status === 429) return "limit_exceeded";
   if (status === 401) return "unauthenticated";
   if (status === 403) return "forbidden";
   if (status === 400 || status === 422) return "invalid_input";

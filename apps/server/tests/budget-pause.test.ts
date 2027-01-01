@@ -1,3 +1,4 @@
+import { handleBudgetAlertsRequest } from '../src/inbound/budget-alerts.js';
 /** Automatic budget pause: fake ports and fake fetch only; no campaign, account or webhook is real. */
 import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
@@ -237,4 +238,32 @@ it('records weekly pacing as a notice without enqueueing a spend or pause job', 
     expect(await appendAlerts({ ...f, context, candidates: candidates.value })).toEqual({ ok: true, value: 1 });
     expect(f.native.prepare('SELECT COUNT(*) AS count FROM job').get()).toEqual({ count: 0 });
     f.native.close();
+});
+
+it('keeps the saved link private across switch changes and rejects non-owner reads before parsing', async () => {
+    const f = fixture({});
+    let saved: string | null = null;
+    const settings = bindBudgetPause({ ...f, integrations: {
+        async hostSecret() { return { ok: true, value: saved }; },
+        async setHostSecret({ value }: { value: string | null }) { saved = value; return { ok: true, value: undefined }; },
+    } } as unknown as BudgetPauseDependencies);
+    const path = '/api/addons/v1/budget-alerts';
+    const notificationLink = 'https://example.test/notify';
+    const request = { method: 'POST' as const, path: path + '/link', body: { notificationLink } };
+    try {
+        const foreign = { ...context, scope: { ...context.scope, ownerId: 'other' } };
+        expect((await handleBudgetAlertsRequest({ settings, context: foreign, request })).status).toBe(403);
+        expect(saved).toBeNull();
+        const result = await handleBudgetAlertsRequest({ settings, context, request });
+        expect(result).toMatchObject({ status: 200, headers: { 'cache-control': 'no-store' }, body: { value: { linkConfigured: true } } });
+        expect(JSON.stringify(result)).not.toContain(notificationLink);
+        expect(await handleBudgetAlertsRequest({ settings, context, request: { method: 'POST', path, body: { pauseOnAlert: false } } }))
+            .toMatchObject({ body: { value: { pauseOnAlert: false, linkConfigured: true } } });
+        const failed = await handleBudgetAlertsRequest({ settings, context, request: { ...request, async readBody() { throw new Error(notificationLink); } } });
+        expect(failed.status).toBe(400);
+        expect(JSON.stringify(failed)).not.toContain(notificationLink);
+        expect(saved).toBe(notificationLink);
+        expect(await handleBudgetAlertsRequest({ settings, context, request: { method: 'GET', path } }))
+            .toMatchObject({ body: { value: { pauseOnAlert: false, linkConfigured: true } } });
+    } finally { f.native.close(); }
 });

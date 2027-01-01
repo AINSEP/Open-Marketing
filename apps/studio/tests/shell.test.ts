@@ -1039,3 +1039,26 @@ it('retries both failed sender reads once when messaging settings reconnect quie
     expect(screen.queryByText('Could not load the mail provider.')).toBeNull();
   } finally { host.dispose(); }
 });
+
+it("remembers collapsed sidebar groups and reveals a newly selected page", () => {
+  const host = testStudio();
+  const values = new Map<string, string>();
+  const storage: Pick<Storage, "getItem" | "setItem"> = { getItem: key => values.get(key) ?? null, setItem: (key, value) => { values.set(key, value); } };
+  const props = { ...host.props, appearance: { root: null, storage } };
+  const group = ({ name }: { name: string }) => screen.getByRole("button", { name });
+  try {
+    const first = render(createElement(Shell, props));
+    fireEvent.click(group({ name: "CREATE" }));
+    fireEvent.click(group({ name: "OFFICE" }));
+    first.unmount();
+    const second = render(createElement(Shell, props));
+    expect(group({ name: "CREATE" }).getAttribute("aria-expanded")).toBe("false");
+    expect(group({ name: "OFFICE" }).getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(group({ name: "OFFICE" }));
+    second.unmount();
+    render(createElement(Shell, props));
+    expect(group({ name: "OFFICE" }).getAttribute("aria-expanded")).toBe("true");
+    act(() => host.props.navigation.select({ target: "creative" }));
+    expect(group({ name: "CREATE" }).getAttribute("aria-expanded")).toBe("true");
+  } finally { host.dispose(); }
+});

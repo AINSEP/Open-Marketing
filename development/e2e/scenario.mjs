@@ -1,3 +1,4 @@
+import { audienceMember } from './audience-witness.mjs';
 import { playgroundReport } from './playground-report.mjs';
 import { receiptPdf } from './f10-receipt-fixture.mjs';
 import { formPdf } from './office-fixture.mjs';
@@ -39,12 +40,13 @@ import { seedAlert } from './fake-services/alert.mjs';
 const text = z.string().min(1).max(4096);
 const selector = z.object({ role: text.optional(), name: text.optional(), label: text.optional(), text: text.optional(),
   handle: text.optional(), css: text.optional(), within: text.optional() }).strict();
-const decision = z.object({ choice: z.enum(['allow', 'cancel']), fixtureSubmit: z.literal(true).optional(), labels: z.array(text).max(12).optional(), exact: z.boolean().optional(), hostOperationId: z.literal(true).optional(), optional: z.boolean().optional(), advanceMs: z.literal(345000).optional(), card: z.object({
+const projection = z.object({ sql: text, params: z.array(z.json()).optional(), rows: z.array(z.json()) });
+const decision = z.object({ pendingDb: projection.optional(), choice: z.enum(['allow', 'cancel']), fixtureSubmit: z.literal(true).optional(), labels: z.array(text).max(12).optional(), exact: z.boolean().optional(), hostOperationId: z.literal(true).optional(), optional: z.boolean().optional(), advanceMs: z.literal(345000).optional(), card: z.object({
   classification: z.enum(['write', 'destructive', 'spend']),
-  arguments: z.object({ tool: text, input: z.record(z.string(), z.json()) }).passthrough(),
+  arguments: z.object({ tool: text, input: z.union([z.record(z.string(), z.json()), z.literal('{{review}}')]) }).passthrough(),
 }).passthrough() }).strict();
 const action = z.discriminatedUnion('do', [
-  z.object({ do: z.literal('prompt'), text, reply: text.optional(), useDraft: z.literal(true).optional(), facts: z.array(text).optional(),
+  z.object({ do: z.literal('prompt'), text, saveReview: text.optional(), reply: text.optional(), useDraft: z.literal(true).optional(), facts: z.array(text).optional(),
     decisions: z.array(decision).optional(),
     checkpoint: z.object({ calls: z.array(z.json()), required: z.array(z.json()).optional(),
       changes: z.record(z.string(), z.json()).optional(), question: z.array(text).optional(), noQuestion: z.literal(true).optional() }).optional(),
@@ -89,6 +91,8 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('chartMarks'), chart: text, labels: z.array(z.object({ label: text, value: z.number() })).max(8) }),
   z.object({ do: z.literal('dockLayout') }),
   z.object({ do: z.literal('pickerWitness') }),
+  z.object({ do: z.literal('audienceMember') }),
+  z.object({ do: z.literal('longDrafts') }),
   z.object({ do: z.literal('backendFallback') }),
   z.object({ do: z.literal('newChat') }),
   z.object({ do: z.literal('taskTabIsolation') }),
@@ -115,7 +119,7 @@ const action = z.discriminatedUnion('do', [
   z.object({ do: z.literal('hardAttachment'), fixture: z.literal('leads').optional() }),
   z.object({ do: z.literal('hardQualify') }),
   z.object({ do: z.literal('hardForm'), mode: z.enum(['seed-lead', 'publish', 'submit']) }),
-  z.object({ do: z.literal('db'), sql: text, params: z.array(z.json()).optional(), rows: z.array(z.json()) }),
+  projection.extend({ do: z.literal('db') }),
 ]);
 
 const turn = z.object({ calls: z.array(z.object({ name: text, input: z.json() })).max(8).optional(),
@@ -135,8 +139,7 @@ const scenario = z.object({
         z.object({ status: z.literal('completed'), output: z.json() }),
         z.object({ status: z.literal('cancelled') }),
       ]) })).max(15).default([]),
-    cards: z.number().int().nonnegative().default(0), db: z.array(z.object({ sql: text, params: z.array(z.json()).optional(),
-      rows: z.array(z.json()) })).max(15).default([]),
+    cards: z.number().int().nonnegative().default(0), db: z.array(projection).max(15).default([]),
     guidance: list, companion: z.boolean().optional(), ui: z.array(selector).max(20).default([]), traffic: list, noPost: z.literal(true).optional(), reopenReply: z.boolean().optional() }),
 }).strict();
 
@@ -254,6 +257,8 @@ export async function perform({ ctx, step: raw }) {
     case 'chartMarks': return chartMarks({ page, target: step.chart, labels: step.labels });
     case 'dockLayout': return screenshotFreeDock({ page });
     case 'pickerWitness': return pickerWitness({ ctx });
+    case 'audienceMember': return audienceMember({ ctx });
+    case 'longDrafts': return longDrafts({ ctx });
     case 'backendFallback': return backendFallback({ ctx });
     case 'newChat': return newChat({ page });
     case 'taskTabIsolation': return taskTabIsolation({ ctx });
@@ -289,6 +294,13 @@ async function promptStep({ ctx, step }) {
   if (step.checkpoint) await settleAssistantSettings({ ctx });
   const before = step.checkpoint && await checkpoint({ ctx });
   const run = await prompt({ ctx, step: ctx.live ? { ...step, reply: undefined } : step });
+  if (step.saveReview) {
+    const calls = run.calls.filter(({ name }) => name === step.saveReview);
+    assert.equal(calls.length, 1, 'Expected one review to carry into the next prompt');
+    const { result } = calls[0];
+    assert.equal(result?.status, 'completed');
+    ctx.values.review = result.output;
+  }
   if (before) await checkTurn({ ctx, before, run, expected: step.checkpoint });
 }
 
@@ -386,3 +398,9 @@ export async function studioLandmark({ page }) {
   await page.getByRole('navigation', { name: 'Features' }).waitFor();
 }
 
+
+async function longDrafts({ ctx }) {
+  for (let index = 0; index < 8; index++) {
+    await ownerTool({ ctx, step: { name: 'om_email_draft_save', input: { subject: '春 ' + index, body: '春'.repeat(4000) } } });
+  }
+}

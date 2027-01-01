@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ChatConversation } from '@jini-ai/chat/store';
 import type { ChatMessage as JiniMessage } from '@jini-ai/chat';
-import type { CallContext, ModelProvider, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
+import type { CallContext, Conversation, ModelProvider, Outcome, RunEvent, RunGrantMetadata } from '@open-marketing/contracts';
 import { assistantSettingsStatusSchema, boundedJsonSchema, modelProviderSchema } from '@open-marketing/contracts';
 import { readCliRuntimes, selectedCli, selectedProviderEnv } from '../src/cli-runtimes.js';
 import type { CliInventory, AssistantSettings, AssistantSettingsStatus } from '@open-marketing/contracts';
@@ -90,6 +90,9 @@ it('merges chat behavior across assistant and older settings writes', async () =
    settings: { chatBehavior: { alwaysOn: false, stopOnClose: true, compactHistory: false, multipleAgents: false } },
   });
   expect(value({ result: await compactChatHistoryOnStartup({ context, db: f.sql }) })).toBe(false);
+  const observe = vi.fn();
+  await compactChatHistoryOnStartup({ context, db: f.sql, observer: { observe } });
+  expect(observe).toHaveBeenCalledWith(expect.objectContaining({ operation: 'server.boot.chat_history_compaction', outcome: 'disabled_by_setting' }));
   const changed = value({ result: await change.invoke({ context: agent, input: { ...defaults, model: 'stale',
    behaviorOnly: true, chatBehavior: { alwaysOn: true } } }) });
   expect(changed).toMatchObject({ settings: { model: defaults.model,
@@ -1113,6 +1116,24 @@ it.each([
  expect(selectedCli({ catalog, settings, requireReady: true })).toEqual({ ok: false, error: { code: 'unavailable', message, retryable } });
 });
 
+it('distinguishes fallback models with a missing CLI key from other discovery failures', async () => {
+ const inventory = cliInventoryFixture();
+ const runtime = inventory.runtimes[1];
+ runtime.modelsSource = 'fallback';
+ runtime.authStatus = 'unknown';
+ runtime.models = [{ id: 'offline', label: 'Offline' }];
+ const settings: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: runtime.runtimeId, model: 'offline',
+  connectionId: null, cliProviderKeys: { opencode: ['subq'] } };
+ const read = async () => (await readCliRuntimes({ context, addons: cliAddons(), settings,
+  inventory: async () => ({ ok: true, value: inventory }) })).runtimes.find(row => row.runtimeId === runtime.runtimeId);
+ runtime.missingProviderEnv = ['SUBQ_API_KEY'];
+ expect(await read()).toMatchObject({ available: true, authStatus: 'unknown', fallbackReason: 'provider_key_missing', missingProviderEnv: ['SUBQ_API_KEY'] });
+ delete runtime.missingProviderEnv;
+ expect(await read()).toMatchObject({ available: true, fallbackReason: 'live_models_unavailable' });
+ expect(await read()).not.toHaveProperty('missingProviderEnv');
+ runtime.modelsSource = 'live';
+ expect(await read()).not.toHaveProperty('fallbackReason');
+});
 it('names a selected provider key that is not set and keeps the runtime selectable', async () => {
  const inventory = cliInventoryFixture();
  inventory.runtimes[0].missingProviderEnv = ['SUBQ_API_KEY'];
@@ -1683,5 +1704,49 @@ it('passes a CLI the picker is waiting on to discovery, ahead of the saved one',
  try {
   value({ result: await f.conversations.settings({ context, prefer: 'claude' }) });
   expect(cliInventory).toHaveBeenLastCalledWith(expect.objectContaining({ preferredRuntimeId: 'claude' }));
+ } finally { f.close(); }
+});
+
+it('pages long replies by UTF-8 response size without losing messages at the cursor', async () => {
+ const f = await fixture({});
+ try {
+  const { conversationId } = value({ result: await f.conversations.create({ context }) });
+  const store = f.conversations.store({ context });
+  const ids = ['first', 'second', 'third'];
+  for (const id of ids) await store.appendMessage({ conversationId, message: { id, role: 'assistant', content: '語'.repeat(44_000) } });
+  const services = { conversations: f.conversations } as OwnerServices;
+  const seen: string[] = [];
+  let cursor: string | null = null;
+  for (let index = 0; index < ids.length; index++) {
+   const response = await handleOwnerRequest({ context, services, request: { method: 'GET', path: '/api/conversations/' + conversationId,
+    query: { limit: '100', ...(cursor ? { cursor } : {}) } } });
+   expect(response.status).toBe(200);
+   expect(Buffer.byteLength(JSON.stringify(response.body))).toBeLessThanOrEqual(256 * 1024);
+   const page: Conversation = value({ result: response.body as Outcome<Conversation> });
+   seen.push(...page.messages.map(message => message.id));
+   cursor = page.cursor;
+   if (!cursor) break;
+  }
+  expect(seen).toEqual(ids);
+  expect(cursor).toBeNull();
+ } finally { f.close(); }
+});
+
+it('retains the API pick on its provider when a CLI replaces the active settings', async () => {
+ const addons = cliAddons();
+ const installed = addons.agentPluginState;
+ addons.agentPluginState = async input => {
+  const state = await installed(input);
+  return state && { ...state, metadata: { ...state.metadata, modelProvider: providerDeclarations[input.pluginId] } };
+ };
+ const f = await fixture({ adapter: 'sqlite', addons, cliInventory: async () => ({ ok: true, value: cliInventoryFixture() }) });
+ try {
+  const api: AssistantSettings = { mode: 'model', provider: 'openai', model: 'gpt-5.2', connectionId: null };
+  value({ result: await f.conversations.setSettings({ context, settings: api }) });
+  const local: AssistantSettings = { mode: 'cli', provider: 'openai', runtimeId: 'codex', model: 'offline-codex-model', connectionId: null };
+  value({ result: await f.conversations.setSettings({ context, settings: local }) });
+  const fresh = value({ result: await f.conversations.settings({ context }) });
+  expect(fresh.settings.mode).toBe('cli');
+  expect(fresh.runtimes?.find(runtime => runtime.id === api.provider)?.savedSelection).toEqual({ model: api.model });
  } finally { f.close(); }
 });

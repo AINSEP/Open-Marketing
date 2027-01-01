@@ -4,10 +4,10 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { ObservabilitySignalSink } from '@jini-ai/core/contracts/observability-module';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
-import type { BrowserSpan } from '@open-marketing/contracts';
+import { apiFailureOutcome, appErrorSchema, type BrowserSpan } from '@open-marketing/contracts';
 import { withEnqueueTraceparent } from '@open-marketing/jobs';
 import type { HttpRequest, HttpResponse } from '../ports.js';
-import { errorClass, keepFailure, keepThrown, raiseThrown, type Settled } from './errors.js';
+import { errorClass, keepError, namedError, keepFailure, keepThrown, raiseThrown, type Settled } from './errors.js';
 import { routeLabel } from './route-label.js';
 import { jobSignals, paintSignal, startupSignal } from './signals.js';
 import type { SpanOverrides } from './span-overrides.js';
@@ -72,6 +72,20 @@ function jobTrace({ kind, claim }: { kind: string; claim?: JobClaim }) {
     } };
 }
 
+// The native request row always uses the status number. Keep the application's verdict beside it.
+function responseOutcome({ response, label, port, local }: { port: ObservabilityPort; response: HttpResponse; label: string; local?: Sinks['local'] }) {
+    if (response.status < 400) return 'responded';
+    try {
+        const code = appErrorSchema.safeParse((response.body as { error?: unknown } | null)?.error).data?.code;
+        const outcome = apiFailureOutcome({ status: response.status, code });
+        if (response.status < 500) keepError({ port, operation: 'http.refusal', error: namedError({ name: 'RefusalError' },
+            { message: response.rule ?? code ?? 'http_' + response.status }) }, { label, attributes: { 'http.status_code': response.status } });
+        if (local) record({ port: local.port, name: 'http.outcome', attributes: { ...spanLabel({ label }), 'http.status_code': response.status },
+            failed: outcome === 'error' }, { outcome });
+        return outcome;
+    } catch { /* Preserve even a response with throwing getters. */ return 'error'; }
+}
+
 export function createTiming(required: Sinks) {
     const requests = new AsyncLocalStorage<Stats>();
     /** Captured before any request, so a browser span never becomes a child of the POST that carried it. */
@@ -92,9 +106,10 @@ export function createTiming(required: Sinks) {
                 return settled;
             }
             const response = settled.value;
-            if (response.status >= 500) keepFailure({ port: required.port, operation: 'http.request', errorName: 'HttpError', result: response.body },
+            const outcome = responseOutcome({ response, label, port: required.port, local: required.local });
+            if (outcome === 'error') keepFailure({ port: required.port, operation: 'http.request', errorName: 'HttpError', result: response.body },
                 { label, attributes: { 'http.status_code': response.status } });
-            span.setOutcome({ outcome: 'responded', failed: response.status >= 500, attributes: {
+            span.setOutcome({ outcome, failed: outcome === 'error', attributes: {
                 'http.status_code': response.status, 'om.db.count': stats.dbCount, 'om.db.ms': Math.round(stats.dbMs) } });
             return settled;
         }) }, options);
@@ -123,6 +138,7 @@ export function createTiming(required: Sinks) {
             const ids = parseTraceparent({ value: span.traceparent })!;
             const label = span.name === 'api.call' ? routeLabel(splitRoute({ route: span.label })) : span.label;
             const attributes = { ...spanLabel({ label }), ...(span.parentSpanId ? { 'om.parent_span_id': span.parentSpanId } : {}),
+                ...(span.name === 'studio.dropped' ? { 'om.dropped': span.count } : {}),
                 ...(span.name === 'page.open' ? vitalAttributes(span.vitals) : {}) };
             outside(() => record({ port: local.port, name: span.name, attributes, failed: span.outcome === 'error' || span.outcome === 'timeout' },
                 { overrides: local.overrides, times: [span.startedAt, span.startedAt + Math.round(span.durationMs)], ...ids, outcome: span.outcome }));
@@ -144,7 +160,8 @@ export function createTiming(required: Sinks) {
             const children = [...input.phases, ...input.steps ?? []];
             root.run(() => children.forEach(phase => record({ port: local.port, name: 'server.boot.phase', attributes: { ...phase.counts, ...spanLabel({ label: phase.name }) }, failed: phase.failed === true },
                 { overrides: local.overrides, times: [phase.startedAt, phase.endedAt] })));
-            local.overrides.with({ work: () => root.end({ outcome: last.failed ? 'error' : 'ok', failed: last.failed === true }) }, { times: [last.endedAt] });
+            const failed = children.some(child => child.failed);
+            local.overrides.with({ work: () => root.end({ outcome: failed ? 'error' : 'ok', failed }) }, { times: [last.endedAt] });
         } catch { /* A failing sink must not fail startup. */ }
     }
 

@@ -1,7 +1,8 @@
+import { readToolPage, type ToolPage } from '../../../shared/api/tool-pages.js';
 /** Saved reports: charts pinned from chat. The server owns storage, refresh and CSV; this model
  * only reads, triggers and downloads. Deletion runs through the shared operation runner so the
  * shell shows the owner's approval card. */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { z } from 'zod';
 import { chartSpecSchema, createChartProviderRegistry, withSeriesLabels } from '@jini-ai/ui/charts';
 import type { ChartSpec } from '@jini-ai/core/contracts/charts';
@@ -22,7 +23,7 @@ const failed = 'Could not finish that report action.';
 const unlisted = 'Reports unavailable.';
 
 type ToolInput = Parameters<NonNullable<StudioApiPort['tool']>>[0]['call']['input'];
-type ReportToolName = 'om_reports_list' | 'om_reports_get' | 'om_reports_export_csv';
+type ReportToolName = 'om_reports_list' | 'om_reports_refresh' | 'om_reports_get' | 'om_reports_export_csv';
 async function call<T>(required: ReportsProps & { name: ReportToolName; input: ToolInput; schema: z.ZodType<T>; signal: AbortSignal }): Promise<T | null> {
   const result = await required.api.tool?.({ call: { name: required.name, operationId: required.runtime.ids.next({}), input: required.input }, signal: required.signal }).catch(() => { /* The report view gets the same unavailable result for a rejected read. */ return null; });
   if (!result?.ok || result.value.status !== 'completed') return null;
@@ -59,28 +60,43 @@ function chartSpec({ report }: { report: SavedReport }): ChartSpec | null {
 export function useReports(required: ReportsProps) {
   const { api, runtime } = required;
   const [items, setItems] = useState<SavedReport[]>([]);
-  const [busy, setBusy] = useState(true);
+  const [pageState, setPageState] = useState<ToolPage<SavedReport>>();
+  const source = useMemo(() => ({ api, runtime }), [api, runtime]);
+  const [loaded, setLoaded] = useState<ReportsProps>();
+  const [pending, setBusy] = useState(false);
+  const busy = pending || loaded !== source;
   const [error, setError] = useState('');
   const active = useRef<AbortController | null>(null);
   const operation = useAddonOperation({ api, runtime });
+  const load = useCallback((input: { signal: AbortSignal; previous?: ToolPage<SavedReport> }) => {
+    return readToolPage({ count: 50, signal: input.signal, read: cursor =>
+      call({ ...source, name: 'om_reports_list', input: { limit: 50, ...cursor }, schema: listSchema, signal: input.signal }) }, input.previous).then(page => {
+      if (input.signal.aborted) return;
+      setBusy(false);
+      setLoaded(source);
+      if (page) { setItems(page.items); setPageState(page); setError(''); } else setError(unlisted);
+    });
+  }, [source]);
   useEffect(() => {
     const controller = runtime.abort();
     active.current = controller;
     void load({ signal: controller.signal });
     return () => { controller.abort(); active.current = null; };
-  }, [api, runtime]);
+  }, [load, runtime]);
 
-  async function load(input: { signal: AbortSignal; retry?: boolean }) {
-    setBusy(true); if (!input.retry) setError('');
-    const page = await call({ api, runtime, name: 'om_reports_list', input: { limit: 50 }, schema: listSchema, signal: input.signal });
-    if (input.signal.aborted) return;
-    setBusy(false);
-    if (page) { setItems(page.items); setError(''); } else setError(unlisted);
+  async function loadMore() {
+    const controller = active.current;
+    if (!controller || busy || operation.waiting || !pageState?.cursor) return;
+    setBusy(true); setError('');
+    await load({ signal: controller.signal, previous: { ...pageState, items } });
   }
   /** Only a failed list read can be retried as is; a failed action is pressed again on its own card. */
   async function retry() {
     const controller = active.current;
-    if (controller && !busy) await load({ signal: controller.signal, retry: true });
+    if (pageState?.cursor) return loadMore();
+    if (!controller || busy) return;
+    setBusy(true);
+    await load({ signal: controller.signal });
   }
   async function act<T>(input: { name: ReportToolName; arguments: ToolInput; schema: z.ZodType<T> }): Promise<T | null> {
     const controller = active.current;
@@ -93,7 +109,10 @@ export function useReports(required: ReportsProps) {
     return value;
   }
   async function refresh({ report }: { report: SavedReport }) {
-    const next = await act({ name: 'om_reports_get', arguments: { reportId: report.reportId, refresh: true }, schema: savedReportSchema });
+    const { reportId, revision } = report;
+    const next = await act({ name: 'om_reports_refresh', arguments: { reportId, revision }, schema: savedReportSchema })
+      ?? await act({ name: 'om_reports_get', arguments: { reportId }, schema: savedReportSchema });
+    if (next && next.revision === revision) setError(failed);
     if (next) setItems(current => current.map(item => item.reportId === next.reportId ? next : item));
   }
   async function exportCsv({ report }: { report: SavedReport }) {
@@ -107,5 +126,5 @@ export function useReports(required: ReportsProps) {
   }
   const cards = items.map(report => ({ report, spec: chartSpec({ report }), busy: busy || operation.waiting, onRefresh: () => void refresh({ report }),
     onExport: () => void exportCsv({ report }), onDelete: () => void remove({ report }) }));
-  return { cards, busy: busy || operation.waiting, error, retry: error === unlisted ? retry : undefined };
+  return { cards, hasMore: Boolean(pageState?.cursor), loadMore, busy: busy || operation.waiting, error, retry: error === unlisted ? retry : undefined };
 }

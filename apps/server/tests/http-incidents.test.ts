@@ -1,3 +1,4 @@
+import type { ObserverPort } from '@open-marketing/contracts';
 import { createNodeListener } from '@jini-ai/http-kit/node-listener';
 import { appErrorSchema, type AppError } from '@open-marketing/contracts';
 import { expect, it, vi } from 'vitest';
@@ -34,7 +35,7 @@ it.each([
         expect(appErrorSchema.safeParse(body.error).success).toBe(true);
         expect(response.headers.get('x-incident-id')).toBe(traceId);
         // A 5xx line always says which route failed and why: the thrown class, or the reply's error code.
-        expect(observe).toHaveBeenCalledExactlyOnceWith({ operation: 'server.http.request', outcome, traceId, correlationId: 'fixture-correlation',
+        expect(observe).toHaveBeenCalledExactlyOnceWith({ operation: 'server.http.request', classification: 'error', outcome, traceId, correlationId: 'fixture-correlation',
             vendorMessage: cause ?? error.code, http: { route: 'GET /:studioAsset' } });
     } finally { await listener.stop({}); }
 });
@@ -80,7 +81,7 @@ it('logs the routes and traces holding slots when a tool call is refused for app
         expect(response.status).toBe(503);
         expect(response.headers.get('retry-after')).toBe('1');
         expect(await response.json()).toMatchObject({ ok: false, error: { code: 'limit_exceeded', incidentId: traceId } });
-        expect(observe).toHaveBeenCalledExactlyOnceWith({ operation: 'server.http.request', outcome: 'unavailable.overloaded', traceId,
+        expect(observe).toHaveBeenCalledExactlyOnceWith({ operation: 'server.http.request', classification: 'limited', outcome: 'unavailable.overloaded', traceId,
             correlationId: 'fixture-correlation', http: { route: 'POST /api/tools/call', slots: expect.arrayContaining(
                 Array.from({ length: 64 }, (_, index) => ({ route: 'GET /health', traceId: 'held-' + index, phase: 'handler' })),
             ) } });
@@ -196,5 +197,58 @@ it('diagnostic regression stamps the active W3C request trace', async () => {
         const reply = await fetch(listener.origin({}) + '/fixture', { headers: { ...headers, traceparent: '00-' + id + '-1234567890abcdef-01' } });
         expect(reply.headers.get('x-incident-id')).toBe(id);
         expect(await reply.json()).toMatchObject({ error: { incidentId: id } });
+    } finally { await listener.stop({}); }
+});
+
+it('keeps the bind and asset causes outside the response', async () => {
+    const fs = await import('node:fs/promises');
+    const { serveStudioAsset } = await import('../src/inbound/http.js');
+    const first = listenerFixture().listener;
+    const saved: object[] = [];
+    const observer: ObserverPort = { observe(event) { saved.push(event); throw Error('offline'); } };
+    const handle = async () => ({ status: 200, body: {} });
+    await first.start({ handle });
+    const second = createNodeHttpListener({ host: '127.0.0.1', port: 0, preferredPort: Number(new URL(first.origin({})!).port),
+        ids: { next: () => traceId }, observer, effects: { createNodeListener, schedule: () => () => {} } });
+    try {
+        expect(await second.start({ handle })).toMatchObject({ ok: true });
+        const asset = await serveStudioAsset({ fs, studioRoot: process.cwd(), request: { method: 'GET', path: '/fixture-key.js' },
+            observer, context: { traceId, correlationId: traceId } });
+        expect(asset).toMatchObject({ status: 404, body: { error: { message: 'Asset not found' } } });
+        expect(saved).toMatchObject([{ vendorMessage: 'Error EADDRINUSE' }, { vendorMessage: 'Error ENOENT' }]);
+        expect(JSON.stringify(saved)).not.toContain('fixture-key');
+    } finally { await second.stop({}); await first.stop({}); }
+});
+
+it('keeps a wrapped filesystem cause without its path', async () => {
+    const { observeFailureCause } = await import('../src/failure-detail.js');
+    const fs = await import('node:fs/promises');
+    const saved: object[] = [];
+    try { await fs.readFile('fixture-private-key'); }
+    catch (cause) {
+        observeFailureCause({ observer: { observe(event) { saved.push(event); } }, context: { traceId, correlationId: traceId },
+            operation: 'fixture', error: new Error('private-message', { cause }) }, { classOnly: true });
+    }
+    expect(saved).toMatchObject([{ vendorMessage: 'Error <- Error ENOENT' }]);
+    expect(JSON.stringify(saved)).not.toMatch(/private-message|fixture-private-key/);
+});
+
+it('classifies refused, limited, cancelled and failed replies separately in the saved request log', async () => {
+    const { listener, observe } = listenerFixture();
+    const replies = [
+        { status: 403, code: 'forbidden', classification: 'refused' },
+        { status: 429, code: 'limit_exceeded', classification: 'limited' },
+        { status: 409, code: 'cancelled', classification: 'cancelled' },
+        { status: 503, code: 'unavailable', classification: 'error' },
+    ];
+    let index = 0;
+    try {
+        await listener.start({ async handle() {
+            const { status, code } = replies[index++]!;
+            return { status, body: { ok: false, error: { code, message: 'fixture-key', retryable: false } } };
+        } });
+        for (const { status } of replies) expect((await fetch(listener.origin({}) + '/fixture', { headers })).status).toBe(status);
+        expect(observe.mock.calls.map(([event]) => event.classification)).toEqual(replies.map(row => row.classification));
+        expect(JSON.stringify(observe.mock.calls)).not.toContain('fixture-key');
     } finally { await listener.stop({}); }
 });

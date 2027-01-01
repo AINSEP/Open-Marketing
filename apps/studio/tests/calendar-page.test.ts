@@ -61,9 +61,12 @@ it('counts each completed calendar write once and never a read or an unfinished 
   expect(settledWrites({ changes: calendarWrites, tools: done, seen: first.seen })).toEqual({ seen: new Set(['a', 'c']), changed: true });
 });
 
-it('opens Calendar as a real page, not a Soon placeholder, and sends the owner to Agent Plugins when it cannot open', async () => {
+it('opens Calendar as a real page, not a Soon placeholder, and sends the owner to Agent Plugins when it is off', async () => {
   expect(SOON_TARGETS.has('/calendar')).toBe(false);
   const host = testStudio({ hashRoutes: true });
+  vi.spyOn(host.props.api.addons!, 'list').mockResolvedValue({ ok: true, value: { cursor: null, items: [
+    { kind: 'agent-plugin', id: 'calendar', name: 'Calendar', enabled: false, description: '', version: '1', revision: '1' },
+  ] } });
   try {
     const user = userEvent.setup();
     render(createElement(Shell, host.props));
@@ -204,4 +207,26 @@ it("mounts the calendar in the owner's configured time zone, not the browser's",
   render(createElement(CalendarPage, { api, runtime, session: fakeChat().chat, host: calendarHost }));
   await waitFor(() => expect(mountCalendar).toHaveBeenCalledTimes(1));
   expect((mountCalendar.mock.calls as unknown as [[unknown, { timeZone?: string }]])[0][1].timeZone).toBe('America/Los_Angeles');
+});
+
+it('retries a failed Calendar module without telling the owner to enable it', async () => {
+  const { runtime } = testRuntime();
+  const api = { ...createSampleStudioApi({ runtime }), calendarPage: async () => ({ ok: true as const, value: page }) };
+  const mountCalendar = vi.fn(() => ({ ready: Promise.resolve(true), destroy: vi.fn(), refresh: vi.fn() }));
+  const host: StudioCalendarHost = {
+    render: ({ container }) => container, loadStylesheet: async () => () => undefined,
+    importModule: vi.fn(async () => ({ mountCalendar })).mockRejectedValueOnce(new Error('Missing module')),
+  };
+  render(createElement(CalendarPage, { runtime, api, session: fakeChat().chat, host }));
+  const note = await screen.findByRole('note');
+  expect(note.textContent).toBe('The calendar could not open.Try again');
+  expect(within(note).queryByRole('link')).toBeNull();
+  await userEvent.setup().click(within(note).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(mountCalendar).toHaveBeenCalledOnce());
+});
+
+it('does not infer Calendar activation from an unavailable page response', async () => {
+  const { runtime } = testRuntime();
+  render(createElement(CalendarPage, { runtime, api: createSampleStudioApi({ runtime }), session: fakeChat().chat }));
+  expect((await screen.findByRole('note')).textContent).toBe('The calendar could not open.Try again');
 });

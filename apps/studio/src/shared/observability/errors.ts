@@ -53,14 +53,15 @@ export function describeError(required: { error: unknown }, optional: ErrorPosit
 
 /** Reports errors nothing else caught. Each distinct name and position is reported once, at most 20 per
  * page load, so an error loop (including one caused by reporting) cannot flood. Returns the stop function. */
-export function watchUncaughtErrors(required: { host: Window; report(error: UncaughtError): void }): () => void {
+export function watchUncaughtErrors(required: { host: Window; dropped?(): void; report(error: UncaughtError): void }): () => void {
   const { host, report } = required;
+  const dropped = () => { try { required.dropped?.(); } catch { /* A failed counter must never reach the page. */ } };
   const seen = new Set<string>();
   function send(error: UncaughtError): void {
     const key = [error.errorCode, error.errorName, error.location].join(' ');
-    if (seen.size >= reportLimit || seen.has(key)) return;
+    if (seen.size >= reportLimit || seen.has(key)) return dropped();
     seen.add(key);
-    try { report(error); } catch { /* A diagnostic destination cannot raise another error. */ }
+    try { report(error); } catch { /* A diagnostic destination cannot raise another error. */ dropped(); }
   }
   function failed(event: ErrorEvent): void {
     send({ errorCode: 'uncaught_error', ...describeError({ error: event.error }, event) });

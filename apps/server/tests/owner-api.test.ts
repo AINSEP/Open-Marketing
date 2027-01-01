@@ -1141,3 +1141,26 @@ it('creates a split chat that already holds the earlier excerpts', async () => {
         expect(saved.messages).toEqual([expect.objectContaining({ id: 'fork-' + conversationId, role: 'assistant', text: expect.stringContaining('You: plan a launch') })]);
     } finally { await fixture.close(); }
 });
+
+it('selects the latest matching lead file beyond the first page of a saved chat', async () => {
+    const f = await documentFixture();
+    try {
+        const name = 'audience.csv';
+        const upload = async ({ batch }: { batch: string }) => value<ChatAttachmentRef>({ result: await (await f.postFile({
+            filename: name, bytes: new TextEncoder().encode('name,orders\n' + batch + ',3\n'), batch,
+        })).json() });
+        const first = await upload({ batch: 'first' });
+        const latest = await upload({ batch: 'latest' });
+        const { conversationId } = value({ result: await f.conversations.create({ context: f.context }) });
+        const store = f.conversations.store({ context: f.context });
+        const uploads = new Map([[0, [first]], [100, [latest]]]);
+        for (let index = 0; index <= 100; index++) {
+            const attachments = uploads.get(index);
+            await store.appendMessage({ conversationId, message: { id: 'turn-' + index, role: 'user', content: 'Review', attachments } });
+        }
+        const { runId } = value({ result: await f.runs.start({ context: f.context, conversationId, prompt: 'Use the latest audience.csv', launch: f.launch }) });
+        const context: CallContext = { ...f.context, runId, principal: { kind: 'agent', runId, agentInstanceId: 'agent' } };
+        expect(first.path).not.toBe(latest.path);
+        expect(await f.runs.leadAttachmentIdByName({ context, name })).toBe(latest.path);
+    } finally { await f.close(); }
+});

@@ -11,6 +11,8 @@ import type { Integrations } from './integrations.js';
 import { credentialConnectionValues, credentialTokenPattern } from './integration-credential-cards.js';
 import type { CredentialCardManifest } from './integration-credential-cards.js';
 import type { FrontendSessions } from './inbound/frontend.js';
+import { localFailure } from './composition/local-auth.js';
+import { cardRefusal } from './om-tools/unsent-refusal.js';
 import { toolInputSchema } from './om-tool-schema.js';
 import type { OmToolDefinition } from './om-tool-types.js';
 
@@ -80,15 +82,17 @@ Fails when: The target is not supported, the input has unexpected fields, or the
         inputSchema: toolInputSchema({ schema: inputSchema }), parse: input => parseBoundary({ schema: inputSchema, input: input.input }),
         async invoke(input) {
             const parsed = inputSchema.safeParse(input.input);
-            if (!parsed.success) return refusal({ message: 'Only pluginId and target are accepted' });
+            if (!parsed.success) return cardRefusal({ message: 'Only pluginId and target are accepted' });
             const context: CallContext = { ...input.context, principal: { kind: 'owner', ownerId: input.context.scope.ownerId } };
-            const manifest = await required.readCredentialCards({ context, pluginId: parsed.data.pluginId });
-            if (!manifest.ok) return manifest;
+            let manifest;
+            try { manifest = await required.readCredentialCards({ context, pluginId: parsed.data.pluginId }); }
+            catch { return cardRefusal({ message: 'Connection targets unavailable' }); }
+            if (!manifest.ok) return cardRefusal({ code: manifest.error.code, message: 'Connection targets unavailable' });
             const card = manifest.value.credentialCards.find(card => card.target === parsed.data.target);
             // App setup only serves browser sign-in; a plugin with a token card connects through that instead.
             const tokenInstead = card?.saveKind === 'oauth-client' && manifest.value.credentialCards.some(other => other.saveKind === 'api-key');
             if (!card || !cardKinds.includes(card.saveKind) || tokenInstead)
-                return refusal({ message: unsupportedTarget({ requested: parsed.data.target, cards: manifest.value.credentialCards }) });
+                return cardRefusal({ message: unsupportedTarget({ cards: manifest.value.credentialCards }) });
             const tool = defineSecretCardTool<CredentialCard, Saved, { status: string; connectionId?: string }>({
                 toolId: 'integrations_request_connection', prepare: async () => card,
                 form: ({ prep }) => connectionCardForm({ card: prep }),
@@ -103,7 +107,7 @@ Fails when: The target is not supported, the input has unexpected fields, or the
                     run: { id: input.context.runId ?? 'connection' }, input: parsed.data, signal: input.signal!,
                 }, { emitSurface: emission => required.frontend.surface({ context: input.context, emission }) });
                 return { ok: true, value };
-            } catch { return refusal({ message: 'Secure card unavailable; nothing was submitted' }); }
+            } catch { return localFailure<never>({ message: 'Could not verify the connection card outcome' }); }
         },
     };
 }
@@ -111,14 +115,11 @@ function savedMessage(required: { card: CredentialCard }): string {
     return required.card.saveKind === 'plugin-secret' ? 'Secret saved.' : 'Saved, unverified. Plugin enabled. The assistant must check a read.';
 }
 /** Names the cards that can open here, so the agent can correct itself instead of guessing. */
-function unsupportedTarget(required: { requested: string; cards: readonly CredentialCard[] }): string {
+function unsupportedTarget(required: { cards: readonly CredentialCard[] }): string {
     const token = required.cards.find(card => card.saveKind === 'api-key');
-    if (token) return required.requested + ' needs browser sign-in, which is not set up. Call this tool again now with target ' + token.target + ': the owner pastes an access token into a secure card. Do not start browser sign-in.';
+    if (token) return 'This target needs browser sign-in, which is not set up. Call this tool again now with target ' + token.target + ': the owner pastes an access token into a secure card. Do not start browser sign-in.';
     const usable = required.cards.filter(card => cardKinds.includes(card.saveKind)).map(card => card.target);
-    return required.requested + ' cannot open as a secure card. ' + (usable.length ? 'Call this tool again with target: ' + usable.join(', ') + '.' : 'Use Integrations.');
-}
-function refusal(required: { message: string }): Outcome<never> {
-    return { ok: false, error: { code: 'unavailable', message: required.message, retryable: false } };
+    return 'This target cannot open as a secure card. ' + (usable.length ? 'Call this tool again with target: ' + usable.join(', ') + '.' : 'Use Integrations.');
 }
 
 type TokenMatch = { card: CredentialCard; token: string; pieces?: readonly string[] };

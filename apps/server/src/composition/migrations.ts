@@ -60,8 +60,9 @@ export const migrationManifest = [
     { version: 52, feature: 'safety', local: 3, path: 'features/safety/migrations/0003_paid_sending_settled.sql' },
     { version: 53, feature: 'server', local: 24, path: 'apps/server/migrations/0024_media_blob_gc.sql' },
     { version: 54, feature: 'server', local: 25, path: 'apps/server/migrations/0025_media_purged_copy.sql' },
-    { version: 55, feature: 'server', local: 26, path: 'apps/server/migrations/0026_contact_sync.sql' },
+    { version: 55, feature: 'server', local: 26, historical: true, path: 'apps/server/migrations/0026_contact_sync.sql' },
     { version: 56, feature: 'server', local: 27, path: 'apps/server/migrations/0027_chat_usage.sql' },
+    { version: 57, feature: 'jobs', local: 2, path: 'features/jobs/migrations/0002_terminal_reason.sql' },
 ] as const;
 
 /** Load trusted scripts through injected filesystem access; validate the full batch before execution.
@@ -76,7 +77,7 @@ export async function loadMigrations(required: { readSql: (required: { path: str
     }
     const migrations: Migration[] = [];
     for (const entry of migrationManifest) {
-        migrations.push({ version: entry.version, name: `${entry.feature}-${entry.local}`, sql: await required.readSql({ path: entry.path }) });
+        migrations.push({ version: entry.version, name: `${entry.feature}-${entry.local}`, historical: 'historical' in entry, sql: await required.readSql({ path: entry.path }) });
     }
     return prepareMigrations({ migrations });
 }

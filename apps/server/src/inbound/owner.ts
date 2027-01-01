@@ -339,7 +339,7 @@ async function captureEvent(required: OwnerInput): Promise<HttpResponse> {
     const parsed = body.ok ? parseBoundary({ schema: captureEventSchema, input: body.value }) : body;
     if (!parsed.ok) return respond({ outcome: parsed, schema: routes.answer.schema });
     if (parsed.value.kind === 'trace') return respond({ outcome: localFailure({ code: 'invalid_input', message: 'Browser trace events are not accepted' }), schema: routes.answer.schema });
-    const outcome = required.services.recentEvents?.capture({ event: parsed.value }) ?? localFailure<never>({ message: 'Local events unavailable' });
+    const outcome = await required.services.recentEvents?.capture({ event: parsed.value }) ?? localFailure<never>({ message: 'Local events unavailable' });
     return respond({ outcome, schema: routes.answer.schema });
 }
 
@@ -641,6 +641,7 @@ async function runRequest(required: OwnerInput): Promise<HttpResponse> {
     switch (required.request.method + ' /api/runs/:id/' + match[2]) {
         case 'GET /api/runs/:id/events': return pollRun({ ...required, runs: required.services.runs, ...input });
         case 'POST /api/runs/:id/cancel': return cancelRun({ ...required, runs: required.services.runs, ...input });
+        case 'POST /api/runs/:id/navigation': return { status: 403, rule: 'sandbox_navigation', body: localFailure({ code: 'forbidden', message: 'Sandbox runtime requests no navigation' }) };
         default: return { status: 403, body: localFailure({ code: 'forbidden', message: 'Sandbox runtime requests no navigation' }) };
     }
 }
@@ -689,8 +690,22 @@ async function conversationRead(required: OwnerInput): Promise<HttpResponse> {
  const id = resourceId({ segment: match[1] }); const query = pageQuery(required, { cursor: conversationCursorSchema });
  if (!id.ok) return respond({ outcome: id, schema: routes.conversation.schema });
  if (!query.ok) return respond({ outcome: query, schema: routes.conversation.schema });
- const outcome = required.services.conversations ? await required.services.conversations.read({ context: required.context, conversationId: id.value, query: query.value }) : localFailure({ message: 'Conversation storage unavailable' });
- return respond({ outcome, schema: routes.conversation.schema });
+ return conversationPage(required, { conversationId: id.value, query: query.value });
+}
+
+/** Studio reads at most 256 KiB. Ask the store for a shorter page when long
+ * replies exceed that budget so its cursor still points at the next message.
+ * Each retry at least halves the requested count, down to one intact message. */
+async function conversationPage({ context, services }: OwnerInput, { conversationId, query }: { conversationId: string; query: PageQuery }): Promise<HttpResponse> {
+ const schema = routes.conversation.schema;
+ if (!services.conversations) return respond({ outcome: localFailure({ message: 'Conversation storage unavailable' }), schema });
+ let limit = query.limit;
+ for (;;) {
+  const outcome = await services.conversations.read({ context, conversationId, query: { ...query, limit } });
+  const response = respond({ outcome, schema });
+  if (!outcome.ok || limit === 1 || Buffer.byteLength(JSON.stringify(response.body)) <= 256 * 1024) return response;
+  limit = Math.max(1, Math.floor(Math.min(limit, outcome.value.messages.length) / 2));
+ }
 }
 /** Keep the owner projection out of catalog responses and persisted tool receipts. */
 export async function handleAudienceEmails(required: OwnerInput): Promise<HttpResponse> {

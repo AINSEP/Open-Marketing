@@ -1390,3 +1390,12 @@ it('erases the typed answers of submissions that never became a contact, keeping
         expect(answersOf({ f, submissionId: other })).not.toBe('{}');
     } finally { await f.close(); }
 });
+
+it('keeps the failed pump cause after the database becomes unavailable', async () => {
+    const f = await fixture({});
+    try {
+        f.native.pragma('query_only = ON');
+        await f.drain();
+        expect(f.events).toContainEqual(expect.objectContaining({ operation: 'server.forms.worker', outcome: 'unavailable', vendorMessage: 'JobStoreError unavailable' }));
+    } finally { f.native.pragma('query_only = OFF'); await f.close(); }
+});
