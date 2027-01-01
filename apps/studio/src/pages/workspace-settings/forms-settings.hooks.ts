@@ -1,3 +1,4 @@
+import { escapeHtml } from '@jini-ai/core/text/escape';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useT, useWiredCopyToClipboard } from '@jini-ai/ui';
 import { z } from 'zod';
@@ -55,10 +56,6 @@ export function useFormsSettings(host: SettingsHost) {
     takenSlugs: items.map(item => item.slug), localOnly: items.some(item => !item.url) };
 }
 
-function escapeHtml({ text }: { text: string }) {
-  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
-}
-
 /** The hosted page refuses to be framed, so the website code is a link to it rather than an iframe. */
 function useShareForm() {
   const clipboard = useWiredCopyToClipboard();
@@ -70,7 +67,8 @@ function useShareForm() {
   }
   function actions({ slug, title, url }: { slug: string; title: string; url?: string }) {
     const link = url ?? window.location.origin + '/f/' + slug;
-    const code = url ? `<a href="${escapeHtml({ text: url })}">${escapeHtml({ text: title })}</a>` : null;
+    const escaped = (input: { text: string }) => escapeHtml(input, { context: 'attribute' });
+    const code = url ? `<a href="${escaped({ text: url })}">${escaped({ text: title })}</a>` : null;
     return { copyLink: () => copy({ value: link }), copyCode: code ? () => copy({ value: code }) : null };
   }
   return { actions, status, text };

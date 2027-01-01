@@ -1,4 +1,5 @@
 /** Node wire effects under the existing federation protocol adapters; imports are inert. */
+import { createFetchMcpHttpExchange } from '@jini-ai/mcp/federation';
 import { readFetchResponseText, ResponseLimitExceededError } from '@jini-ai/platform/fetch-with-timeout';
 import type { StdioServerParameters } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -12,19 +13,13 @@ import type { AddonFederationEffects } from './addon-federation.js';
  * @complexity HTTP <=32 MiB per response; stdio <=32 MiB per frame, no retained transcript.
  */
 export function createNodeFederationEffects(required: { fetch: typeof fetch; stdio: (input: StdioServerParameters) => Transport }): AddonFederationEffects {
+  const http = createFetchMcpHttpExchange({ fetch: required.fetch }, { readResponseText: readFetchResponseText, maxResponseBytes, strictUtf8: true });
   return {
-    // JINI gap: createFetchMcpHttpExchange does not pass the request signal to its body reader, so it cannot cancel a stalled response stream independently of fetch.
     exchange: { async send(input, options) {
-      const response = await required.fetch(input.url, { method: input.method, headers: input.headers,
-        body: options?.body, signal: options?.signal, redirect: 'error' });
-      try {
-        const { text } = await readFetchResponseText({
-          response, signal: options?.signal, maxResponseBytes, strictUtf8: true, result: 'details',
-        });
-        return { status: response.status, contentType: response.headers.get('content-type') ?? '',
-          sessionId: response.headers.get('mcp-session-id') ?? undefined,
-          wwwAuthenticate: response.headers.get('www-authenticate') ?? undefined, text };
-      } catch (error) {
+      try { return await http.send(input, options); }
+      catch (error) {
+        // A caller that cancelled gets its own reason back, not the transport's wording of it.
+        options?.signal?.throwIfAborted();
         if (error instanceof ResponseLimitExceededError) throw new RangeError('MCP response byte cap');
         throw error;
       }
