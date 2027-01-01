@@ -146,7 +146,7 @@ export function webEventDefinitions(required: { webEvents?: WebEventService }) {
 Use when: You want to trace website activity associated with a saved contact.
 Don't use when: You want to link an unbound visitor token to a contact — use om_web_events_bind_visitor instead.
 Arguments: Use subjectId from contact lookup and specify the time window and page limit.
-Returns: Stored touch records for the contact. Read their campaign evidence to trace attribution.
+Returns: Stored touch records for the contact. Read campaignId and adId to trace attribution. A missing adId means the ad is not known.
 Side effects: None; read-only.
 Fails when: The contact or time window input is invalid (invalid_input), or stored touchpoints cannot be safely read (unavailable)`, policy: 'read', schema: z.strictObject({ subjectId: idSchema.describe('Contact subject ID returned by contact lookup.'), window: timeWindowSchema.describe('Time range for this contact’s website touchpoints.'), limit: z.number().int().min(1).max(100).describe('Maximum touch records to return.') }),
             invoke: ({ context, value, signal }) => service.touchesFor({ context, ...value }, { signal }) }),
@@ -174,7 +174,7 @@ export function trackingDefinitions(required: { tracking?: OmFeatureServices['tr
 Use when: You need the tracking snippet, consent-banner assets or campaign URL templates for a site.
 Don't use when: You want to check whether a page already has a recent heartbeat — use om_tracking_readiness instead.
 Arguments: Provide the HTTPS destination and up to two campaign keys. Omit consentBanner for the built-in banner or set it false for a site's own banner.
-Returns: source, consentBanner and campaignUrlTemplates. Use source as installation code.
+Returns: source, consentBanner and campaignUrlTemplates. Use source as installation code. For exact ad attribution, include om_ad with the platform ad ID in the paid URL and refresh ad metrics before lead capture.
 Side effects: None; read-only.
 Fails when: The campaign account is unavailable in scope (forbidden) or the tracking host for a requested campaign is unbound (unavailable)`, schema: trackingSnippetInputSchema, policy: 'read', outputSchema: trackingSnippetOutputSchema,
             invoke: ({ context, value, signal }) => service.snippet({ context, ...value }, { signal }) }),

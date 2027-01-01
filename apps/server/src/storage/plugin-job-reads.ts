@@ -3,6 +3,9 @@ import type { PluginJobReads } from '../composition/plugin-job-read-port.js';
 
 export function createPluginJobReads({ session }: { session: SqlSession }): PluginJobReads {
     return {
+        findAdPlans(required) {
+            return session.query({ text: adPlans, values: [required.tenantId, required.accountId, required.tool, required.campaign, required.ad] });
+        },
         findInvocation(required) {
             return session.query({ text: "SELECT id,payload,state FROM job WHERE tenant_id=$1 AND idempotency_key=$2 AND operation='agent-plugin.invoke'", values: [required.tenantId, required.operationKey] });
         },
@@ -36,3 +39,30 @@ export function createPluginJobReads({ session }: { session: SqlSession }): Plug
         },
     };
 }
+
+/** Unversioned checkpoints use the original layout. Result and acknowledgement entries hold
+ * a receipt directly, while a completed outcome wraps it. Keep both readers together. */
+const adPlans = `WITH journal AS (
+    SELECT json_extract(j.payload, '$.payload.input.arguments.request.arguments.input.campaignId') AS campaignId,
+           json_extract(j.payload, '$.operationId') AS deploymentOperationId,
+           coalesce(json_extract(e.evidence_id, '$.version'), 1) AS version,
+           CASE WHEN e.event_type='campaign_outcome' AND json_type(e.evidence_id, '$.result.ok')='true'
+                THEN json_extract(e.evidence_id, '$.result.value')
+                ELSE json_extract(e.evidence_id, '$.result') END AS receipt
+    FROM job j JOIN job_attempt e ON e.job_id=j.id AND e.tenant_id=j.tenant_id
+    JOIN json_each(j.payload, '$.payload.input.arguments.request.pausedCampaignCalls') c
+    WHERE j.tenant_id=$1 AND j.operation='agent-plugin.invoke'
+      AND json_extract(j.payload, '$.payload.input.arguments.intent')='deploy-paused'
+      AND e.event_type IN ('campaign_result','campaign_ack','campaign_outcome')
+      AND json_extract(c.value, '$.envelope.operationId')=json_extract(e.evidence_id, '$.operationId')
+      AND json_extract(c.value, '$.envelope.accountId')=$2
+      AND json_extract(c.value, '$.arguments.tool')=$3
+)
+SELECT DISTINCT campaignId, deploymentOperationId, version FROM journal
+WHERE version <> 1 OR (
+    json_extract(receipt, '$.references.campaign')=$4
+    AND EXISTS (SELECT 1 FROM json_each(receipt, '$.references') ref
+        WHERE (ref.key='ad' OR ref.key GLOB 'ad:[0-9]*') AND ref.value=$5)
+    AND EXISTS (SELECT 1 FROM json_each(receipt, '$.entityIds') ids WHERE ids.value=$5)
+)
+ORDER BY version = 1 LIMIT 2`;

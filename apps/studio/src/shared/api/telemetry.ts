@@ -5,7 +5,7 @@ import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { StudioApiPort, StudioRuntime, StudioTrace, StudioTrack } from './types.js';
 
 /** Diagnostic dependencies may throw; they must never replace or repeat application work. */
-function attempt<T>(required: { run(): T }): T | undefined { try { return required.run(); } catch { return undefined; } }
+function attempt<T>(required: { run(): T }): T | undefined { try { return required.run(); } catch { /* Diagnostic failures must never interrupt application work. */ return undefined; } }
 
 /** Decorate the existing API once; inject the bound track function through its runtime.
  * The temporary click context is consumed synchronously by approve, before any await.
@@ -17,14 +17,35 @@ export function instrumentStudioApi(required: { api: StudioApiPort; runtime: Stu
   let click: { cardId: string; operationId: string; choice: string; trace: StudioTrace } | undefined;
   const nextTrace = (): StudioTrace | undefined => attempt({ run: () => ({ correlationId: required.runtime.ids.next({}), traceId: required.runtime.ids.next({}) }) });
   const release = (): void => { inFlight--; };
+  const dropped = () => attempt({ run: () => required.observability.metric?.({ name: 'capture.dropped', value: 1 }, { kind: 'counter' }) });
+  async function deliver(event: Parameters<NonNullable<StudioApiPort['captureEvent']>>[0]['event']) {
+    for (let tries = 0; tries < 3; tries++) {
+      try {
+        const result = await required.api.captureEvent?.({ event });
+        if (result?.ok) return;
+      } catch { /* Retry the same report, including its id, within this slot. */ }
+    }
+    dropped();
+  }
   /** Strict validation owns privacy and size; diagnostic endpoints bypass their own decorator. */
   const capture = (input: { event: unknown }): void => {
     attempt({ run: () => {
       const event = captureEventSchema.safeParse(input.event);
-      if (!event.success || event.data.kind === 'trace' || !required.api.captureEvent || inFlight >= 4) return;
+      if (!event.success || event.data.kind === 'trace' || !required.api.captureEvent) return;
+      if (inFlight >= 4) {
+        required.observability.metric?.({ name: 'capture.capacity', value: 1 }, { kind: 'counter' });
+        return;
+      }
+      if (event.data.name === 'studio.render_crash' || event.data.name === 'studio.uncaught_error') {
+        const eventId = attempt({ run: () => required.runtime.ids.next({}) });
+        if (!eventId) { dropped(); return; }
+        inFlight++;
+        void deliver({ ...event.data, eventId }).finally(release);
+        return;
+      }
       const result = required.api.captureEvent({ event: event.data });
       inFlight++;
-      void Promise.resolve(result).then(release, release);
+      void Promise.resolve(result).then(release, release); // A failed diagnostic still frees its slot without retrying capture.
     } });
   };
   const track: StudioTrack = ({ name }, { properties }) => {

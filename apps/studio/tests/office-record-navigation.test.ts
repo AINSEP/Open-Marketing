@@ -38,7 +38,7 @@ function studio({ html }: { html: string }) {
   async function settle<T>(call: Promise<T>): Promise<T> {
     let settled = false;
     const done = () => { settled = true; };
-    void call.then(done, done);
+    void call.then(done, done); // The clock stops on either outcome and the caller receives the original promise.
     for (let turn = 0; turn < 400 && !settled; turn++) {
       await new Promise<void>(resolve => { setImmediate(resolve); });
       if (!settled) advance({ ms: 30 });

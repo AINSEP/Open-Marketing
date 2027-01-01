@@ -11,7 +11,7 @@ function readDisplay({ storage }: { storage: ChatDisplayStorage }): Display {
     const raw = storage?.getItem(key);
     if (!raw || raw.length > 256) return defaults;
     return chatDisplaySchema.safeParse(JSON.parse(raw)).data ?? defaults;
-  } catch { return defaults; }
+  } catch { /* Malformed display preferences use the built-in defaults. */ return defaults; }
 }
 
 export function createChatDisplay(input: { storage: ChatDisplayStorage }) {

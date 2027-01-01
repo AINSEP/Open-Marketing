@@ -196,3 +196,45 @@ it('gives load timings to the document load only and counts layout shift for eac
   observability.flush();
   expect(spans.map(span => span.name === 'page.open' && span.vitals)).toEqual([{ lcpMs: 40, cls: 0.25 }, { cls: 0.125 }]);
 });
+
+it('records a fetch rejection with no reason as an error', async () => {
+  const { spans, observability } = setup();
+  const traced = tracedFetch({ send: async () => Promise.reject(undefined), base: 'http://localhost/', observability });
+  await expect(traced('/api/status?token=private-key')).rejects.toBeUndefined();
+  observability.flush();
+  expect(spans).toMatchObject([{ name: 'api.call', outcome: 'error', label: 'GET /api/status' }]);
+});
+
+it('delivers a failed API operation and counts events dropped at capacity', async () => {
+  const { createSampleStudioApi, instrumentStudioApi } = await import('../src/shared/api/index.js');
+  const { testRuntime } = await import('./support/runtime.js');
+  const { runtime } = testRuntime();
+  const { spans, observability } = setup();
+  const api = createSampleStudioApi({ runtime });
+  const instrumented = instrumentStudioApi({ runtime, observability, api: { ...api,
+    async snapshot() { throw Error('private-message fixture-key'); },
+    captureEvent: () => new Promise(() => {}),
+  } });
+  for (let i = 0; i < 7; i++) instrumented.runtime.track({ name: 'screen.viewed' }, { properties: { screen: 'settings' } });
+  await expect(instrumented.api.snapshot({})).rejects.toThrow('private-message');
+  observability.flush();
+  expect(spans).toContainEqual(expect.objectContaining({ name: 'studio.operation', label: 'api.snapshot', outcome: 'error' }));
+  expect(spans).toContainEqual(expect.objectContaining({ name: 'studio.dropped', count: 3 }));
+  expect(JSON.stringify(spans)).not.toMatch(/private-message|fixture-key/);
+});
+
+it('keeps refusals, limits, cancellations and faults distinct in delivered operations', async () => {
+  const { createSampleStudioApi, instrumentStudioApi } = await import('../src/shared/api/index.js');
+  const { testRuntime } = await import('./support/runtime.js');
+  const { runtime } = testRuntime();
+  const { spans, observability } = setup();
+  const api = createSampleStudioApi({ runtime });
+  for (const code of ['forbidden', 'limit_exceeded', 'cancelled', 'unavailable'] as const) {
+    const result = { ok: false, error: { code, message: 'private-message', retryable: false } } as const;
+    const bound = instrumentStudioApi({ runtime, observability, api: { ...api, async snapshot() { return result; } } });
+    expect(await bound.api.snapshot({})).toBe(result);
+  }
+  observability.flush();
+  expect(spans.map(span => span.outcome)).toEqual(['refused', 'limited', 'cancelled', 'error']);
+  expect(JSON.stringify(spans)).not.toContain('private-message');
+});

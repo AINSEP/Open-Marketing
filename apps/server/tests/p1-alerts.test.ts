@@ -1,4 +1,6 @@
+import { bindBudgetPause, type BudgetPauseDependencies } from '../src/composition/budget-pause.js';
 /** B1 regressions, written only: real local persistence, fixture evidence, no vendor I/O. */
+import { sesFetch } from '../../../development/e2e/fake-services/messaging.mjs';
 import Database from 'better-sqlite3';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
@@ -71,7 +73,7 @@ it.each([
         metadata: manifest.extensions['io.github.ainsep.openmarketing'],
     } : null;
     const wait = async () => ({ ok: true as const, value: undefined });
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ MessageId: 'accepted-alert' }));
+    const fetch = vi.fn(sesFetch);
     const addons = { async list() { return { ok: true as const, value: { items: [{ id: pluginId, kind: 'agent-plugin' as const,
         name: 'Fixture mail', description: '', version: '1', revision: 'a'.repeat(64), enabled: true }], cursor: null } }; } };
     const connectionId = 'fixture-sender';
@@ -495,5 +497,28 @@ it('asks an account that keeps being refused for nothing, until its next try is 
         await bindAlerts(f).sources({ context });
         expect(refreshed()).toContain('account-a');
         expect(statusAsked()).toContain('account-a');
+    } finally { f.close(); }
+});
+
+it('binds a pause to the over-budget campaign once and records a failed notification without its destination', async () => {
+    const f = evidenceFixture({ accounts: ['account-a'] });
+    const status = statusFixture();
+    f.invokeCapability.mockResolvedValue({ ok: true, value: { ...status, campaigns: status.campaigns.map(item => ({ ...item, status: 'active' as const })) } });
+    const pause = vi.fn<NonNullable<BudgetPauseDependencies['pause']>>(async () => ({ ok: true, value: { status: 'observed', configured: 'paused' } }));
+    const send = vi.fn(async () => { throw new Error('private-destination'); });
+    const budget = bindBudgetPause({ ...f, pause, send, campaigns: createMemoryCampaignRepo({}),
+        deployedCampaign: async () => ({ ok: true, value: [] }),
+        integrations: { hostSecret: async () => ({ ok: true, value: 'https://example.test/private-destination' }),
+            setHostSecret: async () => ({ ok: true, value: { configured: true } }) } });
+    const input = { context, operationId: 'pause-once', payload: { localDay: '2026-10-28',
+        campaign: { pluginId: 'fixture-ads', accountId: 'account-a', vendorCampaignId: 'campaign-a' } } };
+    try {
+        expect(await budget.run(input)).toMatchObject({ ok: true });
+        expect(pause).toHaveBeenCalledWith(expect.objectContaining({ entityId: 'campaign-a', operationId: 'pause-once',
+            connection: { accountId: 'account-a', connectionId: 'connection-account-a' } }), undefined);
+        expect(send).toHaveBeenCalledOnce();
+        expect(JSON.stringify(f.events)).not.toContain('private-destination');
+        await budget.run(input);
+        expect(pause).toHaveBeenCalledOnce();
     } finally { f.close(); }
 });

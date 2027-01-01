@@ -125,7 +125,7 @@ async function dispatch(required: { dependencies: Dependencies; prepared: Prepar
   try {
     const response = await dependencies.gateway.invoke(prepared, optional);
     result = await decodeResult({ dependencies, prepared, response }, optional);
-  } catch { result = uncertain({ prepared }); }
+  } catch { /* The transport may have sent the request before losing the response. */ result = uncertain({ prepared }); }
   const context = prepared.context;
   try { dependencies.observer.observe({ operation: "tiktok-ads." + prepared.call.request.kind, outcome: result.ok ? result.value.status : result.error.code, correlationId: context.correlationId, traceId: context.traceId, runId: context.runId }); }
   catch { /* Host durable audit owns the authoritative receipt. */ }
@@ -175,7 +175,7 @@ async function readback(required: { dependencies: Dependencies; prepared: Prepar
   const effect: EffectEnvelope = { operationId: call.operationId, connectionId: call.connectionId, accountId: call.accountId, argumentsDigest: call.argumentsDigest, effects: ["read"], moneyExposure: null, requiredLimit: null };
   let response: Outcome<unknown>;
   try { response = await dependencies.gateway.invoke({ context: prepared.context, call, effect }, optional); }
-  catch { return unconfirmed({ entityIds }); }
+  catch { /* A missing response cannot confirm changes to the entities. */ return unconfirmed({ entityIds }); }
   if (!response.ok) return unconfirmed({ entityIds });
   const read = decodeTikTokRead({ input: response.value, command, accountId: call.accountId });
   if (!read.ok) return unconfirmed({ entityIds });

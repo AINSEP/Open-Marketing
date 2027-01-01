@@ -31,6 +31,8 @@ export function operationIdentity(required: { binding: AccountBinding; operation
 /** Validate finite Search-only intent before any vendor request. @complexity O(n), n<=200. */
 export function validatePlan(required: { plan: SearchPlan; binding: AccountBinding }): Outcome<SearchPlan> {
   const { plan, binding } = required;
+  if (!formMatches(required))
+    return failure({ code: "conflict", message: "Form requires a leads campaign in its own account" });
   if (!validPlanControls({ plan })) return failure({ code: "invalid_input", message: "Plan requires exclusive geography and objective or manual CPC" });
   if (plan.currency !== binding.currency) return failure({ code: "conflict", message: "Plan currency differs from account currency" });
   if (plan.startsAt >= plan.endsAt || plan.endsAt - plan.startsAt > 90 * 86400000) return failure({ code: "invalid_input", message: "Flight must be finite and at most 90 days" });
@@ -54,8 +56,11 @@ function validGeography(required: { plan: SearchPlan }): boolean {
   return campaignDeploymentPlanSchema.shape.proximity.safeParse(plan.proximity).success;
 }
 /** Exclusive geography and bidding guard legacy calls too; optimized bidding forbids CPC. Pure O(1). */
+function formMatches({ plan, binding }: { plan: SearchPlan; binding: AccountBinding }): boolean {
+  return !plan.nativeLeadForm || (plan.objective === "leads" && plan.nativeLeadForm.pageId === binding.customerId);
+}
 function validPlanControls(required: { plan: SearchPlan }): boolean {
-  return validGeography(required) && (required.plan.objective !== undefined) === (required.plan.cpcBidMicros === undefined);
+  return Boolean(required.plan.averageDailyBudgetMicros) !== Boolean(required.plan.totalAmountMicros) && validGeography(required) && (required.plan.objective !== undefined) === (required.plan.cpcBidMicros === undefined);
 }
 /** Scope and controlled hierarchy readback, including children; PAUSED is never inferred.
  * @complexity O(n), n<=100. */
@@ -78,17 +83,31 @@ export function billingExposure(required: { hierarchy: Hierarchy; evidence: Bill
   const { hierarchy, evidence, now } = required;
   if (!evidence.historyComplete || now - evidence.observedAt > 30000 || evidence.observedAt > now) return failure({ code: "expired", message: "Complete fresh budget history is required" });
   if (evidence.localDate !== localDate({ epoch: now, timezone: hierarchy.timezone })) return failure({ code: "expired", message: "Budget history is from a different account day" });
-  const candidate = BigInt(required.candidateMicros);
-  const highest = [candidate, BigInt(hierarchy.averageDailyBudgetMicros), BigInt(evidence.highestBudgetTodayMicros)].reduce((left, right) => left > right ? left : right);
-  const daily = highest * 2n;
   if (now >= hierarchy.endsAt) return failure({ code: "expired", message: "Campaign flight has ended" });
   const days = BigInt(Math.ceil((hierarchy.endsAt - hierarchy.startsAt) / 86400000) + 1);
   if (days <= 0n || days > 91n) return failure({ code: "expired", message: "Campaign flight has ended or is unsupported" });
+  if (hierarchy.period === "CUSTOM_PERIOD") return totalExposure(required);
+  return dailyExposure({ ...required, days });
+}
+function dailyExposure({ hierarchy, evidence, candidateMicros, days }: { hierarchy: Hierarchy; evidence: BillingEvidence; candidateMicros: string; days: bigint }): ReturnType<typeof billingExposure> {
+  if (hierarchy.totalAmountMicros !== undefined || !hierarchy.averageDailyBudgetMicros)
+    return failure({ code: "conflict", message: "Expected only a daily budget" });
+  const candidate = BigInt(candidateMicros);
+  let highest = candidate;
+  for (const amount of [BigInt(hierarchy.averageDailyBudgetMicros), BigInt(evidence.highestBudgetTodayMicros)]) {
+    if (amount > highest) highest = amount;
+  }
+  const daily = highest * 2n;
   return success({ value: {
     dailyMicros: daily.toString(), unchangedMonthlyMicros: (candidate * 304n / 10n).toString(),
     changedMonthlyMicros: (BigInt(evidence.monthToDateBilledMicros) + candidate * BigInt(evidence.remainingDaysIncludingToday)).toString(),
     flightMicros: (daily * days).toString(),
   } });
+}
+function totalExposure({ hierarchy, candidateMicros }: { hierarchy: Hierarchy; candidateMicros: string }): ReturnType<typeof billingExposure> {
+  if (!candidateMicros || hierarchy.averageDailyBudgetMicros !== undefined || candidateMicros !== hierarchy.totalAmountMicros) return failure({ code: "conflict", message: "Lifetime amount changed" });
+  return success({ value: { dailyMicros: candidateMicros, flightMicros: candidateMicros,
+    unchangedMonthlyMicros: candidateMicros, changedMonthlyMicros: candidateMicros } });
 }
 /** Currency rounding belongs to host configuration; unsupported exponents fail closed. */
 export function microsToMoney(required: { micros: string; currency: string }): Outcome<Money> {
@@ -101,7 +120,7 @@ export function microsToMoney(required: { micros: string; currency: string }): O
 }
 /** Construct exact host envelope from parsed arguments and independently obtained evidence. */
 export function effectFor(required: { binding: AccountBinding; call: ToolCall; hierarchy?: Hierarchy; evidence?: BillingEvidence; now: number }): Outcome<EffectEnvelope> {
-  const { binding, call, hierarchy, evidence, now } = required;
+  const { binding, call } = required;
   const base: EffectEnvelope = {
     operationId: call.arguments.operationId, connectionId: binding.connectionId, accountId: binding.customerId,
     argumentsDigest: digest({ value: call }), effects: ["write"], moneyExposure: null, requiredLimit: null,
@@ -113,7 +132,8 @@ function spendEffect(required: { binding: AccountBinding; call: ToolCall; hierar
   const { binding, call, hierarchy, evidence, now, base } = required;
   if (!hierarchy || !evidence) return failure({ code: "unavailable", message: "Spend evidence is unavailable" });
   if (now - hierarchy.observedAt > 30000 || hierarchy.observedAt > now) return failure({ code: "expired", message: "Fresh hierarchy evidence is required" });
-  const candidateMicros = "averageDailyBudgetMicros" in call.arguments ? call.arguments.averageDailyBudgetMicros : hierarchy.averageDailyBudgetMicros;
+  if (hierarchy.period === "CUSTOM_PERIOD" && call.name === "set_budget") return failure({ code: "invalid_input", message: "Cannot set a daily budget on a lifetime campaign" });
+  const candidateMicros = "averageDailyBudgetMicros" in call.arguments ? call.arguments.averageDailyBudgetMicros : (hierarchy.totalAmountMicros ?? hierarchy.averageDailyBudgetMicros)!;
   const exposure = billingExposure({ hierarchy, evidence, candidateMicros, now });
   if (!exposure.ok) return exposure;
   const daily = microsToMoney({ micros: exposure.value.dailyMicros, currency: binding.currency });

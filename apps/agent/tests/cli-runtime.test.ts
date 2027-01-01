@@ -1,12 +1,14 @@
 import { META_TOOLS } from '@jini-ai/mcp';
 /** Written for Cloud only. Synthetic process pipes are not real CLI/message acceptance. */
+import fileOperations from 'node:fs/promises';
 import * as attachmentFiles from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { stageCliImages } from '../src/runtime/cli-attachments.js';
+import { stageResolvedImages } from '../src/runtime/cli-attachments.js';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { createNativeAgentRuntime } from '@jini-ai/agent-runtime';
-import { cliFailureSchema } from '@open-marketing/contracts';
+import { createNativeAgentRuntime, stageCliImages } from '@jini-ai/agent-runtime';
+import { cliFailureSchema, chatImageMaxBytes } from '@open-marketing/contracts';
 import { cliFixture, cliRequest, locked } from './support/cli.js';
 import { safeCliArgv, frozenCliArgv, frozenCliMismatch } from '../src/runtime/cli.js';
 import { handleControl } from '../src/inbound/control.js';
@@ -699,17 +701,18 @@ it('malformed native output alone cannot create a completed response or an OM re
  } finally { await f.close(); }
 });
 
+const png = { mimeType: 'image/png' as const, data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' };
 for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives scoped images and removes them after the run', async () => {
  const f = await cliFixture({ adapter: 'jini', runtimeId });
- const images = [{ mimeType: 'image/png' as const, data: Buffer.from('offline image bytes').toString('base64') }];
+ const images = [png];
  Object.assign(f.context, { images });
  try {
   await f.runtime.startRun(f.request); await f.entered;
   const cwd = f.launches[0].cwd!;
-  const [directory] = (await attachmentFiles.readdir(cwd)).filter(name => name.startsWith('.om-chat-'));
+  const [directory] = (await attachmentFiles.readdir(cwd)).filter(name => name.startsWith('cli-images-'));
   const path = join(cwd, directory, '0.png');
-  expect(directory).toMatch(/^\.om-chat-[a-f0-9]{64}-/);
-  expect(await attachmentFiles.readFile(path, 'utf8')).toBe('offline image bytes');
+  expect((await attachmentFiles.stat(join(cwd, directory))).mode & 0o777).toBe(0o700);
+  expect(await attachmentFiles.readFile(path, 'base64')).toBe(png.data);
   expect((await attachmentFiles.stat(path)).mode & 0o777).toBe(0o400);
   if (runtimeId === 'codex') expect(f.launches[0].argv).toContain(path);
   await f.emitText({ text: 'Saw supplied image' }); await f.finish();
@@ -717,18 +720,34 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives scoped im
   expect(f.publications.at(-1)?.kind).toBe('ended');
  } finally { await f.close(); }
 });
+it('stages images when its private folder is reached through a link', async () => {
+ const holder = await attachmentFiles.mkdtemp(join(tmpdir(), 'om-cli-link-'));
+ await attachmentFiles.mkdir(join(holder, 'real'), { mode: 0o700 });
+ await attachmentFiles.symlink(join(holder, 'real'), join(holder, 'link'));
+ const f = await cliFixture({ adapter: 'jini', cwd: join(holder, 'link') });
+ Object.assign(f.context, { images: [png] });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  const cwd = f.launches[0].cwd!;
+  expect(cwd.startsWith(await attachmentFiles.realpath(join(holder, 'real')))).toBe(true);
+  await f.emitText({ text: 'Saw supplied image' }); await f.finish();
+  await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('ended'));
+ } finally { await f.close(); await attachmentFiles.rm(holder, { recursive: true, force: true }); }
+});
 for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives a scoped document path and removes its private copy on Stop', async () => {
  const f = await cliFixture({ adapter: 'jini', runtimeId });
  const marker = 'private document body';
  const documents = [{ name: 'Résumé.csv', bytes: new TextEncoder().encode(marker) }];
+ if (runtimeId === 'codex') Object.assign(f.context, { images: [png] });
  Object.assign(f.context, { documents, attachments: [{ path: 'archive-ref', name: 'package.zip', kind: 'file', size: 70000 }] });
  const stdin: string[] = [];
  f.child.stdin.on('data', (chunk: Buffer) => { stdin.push(chunk.toString()); });
  try {
   await f.runtime.startRun(f.request); await f.entered;
   const cwd = f.launches[0].cwd!;
-  const [directory] = (await attachmentFiles.readdir(cwd)).filter(name => name.startsWith('.om-chat-'));
+  const [directory] = (await attachmentFiles.readdir(cwd)).filter(name => name.startsWith('cli-images-'));
   const entries = await attachmentFiles.readdir(join(cwd, directory));
+  expect(entries.includes('0.png')).toBe(runtimeId === 'codex');
   const documentDirectory = entries.find(name => name.startsWith('document-1-'));
   if (!documentDirectory) throw new Error('Expected a private directory for the first document');
   const relative = documentDirectory + '/R_sum_.csv';
@@ -750,18 +769,32 @@ for (const runtimeId of ['codex', 'claude']) it(runtimeId + ' receives a scoped 
 });
 it('cleans a partially written image batch and never uses caller paths as filenames', async () => {
  const f = await cliFixture({ adapter: 'structural' });
- const run = cliRequest({ runId: '../../outside' });
- const images = Array(2).fill({ mimeType: 'image/png', data: 'AAAA' });
- const writeFile = vi.fn(attachmentFiles.writeFile).mockImplementationOnce(attachmentFiles.writeFile).mockRejectedValueOnce(new Error('disk unavailable'));
+ const original = fileOperations.writeFile;
+ const write = vi.spyOn(fileOperations, 'writeFile').mockImplementationOnce(original).mockRejectedValueOnce(new Error('disk unavailable'));
+ // Jini stages only into a folder that is private to its owner and not reached through a link.
+ const root = await attachmentFiles.realpath(await attachmentFiles.mkdtemp(join(f.root, 'private-')));
  try {
-  await expect(stageCliImages({ fs: { ...attachmentFiles, writeFile }, root: f.root, run, images })).rejects.toThrow('disk unavailable');
-  expect(await attachmentFiles.readdir(f.root)).toEqual([]);
+  const images = [png, png].map(image => ({ ...image, name: '../../outside' }));
+  await expect(stageResolvedImages({ stage: stageCliImages, root, images, signal: new AbortController().signal })).rejects.toThrow('disk unavailable');
+  expect(write.mock.calls.map(([path]) => String(path).slice(-5))).toEqual(['0.png', '1.png']);
+  expect(await attachmentFiles.readdir(root)).toEqual([]);
+ } finally { write.mockRestore(); await f.close(); }
+});
+
+it('rejects an oversized image before writing any file', async () => {
+ const f = await cliFixture({ adapter: 'structural' });
+ // Jini stages only into a folder that is private to its owner and not reached through a link.
+ const root = await attachmentFiles.realpath(await attachmentFiles.mkdtemp(join(f.root, 'private-')));
+ try {
+  const images = [png, { ...png, data: Buffer.alloc(chatImageMaxBytes + 1).toString('base64') }];
+  await expect(stageResolvedImages({ stage: stageCliImages, root, images, signal: new AbortController().signal })).rejects.toThrow(/byte limit/);
+  expect(await attachmentFiles.readdir(root)).toEqual([]);
  } finally { await f.close(); }
 });
 
 it('removes staged images when bridge setup fails before any CLI launch', async () => {
  const f = await cliFixture({ adapter: 'jini', bridgeFails: true });
- Object.assign(f.context, { images: [{ mimeType: 'image/png', data: 'AAAA' }] });
+ Object.assign(f.context, { images: [png] });
  try {
   await f.runtime.startRun(f.request); await f.ended;
   const [workspace] = await attachmentFiles.readdir(f.root);
@@ -1002,6 +1035,16 @@ describe('owner-selected provider keys', () => {
    await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true, value: { runtimes: [{ missingProviderEnv: ['SUBQ_API_KEY', 'ALPHA_API_KEY', 'BETA_API_KEY', 'NUL_API_KEY'] }] } }));
   } finally { await f.close(); }
  });
+ it('reports unresolved names after an installed CLI finishes discovery with fallback models', async () => {
+  const f = await fixture({ loginEnvironment: async () => ({}) });
+  f.detection.authStatus = 'unknown';
+  try {
+   await f.cli.inventory({ providerEnv: subq });
+   await vi.waitFor(async () => expect(await f.cli.inventory({})).toMatchObject({ ok: true, value: { runtimes: [{
+    installed: true, discoveryPending: false, modelsSource: 'fallback', missingProviderEnv: ['SUBQ_API_KEY'],
+   }] } }));
+  } finally { await f.close(); }
+ });
  it('omits missingProviderEnv on fallback rows and once the key resolves', async () => {
   const f = await fixture({ loginEnvironment: async () => ({}) });
   try {
@@ -1128,7 +1171,7 @@ describe('owner-selected provider keys', () => {
   try {
    await f.cli.inventory({ providerEnv: subq });
    failed.reject(new Error('private discovery failure'));
-   await failed.promise.catch(() => {});
+   await failed.promise.catch(() => { /* The fixture deliberately rejects discovery to exercise recovery. */ });
    await f.cli.inventory({});
    expect(detect).toHaveBeenCalledTimes(2);
    expect(detect).toHaveBeenLastCalledWith({ agentIds: ['opencode'] }, { force: true, configuredEnvByAgent: { opencode: { SUBQ_API_KEY: fake } } });
@@ -1512,4 +1555,50 @@ it.each([
   }) }));
   expect(f.publications.at(-1)?.kind).toBe('ended');
  } finally { owner.resolve(); await f.close(); }
+});
+
+it('refuses malformed image bytes before launching a CLI', async () => {
+ const f = await cliFixture({ adapter: 'jini', bridgeFails: true });
+ Object.assign(f.context, { images: [{ mimeType: 'image/png', data: 'AAAA' }] });
+ try {
+  await f.runtime.startRun(f.request); await f.ended;
+  expect(f.prepared()).toBe(0);
+  expect(f.launches).toEqual([]);
+  expect(f.publications.at(-1)?.kind).toBe('error');
+ } finally { await f.close(); }
+});
+
+it('records a real failed child with a masked diagnostic tail on its turn', async () => {
+ const { spawn } = await import('node:child_process');
+ const records: object[] = [];
+ const f = await cliFixture({ adapter: 'jini', observer: { observe(event) { records.push(event); } },
+  spawnProcess: () => spawn(process.execPath, ['-e', "console.error('private-message fixture-key --prompt text\\nECONNREFUSED'); process.exitCode = 17"]),
+ });
+ try {
+  await f.runtime.startRun(f.request);
+  await f.entered;
+  await vi.waitFor(() => expect(f.publications.at(-1)?.kind).toBe('error'), { timeout: 5000 });
+  const exit = records.find(event => 'outcome' in event && event.outcome === 'child_exited');
+  expect(exit).toMatchObject({ runId: f.request.runId, traceId: f.request.context.traceId,
+   process: { exitCode: 17, signal: null, durationMs: expect.any(Number), attempt: 1, stderrTail: 'ECONNREFUSED' } });
+  expect(JSON.stringify(exit)).not.toMatch(/fixture-key|private-message|--prompt/);
+ } finally { await f.close(); }
+});
+
+it('reports signal and late stderr once on delayed close', async () => {
+ const observe = vi.fn();
+ const f = await cliFixture({ adapter: 'jini', observer: { observe } });
+ try {
+  await f.runtime.startRun(f.request); await f.entered;
+  f.child.signalCode = 'SIGTERM';
+  f.child.emit('exit', null, 'SIGTERM');
+  const exits = () => observe.mock.calls.filter(([event]) => event.outcome === 'child_exited');
+  expect.soft(exits()).toHaveLength(0);
+  f.child.stderr.write('ECONNREFUSED');
+  f.child.stdout.end(); f.child.stderr.end();
+  f.child.emit('close', null, 'SIGTERM');
+  await f.ended;
+  expect(exits()).toHaveLength(1);
+  expect(exits()[0]![0].process).toMatchObject({ signal: 'SIGTERM', stderrTail: 'ECONNREFUSED' });
+ } finally { await f.close(); }
 });

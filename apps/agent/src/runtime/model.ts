@@ -1,4 +1,4 @@
-import { addonZipExtension } from '@open-marketing/contracts';
+import { addonZipExtension, reportFailure, type FailureReporter } from '@open-marketing/contracts';
 /** One OM event/cancellation owner for provider and CLI turns; every tool effect goes through OM. */
 import { runProviderToolTurn } from '@jini-ai/agent-runtime/providers/tool-turn';
 import { createStreamingRedactor, type StreamingRedactor } from '@jini-ai/core/redaction';
@@ -40,7 +40,7 @@ export interface CliTurnRunner {
 }
 export type ExternalDriverTurn = Pick<Parameters<CliTurnRunner['run']>[0], 'tools' | 'signal' | 'executeTool' | 'onText'>
  & { runId: string; system?: string; prompt: string };
-interface ModelDependencies { localHome?: string; externalDriver?: (turn: ExternalDriverTurn) => Promise<void>; clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
+interface ModelDependencies { reporter?: FailureReporter; localHome?: string; externalDriver?: (turn: ExternalDriverTurn) => Promise<void>; clock: ClockPort; ids: IdPort; client: ModelClient; adapters?: ProviderTurnAdapters; cli?: CliTurnRunner }
 
 function failure<T>(required: { code: AppError['code'] }): Outcome<T> {
     return { ok: false, error: { code: required.code, message: 'Model run unavailable', retryable: false } };
@@ -77,7 +77,7 @@ function brokerConfigured(required: { client: ModelClient }): boolean {
         const url = new URL(required.client.brokerBaseUrl);
         return url.protocol === 'http:' && url.hostname === '127.0.0.1' && !url.username && !url.password
             && /^\/api\/agent\/v1\/model$/.test(url.pathname) && !url.search && !url.hash;
-    } catch { return false; }
+    } catch { /* Malformed addresses cannot identify the local broker. */ return false; }
 }
 
 function active(required: { state: ModelRun; deps: ModelDependencies }): boolean {
@@ -480,7 +480,10 @@ function boundedDocumentText(required: { text: string; budget: number }): string
 async function executeRun(required: { state: ModelRun; deps: ModelDependencies }): Promise<void> {
     const { state } = required;
     try { await performTurn(required); }
-    catch (error) { await finishStoppedRun({ ...required, error }); }
+    catch (error) {
+        reportFailure({ reporter: required.deps.reporter, operation: 'agent.model', step: 'turn', runId: state.request.runId, error });
+        await finishStoppedRun({ ...required, error });
+    }
     finally { state.terminal = true; state.releaseDeadline(); state.settled = true; }
 }
 

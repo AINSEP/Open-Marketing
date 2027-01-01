@@ -90,7 +90,7 @@ export function createStudioApp(required: StudioAppDependencies) {
       const { api, runtime } = instrumentStudioApi({ api: { ...source, toolOperations, projections }, runtime: required.runtime, observability: required.observability ?? createNoopObservabilityPort({}) });
       const navigation = createNavigationController({ browser: required.browser, timers: runtime.timers, timeoutMs: 5000, track: runtime.track });
       const stopTelemetry = startTelemetry({ doc, observability: required.observability, navigation });
-      const stopErrors = watchStudioErrors({ doc, track: runtime.track, screen: navigation.getSnapshot });
+      const stopErrors = watchStudioErrors({ doc, observability: required.observability, track: runtime.track, screen: navigation.getSnapshot });
       let bridge: ReturnType<typeof bindPageActions> | undefined;
       let watch: ReturnType<typeof createWatchMode> | undefined;
       const chatDisplay = createChatDisplay({ storage: required.appearance?.storage });
@@ -151,7 +151,7 @@ export function createStudioApp(required: StudioAppDependencies) {
           const initialLocale = result?.ok ? result.value.locale : 'en';
           await words.load({ locale: initialLocale });
           language = { initialLocale, languageUnavailable: result?.ok === false };
-        } catch { language = { initialLocale: 'en', languageUnavailable: true }; }
+        } catch { /* Keep the built-in language available while signalling the failed load. */ language = { initialLocale: 'en', languageUnavailable: true }; }
         paint();
       }
       stopCurrent = () => { mounted = false; connection.dispose(); controller.abort(); toolOperations.dispose(); bridge?.close(); unsubscribeWatch(); watch?.dispose(); page?.dispose(); required.root.unmount(); packs?.clearPaint(); session.dispose(); stopTelemetry(); stopErrors(); navigation.dispose(); };
@@ -161,10 +161,10 @@ export function createStudioApp(required: StudioAppDependencies) {
   };
 }
 
-function watchStudioErrors(required: { doc: Document | undefined; track: StudioTrack; screen: ReturnType<typeof createNavigationController>['getSnapshot'] }): () => void {
+function watchStudioErrors(required: { observability?: StudioObservability; doc: Document | undefined; track: StudioTrack; screen: ReturnType<typeof createNavigationController>['getSnapshot'] }): () => void {
   const host = required.doc?.defaultView;
   if (!host) return () => undefined;
-  return watchUncaughtErrors({ host, report: error => required.track({ name: 'studio.uncaught_error' }, { properties: { screen: required.screen(), ...error } }) });
+  return watchUncaughtErrors({ host, dropped: () => required.observability?.metric?.({ name: 'capture.dropped', value: 1 }, { kind: 'counter' }), report: error => required.track({ name: 'studio.uncaught_error' }, { properties: { screen: required.screen(), ...error } }) });
 }
 
 function startTelemetry(required: { doc: Document | undefined; observability: StudioObservability | undefined;

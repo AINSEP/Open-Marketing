@@ -43,7 +43,7 @@ function emit({ observer, event, cause }: {
     if (!observer) return;
     try {
         const signal = event.status === 'failed' ? { ...event, errorClass: errorClass({ cause }) } : event;
-        void Promise.resolve(observer(signal)).catch(() => undefined);
+        void Promise.resolve(observer(signal)).catch(() => /* Observer rejection cannot change transaction correctness. */ undefined);
     }
     catch { /* Telemetry is deliberately outside transaction correctness. */ }
 }

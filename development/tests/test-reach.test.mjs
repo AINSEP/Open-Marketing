@@ -33,6 +33,11 @@ describe('the guard itself', () => {
     expect(unreachedTests({ files: [path], ...model })).toEqual([]);
   });
 
+  it('accepts a test of a plugin that has runtime modules and no package', () => {
+    const folder = 'content/agent-plugins/standalone/io.github.ainsep.openmarketing';
+    expect(unreachedTests({ files: [`${folder}/send.mjs`, `${folder}/tests/send.test.mjs`], ...model })).toEqual([]);
+  });
+
   it('ignores a workflow that only runs by hand', () => {
     const workflows = { 'manual.yml': { on: { workflow_dispatch: {} }, jobs: { a: { steps: [{ run: 'node --test x.test.mjs' }] } } } };
     expect(unreachedTests({ files: ['x.test.mjs'], workflows, packages: {} })).toEqual(['x.test.mjs']);

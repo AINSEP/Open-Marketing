@@ -1,6 +1,7 @@
 /** Server-only plugin API. TypeScript runs using the approved Node 24.2.0 runtime. */
 export { createCapabilities, createReadCapabilities } from "./read-capabilities.ts";
 export { metricMapping } from "./metrics.ts";
+export const lifetimeBudgets = true;
 export { translateCampaign } from "./campaign-translation.ts";
 export type { CampaignTranslationInput } from "./campaign-translation.ts";
 export { createGooglePlugin } from "./plugin.ts";

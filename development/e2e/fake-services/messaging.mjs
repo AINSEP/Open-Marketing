@@ -44,3 +44,9 @@ export function templateMessageFetch({ accountId, phoneNumberId, messageId, reci
     };
     return fetch;
 }
+
+// Only the configured SES region can accept the fixture alert.
+/** @type {typeof globalThis.fetch} */
+export const sesFetch = async (url, init) => init?.method === 'POST' &&
+    String(url) === 'https://email.eu-west-1.amazonaws.com/v2/email/outbound-emails'
+    ? Response.json({ MessageId: 'accepted-alert' }) : new Response(null, { status: 404 });

@@ -144,7 +144,7 @@ function payload(required: { input: Checked; step: Step; references: References 
 /** Host callback faults stop the sequence; a copy prevents mutation of retained references. O(1). */
 async function checkpoint(required: { input: Checked & Pick<Input, "checkpoint">; step: Step; phase: "dispatch" | "acknowledged"; references: References }): Promise<boolean> {
   try { return (await required.input.checkpoint({ step: required.step, phase: required.phase, references: { ...required.references } })).ok; }
-  catch { return false; }
+  catch { /* An unconfirmed checkpoint cannot authorize the next deployment step. */ return false; }
 }
 /** Copy known IDs on every partial path; no failed read can erase them. O(1), at most three IDs. */
 function receipt(required: { references: References; hierarchy: unknown[]; status?: "acknowledged" }): Outcome<AmazonDeploymentResult> {

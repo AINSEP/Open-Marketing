@@ -1,3 +1,4 @@
+export { waitingForCard } from './model/session-types.js';
 export { createChatSession, redactChatText, failureNotice, failureReplyEvent, readableFailure } from "./model/session.js";
 export { a2uiSlotId, a2uiSlotName, omittedChartsSlotName, surfaceSlotData } from './model/a2ui-slot.js';
 export type { ChatSession, ChatState } from "./model/session.js";
@@ -11,3 +12,4 @@ export { createWatchMode, sameWatchInput, useWatchState, useWatchSurface } from 
 export type { WatchMode } from './model/watch.js';
 export { chatFolderReferencesSchema } from './model/composer-context.js';
 export { addonInstallActivitySchema, addonInstallSlot, type InstallActivity } from './model/addon-install-events.js';
+export { savedMessages } from './model/transcript.js';

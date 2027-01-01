@@ -57,3 +57,24 @@ it('answers Cmd+[ and Cmd+] like the buttons', async () => {
     await waitFor(() => expect(currentRoute()).toBe(activity));
   } finally { host.dispose(); }
 });
+
+it('distinguishes a repeated sidebar visit from traversing history', async () => {
+  const host = testStudio({ hashRoutes: true });
+  try {
+    const user = userEvent.setup();
+    render(createElement(Shell, host.props));
+    const back = screen.getByRole('button', { name: 'Back' });
+    const forward = screen.getByRole('button', { name: 'Forward' });
+    for (const name of ['Playground', 'Campaigns', 'Playground']) {
+      await user.click(screen.getByRole('link', { name }));
+      await waitFor(() => expect(currentRoute()).toBe('#' + name.toLowerCase()));
+    }
+    expect(forward).toHaveProperty('disabled', true);
+    await user.click(back);
+    await waitFor(() => expect(currentRoute()).toBe('#campaigns'));
+    expect(forward).toHaveProperty('disabled', false);
+    await user.click(forward);
+    await waitFor(() => expect(currentRoute()).toBe('#playground'));
+    expect(forward).toHaveProperty('disabled', true);
+  } finally { host.dispose(); }
+});

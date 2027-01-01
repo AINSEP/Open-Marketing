@@ -1,3 +1,4 @@
+import { configureAudienceSms } from './audience-sms.mjs';
 import { configureVendorCoverage } from './c1-vendors.mjs';
 import { configureAdStatusCoverage } from './c1-ad-status.mjs';
 import { configureOAuthAdCoverage } from './c1-oauth-ads.mjs';
@@ -32,6 +33,7 @@ export function configureItem3({ io, config }) {
   io.agentPlugins.organicImageDestination = imageDestination(config);
   if (config.scenario === '44-connected') io.agentPlugins.fetch = mailFixture(io.agentPlugins);
   configureVendorCoverage({ plugins: io.agentPlugins, scenario: config.scenario });
+  if (config.scenario === '92-sms') configureAudienceSms({ plugins: io.agentPlugins });
   configureHubspotCoverage({ plugins: io.agentPlugins, scenario: config.scenario });
   configureAdStatusCoverage({ io, scenario: config.scenario });
   configureOAuthAdCoverage({ io, scenario: config.scenario });

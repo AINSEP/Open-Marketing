@@ -210,3 +210,21 @@ test("incomplete resolution and mismatched authority data return typed errors", 
   ];
   for (const candidate of cases) { const result = translateCampaign(candidate); assert.equal(result.ok, false); if (result.ok) throw new Error("Expected typed rejection"); assert.equal(result.error.retryable, false); }
 });
+
+test("maps a total and excludes both unrequested gender categories", () => {
+  const result = translateCampaign({ ...input, campaign: { ...campaign, audience: { ...campaign.audience, gender: "male" } },
+    target: { ...target, dailyBudget: undefined, lifetimeBudget: target.dailyBudget } });
+  assert.ok(result.ok);
+  const operations = createOperations({ customerId: target.accountId, plan: result.value, marker: "total", timezone: "UTC", conversionGoals: [] });
+  assert.match(JSON.stringify(operations[0]), /"totalAmountMicros":"43210000"/);
+  assert.match(JSON.stringify(operations[0]), /CUSTOM_PERIOD/);
+  assert.doesNotMatch(JSON.stringify(operations[0]), /"amountMicros"/);
+  assert.match(JSON.stringify(operations), /"gender":{"type":"FEMALE"}/);
+  assert.match(JSON.stringify(operations), /UNDETERMINED/);
+});
+
+test("refuses interests without verified Search audience IDs", () => {
+  const result = translateCampaign({ ...input, campaign: { ...campaign, audience: { ...campaign.audience, interests: ["Travel"] } } });
+  assert.ok(!result.ok);
+  assert.equal(result.error.code, "not_implemented");
+});

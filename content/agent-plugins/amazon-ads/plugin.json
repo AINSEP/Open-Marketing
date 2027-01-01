@@ -19,7 +19,7 @@
           "capabilityId": "campaign.read.v1",
           "version": 1,
           "pluginId": "amazon-ads",
-          "schemaFingerprint": "434378fed309dcb0f5d0c683f9d2404ba4e78f2ff50c8ead6773f27f02efd75a",
+          "schemaFingerprint": "c196f76c51c54388f4695c126e6eca7f758ee36a333b95c398d85facfa3e22c9",
           "admitted": true,
           "effects": [
             "read"
@@ -29,7 +29,7 @@
           "capabilityId": "report.account-spend.v1",
           "version": 1,
           "pluginId": "amazon-ads",
-          "schemaFingerprint": "434378fed309dcb0f5d0c683f9d2404ba4e78f2ff50c8ead6773f27f02efd75a",
+          "schemaFingerprint": "c196f76c51c54388f4695c126e6eca7f758ee36a333b95c398d85facfa3e22c9",
           "admitted": true,
           "effects": [
             "read"
@@ -39,7 +39,7 @@
           "capabilityId": "report.request.v1",
           "version": 1,
           "pluginId": "amazon-ads",
-          "schemaFingerprint": "434378fed309dcb0f5d0c683f9d2404ba4e78f2ff50c8ead6773f27f02efd75a",
+          "schemaFingerprint": "c196f76c51c54388f4695c126e6eca7f758ee36a333b95c398d85facfa3e22c9",
           "admitted": true,
           "effects": [
             "write"
@@ -49,7 +49,7 @@
           "capabilityId": "campaign.create-draft.v1",
           "version": 1,
           "pluginId": "amazon-ads",
-          "schemaFingerprint": "6edcd35d983f6649c3e41dff1524d8340216f160b36ad46d35ea15aaea50f132",
+          "schemaFingerprint": "3830c3253e7baa86a8b9181729f8990275798a32454ae460f11f2051893db125",
           "admitted": true,
           "effects": [
             "write"

@@ -1,11 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ObservabilityExportSettings } from '@jini-ai/core/contracts/observability-module';
 import { diagnosticExportSettingsSchema, type DiagnosticExportView } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 
 export type ExportApi = NonNullable<StudioApiPort['diagnosticExport']>;
 
-export function useDiagnosticExportSettings({ api, runtime }: { api: ExportApi; runtime: StudioRuntime }) {
+export function useDiagnosticExportSettings({ api, runtime }: { api: Pick<ExportApi, 'read' | 'write'>; runtime: Pick<StudioRuntime, 'abort'> }) {
   const [view, setView] = useState<DiagnosticExportView>();
   const [attempt, setAttempt] = useState(0);
   const [failedAttempt, setFailedAttempt] = useState<number>();
@@ -20,7 +20,13 @@ export function useDiagnosticExportSettings({ api, runtime }: { api: ExportApi; 
     return () => controller.abort();
   }, [api, attempt, runtime]);
 
-  async function onSave(settings: ObservabilityExportSettings) {
+  const pending = useRef<Promise<void> | null>(null);
+  function onSave(settings: ObservabilityExportSettings) {
+    pending.current ??= write(settings).finally(() => { pending.current = null; });
+    return pending.current;
+  }
+
+  async function write(settings: ObservabilityExportSettings) {
     const result = await api.write(diagnosticExportSettingsSchema.parse(settings));
     if (!result.ok) throw new Error(result.error.message);
     setView(result.value);
@@ -31,19 +37,23 @@ export function useDiagnosticExportSettings({ api, runtime }: { api: ExportApi; 
   return { view, endpoint, failed: failedAttempt === attempt, onSave, retry };
 }
 
-export function useExportCredentialForm({ api }: { api: ExportApi }) {
+export function useExportCredentialForm({ api }: { api: Pick<ExportApi, 'storeCredential'> }) {
   const [status, setStatus] = useState<'saving' | 'saved' | 'failed'>();
+  const saving = useRef(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving.current) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const secret = form.elements.namedItem('value') as HTMLInputElement;
     secret.value = '';
+    saving.current = true;
     setStatus('saving');
     try {
       const result = await api.storeCredential({ endpoint: String(data.get('endpoint')), ref: String(data.get('ref')), value: String(data.get('value')) });
       setStatus(result.ok ? 'saved' : 'failed');
     } catch { setStatus('failed'); }
+    finally { saving.current = false; }
   }
   return { status, submit };
 }

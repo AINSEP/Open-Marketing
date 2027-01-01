@@ -1,4 +1,5 @@
 /** A key saved on the secure card reaches the OpenCode process. Offline: fake pipes, fake server, made-up key. */
+import { OPENCODE_PROVIDER_KEYS } from '@jini-ai/agent-runtime/provider-env';
 import { describe, expect, it, vi } from 'vitest';
 import { savedCliKeysPath, savedCliKeysQuerySchema } from '@open-marketing/contracts';
 import { createSavedKeySource } from '../src/om-client/index.js';
@@ -21,8 +22,8 @@ function server(required: { values: Record<string, string>; status?: number }) {
  return { requests, source: createSavedKeySource({ serverOrigin: 'http://127.0.0.1:31000', token: 'helper-token', fetch }) };
 }
 
-async function launch(required: { savedKeys: ReturnType<typeof server>['source'] }) {
- const f = await cliFixture({ adapter: 'structural', runtimeId: 'opencode', savedKeys: required.savedKeys, loginEnvironment: async () => ({ PATH: '/offline' }) });
+async function launch(required: { savedKeys: ReturnType<typeof server>['source']; shell?: Record<string, string> }) {
+ const f = await cliFixture({ adapter: 'structural', runtimeId: 'opencode', savedKeys: required.savedKeys, loginEnvironment: async () => ({ PATH: '/offline', ...required.shell }) });
  const capabilities = Object.fromEntries(Object.keys(f.context.cliLaunch.nativeCapabilities).map(key => [key, true])) as typeof f.context.cliLaunch.nativeCapabilities;
  Object.assign(f.context.cliLaunch, { permissionMode: 'bypass', nativeToolAccess: true, cliParity: true, settingSources: undefined,
   nativeCapabilities: capabilities });
@@ -78,4 +79,40 @@ describe('saved CLI provider keys', () => {
    expect(f.launchEnvs[0]?.[envName]).toBeUndefined();
   } finally { await f.close(); }
  });
+});
+
+it('withholds an inherited key when a saved replacement cannot be read', async () => {
+ const { source } = server({ values: {}, status: 503 });
+ const f = await cliFixture({ adapter: 'structural', runtimeId: 'opencode', savedKeys: source,
+  loginEnvironment: async () => ({ MISTRAL_API_KEY: fake, OTHER_API_KEY: 'selected' }) });
+ const detect = vi.fn<typeof f.native.detectAgents>(async () => [f.detection]);
+ f.native.detectAgents = detect;
+ try {
+  await f.cli.inventory({ providerEnv: { opencode: ['MISTRAL_API_KEY', 'OTHER_API_KEY'] } });
+  expect(detect).toHaveBeenCalledWith({ agentIds: ['opencode'] }, expect.objectContaining({
+   configuredEnvByAgent: expect.objectContaining({ opencode: { OTHER_API_KEY: 'selected' } }) }));
+ } finally { await f.close(); }
+});
+
+it('reads a full saved-key reply beyond the ordinary callback limit', async () => {
+ const names = [...new Set(OPENCODE_PROVIDER_KEYS.map(key => key.envName))].slice(0, 128);
+ const values = Object.fromEntries(names.map(name => [name, 'x'.repeat(1024)]));
+ const { source } = server({ values });
+ const found = await source({ agentId: 'opencode', names }, { signal: new AbortController().signal });
+ expect(Object.keys(found)).toHaveLength(128);
+});
+
+it('rereads saved keys after discovery and never substitutes an unselected shell key', async () => {
+ const values: Record<string, string> = { [envName]: fake };
+ const { source, requests } = server({ values });
+ const { f, detect } = await launch({ savedKeys: source, shell: { [envName]: fake + '-shell' } });
+ try {
+  await f.cli.inventory({ providerEnv: {} });
+  expect(JSON.stringify(detect.mock.calls).includes(JSON.stringify(fake))).toBe(true);
+  const before = requests.length;
+  delete values[envName];
+  await f.runtime.startRun(f.request); await f.entered;
+  expect(requests.length).toBeGreaterThan(before);
+  expect(f.launchEnvs[0]?.[envName] === undefined).toBe(true);
+ } finally { await f.close(); }
 });

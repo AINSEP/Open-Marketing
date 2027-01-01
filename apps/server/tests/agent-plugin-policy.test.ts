@@ -185,3 +185,8 @@ it('preserves a valid uncertain conversion response after egress', () => {
         attempt: { egressed: true, refused: false }, action: 'deliver' }))
         .toStrictEqual({ ok: true, value: { status: 'unknown', diagnostics: undefined } });
 });
+
+it('keeps raw submissions inside the server import while allowing form discovery', () => {
+    expect(assistantCapability({ capabilityId: 'lead.submissions-read.v1', effects: ['read'] })).toBe(false);
+    expect(assistantCapability({ capabilityId: 'lead.forms-list.v1', effects: ['read'] })).toBe(true);
+});

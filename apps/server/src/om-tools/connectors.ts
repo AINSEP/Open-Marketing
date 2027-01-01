@@ -1,3 +1,4 @@
+import { unsentRefusal } from './unsent-refusal.js';
 import { redactSecrets } from '@jini-ai/core/redaction';
 import { createHash } from 'node:crypto';
 import { createConnectorToolHandlers, findConnectorHandler, getConnectorsAgentToolCatalog, previewConnectorConnect } from '@jini-ai/connectors/tools';
@@ -103,10 +104,10 @@ Fails when: The choice is missing or stale, approval is declined, or installatio
         },
         async invoke({ context, value }) {
             // Studio invokes this after the owner has explicitly pressed Connect.
-            if (context.principal.kind !== 'owner') return connectorFailure({ error: Object.assign(new Error('Connector approval is required.'), { code: 'CONNECTOR_APPROVAL_REQUIRED' }) });
+            if (context.principal.kind !== 'owner') return approvalRequired();
             try {
-                const result = value.url !== undefined ? await installer.connect({ url: value.url })
-                    : await installListing({ catalog, installer, id: value.id! });
+                if (value.url === undefined) return await installListing({ catalog, installer, id: value.id! });
+                const result = await installer.connect({ url: value.url });
                 return { ok: true, value: result };
             } catch (error) { return connectorFailure({ error }); }
         },
@@ -115,7 +116,7 @@ Fails when: The choice is missing or stale, approval is declined, or installatio
         async invoke(input: Parameters<typeof install.invoke>[0]) {
             if (input.reviewed) return runApprovedConnector({ ...input, catalog, installer, deliverAuthUrl });
             if (input.context.principal.kind === 'owner') return install.invoke(input);
-            return connectorFailure({ error: Object.assign(new Error('Connector approval is required.'), { code: 'CONNECTOR_APPROVAL_REQUIRED' }) });
+            return approvalRequired();
         },
     };
     const list = { ...serviceDefinition({
@@ -142,10 +143,18 @@ Fails when: The choice is missing or stale, approval is declined, or installatio
     return [connect, { ...list, inputExample: {} }, { ...disconnect, inputExample: { id: 'fixture' } }];
 }
 
+function approvalRequired() {
+    const error = Object.assign(new Error('Connector approval is required.'), { code: 'CONNECTOR_APPROVAL_REQUIRED' });
+    return unsentRefusal({ result: connectorFailure({ error }) });
+}
+
 async function installListing({ catalog, installer, id }: { catalog: ConnectorCatalogPort; installer: ReturnType<typeof bindHostedConnectors>['installer']; id: string }) {
-    const listing = await catalog.find({ id });
-    if (!listing) throw Object.assign(new Error('The requested connector could not be found.'), { code: 'CONNECTOR_NOT_FOUND' });
-    return installer.connect({ listing });
+    let listing;
+    try {
+        listing = await catalog.find({ id });
+        if (!listing) throw Object.assign(new Error('The requested connector could not be found.'), { code: 'CONNECTOR_NOT_FOUND' });
+    } catch (error) { return unsentRefusal({ result: connectorFailure({ error }) }); }
+    return { ok: true as const, value: await installer.connect({ listing }) };
 }
 
 async function runApprovedConnector({ context, input, operationId, signal, reviewed, catalog, installer, deliverAuthUrl }: {
@@ -154,8 +163,13 @@ async function runApprovedConnector({ context, input, operationId, signal, revie
     catalog: ConnectorCatalogPort; installer: ReturnType<typeof bindHostedConnectors>['installer']; deliverAuthUrl?: ConnectorIntegration['deliverAuthUrl'];
 }) {
     const runId = typeof reviewed?.arguments.connectorRunId === 'string' ? reviewed.arguments.connectorRunId : context.runId;
+    let installing = false;
     const handlers = createConnectorToolHandlers({
-        catalog: reviewedCatalog({ catalog, digest: reviewed?.arguments.connectorTargetDigest }), installer,
+        catalog: reviewedCatalog({ catalog, digest: reviewed?.arguments.connectorTargetDigest }),
+        installer: { ...installer, connect(request) {
+            installing = true;
+            return installer.connect(request);
+        } },
         // The person already answered. A changed target is not their "no", so it must not be reported as one.
         askHuman: async ({ description }) => {
             if (JSON.stringify(reviewed?.arguments.reviewFacts) !== JSON.stringify(description.facts)) throw staleTarget();
@@ -168,7 +182,10 @@ async function runApprovedConnector({ context, input, operationId, signal, revie
             principal: { id: activePrincipalId(context.principal), roles: [context.principal.kind] }, run: { id: runId ?? context.correlationId },
             input, signal: signal ?? new AbortController().signal });
         return { ok: true as const, value };
-    } catch (error) { return connectorFailure({ error }); }
+    } catch (error) {
+        const result = connectorFailure({ error });
+        return installing ? result : unsentRefusal({ result });
+    }
 }
 
 

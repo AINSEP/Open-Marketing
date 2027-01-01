@@ -29,7 +29,7 @@ describe('OM lint conformance', () => {
   const config = await eslint.calculateConfigForFile(`development/fixtures/virtual.${extension}`);
   expect(config?.rules?.['sonarjs/cognitive-complexity']).toEqual([2,10]);
   expect(config?.rules?.['max-depth']).toEqual([2,3]);
-  for (const rule of ['om/control-depth','om/two-object-arguments','om/no-functions-in-component-body']) expect(config?.rules?.[rule]).toEqual([2]);
+  for (const rule of ['om/no-silent-catch','om/control-depth','om/two-object-arguments','om/no-functions-in-component-body']) expect(config?.rules?.[rule]).toEqual([2]);
   expect(config?.rules?.complexity?.[0]).toBe(0);
   expect(config?.linterOptions?.noInlineConfig).toBe(true);
  });
@@ -117,4 +117,42 @@ it.each([
  const implementationType = source.includes('exec(source) {') ? 'FunctionExpression' : 'ArrowFunctionExpression';
  const expected = source.includes('function state()') ? 2 : 1;
  expect(results[0].messages.filter(message => message.ruleId === 'om/two-object-arguments' && message.nodeType === implementationType)).toHaveLength(expected);
+});
+
+describe('undocumented silent catches', () => {
+ it.each([
+  { source: 'try {} catch {}' },
+  { source: 'try {} catch (unused) { returnValue = null }' },
+  { source: 'function read() { try {} catch { return false } }' },
+  { source: 'p.catch(() => undefined)' },
+  { source: 'p.catch(function (unused) { return [] })' },
+  { source: 'p.then(done, () => {})' },
+  { source: 'p?.catch(async () => null)' },
+  { source: 'try {} catch (error) { { const error = 0; log(error) } }' },
+  { source: 'p.catch(() => ({ ok: true, value: null }))' },
+  { source: 'p.catch(error => { throw error })', allowed: true },
+  { source: 'p.catch(() => failure({ code: "unavailable" }))', allowed: true },
+  { source: 'try {} catch { returnReply({}) }' },
+  { source: 'try {} catch { warn() }', allowed: true },
+  { source: '// A failed cleanup cannot change the result.\np.catch(() => undefined)', allowed: true },
+  { source: 'try {} catch (error) { void error }' },
+  { source: 'try {} catch { /* TODO */ }' },
+  { source: 'try {} catch { /* Cached value remains usable. */ } try {} catch {}' },
+  { source: 'try {} catch { throw new Error("invalid") }', allowed: true },
+  { source: 'try {} catch (error) { report({ error }) }', allowed: true },
+  { source: 'p.catch(error => error.message)', allowed: true },
+  { source: 'p.catch(() => ({ ok: false, reason: "offline" }))', allowed: true },
+  { source: 'p.catch(() => {}) // Cleanup cannot alter the response.', allowed: true },
+  { source: 'try {} catch { /* Local cache is optional. */ }', allowed: true },
+  { source: 'const ignore = () => undefined; job.catch(ignore)' },
+  { source: 'function empty() {} job.then(finish, empty)' },
+  { source: 'const settle = () => {}; job.then(settle, settle)' },
+  { source: 'function handle(error) { report({ error }) } job.catch(handle)', allowed: true },
+  { source: 'const settle = () => {}; job.then(settle, settle) // Caller awaits the original job.', allowed: true },
+  { source: '/** Failed lookup leaves the cache valid. */\nfunction missing() { return null } job.catch(missing)', allowed: true },
+  { source: 'const text = "try {} catch {}"', allowed: true },
+ ])('$source', async ({ source, allowed }) => {
+  const [result] = await eslint.lintText(source, { filePath: 'development/fixtures/virtual.ts' });
+  expect(result.messages.filter(message => message.ruleId === 'om/no-silent-catch')).toHaveLength(allowed ? 0 : 1);
+ });
 });

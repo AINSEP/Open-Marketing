@@ -215,7 +215,7 @@ export function slabRule({ m }) {
 }
 
 export function frameBody({ frame }) {
-  try { return frame.contentDocument?.body; } catch { return null; }
+  try { return frame.contentDocument?.body; } catch { /* Cross-origin frames are inaccessible to the page inspector. */ return null; }
 }
 
 export function frameCheck({ m, frame }) {

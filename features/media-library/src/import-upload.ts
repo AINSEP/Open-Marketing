@@ -60,6 +60,7 @@ function trackedMediaRepo(required: Upload & { attempt: Attempt }): JiniMediaRep
   const repo = required.deps.mediaRepo;
   return {
     findById: input => repo.findById(input), findBySlug: input => repo.findBySlug(input), list: input => repo.list(input), remove: input => repo.remove(input),
+    listBySha256: repo.listBySha256?.bind(repo), listPage: repo.listPage?.bind(repo),
     async save(record) {
       const parsed = recordSchema.safeParse({ ...record, originalFilename: required.filename });
       if (!parsed.success) throw new MediaBoundaryFailure({ error: { code: 'unavailable', message: 'Invalid canonical upload record', retryable: false } });

@@ -27,6 +27,8 @@ import { AddonRepositorySuite } from '@open-marketing/plugins/testing';
 import { createSqliteFixture } from '@open-marketing/om-db/testing';
 import type { AddonPackageAdapter } from '@open-marketing/plugins';
 import { decodeAddonUpload } from '../src/addon-upload.js';
+import { readAgentPluginAsset, readAgentPluginHtmlFragment } from '@jini-ai/agent-plugins/html-fragment';
+import { createPluginPage, type PluginPageReader } from '../src/inbound/plugin-page.js';
 import { handleAddonRequest } from '../src/inbound/addons.js';
 import { handleOwnerRequest, type OwnerServices } from '../src/inbound/owner.js';
 import { createConversations } from '../src/conversations.js';
@@ -1485,6 +1487,27 @@ it('trusts the bundled Calendar page without admitting an Open Marketing backend
     } finally { await binding.dispose(); await f.dispose(); }
 });
 
+// The page declares its own files; a hand-kept bundle list that misses one leaves the whole page unable to load.
+it.each(['calendar', 'office', 'scheduler', 'spreadsheets'] as const)('serves every file the bundled %s page declares', async pluginId => {
+    const f = await fixture({});
+    const binding = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } });
+    try {
+        const source = new URL('../../../content/agent-plugins/' + pluginId + '/package-source.json', import.meta.url);
+        await writeBundledFixture({ root: f.root, pluginId, files: { 'package-source.json': await fs.readFile(source) } });
+        value({ result: await binding.start() });
+        const view = createPluginPage({ entryPath: 'ui/' + pluginId + '.html', assetPrefix: '', reader: {
+            findVerdict: input => binding.findTrustedPage({ context: input.context, pluginId }),
+            readFragment: readAgentPluginHtmlFragment as PluginPageReader['readFragment'],
+            readAsset: readAgentPluginAsset as PluginPageReader['readAsset'],
+        } });
+        const page = await view.page({ context });
+        expect(page?.assets.length).toBeGreaterThan(0);
+        for (const path of page?.assets ?? []) {
+            await expect(view.asset({ context, path }), path).resolves.toBeDefined();
+        }
+    } finally { await binding.dispose(); await f.dispose(); }
+});
+
 it('loads bundled mailbox skills and waits for a scoped credential transport before offering mailbox calls', async () => {
     const f = await fixture({});
     const binding = bindServerAddons({ ...f.dependencies, yamlReader: { read: readAddonYaml } });
@@ -1750,4 +1773,18 @@ it('reports package revision lookup faults once and skips expected digest misses
         expect(await read()).toMatchObject({ ok: false });
         expect(reports()).toEqual([expect.objectContaining({ vendorMessage: 'Error ENOENT' })]);
     } finally { await f.dispose(); }
+});
+
+for (const engine of [undefined, 'duckdb'] as const) it('launches bundled spreadsheet SQL with ' + (engine ?? 'default SQLite'), async () => {
+    const f = await fixture({});
+    const reload = vi.spyOn(f.dependencies.sessions, 'reload');
+    const binding = bindServerAddons({ ...f.dependencies, spreadsheetSqlEngine: engine, yamlReader: { read: readAddonYaml } });
+    try {
+        const source = new URL('../../../content/agent-plugins/spreadsheets/package-source.json', import.meta.url);
+        await writeBundledFixture({ root: f.root, pluginId: 'spreadsheets', files: { 'package-source.json': await fs.readFile(source) } });
+        value({ result: await binding.start() });
+        const launch = reload.mock.calls.find(([{ connection }]) => connection.server.type === 'stdio')?.[0].connection.server;
+        expect(launch).toMatchObject({ type: 'stdio', env: { JINI_PLUGIN_MCP_MODULE: expect.stringMatching(/^file:/) } });
+        expect(launch?.type === 'stdio' && launch.env?.SPREADSHEET_SQL_ENGINE).toBe(engine);
+    } finally { await binding.dispose(); await f.dispose(); }
 });

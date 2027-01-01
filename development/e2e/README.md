@@ -33,9 +33,10 @@ done
 
 The cases verify saved-result navigation, staying on the current page after a
 settings change, lead creation through chat and the page, scheduling and
-cancelling a local post review, and approval of a post review followed by a
-separate posting-account change. The scheduling case cancels the review before
-approval. The approval case uses a fake account and forbids browser writes.
+cancelling a local post, and approval of a post review followed by a
+separate posting-account change. The scheduling case approves the
+fixture destination, text and time, moves the post and cancels it before
+publication. The post review case uses a fake account and forbids browser writes.
 The harness answers only when a card matches exactly one declared decision,
 using the card's issued ID, operation ID and argument digest.
 

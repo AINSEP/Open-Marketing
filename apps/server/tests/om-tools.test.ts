@@ -39,6 +39,8 @@ import type { OwnerServices } from '../src/inbound/owner.js';
 import { handleOmRequest } from '../src/inbound/om.js';
 import { bootServer, type BootedServer } from '../src/composition/index.js';
 import { bundledCalendar, bundledOffice, bundledScheduler, createNodeBootIo } from '../src/composition/serve.js';
+import { createDatabaseBackup } from '../src/composition/database-backup.js';
+import { createDiagnosticRetention } from '../src/composition/diagnostic-retention.js';
 import { runOmCli, type CliRuntime } from '../src/cli/index.js';
 import { createContactService, createMemoryContactRepo } from '@open-marketing/contacts';
 import type { AddonToolDependencies } from '../src/addon-tools.js';
@@ -346,7 +348,7 @@ async function at1Fixture(required: { cliInventory?: import('../src/cli-runtimes
     const f = fixture({});
     const native = new Database(':memory:');
     for (const file of ['0001_assistant.sql', '0005_chat_backend.sql', '0006_alerts.sql',
-        '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql', '0020_chat_history.sql']) {
+        '0008_chat_store_compatibility.sql', '0009_assistant_run_retention.sql', '0014_assistant_event_log.sql', '0020_chat_history.sql', '0027_chat_usage.sql']) {
         native.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'));
     }
     const database = bindServerDatabase({ native, context: owner, observer: f.observer });
@@ -1222,7 +1224,8 @@ it('checks guide references and composed catalog coverage in both directions', a
         const projectRoot = fileURLToPath(new URL('../../../', import.meta.url));
         const catalog: { name: string; packageId?: string }[] = [];
         const io = { ...createNodeBootIo({ projectRoot, studioRoot, ready() {} }), calendar: await bundledCalendar({ projectRoot }), office: await bundledOffice({ projectRoot }),
-            routines: await bundledScheduler({ projectRoot }), async catalogEvidence({ rows }) { catalog.push(...rows); } } satisfies Parameters<typeof bootServer>[0]['io'];
+            routines: await bundledScheduler({ projectRoot }), databaseBackup: createDatabaseBackup, diagnosticRetention: createDiagnosticRetention,
+            async catalogEvidence({ rows }) { catalog.push(...rows); } } satisfies Parameters<typeof bootServer>[0]['io'];
         server = value({ result: await bootServer({ env: { OM_STATE_ROOT: join(directory, 'state') }, io,
             clock: { now: () => 1000 }, ids: { next: () => randomUUID() }, observer: { observe() {} } }) });
         const bootstrap = await fetch(server.studioUrl, { redirect: 'manual' });
@@ -2689,7 +2692,7 @@ it('persists an explicit owner measurement grant without a card', async () => {
     } finally { await tools.dispose({}); await f.tools.dispose({}); native.close(); }
 });
 
-it('requires an email overwrite card for ordinary assistant calls', async () => {
+it('rejects an invalid phone before editing and requires an email overwrite card for ordinary assistant calls', async () => {
     const f = fixture({});
     const contacts = createContactService({ repo: createMemoryContactRepo({}), ids: f.ids, clock: f.clock,
         digest: { activeKeyVersion: 'v1', keys: { v1: new Uint8Array([1, 2, 3]) } },
@@ -2705,6 +2708,10 @@ it('requires an email overwrite card for ordinary assistant calls', async () => 
         definitions: input => buildOmToolDefinitions({ ...input, services }) });
     const attended: CallContext = { ...agent, runId: 'owner-chat', principal: { kind: 'agent', agentInstanceId: 'instance', runId: 'owner-chat' } };
     try {
+        const invalidPhone = { ...call, operationId: 'bad-phone', input: { ...call.input, kind: 'phone', oldValue: 'invalid' } };
+        await tools.dispatch({ context: agent, call: invalidPhone });
+        expect(await tools.operation({ context: agent, operationId: invalidPhone.operationId }))
+            .toMatchObject({ value: { status: 'failed', error: { code: 'invalid_input' } } });
         expect(await tools.dispatch({ context: agent, call: { ...call, operationId: 'other-run-correct' } }))
             .toMatchObject({ ok: true, value: { status: 'pending', cardId: expect.any(String) } });
         expect(await tools.dispatch({ context: attended, call })).toMatchObject({ ok: true, value: { status: 'pending', cardId: expect.any(String) } });
@@ -2955,6 +2962,7 @@ it.each([
         await vi.waitFor(async () => expect(await f.call({ name, input })).toMatchObject(batch
             ? { ok: true, value: { status: 'completed', output: { failed: [{ id: assetId, error }] } } }
             : { ok: false, error }));
+        if (!batch) expect(await f.tools.operation({ context: agent, operationId: name })).toMatchObject({ value: { status: 'failed' } });
         expect(remove.mock.calls.map(([request]) => request.assetId)).not.toContain(assetId);
     } finally { await f.close(); }
 });
@@ -3491,4 +3499,24 @@ it('returns seeded conversation messages through the assistant exactly as on the
         expect(await f.call({ name: 'om_conversations_get', input: { id: conversationId, limit: 5 } }))
             .toStrictEqual({ ok: true, value: { status: 'completed', output: JSON.parse(JSON.stringify(page)) } });
     } finally { await f.close(); }
+});
+
+it('distinguishes a failed connection lookup from a failed sign-in attempt', async () => {
+    const f = fixture({});
+    const addons = addonFixture();
+    const failure = { ok: false, error: { code: 'unavailable', message: 'private fixture detail', retryable: false } } as const;
+    addons.integrations.startOAuth = async () => failure;
+    const definitions = value({ result: await buildOmToolDefinitions({ context: agent, services: f.services, addons }) });
+    const tools = createOmTools({ clock: f.clock, observer: f.observer, confirmations: f.services.confirmations,
+        authorize: () => ({ ok: true, value: undefined }), definitions: async () => ({ ok: true, value: definitions }) });
+    try {
+        const call = { name: 'agent_plugin_connect', input: { pluginId: 'fixture' } };
+        await tools.dispatch({ context: agent, call: { ...call, operationId: 'attempt' } });
+        expect(await tools.operation({ context: agent, operationId: 'attempt' })).toMatchObject({ value: { status: 'unknown' } });
+        addons.integrations.list = async () => failure;
+        await tools.dispatch({ context: agent, call: { ...call, operationId: 'lookup' } });
+        const lookup = await tools.operation({ context: agent, operationId: 'lookup' });
+        expect(JSON.stringify(lookup)).not.toContain(failure.error.message);
+        expect(lookup).toMatchObject({ value: { status: 'failed' } });
+    } finally { await tools.dispose({}); await f.tools.dispose({}); }
 });

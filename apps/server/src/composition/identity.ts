@@ -121,7 +121,7 @@ export function bindIdentity(required: { unit: UnitOfWork; clock: ClockPort; ids
     } };
     const touches: AttributionTouchPort = { async touchesFor(input, options) {
         const result = await webEvents.touchesFor(input, options);
-        return result.ok ? { ok: true, value: result.value.map(({ touchId, occurredAt, linkId, campaignId }) => ({ touchId, occurredAt, linkId, campaignId })) } : result;
+        return result.ok ? { ok: true, value: result.value.map(({ touchId, occurredAt, linkId, campaignId, adId }) => ({ touchId, occurredAt, linkId, campaignId, ...(adId ? { adId } : {}) })) } : result;
     } };
     /** The digest contacts would store for this address, or undefined when it is not a valid one. */
     function addressDigest({ kind, value, keyVersion }: { kind: 'email' | 'phone'; value: string; keyVersion: string }): string | undefined {

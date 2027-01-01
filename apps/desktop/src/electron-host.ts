@@ -12,6 +12,7 @@ import type { ElectronHostPort } from "./ports.js";
 export interface ElectronEffects {
  createSession(required: { partition: string }): Session;
  createWindow(required: BrowserWindowConstructorOptions): BrowserWindow;
+ bindUpdates?(required: { window: BrowserWindow; origin: string }): void;
  pickFolder?(required: { window: BrowserWindow }): Promise<string | null>;
  screen: Pick<Screen, "getAllDisplays" | "getCursorScreenPoint" | "getDisplayNearestPoint">;
  /** Hand an http(s) URL to the user's default browser (shell.openExternal). */
@@ -131,7 +132,7 @@ function secureWindow(required: { window: BrowserWindow; origin: string; openExt
  });
 }
 
-/** One caller-selected session and window per app instance, with a directory-only preload in local mode.
+/** One caller-selected session and window per app instance, with a sandboxed preload in local mode.
  * Close destroys an in-flight load. Load failures destroy the window and return safe errors.
  * @complexity O(1) state, excluding Electron I/O and response header copying.
  */
@@ -150,7 +151,7 @@ export function createElectronHost(required: ElectronEffects & { partition: stri
    secureSession({ session, origin, devServer: optional.devServer });
    const pickFolder = optional.localFolders ? required.pickFolder : undefined;
    window = required.createWindow({ show: false, webPreferences: {
-    ...(pickFolder ? { preload: folderPreload } : {}),
+    ...(optional.localFolders ? { preload: folderPreload } : {}),
     session, contextIsolation: true, sandbox: true, webSecurity: true,
     nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false,
     webviewTag: false, allowRunningInsecureContent: false, experimentalFeatures: false,
@@ -158,6 +159,7 @@ export function createElectronHost(required: ElectronEffects & { partition: stri
    secureWindow({ window, origin, openExternal: required.openExternal });
    required.onWindowCreated?.({ window });
    if (pickFolder) bindFolderDialog({ window, origin, pickFolder });
+   if (optional.localFolders) required.bindUpdates?.({ window, origin });
    await window.loadURL(parsed.data);
    if (closed) return { ok: false, error: { code: "cancelled", message: "Studio opening was stopped", retryable: false } };
    window.show();

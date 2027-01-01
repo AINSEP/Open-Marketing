@@ -148,7 +148,7 @@ async function snapshotHeading({ page, includeText }: { page: Page; includeText:
   return page.locator(":root").evaluate((root, withText) => ({
     title: root.ownerDocument.title.slice(0, 512),
     ...(withText && root.ownerDocument.body ? { text: root.ownerDocument.body.innerText.slice(0, 16_384) } : {}),
-  }), includeText, { timeout: lookTimeoutMs }).catch(() => ({ title: "" }));
+  }), includeText, { timeout: lookTimeoutMs }).catch(() => /* A page can navigate while its optional title is being read. */ ({ title: "" }));
 }
 
 export function originOf(required: { url: string }): string | undefined {
@@ -205,5 +205,5 @@ export async function holds(required: { tab: TabState; condition: BrowserConditi
   try {
     if (condition.kind === "value") return ok({ value: await locator.inputValue({ timeout: lookTimeoutMs }) === condition.value });
     return ok({ value: await elementState({ locator, state: condition.state }) });
-  } catch { return ok({ value: false }); }
+  } catch { /* An unavailable element cannot satisfy the requested condition. */ return ok({ value: false }); }
 }

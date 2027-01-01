@@ -11,7 +11,7 @@ import { currentRoute, goToRoute, recordPath } from "../../shared/ui/route-locat
 /** Access may itself throw in restricted browser contexts; appearance then uses System. */
 export function browserStorage(required: { host: Window }): Storage | null {
   try { return required.host.localStorage; }
-  catch { return null; }
+  catch { /* Restricted browser storage leaves the system appearance in effect. */ return null; }
 }
 
 /** Host adapter receives browser objects explicitly. No module import touches them. */
@@ -28,7 +28,7 @@ function browserVoiceInput({ host }: { host: Window }): VoiceInputSource {
 }
 function browserDraftStorage({ host }: { host: Window }): StudioRuntime['draftStorage'] {
   try { return host.localStorage; }
-  catch { return undefined; }
+  catch { /* Draft persistence is optional when browser storage is restricted. */ return undefined; }
 }
 function browserTimers(required: { host: Window }): TimerPort {
   return {

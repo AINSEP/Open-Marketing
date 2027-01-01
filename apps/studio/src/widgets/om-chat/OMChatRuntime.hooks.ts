@@ -43,7 +43,10 @@ export function useOMChatRuntime(required: { sample: boolean; state: ChatState; 
   const providerKeys = providerKeySwitches({ selected, t, ...required });
   const executionMode = !required.sample && required.state.settings?.settings.mode === 'model' ? 'api' as const : 'local' as const;
   const choices = serverModelChoices({ runtimes });
-  const byok = choices.find(item => item.provider === choice?.provider && item.model === choice?.model) ?? choices[0];
+  const savedApi = runtimes.find(runtime => runtime.mode !== 'cli' && runtime.savedSelection);
+  const byok = choices.find(item => item.provider === choice?.provider && item.model === choice?.model)
+    ?? choices.find(item => item.provider === savedApi?.id && item.model === savedApi.savedSelection?.model)
+    ?? choices[0];
   const byokChange: NonNullable<ChatPaneProps['onByokModelChange']> = id => {
     if (required.busy) return;
     const next = choices.find(item => item.id === id);

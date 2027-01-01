@@ -1,3 +1,4 @@
+import type { RegisterOfficeSave } from './office-save-guard.js';
 import type { OfficeCommand, OfficePage, Outcome } from '@open-marketing/contracts';
 import { boundedJsonSchema } from '@open-marketing/contracts';
 import { z } from 'zod';
@@ -13,7 +14,7 @@ import type { PublishHeader } from './office-header.js';
 const officePaths = { docs: '/docs', spreadsheet: '/spreadsheets', pdf: '/pdf' } as const;
 export type OfficePiece = keyof typeof officePaths;
 export type PieceRoute = { piece: string; view: 'list' | 'editor' | 'viewer' | 'signing'; params?: { ref: string } };
-export type PieceScope = { root: HTMLElement; route: PieceRoute; signal: AbortSignal; t: ReturnType<typeof import('@jini-ai/ui').useT> };
+export type PieceScope = { guardClose?: RegisterOfficeSave; root: HTMLElement; route: PieceRoute; signal: AbortSignal; t: ReturnType<typeof import('@jini-ai/ui').useT> };
 export type PieceAdapter = { mount(input: PieceScope & Record<string, unknown>): Promise<(() => void) | void> | (() => void) | void };
 export type PieceConnection = { host: StudioOfficeHost; api: StudioApiPort; runtime: StudioRuntime; signal: AbortSignal; page: OfficePage; session: PluginPageChat;
     /** Spreadsheets only: chart plugins, the chat box and the current translation. */

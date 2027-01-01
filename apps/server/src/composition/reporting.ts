@@ -12,7 +12,7 @@ import type { EgressAttempt } from './egress-lane.js';
 import type { bindAgentPluginBackends } from './agent-plugin-backends.js';
 import { formRetryPolicy } from './forms.js';
 import { localFailure } from './local-auth.js';
-import { adResults, readAdPlan } from './ad-results.js';
+import { adDays, adResults, readAdPlan } from './ad-results.js';
 import { bindReportingAccount } from './reporting-account.js';
 import { enqueueWeeklyReport, weeklyReportSlot } from '../alerts/jobs.js';
 import { reportingDayStart as localDayStart } from './local-calendar.js';
@@ -109,8 +109,11 @@ export function bindReporting(required: {
                 cohort: (query, callOptions) => leadCohort({ query, leads: optional?.leads }, callOptions),
             } }, { ...options, observer: required.observer });
         },
+        adDays(input: Pick<Parameters<typeof adDays>[0], 'context' | 'query' | 'offset' | 'totalsOffset'>, options?: CallOptions) {
+            return adDays({ ...input, repo }, options);
+        },
         adResults(input: Pick<Parameters<typeof adResults>[0], 'context' | 'query'>, options?: CallOptions) {
-            return adResults({ ...input, repo, lookup: (key, callOptions) => readAdPlan({ ...key, unit: required.unit }, callOptions) }, options);
+            return adResults({ ...input, repo, leads: optional?.leads, lookup: (key, callOptions) => readAdPlan({ ...key, unit: required.unit }, callOptions) }, options);
         },
         /** Validate before constructing durable identity; absent syncId coalesces one five-minute
          * refresh slot using the injected clock. Explicit scheduled sync IDs keep their replay/conflict rules. */

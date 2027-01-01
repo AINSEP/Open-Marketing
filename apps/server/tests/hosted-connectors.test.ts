@@ -111,12 +111,23 @@ async function verifyOwnerApproval({ hosted, observer }: { hosted: ReturnType<ty
     const confirmations = createMemoryConfirmationExchange({ clock, ids, async recordAnswer() { return { ok: true, value: undefined }; } });
     const agent = { ...context, runId: 'agent-run', principal: { kind: 'agent' as const, runId: 'agent-run', agentInstanceId: 'agent' } };
     const deliverAuthUrl = vi.fn(async () => undefined);
+    let current = listing;
     const definitions = connectorCatalogDefinitions({ hosted, deliverAuthUrl, catalog: {
-        list: async () => ({ listings: [listing], dropped: 0, nextCursor: null, stale: false }), find: async () => listing,
+        list: async () => ({ listings: [listing], dropped: 0, nextCursor: null, stale: false }), find: async () => current,
     } });
     const tools = createOmTools({ clock, observer, confirmations, authorize: () => ({ ok: true, value: undefined }),
         definitions: async () => ({ ok: true, value: definitions }) });
     try {
+        const stale = { operationId: 'stale', name: 'connect_connector', input: { id: listing.id } };
+        await tools.dispatch({ context: agent, call: stale });
+        const review = await tools.card({ context, operationId: stale.operationId });
+        if (!review.ok || !review.value) throw new Error('Missing connector approval card');
+        current = { ...listing, version: '2.0.0' };
+        await tools.answer({ context, approver: { kind: 'local_token', ownerId: 'owner', deviceId: 'fixture', tokenId: 'fixture' },
+            response: { cardId: review.value.cardId, operationId: stale.operationId, argumentsDigest: review.value.argumentsDigest, choice: 'allow' } });
+        await vi.waitFor(async () => expect(await tools.operation({ context, operationId: stale.operationId }))
+            .toMatchObject({ value: { status: 'failed', error: { message: expect.stringContaining('CONNECTOR_APPROVAL_STALE') } } }));
+        current = listing;
         const operationId = 'install-mail';
         const request = await tools.dispatch({ context: agent, call: { operationId, name: 'connect_connector', input: { id: listing.id } } });
         expect(request).toMatchObject({ ok: true, value: { status: 'pending' } });

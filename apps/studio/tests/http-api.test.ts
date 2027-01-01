@@ -47,6 +47,16 @@ it('bounds raw attachment reads without requiring Content-Length', async () => {
     expect(cancelled).toBe(true);
 });
 
+it.each([{ to: 'qualified', conversionSharing: 'queued' }, { to: 'won', conversionSharing: 'not_shared' }] as const)(
+    'preserves $conversionSharing in the $to stage response', async ({ to, conversionSharing }) => {
+        const lead = { leadId: 'lead-1', source: { kind: 'form', ref: 'submission-1' }, stage: to, revision: 2,
+            erased: false, attribution: { campaign: null }, conversionSharing };
+        const api = createHttpStudioApi({ baseUrl: 'http://127.0.0.1:4321', runtime: testRuntime().runtime, observer: { observe() {} },
+            fetch: async () => Response.json({ ok: true, value: { status: 'completed', output: lead } }) });
+        const request = { leadId: lead.leadId, to, expectedRevision: 1, changeId: 'change-1' };
+        expect(await api.setLeadStage!({ request })).toEqual({ ok: true, value: lead });
+    });
+
 it('sends one catalog stage change, validates its response, and keeps sample leads unavailable', async () => {
     const host = testRuntime();
     const calls: { path: string; init?: RequestInit }[] = [];

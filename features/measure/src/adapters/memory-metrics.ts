@@ -1,5 +1,5 @@
 import { parseBoundary } from "@open-marketing/contracts";
-import { boundedMetricDays, matchesMetricsQuery, metricCampaignGroups, metricMembershipStart, metricPartition, metricsBoundary, metricsObservedSchema, metricsReadSchema, metricsScope, newerMetricDay, observedMetricCampaigns, parseMetricsAppend, reportingDays } from "../reporting/metrics.js";
+import { boundedMetricDays, matchesMetricsQuery, metricCampaignGroups, metricMembershipStart, metricPartition, metricsBoundary, metricsObservedSchema, metricsReadSchema, metricsScope, newerMetricDay, observationGrain, observedMetricCampaigns, parseMetricsAppend, reportingDays } from "../reporting/metrics.js";
 import type { MetricDay, MetricReach, MetricsRepoPort } from "../reporting/metrics.js";
 
 /** Isolated reference store. Publication is synchronous after validation; callers
@@ -54,7 +54,8 @@ export function createMemoryMetricsRepo(_required: Record<string, never>): Metri
         const scoped = [...days.values()].filter(record => record.scope === metricsScope(parsed.value));
         const observed = metricCampaignGroups(parsed.value).flatMap(keys => {
           const { pluginId, accountId } = keys[0]!;
-          const partitions = scoped.map(record => record.partition).filter(({ batch }) => batch.pluginId === pluginId && batch.accountId === accountId && batch.grain === "campaign");
+          const grain = observationGrain(keys[0]!);
+          const partitions = scoped.map(record => record.partition).filter(({ batch }) => batch.pluginId === pluginId && batch.accountId === accountId && batch.grain === grain);
           const latestDay = partitions.map(partition => partition.day).sort().at(-1);
           if (!latestDay) return [];
           const start = metricMembershipStart({ latestDay });

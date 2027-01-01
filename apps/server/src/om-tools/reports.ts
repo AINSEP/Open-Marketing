@@ -1,13 +1,12 @@
 import { pageQuerySchema } from '@open-marketing/contracts';
-import { localFailure } from '../composition/local-auth.js';
 import { refreshableReportKeys, savedReportSchemas, type SavedReports } from '../composition/saved-reports.js';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import { serviceDefinition, workspaceItemReview } from './service-definition.js';
 
 const { saveInput, getInput, reportKey } = savedReportSchemas;
-export const savedReportReadToolNames = ['om_reports_list', 'om_reports_get', 'om_reports_export_csv'] as const;
+export const savedReportReadToolNames = ['om_reports_list', 'om_reports_get'] as const;
 
-/** Saved reports: pin a chat chart, list, reopen (optionally refreshed from saved ad results), export CSV, delete. */
+/** Saved reports: pin a chat chart, list, reopen refresh from saved ad results, export CSV, delete. */
 export function savedReportDefinitions(required: { savedReports?: SavedReports }): OmToolDefinition[] {
     const reports = required.savedReports;
     if (!reports) return [];
@@ -36,24 +35,35 @@ Fails when: The report paging arguments are invalid (invalid_input)`,
             search: { keywords: ['saved report list', 'where reports', 'charts'],
                 queries: ['Where are the reports I saved?', 'Show me my saved charts.'] } },
         { ...serviceDefinition({ name: 'om_reports_get', policy: 'read', schema: getInput,
-            capability: `Open one saved report and optionally refresh its chart rows.
-Use when: You want to revisit a chart or reload its data from saved campaign observations.
-Don't use when: You need a comma-separated copy of the data — use om_reports_export_csv instead.
-Arguments: Use reportId from om_reports_list. Set refresh true only for a report with a recorded campaign result source.
-Returns: A saved report with spec, rows and revision. Use that revision for edits or deletion.
-Side effects: With refresh true, stores reloaded chart rows and advances the local revision. Otherwise it only reads the saved copy.
-Fails when: The report is missing (unavailable), has no refresh source (invalid_input), or changed during refresh (conflict)`,
+            capability: `Open one saved report.
+Use when: You want to revisit a saved chart.
+Don't use when: You want updated rows. Use om_reports_refresh instead.
+Arguments: Use reportId from om_reports_list.
+Returns: A saved report with spec, rows and revision.
+Side effects: None.
+Fails when: The report is missing (unavailable)`,
             invoke: ({ context, value, signal }) => reports.get({ context, value }, { signal }) }),
-            search: { keywords: ['reopen report', 'refresh saved chart', 'load report'],
-                queries: ['Can you open my sales report?', 'Refresh the numbers in my saved report.'] } },
-        { ...serviceDefinition({ name: 'om_reports_export_csv', policy: 'read', schema: getInput,
+            search: { keywords: ['reopen report', 'load report'],
+                queries: ['Can you open my sales report?'] } },
+        { ...serviceDefinition({ name: 'om_reports_refresh', policy: 'write', schema: reportKey,
+            capability: `Refresh a saved chart from stored campaign results.
+Use when: You need updated rows in a saved report.
+Don't use when: You only want to read a report. Use om_reports_get.
+Arguments: Use reportId and revision from om_reports_get or om_reports_list.
+Returns: Updated report, rows and revision.
+Side effects: Replaces the saved rows and advances the revision once.
+Fails when: The source is missing (invalid_input) or the revision changed (conflict)`,
+            invoke: ({ context, value, operationId, signal }) => reports.refresh({ context, value, operationId }, { signal }) }),
+            search: { keywords: ['refresh saved chart', 'update report'],
+                queries: ['Refresh the numbers in my saved report.'] } },
+        { ...serviceDefinition({ name: 'om_reports_export_csv', policy: 'write', schema: getInput,
             capability: `Export one saved report as comma-separated text.
 Use when: You want the chart rows in a spreadsheet-friendly format.
 Don't use when: You want the report and its chart configuration — use om_reports_get instead.
-Arguments: Use reportId from om_reports_list. Set refresh true only if you want a sourced report refreshed before export.
-Returns: An object with filename, csv and rows. The category column comes first, then the chart series. Formula-like cells are neutralized.
-Side effects: Normally reads saved rows. Refreshing updates the local saved copy before export and does not contact the ad platform.
-Fails when: The saved report is unavailable (unavailable), or you requested refresh without a saved source (invalid_input)`,
+Arguments: Use reportId from om_reports_list. Call om_reports_refresh first if updated rows are needed.
+Returns: An object with filename, csv, row count (rows) and Library files. The category column comes first, then the chart series. Formula-like cells are neutralized.
+Side effects: Saves a CSV in the workspace Library.
+Fails when: The saved report is unavailable (unavailable)`,
             invoke: ({ context, value, signal }) => reports.exportCsv({ context, value }, { signal }) }),
             search: { keywords: ['export a report as CSV download comma-separated data', 'spreadsheet copy', 'table export'],
                 queries: ['Can I download this report as a spreadsheet?', 'Give me a comma separated copy of these results.'] } },

@@ -128,7 +128,7 @@ function useCampaignImages({ api, runtime, editing }: Omit<Props, 'row' | 'refre
     const request = runtime.abort();
     void api.media.list({ status: 'active', signal: request.signal }).then(result => {
       if (result.ok && !request.signal.aborted) setItems(result.value.items.filter(item => item.contentType?.startsWith('image/')));
-    }).catch(() => undefined);
+    }).catch(() => /* The campaign remains editable without optional image suggestions. */ undefined);
     return () => request.abort();
   }, [api, runtime, editing]);
   return items;

@@ -16,11 +16,25 @@ const historyTables = new Set(['audit_entry', 'server_media_purged_asset', 'om_m
 const names = z.array(z.object({ name: z.string().min(1) }));
 const quoted = ({ name }: { name: string }) => '"' + name.replaceAll('"', '""') + '"';
 
+// Removal cards and operation receipts describe the deletion itself. Archived operations retain
+// the call name and result. Missing tool names and all other actions still count as possible uses.
+function excludeRemovalHistory({ table }: { table: string }): string {
+    let path: string;
+    switch (table) {
+        case 'safety_confirmations': path = '$.card.arguments.tool'; break;
+        case 'server_tool_operations':
+        case 'om_retired_tool_operation': path = '$.call.name'; break;
+        default: return '';
+    }
+    return ` AND coalesce(json_extract(payload,'${path}'),'') NOT IN
+        ('om_media_trash','om_media_trash_batch','om_media_purge','om_media_empty_trash')`;
+}
+
 async function tableMentions({ query, table, ids }: { query: Query; table: string; ids: readonly string[] }): Promise<boolean> {
     const columns = names.parse((await query({ text: 'SELECT name FROM pragma_table_info($1)', values: [table] })).rows);
     const holds = columns.map(column => `instr(CAST(${quoted(column)} AS TEXT),$1)>0`).join(' OR ');
     for (const id of ids) {
-        const found = await query({ text: `SELECT 1 FROM ${quoted({ name: table })} WHERE ${holds} LIMIT 1`, values: [id] });
+        const found = await query({ text: `SELECT 1 FROM ${quoted({ name: table })} WHERE (${holds})${excludeRemovalHistory({ table })} LIMIT 1`, values: [id] });
         if (found.rows.length) return true;
     }
     return false;

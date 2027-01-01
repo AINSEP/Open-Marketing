@@ -17,7 +17,7 @@ function pagePosition({ cursor }: { cursor?: string }) {
     try {
         const { createdAt, id } = decodeKeysetCursor({ cursor });
         return { updatedAt: Date.parse(createdAt), draftId: id };
-    } catch { return undefined; }
+    } catch { /* Invalid cursors provide no usable keyset position. */ return undefined; }
 }
 
 type PageRow = { updatedAt: number; draftId: string };

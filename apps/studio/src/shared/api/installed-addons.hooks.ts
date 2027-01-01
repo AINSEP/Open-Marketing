@@ -46,7 +46,7 @@ export function useInstalledAddons({ api, runtime, enabled, addonRevision }: {
     const controller = request.host.runtime.abort();
     void readCatalog({ api: request.host.api, signal: controller.signal }).then(items => {
       if (!controller.signal.aborted) setSnapshot({ request, items, error: '' });
-    }, () => {
+    }, () => { /* A stale rejection must not overwrite a newer catalog. */
       if (controller.signal.aborted) return;
       setSnapshot(previous => ({ request, items: previous?.request.host === request.host ? previous.items : emptyCatalog,
         error: 'Add-ons could not be loaded.' }));

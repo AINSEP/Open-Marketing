@@ -20,5 +20,5 @@ export function enqueueTraceparent(_required: Record<string, never>, _optional: 
     try {
         const value = reader.getStore()?.();
         return value !== undefined && traceparentPattern.test(value) ? value : undefined;
-    } catch { return undefined; }
+    } catch { /* Missing trace context must not prevent a job from running. */ return undefined; }
 }

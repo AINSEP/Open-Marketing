@@ -120,7 +120,7 @@ export function credentialConnectionValues(required: { card: CredentialCard } & 
         const values: unknown = 'plaintext' in required ? JSON.parse(required.plaintext) : required.values;
         const parsed = z.strictObject(shape).refine(value => Object.keys(value).length > 0 && hasRequired({ fields, values: value })).safeParse(values);
         return parsed.success ? parsed.data : null;
-    } catch { return null; }
+    } catch { /* Invalid credential input must not produce a submission. */ return null; }
 }
 
 /** Extra OAuth client keys come only from public oauth-client fields, never secretFields.

@@ -15,6 +15,8 @@
     "om_audience_segment_members",
     "om_audience_segment_delete",
     "om_audience_segment_send",
+    "om_audience_message_prepare",
+    "om_audience_message_send",
     "om_email_readiness",
     "om_email_draft_save",
     "om_email_drafts_list",

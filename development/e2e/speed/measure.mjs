@@ -17,14 +17,14 @@ function toolName({ request }) {
   try {
     const body = request.postDataJSON();
     return identifier({ value: body?.call?.name ?? body?.name });
-  } catch { return undefined; }
+  } catch { /* Non-JSON traffic carries no measurable tool identifier. */ return undefined; }
 }
 
 async function toolErrorCode({ request }) {
   try {
     const body = await (await request.response()).json();
     return identifier({ value: body?.error?.code ?? body?.value?.error?.code });
-  } catch { return undefined; }
+  } catch { /* Unreadable responses provide no structured error code for timing. */ return undefined; }
 }
 
 function requestRecord({ request, failed }) {

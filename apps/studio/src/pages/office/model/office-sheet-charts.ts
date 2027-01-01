@@ -53,7 +53,7 @@ function mountSheetChart({ chart, registry, siteProvider, translate, numbers }: 
         void mounted.ready.catch(() => { /* The chart mount owns its error display, so this observer can be discarded. */ });
         numbers.remove();
         return () => mounted.destroy({});
-    } catch {
+    } catch { /* Keep the numeric table visible if chart mounting fails. */
         element.remove();
         return undefined;
     }

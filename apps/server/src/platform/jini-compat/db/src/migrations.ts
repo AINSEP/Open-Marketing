@@ -5,6 +5,8 @@ export interface Migration {
     version: number;
     name: string;
     sql: string;
+    /** Keep the immutable checksum and ledger position when a plugin now initializes its own store. */
+    historical?: boolean;
 }
 /** UTF-8 SQL checksum over LF line endings; changing an applied migration is rejected, not silently repaired. */
 export interface PreparedMigration extends Migration {
@@ -38,7 +40,7 @@ export function prepareMigrations({ migrations }: {
 /** Hash a validated migration without trusting caller-provided digests.
  * @complexity O(b) time/space for b <= 1 MiB SQL.
  */
-function prepareMigration({ version, name, sql }: Migration): Readonly<PreparedMigration> {
+function prepareMigration({ version, name, sql, historical }: Migration): Readonly<PreparedMigration> {
     if (!Number.isSafeInteger(version) || version < 1) {
         throw new PgFoundationError({ code: 'invalid_migration', message: 'Migration version must be a positive safe integer' });
     }
@@ -48,7 +50,7 @@ function prepareMigration({ version, name, sql }: Migration): Readonly<PreparedM
     if (!sql.trim() || Buffer.byteLength(sql) > 1024 * 1024) {
         throw new PgFoundationError({ code: 'invalid_migration', message: 'Migration SQL must contain 1 byte to 1 MiB' });
     }
-    return Object.freeze({ version, name, sql, checksum: sourceChecksum({ text: withLf({ sql }) }) });
+    return Object.freeze({ version, name, sql, ...(historical && { historical }), checksum: sourceChecksum({ text: withLf({ sql }) }) });
 }
 function withLf({ sql }: { sql: string }): string {
     return sql.replaceAll('\r\n', '\n');
@@ -81,7 +83,8 @@ function migrationId({ index, name }: { index: number; name: string }): string {
 
 /** Jini owns the legacy ledger. SQLite still executes the whole supplied script, including trigger bodies. */
 function migrationBatch({ migrations, query, observer }: { migrations: MigrationSnapshot; query: PgClient['query']; observer?: PgObserver }) {
-    const steps = migrations.map(({ sql, name, checksum }, index) => ({ id: migrationId({ index, name }), checksum, async up() {
+    const steps = migrations.map(({ sql, name, checksum, historical }, index) => ({ id: migrationId({ index, name }), checksum, async up() {
+        if (historical) return;
         await query({ text: sql, script: true });
         observeMigration({ observer, event: { operation: 'query', status: 'succeeded' } });
     } }));

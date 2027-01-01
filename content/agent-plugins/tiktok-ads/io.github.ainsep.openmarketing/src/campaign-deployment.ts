@@ -145,7 +145,7 @@ function creationCommand(required: { input: Checked; step: Step; references: Ref
 /** Host journals immutable snapshots; opaque callback errors become a stopped sequence. O(1) I/O. */
 async function checkpoint(required: { input: Checked & Pick<CampaignDeploymentRequired, "checkpoint">; step: Step; phase: "dispatch" | "acknowledged"; references: References }): Promise<boolean> {
   try { return (await required.input.checkpoint({ step: required.step, phase: required.phase, references: { ...required.references } })).ok; }
-  catch { return false; }
+  catch { /* An unconfirmed checkpoint cannot authorize the next deployment step. */ return false; }
 }
 /** Existing egress owns fresh credentials, final host fences, bounds and correlated telemetry. O(b). */
 async function send(required: { input: Checked; request: TikTokCommand }, optional?: CallOptions): Promise<Outcome<unknown>> {

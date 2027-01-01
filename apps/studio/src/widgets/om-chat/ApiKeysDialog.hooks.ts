@@ -56,7 +56,7 @@ export function useApiKeysDialog(required: KeysHost & { close(): void }) {
       onRow(row) {
         setCatalog(current => catalogAfterRow(current, row));
       },
-    }).then(() => finish({ complete: true }), () => finish({ complete: false }));
+    }).then(() => finish({ complete: true }), () => /* The dialog must distinguish an incomplete key inventory. */ finish({ complete: false }));
     return () => active.abort();
   }, [required.api, required.runtime, attempt]);
   const reload = () => setAttempt(current => current + 1);
@@ -107,11 +107,11 @@ export function useKeyForm(required: KeysHost & { addons: KeysApi; row: KeyCard;
       const result = await saveKey({ ...required, values, signal: controller.signal });
       if (!result) throw new Error('Save unconfirmed.');
       if (controller.signal.aborted) return;
-      const refreshed = await refreshKeyStatus({ ...required, signal: controller.signal }).catch(() => ({ ...required.row, saved: null }));
+      const refreshed = await refreshKeyStatus({ ...required, signal: controller.signal }).catch(() => /* Failure to refresh status does not undo a completed save. */ ({ ...required.row, saved: null }));
       if (controller.signal.aborted) return;
       required.update(refreshed);
       setOutcome({ ok: true, message: refreshed.saved === true ? 'Credential saved.' : 'Credential saved. Status could not be confirmed.' });
-    } catch { if (!controller.signal.aborted) setOutcome({ ok: false, message: 'Save could not be confirmed. Reopen API keys to check status.' }); }
+    } catch { /* A reload is needed to confirm the saved key. */ if (!controller.signal.aborted) setOutcome({ ok: false, message: 'Save could not be confirmed. Reopen API keys to check status.' }); }
     finally { if (!controller.signal.aborted) { active.current = null; setBusy(false); } }
   };
   const checkFormat = (event: FocusEvent<HTMLInputElement>): void => {

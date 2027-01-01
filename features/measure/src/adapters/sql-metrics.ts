@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { metricBatchSchema, parseBoundary } from "@open-marketing/contracts";
-import type { CampaignKey, MetricBatch, ObserverPort, Outcome, SqlSession } from "@open-marketing/contracts";
-import { boundedMetricDays, metricCampaignGroups, metricDaySchema, metricPartition, metricReachSchema, metricMembershipStart, metricsBoundary, metricsFailure, metricsObservedSchema, metricsReadSchema, metricsScope, observedMetricCampaigns, parseMetricsAppend, reportingDays } from "../reporting/metrics.js";
-import type { MetricDay, MetricSyncReceipt, MetricReach, MetricsRepoPort } from "../reporting/metrics.js";
+import type { MetricBatch, ObserverPort, Outcome, SqlSession } from "@open-marketing/contracts";
+import { boundedMetricDays, metricCampaignGroups, metricDaySchema, metricPartition, metricReachSchema, metricMembershipStart, metricsBoundary, metricsFailure, metricsObservedSchema, metricsReadSchema, metricsScope, observationGrain, observedMetricCampaigns, parseMetricsAppend, reportingDays } from "../reporting/metrics.js";
+import type { ObservedKey, MetricDay, MetricSyncReceipt, MetricReach, MetricsRepoPort } from "../reporting/metrics.js";
 
 /** Transactional store-once metrics adapter. The server injects the serialized SQL
  * session and applies migrations. No jobs store, driver construction or startup I/O.
@@ -49,15 +49,16 @@ export function createSqlMetricsRepo(required: { database: SqlSession }, optiona
 }
 /** Two portable indexed reads per plugin/account group (<=100), latest 31 calendar days.
  * O(groups * 31 * rows) decode work, rows <=5,000; no JSON SQL or unbounded result buffer. */
-async function readObservedCampaigns(required: { session: SqlSession; scope: string; keys: readonly CampaignKey[] }): Promise<Outcome<readonly CampaignKey[]>> {
-  const observed: CampaignKey[] = [];
+async function readObservedCampaigns(required: { session: SqlSession; scope: string; keys: readonly ObservedKey[] }): Promise<Outcome<readonly ObservedKey[]>> {
+  const observed: ObservedKey[] = [];
   for (const keys of metricCampaignGroups(required)) {
     const { pluginId, accountId } = keys[0]!;
-    const latest = await required.session.query({ text: "SELECT MAX(day) AS day FROM measure_metrics_partition WHERE scope_key=$1 AND plugin_id=$2 AND account_id=$3 AND grain='campaign'", values: [required.scope, pluginId, accountId] });
+    const grain = observationGrain(keys[0]!);
+    const latest = await required.session.query({ text: "SELECT MAX(day) AS day FROM measure_metrics_partition WHERE scope_key=$1 AND plugin_id=$2 AND account_id=$3 AND grain=$4", values: [required.scope, pluginId, accountId, grain] });
     if (latest.rows[0]?.day == null) continue;
     const day = parseBoundary({ schema: metricDaySchema.shape.day, input: latest.rows[0].day });
     if (!day.ok) return day;
-    const rows = await required.session.query({ text: "SELECT day,sync_id,batch_json FROM measure_metrics_partition WHERE scope_key=$1 AND plugin_id=$2 AND account_id=$3 AND grain='campaign' AND day >= $4 ORDER BY day LIMIT 31", values: [required.scope, pluginId, accountId, metricMembershipStart({ latestDay: day.value })] });
+    const rows = await required.session.query({ text: "SELECT day,sync_id,batch_json FROM measure_metrics_partition WHERE scope_key=$1 AND plugin_id=$2 AND account_id=$3 AND grain=$4 AND day >= $5 ORDER BY day LIMIT 31", values: [required.scope, pluginId, accountId, grain, metricMembershipStart({ latestDay: day.value })] });
     const batches: MetricBatch[] = [];
     for (const row of rows.rows) {
       const decoded = decodeBatch({ json: row.batch_json });

@@ -87,7 +87,7 @@ export function createAinsepSession(required: { openChannel: AinsepChannelPort; 
       connects = epoch;
       const cancel = (input: { id: unknown }) => channel.send({ message: JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: input.id } }) });
       return { session, sent, cancel };
-    } catch {
+    } catch { /* Connection failure is translated to the companion setup prompt. */
       return "Open the AINSEP sidebar and connect the companion.";
     }
   }

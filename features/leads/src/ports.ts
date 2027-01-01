@@ -14,7 +14,7 @@ export interface LeadsRepoPort {
   undoTag(required: z.infer<typeof undoTagSchema>, optional?: CallOptions): Promise<Outcome<TagReceipt>>;
   history(required: z.infer<typeof historySchema>, optional?: CallOptions): Promise<Outcome<Page<LeadStageEvent>>>;
   /** Non-spam leads created in [start, end): per attributed campaign of this plugin/account, plus
-   * the workspace-wide unattributed count. Erased/disqualified leads count. >5,000 groups → limit_exceeded. */
+   * the workspace-wide unattributed count. Optional adId filters campaign counts only. Erasure removes ad credit. >5,000 groups → limit_exceeded. */
   readCohort(required: z.infer<typeof cohortSchema>, optional?: CallOptions): Promise<Outcome<LeadCohortCounts>>;
   /** Correct the stored name of a hand-entered lead. A lead without one fails invalid_input. */
   rename(required: z.infer<typeof renameSchema>, optional?: CallOptions): Promise<Outcome<Lead>>;

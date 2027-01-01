@@ -97,7 +97,7 @@ it('refuses a sandbox navigation acknowledgement without calling the run service
     const unexpected = vi.fn(async () => { throw new Error('Unexpected run service call'); });
     f.services.runs = { start: unexpected, events: unexpected, cancel: unexpected };
     expect(await f.request({ method: 'POST', path: '/api/runs/run-1/navigation' })).toStrictEqual({
-        status: 403, body: { ok: false, error: { code: 'forbidden', message: 'Sandbox runtime requests no navigation', retryable: false } },
+        status: 403, rule: 'sandbox_navigation', body: { ok: false, error: { code: 'forbidden', message: 'Sandbox runtime requests no navigation', retryable: false } },
     });
     expect(unexpected.mock.calls).toStrictEqual([]);
 });

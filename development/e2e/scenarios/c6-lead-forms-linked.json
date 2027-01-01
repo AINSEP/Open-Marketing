@@ -123,24 +123,6 @@
         {
           "name": "execute_readonly_delegated_tool",
           "input": {
-            "toolId": "vendor_meta_ads_lead_submissions-read_v1",
-            "input": {
-              "connectionId": "fixture-meta",
-              "accountId": "123",
-              "arguments": {
-                "formId": "900"
-              }
-            }
-          }
-        }
-      ]
-    },
-    {
-      "after": "vendor_meta_ads_lead_submissions-read_v1",
-      "calls": [
-        {
-          "name": "execute_readonly_delegated_tool",
-          "input": {
             "toolId": "om_lead_forms_list",
             "input": {
               "pluginId": "meta-ads",
@@ -209,23 +191,6 @@
               }
             ],
             "complete": true
-          }
-        }
-      },
-      {
-        "name": "vendor_meta_ads_lead_submissions-read_v1",
-        "result": {
-          "status": "completed",
-          "output": {
-            "submissions": [
-              {
-                "submissionId": "906",
-                "submittedAt": 1767607200000,
-                "consent": "reported_granted",
-                "name": "Fixture Lead",
-                "email": "lead@example.invalid"
-              }
-            ]
           }
         }
       },

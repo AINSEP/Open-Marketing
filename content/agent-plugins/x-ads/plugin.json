@@ -25,8 +25,8 @@
       ],
       "version": 1, "enabled": true, "admitted": true,
       "capabilities": [
-      {"capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "4a5dfc653f4ad7ca9c110698b5d672bb4616904be29a742ef1021c7074adc352", "admitted": true, "effects": ["write"]},
-      {"capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "8464ff7d52688c98d4b21165ef3630c597dd3e1122e2423e40baf437e5074dfd", "admitted": true, "effects": ["conversion"]},
+      {"capabilityId": "campaign.create-paused.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "b7ab016ab27a80e2b60f915d211292fb5a3e2a8948ff3850bdec08e781113d02", "admitted": true, "effects": ["write"]},
+      {"capabilityId": "conversion.deliver.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "35d81476882f00da3f2e0400f48e5bd22907067561267bfbaa7423daf34b0702", "admitted": true, "effects": ["conversion"]},
       {"capabilityId": "campaign.read.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "29aa91195c060b35a44bf169646cdef54bd8272aa1b0ff75f00d3c5efac62b0d", "admitted": true, "effects": ["read"]},
       {"capabilityId": "report.account-spend.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "e7b0963582a9c2a3c98648ad1644325a9125fbc1cd279b103ebad940897db26a", "admitted": true, "effects": ["read"]},
       {"capabilityId": "report.metrics.v1", "version": 1, "pluginId": "x-ads", "schemaFingerprint": "e7b0963582a9c2a3c98648ad1644325a9125fbc1cd279b103ebad940897db26a", "admitted": true, "effects": ["read"]},

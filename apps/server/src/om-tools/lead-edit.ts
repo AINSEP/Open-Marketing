@@ -1,3 +1,4 @@
+import { unsentRefusal } from './unsent-refusal.js';
 import type { CallContext, Outcome } from '@open-marketing/contracts';
 import type { ContactRepoPort } from '@open-marketing/contacts';
 import { getSchema, renameSchema, type Lead, type LeadsService } from '@open-marketing/leads';
@@ -36,8 +37,8 @@ Fails when: The name is empty or too long (invalid_input), the lead came from a 
             schema: renameSchema.omit({ context: true }), policy: 'write',
             async invoke({ context, value, signal }) {
                 const found = await presentLead({ leads, context, leadId: value.leadId }, { signal });
-                if (!found.ok) return found;
-                if (!found.value.manual) return localFailure({ code: 'invalid_input', message: 'This lead came from a form, so it has no saved name to change.' });
+                if (!found.ok) return unsentRefusal({ result: found });
+                if (!found.value.manual) return unsentRefusal({ result: localFailure({ code: 'invalid_input', message: 'This lead came from a form, so it has no saved name to change.' }) });
                 return leads.rename({ context, ...value }, { signal });
             } }),
             search: { keywords: ['correct lead name', 'rename prospect', 'misspelled name'],
@@ -47,7 +48,7 @@ Use when: One enquiry was added by mistake or the owner wants that lead removed.
 Don't use when: A person asked for their data to be erased — use om_privacy_request_erasure, which removes the whole contact. For a junk enquiry, om_leads_set_stage with spam keeps its record.
 Arguments: Use leadId from om_leads_list. The owner approves on a card that shows whose lead it is.
 Returns: An object with leadId and deleted. Check deleted before reporting success.
-Side effects: Permanently removes the lead's saved name, source label, consent note and link to the contact, and hides its tags. These stay: an unnamed record with its stage, source kind, dates and ad attribution, no longer shown in the Leads inbox or lead lists but, unless typed in by hand or marked spam, still counted in enquiry totals; its stage and tag history; the contact with their email and phone; web visits and form answers; earlier alerts and the record of this approval. Importing the same row again does not bring it back.
+Side effects: Permanently removes the lead's saved name, source label, consent note and link to the contact, and hides its tags. These stay: an unnamed record with its stage, source kind, dates and campaign attribution, no longer shown in the Leads inbox or lead lists but, unless typed in by hand or marked spam, still counted in enquiry totals; its stage and tag history; the contact with their email and phone; web visits and form answers; earlier alerts and the record of this approval. Importing the same row again does not bring it back.
 Fails when: The lead was already deleted or cannot be found (unavailable)`,
             schema: getSchema.omit({ context: true }), policy: 'destructive',
             async prepareReview({ context, value, signal }) {

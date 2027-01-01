@@ -2,7 +2,8 @@ import type { z } from "zod";
 import type { CampaignKey } from "@open-marketing/contracts";
 import type { Lead, listSchema } from "./schemas.js";
 
-export function matchesCampaign({ lead, campaign }: { lead: Lead; campaign?: CampaignKey }): boolean {
+export function matchesCampaign({ lead, campaign, adId }: { lead: Lead; campaign?: CampaignKey; adId?: string }): boolean {
+  if (adId && (!campaign || lead.attribution.adId !== adId)) return false;
   if (!campaign) return true;
   const actual = lead.attribution.campaign;
   return !lead.erased && lead.stage !== "spam" && actual !== null && campaign.pluginId === actual.pluginId

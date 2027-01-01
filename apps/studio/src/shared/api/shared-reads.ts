@@ -16,7 +16,7 @@ export function createSharedReads({ abort }: { abort: () => AbortController }) {
     const read: SharedRead = { controller, readers: 0, result: run({ signal: controller.signal }) };
     pending.set(key, read);
     const done = (): void => forget({ key, read });
-    void read.result.then(done, done);
+    void read.result.then(done, done); // Readers receive the original promise and this only evicts the entry.
     return read;
   }
   return {

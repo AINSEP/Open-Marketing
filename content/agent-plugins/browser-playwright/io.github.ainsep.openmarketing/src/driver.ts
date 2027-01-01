@@ -56,7 +56,7 @@ export function createBrowserBackend(required: BrowserBackendInput,
 
   function track<T>(input: { running: Promise<T> }): Promise<T> {
     inFlight.add(input.running);
-    const done = () => { inFlight.delete(input.running); };
+    const done = () => { /* Both outcomes release the tracked operation and callers retain its promise. */ inFlight.delete(input.running); };
     input.running.then(done, done);
     return input.running;
   }

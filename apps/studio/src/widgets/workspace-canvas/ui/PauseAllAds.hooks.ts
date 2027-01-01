@@ -65,7 +65,7 @@ function useSafetyStatus({ api, runtime, accountId, revision }: PauseAllAdsProps
       if (controller.signal.aborted) return;
       const parsed = parseBoundary({ schema: snapshotSchema, input: result.ok && result.value.status === 'completed' ? result.value.output : undefined });
       setRead({ accountId, status: parsed.ok ? parsed.value : undefined });
-    }, () => { if (!controller.signal.aborted) setRead({ accountId }); });
+    }, () => { /* A failed read provides no confirmed pause status for this account. */ if (!controller.signal.aborted) setRead({ accountId }); });
     return () => controller.abort();
   }, [api, runtime, accountId, revision]);
   return read?.accountId === accountId ? read?.status : undefined;

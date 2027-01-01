@@ -10,7 +10,8 @@ export function createOperations(required: { customerId: string; plan: SearchPla
   const campaign = `customers/${customerId}/campaigns/-2`;
   const group = `customers/${customerId}/adGroups/-3`;
   return [
-    { campaignBudgetOperation: { create: { resourceName: budget, name: marker + "-budget", amountMicros: plan.averageDailyBudgetMicros, period: "DAILY", deliveryMethod: "STANDARD", explicitlyShared: false } } },
+    { campaignBudgetOperation: { create: { resourceName: budget, name: marker + "-budget", ...(plan.totalAmountMicros
+      ? { totalAmountMicros: plan.totalAmountMicros, period: "CUSTOM_PERIOD" } : { amountMicros: plan.averageDailyBudgetMicros, period: "DAILY" }), deliveryMethod: "STANDARD", explicitlyShared: false } } },
     { campaignOperation: { create: {
       resourceName: campaign, name: marker, status: "PAUSED", advertisingChannelType: "SEARCH", campaignBudget: budget,
       ...(plan.objective ? { [objectiveGoal[plan.objective].field]: {} } : { manualCpc: {} }),
@@ -20,10 +21,15 @@ export function createOperations(required: { customerId: string; plan: SearchPla
       geoTargetTypeSetting: { positiveGeoTargetType: "PRESENCE", negativeGeoTargetType: "PRESENCE" },
     } } },
     { adGroupOperation: { create: { resourceName: group, campaign, name: marker + "-group", status: "PAUSED", type: "SEARCH_STANDARD", ...(plan.cpcBidMicros === undefined ? {} : { cpcBidMicros: plan.cpcBidMicros }) } } },
+    // googleads/google-ads-python examples/assets/add_lead_form_asset.py, CampaignAssetOperation.
+    ...(plan.nativeLeadForm ? [{ campaignAssetOperation: { create: { campaign, fieldType: "LEAD_FORM",
+      asset: "customers/" + customerId + "/assets/" + plan.nativeLeadForm.formId } } }] : []),
     ...(plan.proximity ? [{ campaignCriterionOperation: { create: { campaign, proximity: {
       geoPoint: { latitudeInMicroDegrees: plan.proximity.latitudeMicroDegrees, longitudeInMicroDegrees: plan.proximity.longitudeMicroDegrees },
       radius: plan.proximity.radiusKm, radiusUnits: "KILOMETERS",
     } } } }] : plan.geoTargetIds.map(target => ({ campaignCriterionOperation: { create: { campaign, location: { geoTargetConstant: "geoTargetConstants/" + target } } } }))),
+    // Negative criteria stay enabled while the parent is paused, including during activation.
+    ...(plan.gender ? [{ type: plan.gender === "male" ? "FEMALE" : "MALE" }, { type: "UNDETERMINED" }].map(toExclusion({ group })) : []),
     ...plan.keywords.map(keyword => ({ adGroupCriterionOperation: { create: { adGroup: group, status: "PAUSED", keyword, negative: false } } })),
     ...[plan, ...(plan.additionalAds ?? [])].map(ad => ({ adGroupAdOperation: { create: { adGroup: group, status: "PAUSED", ad: { finalUrls: [ad.finalUrl], responsiveSearchAd: { headlines: ad.headlines.map(text => ({ text })), descriptions: ad.descriptions.map(text => ({ text })) } } } } })),
     ...(plan.objective ? required.conversionGoals.map(goal => ({ campaignConversionGoalOperation: {
@@ -32,6 +38,9 @@ export function createOperations(required: { customerId: string; plan: SearchPla
       updateMask: "biddable",
     } })) : []),
   ];
+}
+function toExclusion({ group }: { group: string }) {
+  return ({ type }: { type: string }) => ({ adGroupCriterionOperation: { create: { adGroup: group, negative: true, status: "ENABLED", gender: { type } } } });
 }
 /** The only editable fields are status and a non-shared average daily budget. */
 export function statusOperations(required: { hierarchy: Hierarchy; status: "PAUSED" | "ENABLED" }): Record<string, unknown>[] {

@@ -49,7 +49,7 @@ export function createFixtureTransport(required: { fault?: "timeout_before" | "t
     } },
   };
 }
-type FixtureState = { campaign: Record<string, unknown>; budget: Record<string, unknown>; group: Record<string, unknown>; ads: Record<string, unknown>[]; keywords: Record<string, unknown>[]; locations: Record<string, unknown>[];
+type FixtureState = { asset?: unknown; campaign: Record<string, unknown>; budget: Record<string, unknown>; group: Record<string, unknown>; ads: Record<string, unknown>[]; keywords: Record<string, unknown>[]; locations: Record<string, unknown>[];
   goals: { category: string; origin: string }[]; campaignGoals: { category: string; origin: string; biddable: boolean }[]; goalConfigLevel: string };
 function applyOperation(required: { state: FixtureState; operation: Record<string, unknown> }): void {
   const [kind, value] = Object.entries(required.operation)[0];
@@ -59,6 +59,7 @@ function applyOperation(required: { state: FixtureState; operation: Record<strin
   const { state } = required;
   switch (kind) {
     case "campaignBudgetOperation": state.budget = { ...state.budget, ...create, ...update, id: "101" }; break;
+    case "campaignAssetOperation": state.asset = create.asset; break;
     case "campaignOperation": applyCampaign({ state, create, update }); break;
     case "adGroupOperation": state.group = { ...state.group, ...create, ...update, id: "301" }; break;
     case "adGroupAdOperation": {
@@ -88,7 +89,7 @@ function applyCampaign(required: { state: FixtureState; create: Record<string, u
   state.goalConfigLevel = "CUSTOMER";
 }
 function applyKeyword(required: { state: FixtureState; create: Record<string, unknown>; update: Record<string, unknown> }): void {
-  if (Object.keys(required.create).length) { required.state.keywords.push({ ...required.create, type: "KEYWORD", criterionId: String(501 + required.state.keywords.length) }); return; }
+  if (Object.keys(required.create).length) { required.state.keywords.push({ ...required.create, type: required.create.gender ? "GENDER" : "KEYWORD", criterionId: String(501 + required.state.keywords.length) }); return; }
   const id = String(required.update.resourceName).split("~").at(-1);
   required.state.keywords = required.state.keywords.map(keyword => keyword.criterionId === id ? { ...keyword, ...required.update } : keyword);
 }
@@ -110,6 +111,8 @@ function fixtureSearch(required: { state: FixtureState; input: VendorRequest }):
 /** Goal query fixtures share creation's state; account goals exist before any campaign. O(g). */
 function fixtureGoalRows(required: { state: FixtureState; query: string }): Record<string, unknown> | undefined {
   const { state, query } = required;
+  if (query.includes("FROM asset WHERE")) return { results: [{ asset: { id: "42", name: "Contact", resourceName: "customers/1234567890/assets/42" } }] };
+  if (query.includes("FROM campaign_asset WHERE")) return { results: state.asset ? [{ campaignAsset: { asset: state.asset } }] : [] };
   if (query.includes("FROM customer_conversion_goal")) return { results: state.goals.map(goal => ({ customerConversionGoal: goal })) };
   if (!state.campaign.id) return undefined;
   if (query.includes("FROM campaign_conversion_goal WHERE")) return { results: state.campaignGoals.map(goal => ({ campaignConversionGoal: goal })) };

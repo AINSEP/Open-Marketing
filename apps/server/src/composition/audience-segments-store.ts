@@ -1,3 +1,4 @@
+import { toolPage } from './tool-page.js';
 import { z } from 'zod';
 import { localFailure } from './local-auth.js';
 import { idSchema, type CallContext, type Outcome, type SqlSession } from '@open-marketing/contracts';
@@ -51,8 +52,8 @@ export async function list(input: Query & { cursor?: string; limit?: number }) {
     const limit = input.limit ?? 50;
     const result = await input.session.query({ text: 'SELECT ' + columns + ' FROM server_audience_segment WHERE owner_id=$1 AND workspace_id=$2 AND segment_id>$3 ORDER BY segment_id LIMIT $4',
         values: [...scopeValues(input), input.cursor ?? '', limit + 1] });
-    const items = result.rows.slice(0, limit).map(value => readRow({ value }));
-    return { ok: true as const, value: { items, cursor: result.rows.length > limit ? items.at(-1)!.segmentId : null } };
+    const records = result.rows.map(value => readRow({ value }));
+    return { ok: true as const, value: toolPage({ rows: records, limit, cursorOf: ({ row }) => row.segmentId }) };
 }
 
 export async function remove(input: Query & { value: z.infer<typeof segmentKey> }) {

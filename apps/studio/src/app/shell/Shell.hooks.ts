@@ -255,7 +255,18 @@ function useWorkspaceSnapshot(required: Pick<ShellProps, "api" | "runtime" | "se
 /** Rail preference is device-local, best effort; a malformed value means expanded. */
 function readRail(required: { storage: AppearanceHost["storage"] }): boolean {
   try { return required.storage?.getItem("om.sidebar-rail.v1") === "true"; }
-  catch { return false; }
+  catch { /* Blocked storage leaves the rail expanded. */ return false; }
+}
+
+const sidebarGroupsKey = "om.sidebar-groups.v1";
+
+/** Keep the group of a new destination visible, even on a direct visit. */
+function readClosedGroups({ storage, target }: { storage: AppearanceHost["storage"]; target: StudioNavigationTarget }): readonly string[] {
+  try {
+    const [previous, ...closed] = storage?.getItem(sidebarGroupsKey)?.split("\n") ?? [];
+    return NAV_GROUPS.filter(group => closed.includes(group.label) && (previous === target || !group.targets.includes(target)))
+      .map(group => group.label);
+  } catch { /* Blocked storage leaves all navigation links available. */ return []; }
 }
 
 /** A long menu on a short window leaves the current page's entry below the fold; bring it into view. */
@@ -278,12 +289,19 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
   const [override, setOverride] = useState<boolean | null>(null);
   useEffect(() => { setOverride(null); }, [forced]);
   const effectiveRail = override ?? (rail || forced);
-  const [closed, setClosed] = useState<readonly string[]>([]);
+  const [closed, setClosed] = useState(() => readClosedGroups({ storage, target: required.target }));
+  const previousTarget = useRef(required.target);
   // A page opened by its address or by the assistant is shown in an open group.
   useEffect(() => {
+    if (previousTarget.current === required.target) return;
+    previousTarget.current = required.target;
     const home = NAV_GROUPS.find(group => group.targets.includes(required.target));
     if (home) setClosed(value => value.filter(label => label !== home.label));
   }, [required.target]);
+  useEffect(() => {
+    try { storage?.setItem(sidebarGroupsKey, [required.target, ...closed].join("\n")); }
+    catch { /* Groups remain usable when storage is blocked. */ }
+  }, [storage, required.target, closed]);
   const toggleRail = useCallback((): void => {
     if (forced) setOverride(value => !(value ?? true));
     else setRail(value => !value);

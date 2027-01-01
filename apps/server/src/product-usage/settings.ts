@@ -20,7 +20,7 @@ export async function writeStoredUsage({ db, scope, value }: Target & { value: S
 
 function parseStored({ raw }: { raw: unknown }): StoredUsage | undefined {
     try { return storedSchema.safeParse(JSON.parse(String(raw))).data; }
-    catch { return undefined; }
+    catch { /* Malformed preferences cannot establish permission to share usage. */ return undefined; }
 }
 
 /** The saved setting; the first run saves a new random ID with sharing on. */

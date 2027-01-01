@@ -107,7 +107,7 @@ async function dispatch(required: { dependencies: XCapiDependencies; prepared: P
       const ack = z.object({ request: z.object({ params: z.object({ account_id: z.literal(prepared.configuration.accountId) }) }), data: z.object({ conversions_processed: z.literal(1) }) }).safeParse(response.value.body);
       return response.value.status === 200 && ack.success ? { ok: true, value: { status: "delivered" } } : unknown();
     } }, optional);
-  } catch { return attempted ? unknown() : failure({ code: "unavailable" }); }
+  } catch { /* Once dispatched the write may have succeeded and must not be retried blindly. */ return attempted ? unknown() : failure({ code: "unavailable" }); }
 }
 function unknown(): Outcome<XConversionOutcome> { return { ok: true, value: { status: "unknown" } }; }
 /** No identifiers, payload or provider diagnostics in telemetry. O(1); server appends egress audit. */
