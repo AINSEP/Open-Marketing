@@ -62,3 +62,15 @@ export function useInstalledAddons({ api, runtime, enabled, addonRevision }: {
 }
 
 export type InstalledAddons = ReturnType<typeof useInstalledAddons>;
+
+/** A failed page request alone cannot establish whether its plugin is disabled. */
+export async function pagePluginOff(input: { api: StudioApiPort; signal: AbortSignal; id: string; error: import('@open-marketing/contracts').AppError }) {
+  if (input.error.code !== 'invalid_input' && input.error.code !== 'unavailable') return false;
+  try {
+    const items = await readCatalog(input);
+    return items.some(item => item.kind === 'agent-plugin' && item.id === input.id && !item.enabled);
+  } catch {
+    // Without a catalog verdict, keep the original page failure and its retry action.
+    return false;
+  }
+}

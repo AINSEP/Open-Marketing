@@ -1,3 +1,4 @@
+import { pagePluginOff } from '../../../shared/api/installed-addons.hooks.js';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useT } from '@jini-ai/ui';
 import type { Outcome } from '@open-marketing/contracts';
@@ -66,9 +67,14 @@ export function useOfficePage(props: OfficePageProps) {
             charts: chartHost ? { host: chartHost, siteProvider: siteProvider || defaultSiteChartProvider } : undefined,
             onAsk: ask.current && (input => ask.current?.(input)) })
             .catch((error: unknown) => officeBroken({ message: error instanceof Error ? error.message : String(error) }))
-            .then(result => {
+            .then(async result => {
                 if (controller.signal.aborted) return;
-                if (!result.ok) { setView(officeFailure({ error: result.error })); return; }
+                if (!result.ok) {
+                    const off = await pagePluginOff({ api, signal: controller.signal, id: 'office', error: result.error });
+                    if (controller.signal.aborted) return;
+                    setView(officeFailure({ error: result.error, off }));
+                    return;
+                }
                 setView({ kind: 'ready' });
             });
         return () => { controller.abort(); for (const remove of release.reverse()) remove(); element.replaceChildren(); };

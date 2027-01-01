@@ -107,8 +107,8 @@ export function saveFailureText({ failure, t }: { failure: OfficeSaveFailure; t:
 
 /** Not installed (503) or not switched on (404) both send the owner to Agent Plugins. A server that never answered
  * arrives as `expired` and says nothing about the plugin. */
-export function officeFailure({ error }: { error: AppError }): OfficeView {
-    return { kind: 'failed', error, off: error.code === 'invalid_input' || error.code === 'unavailable' };
+export function officeFailure({ error, off }: { error: AppError; off: boolean }): OfficeView {
+    return { kind: 'failed', error, off };
 }
 
 export function officeUnavailable({ message }: { message: string }): Outcome<never> {
