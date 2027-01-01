@@ -3476,3 +3476,17 @@ it('observes a retained approval refusal at the final invocation recheck', async
         })]]);
     } finally { await f.tools.dispose({}); }
 });
+
+it('returns seeded conversation messages through the assistant exactly as on the wire', async () => {
+    const f = await at1Fixture();
+    try {
+        const { conversationId } = value({ result: await f.conversations.create({ context: owner }) });
+        const store = f.conversations.store({ context: owner });
+        await store.appendMessage({ conversationId, message: { id: 'question', role: 'user', content: 'Saved question' } });
+        await store.appendMessage({ conversationId, message: { id: 'answer', role: 'assistant', content: 'Saved answer' } });
+        const page = value({ result: await f.conversations.read({ context: owner, conversationId, query: { limit: 5 } }) });
+        expect(page.messages.map(message => message.text)).toEqual(['Saved question', 'Saved answer']);
+        expect(await f.call({ name: 'om_conversations_get', input: { id: conversationId, limit: 5 } }))
+            .toStrictEqual({ ok: true, value: { status: 'completed', output: JSON.parse(JSON.stringify(page)) } });
+    } finally { await f.close(); }
+});
