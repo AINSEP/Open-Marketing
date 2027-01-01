@@ -1,0 +1,109 @@
+{
+  "id": "92-crm",
+  "why": "Review the proposed imports without saving contacts, links or a sync checkpoint.",
+  "guards": "Scripted model, synthetic private-app token and an in-memory HubSpot fake at the plugin fetch boundary. No real portal or network.",
+  "surfaces": ["web"],
+  "live": false,
+  "seed": [
+    {
+      "do": "api",
+      "path": "/api/addons/v1/integrations/token",
+      "body": {
+        "pluginId": "hubspot",
+        "connectionId": "fixture-hubspot",
+        "plaintext": "synthetic-hubspot-e2e-token"
+      },
+      "expect": {
+        "status": "saved"
+      }
+    },
+    {
+      "do": "tool",
+      "name": "om_account_bind",
+      "operationId": "e2e-bind-hubspot",
+      "input": {
+        "pluginId": "hubspot",
+        "connectionId": "fixture-hubspot",
+        "accountId": "4242"
+      },
+      "ownerChoice": "allow"
+    }
+  ],
+  "steps": [
+    {
+      "do": "prompt",
+      "text": "Preview contact sync for my fixture directory.",
+      "reply": "Two contacts would be imported. No contacts have changed."
+    }
+  ],
+  "modelTurns": [
+    {
+      "calls": [
+        {
+          "name": "execute_readonly_delegated_tool",
+          "input": {
+            "toolId": "om_crm_sync_preview",
+            "input": {
+              "pluginId": "hubspot",
+              "connectionId": "fixture-hubspot",
+              "accountId": "4242"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "after": "om_crm_sync_preview",
+      "text": ["Two contacts would be imported. No contacts have changed."]
+    }
+  ],
+  "expect": {
+    "calls": [
+      {
+        "name": "om_crm_sync_preview",
+        "input": {
+          "pluginId": "hubspot",
+          "connectionId": "fixture-hubspot",
+          "accountId": "4242"
+        },
+        "result": {
+          "status": "completed",
+          "output": {
+            "pluginId": "hubspot",
+            "connectionId": "fixture-hubspot",
+            "accountId": "4242",
+            "imports": 2,
+            "exports": 0,
+            "changes": [
+              {
+                "remoteId": "100",
+                "action": "import",
+                "fields": ["email"]
+              },
+              {
+                "remoteId": "101",
+                "action": "import",
+                "fields": ["email"]
+              }
+            ],
+            "conflicts": [],
+            "skipped": 0,
+            "more": true
+          }
+        }
+      }
+    ],
+    "db": [
+      {
+        "sql": "SELECT (SELECT COUNT(*) FROM contact_identifier) AS identifiers, (SELECT COUNT(*) FROM server_contact_sync_map) AS links, (SELECT COUNT(*) FROM server_contact_sync_cursor) AS checkpoints",
+        "rows": [
+          {
+            "identifiers": 0,
+            "links": 0,
+            "checkpoints": 0
+          }
+        ]
+      }
+    ]
+  }
+}
