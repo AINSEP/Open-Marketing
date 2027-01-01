@@ -1,4 +1,4 @@
-import { seedSmsConsent } from '../fake-services/audience-sms.mjs';
+import { smsWitness } from '../fake-services/audience-sms.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
@@ -26,7 +26,7 @@ function projection({ ctx, table }) {
 }
 
 export async function hardWitness({ ctx, name }) {
-  if (name === 'sms-consent') return seedSmsConsent({ ctx });
+  if (ctx.scenario.id === '92-sms') return smsWitness({ ctx, name });
   if (name === 'media-share-approval') return approveFixtureMediaShare({ ctx });
   if (ctx.scenario.id === '71-connection') return exerciseConnectionCard({ ctx, name });
   if (ctx.scenario.id === '73-clikey') return exerciseCliKeyCard({ ctx, name });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { smsWitness } from './fake-services/audience-sms.mjs';
 import { assertNoForbiddenReply } from './asks.mjs';
 import { expectedRunStatus } from './hard/workflow-evidence.mjs';
 import { assertTurnBudget } from './budget.mjs';
@@ -66,12 +67,17 @@ async function reviewCard({ ctx, card, decision, approvalInCanvas }) {
   const page = ctx.session.page;
   const presentation = decision.labels && await cardPresentation({ page, card, labels: decision.labels }).catch(error => error);
   if (decision.fixtureSubmit) await authorizeFixtureSubmit({ ctx, card, decision });
+  checkPendingState({ ctx, decision });
+  await answerCard({ page, card, approvalInCanvas, choice: decision.choice });
+  return presentation;
+}
+
+function checkPendingState({ ctx, decision }) {
+  if (ctx.scenario.id === '92-sms') smsWitness({ ctx, name: 'sms-empty' });
   if (decision.pendingDb) {
     const { sql, params, rows } = decision.pendingDb;
     assert.deepEqual(query({ db: ctx.files.db, sql, params }), rows, 'Unexpected saved state before approval');
   }
-  await answerCard({ page, card, approvalInCanvas, choice: decision.choice });
-  return presentation;
 }
 
 async function authorizeFixtureSubmit({ ctx, card, decision }) {

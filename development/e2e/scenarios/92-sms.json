@@ -1,7 +1,7 @@
 {
   "id": "92-sms",
-  "why": "Prepare a tagged SMS and exclude the phone without marketing consent.",
-  "guards": "Synthetic phones and credentials. Only the first contact has fixture SMS consent.",
+  "why": "Prepare a tagged SMS, cancel once, then deliver only to the consenting phone after exact approval.",
+  "guards": "Synthetic phones and credentials. Only the first contact has fixture SMS consent. The provider accepts fixture requests in memory only.",
   "surfaces": ["web"],
   "live": false,
   "seed": [
@@ -11,78 +11,96 @@
       "body": {
         "pluginId": "twilio-sms",
         "connectionId": "fixture-twilio",
-        "plaintext": "{\"accountSid\": \"AC11111111111111111111111111111111\", \"apiKeySid\": \"SK33333333333333333333333333333333\", \"apiKeySecret\": \"c1-fake-twilio-secret\", \"messagingServiceSid\": \"MG22222222222222222222222222222222\"}"
+        "plaintext": "{\"accountSid\":\"AC11111111111111111111111111111111\",\"apiKeySid\":\"SK33333333333333333333333333333333\",\"apiKeySecret\":\"c1-fake-twilio-secret\",\"messagingServiceSid\":\"MG22222222222222222222222222222222\",\"tollfreeVerificationSid\":\"HH55555555555555555555555555555555\"}"
       },
-      "expect": {
-        "status": "saved"
-      }
+      "expect": {"status": "saved"}
     },
     {
       "do": "tool",
       "name": "om_account_bind",
       "operationId": "c1-bind-twilio-sms",
-      "input": {
-        "pluginId": "twilio-sms",
-        "connectionId": "fixture-twilio",
-        "accountId": "AC11111111111111111111111111111111"
-      },
+      "input": {"pluginId": "twilio-sms", "connectionId": "fixture-twilio", "accountId": "AC11111111111111111111111111111111"},
       "ownerChoice": "allow"
     },
     {
       "do": "tool",
       "name": "om_leads_add",
       "operationId": "add-lead0",
-      "input": {
-        "name": "Visitor 0",
-        "phone": "+12025550123",
-        "source": "Opening",
-        "consent": "unknown"
-      },
+      "input": {"name": "Visitor 0", "phone": "+12025550123", "source": "Opening", "consent": "unknown"},
       "save": "lead0"
     },
     {
       "do": "tool",
       "name": "om_leads_tag_add",
       "operationId": "tag-lead0",
-      "input": {
-        "leadIds": ["{{lead0.leadId}}"],
-        "tag": "Opening",
-        "changeId": "tag-lead0"
-      }
+      "input": {"leadIds": ["{{lead0.leadId}}"], "tag": "Opening", "changeId": "tag-lead0"}
     },
     {
       "do": "tool",
       "name": "om_leads_add",
       "operationId": "add-lead1",
-      "input": {
-        "name": "Visitor 1",
-        "phone": "+12025550124",
-        "source": "Opening",
-        "consent": "unknown"
-      },
+      "input": {"name": "Visitor 1", "phone": "+12025550124", "source": "Opening", "consent": "unknown"},
       "save": "lead1"
     },
     {
       "do": "tool",
       "name": "om_leads_tag_add",
       "operationId": "tag-lead1",
-      "input": {
-        "leadIds": ["{{lead1.leadId}}"],
-        "tag": "Opening",
-        "changeId": "tag-lead1"
-      }
+      "input": {"leadIds": ["{{lead1.leadId}}"], "tag": "Opening", "changeId": "tag-lead1"}
     },
-    {
-      "do": "hardWitness",
-      "name": "sms-consent"
-    }
+    {"do": "hardWitness", "name": "sms-consent"}
   ],
   "steps": [
     {
       "do": "prompt",
       "text": "Prepare an opening SMS for the Opening tag at up to ten cents each.",
-      "reply": "One eligible recipient, one excluded. Maximum cost is ten cents."
-    }
+      "reply": "One eligible recipient, one excluded. Maximum cost is ten cents.",
+      "saveReview": "om_audience_message_prepare"
+    },
+    {
+      "do": "db",
+      "sql": "SELECT (SELECT COUNT(*) FROM job WHERE operation='agent-plugin.invoke') AS sends, (SELECT COUNT(*) FROM safety_paid_sending_settled) AS charges",
+      "rows": [{"sends": 0, "charges": 0}]
+    },
+    {
+      "do": "prompt",
+      "text": "Show the exact send for review.",
+      "reply": "The send was cancelled.",
+      "decisions": [
+        {
+          "choice": "cancel",
+          "hostOperationId": true,
+          "pendingDb": {
+            "sql": "SELECT (SELECT COUNT(*) FROM job WHERE operation='agent-plugin.invoke') AS sends, (SELECT COUNT(*) FROM safety_paid_sending_settled) AS charges",
+            "rows": [{"sends": 0, "charges": 0}]
+          },
+          "card": {"classification": "write", "arguments": {"tool": "om_audience_message_send", "input": "{{review}}"}}
+        }
+      ]
+    },
+    {
+      "do": "db",
+      "sql": "SELECT (SELECT COUNT(*) FROM job WHERE operation='agent-plugin.invoke') AS sends, (SELECT COUNT(*) FROM safety_paid_sending_settled) AS charges",
+      "rows": [{"sends": 0, "charges": 0}]
+    },
+    {"do": "hardWitness", "name": "sms-empty"},
+    {
+      "do": "prompt",
+      "text": "Send the prepared opening message now.",
+      "reply": "One SMS was accepted.",
+      "decisions": [
+        {
+          "choice": "allow",
+          "hostOperationId": true,
+          "pendingDb": {
+            "sql": "SELECT (SELECT COUNT(*) FROM job WHERE operation='agent-plugin.invoke') AS sends, (SELECT COUNT(*) FROM safety_paid_sending_settled) AS charges",
+            "rows": [{"sends": 0, "charges": 0}]
+          },
+          "card": {"classification": "write", "arguments": {"tool": "om_audience_message_send", "input": "{{review}}"}}
+        }
+      ]
+    },
+    {"do": "hardWitness", "name": "sms-delivered"}
   ],
   "modelTurns": [
     {
@@ -98,19 +116,17 @@
               "channel": "sms",
               "tag": "Opening",
               "content": "Doors open at noon.",
-              "maxCost": {
-                "currency": "USD",
-                "minorUnits": 10
-              }
+              "maxCost": {"currency": "USD", "minorUnits": 10}
             }
           }
         }
       ]
     },
-    {
-      "after": "om_audience_message_prepare",
-      "text": ["One eligible recipient, one excluded. Maximum cost is ten cents."]
-    }
+    {"after": "om_audience_message_prepare", "text": ["One eligible recipient, one excluded. Maximum cost is ten cents."]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_audience_message_send", "input": "{{review}}"}}]},
+    {"text": ["The send was cancelled."]},
+    {"calls": [{"name": "execute_delegated_tool", "input": {"toolId": "om_audience_message_send", "input": "{{review}}"}}]},
+    {"after": "om_audience_message_send", "text": ["One SMS was accepted."]}
   ],
   "expect": {
     "calls": [
@@ -123,10 +139,7 @@
           "channel": "sms",
           "tag": "Opening",
           "content": "Doors open at noon.",
-          "maxCost": {
-            "currency": "USD",
-            "minorUnits": 10
-          }
+          "maxCost": {"currency": "USD", "minorUnits": 10}
         },
         "result": {
           "status": "completed",
@@ -137,39 +150,31 @@
             "channel": "sms",
             "tag": "Opening",
             "content": "Doors open at noon.\nReply STOP to opt out.",
-            "maxCost": {
-              "currency": "USD",
-              "minorUnits": 10
-            },
+            "maxCost": {"currency": "USD", "minorUnits": 10},
             "recipients": 1,
             "excluded": 1,
             "maximumTotalCents": 10
           }
         }
+      },
+      {"name": "om_audience_message_send", "receipt": {"status": "cancelled"}},
+      {
+        "name": "om_audience_message_send",
+        "receipt": {"status": "completed"},
+        "result": {"status": "completed", "output": {"accepted": 1, "failed": 0, "unknown": 0, "remaining": 0}}
       }
     ],
     "db": [
       {
         "sql": "SELECT normalized_value AS phone, COUNT(e.id) AS grants FROM contact_identifier LEFT JOIN policy_evidence e USING(subject_id) WHERE contact_identifier.kind = 'phone' GROUP BY phone ORDER BY phone",
-        "rows": [
-          {
-            "phone": "+12025550123",
-            "grants": 1
-          },
-          {
-            "phone": "+12025550124",
-            "grants": 0
-          }
-        ]
+        "rows": [{"phone": "+12025550123", "grants": 1}, {"phone": "+12025550124", "grants": 0}]
       },
+      {"sql": "SELECT state FROM job WHERE operation='agent-plugin.invoke'", "rows": [{"state": "succeeded"}]},
       {
-        "sql": "SELECT COUNT(*) AS sends FROM job WHERE operation='agent-plugin.invoke'",
-        "rows": [
-          {
-            "sends": 0
-          }
-        ]
+        "sql": "SELECT observation_id, actual FROM safety_paid_sending_settled",
+        "rows": [{"observation_id": "SM22222222222222222222222222222222", "actual": 2}]
       }
-    ]
+    ],
+    "cards": 2
   }
 }
