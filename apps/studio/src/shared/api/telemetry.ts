@@ -27,7 +27,7 @@ export function instrumentStudioApi(required: { api: StudioApiPort; runtime: Stu
   async function sendOnce(event: Event): Promise<boolean> {
     inFlight++;
     try { return (await required.api.captureEvent?.({ event }))?.ok ?? false; }
-    catch { return false; }
+    catch { /* The caller decides whether to retry, and counts the report as lost if not. */ return false; }
     finally { release(); }
   }
   const pause = (input: { delayMs: number }) => new Promise<void>(resolve => { required.runtime.timers.schedule({ ...input, callback: resolve }); });
@@ -46,7 +46,7 @@ export function instrumentStudioApi(required: { api: StudioApiPort; runtime: Stu
     const eventId = errorReports < errorReportLimit ? attempt({ run: () => required.runtime.ids.next({}) }) : undefined;
     if (!eventId) return lost();
     errorReports++;
-    void deliver({ ...input.event, eventId } as Event).catch(() => false).then(kept => { errorReports--; if (!kept) lost(); });
+    void deliver({ ...input.event, eventId } as Event).catch(() => /* A failed timer or clock cannot be reported from here, so the report counts as lost. */ false).then(kept => { errorReports--; if (!kept) lost(); });
   }
   /** Strict validation owns privacy and size; diagnostic endpoints bypass their own decorator. */
   const capture = (input: { event: unknown; undelivered?: () => void }): void => {

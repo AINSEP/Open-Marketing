@@ -5,7 +5,7 @@ import { dailyAmount } from '../src/widgets/workspace-canvas/ui/CampaignDetail.r
 import { formatQuote } from '../src/widgets/workspace-canvas/ui/NewGeneration.hooks.js';
 import { costText } from '../src/widgets/workspace-canvas/ui/WorkspaceCanvas.hooks.js';
 
-const plain = (text: string | undefined) => text?.replaceAll('\u00a0', ' ');
+const plain = ({ text }: { text: string | undefined }) => text?.replaceAll('\u00a0', ' ');
 
 it.each([
   { currency: 'JPY', digits: 0, shown: '¥12,345', decimal: '12345', quote: '12345 JPY' },
@@ -15,11 +15,11 @@ it.each([
   const money = { currency, minorUnits: 12345 };
   expect(currencyDigits({ currency })).toBe(digits);
   expect(decimalAmount({ money })).toBe(decimal);
-  expect(plain(formatMoney({ money, locale: 'en' }))).toBe(shown);
-  expect(plain(summaryMoney({ money, locale: 'en' }))).toBe(shown);
-  expect(plain(costText({ money, locale: 'en', t: key => key }))).toBe(shown);
-  expect(plain(dailyAmount({ cap: money, locale: 'en' }))).toBe(shown);
-  expect(plain(formatQuote({ cost: money }))).toBe(quote);
+  expect(plain({ text: formatMoney({ money, locale: 'en' }) })).toBe(shown);
+  expect(plain({ text: summaryMoney({ money, locale: 'en' }) })).toBe(shown);
+  expect(plain({ text: costText({ money, locale: 'en', t: key => key }) })).toBe(shown);
+  expect(plain({ text: dailyAmount({ cap: money, locale: 'en' }) })).toBe(shown);
+  expect(plain({ text: formatQuote({ cost: money }) })).toBe(quote);
 });
 
 it('pads an amount below one whole unit, and drops zero decimals only where asked', () => {

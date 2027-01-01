@@ -12,7 +12,7 @@ import { createFolderReader } from '../../src/cli/folder.js';
 
 const addon = { id: 'fixture-plugin', kind: 'plugin', name: 'Fixture', description: 'Fixture only', version: '1', enabled: false, revision: 'r1' };
 const connection = { connectionId: 'account-one', pluginId: 'anthropic', status: 'saved' };
-const completed = (output: unknown) => ({ status: 'completed', output });
+const completed = ({ output }: { output: unknown }) => ({ status: 'completed', output });
 /** Native HTTP/stdin/folder doubles retain exact submitted bodies for direct assertions. */
 function fixture(required: { value?: unknown; failure?: string }) {
   const calls: { url: string; init?: RequestInit; body: unknown }[] = [];
@@ -39,9 +39,9 @@ describe('add-on command parity', () => {
     { argv: ['addons', 'list', '--kind', 'plugin'], path: '/api/addons/v1/packages?limit=25&kind=plugin', method: 'GET', value: { items: [addon], cursor: null }, body: undefined },
     { argv: ['addons', 'enable', 'fixture-plugin', '--kind', 'plugin'], path: '/api/addons/v1/set-enabled', method: 'POST', value: { ...addon, enabled: true }, body: { kind: 'plugin', id: 'fixture-plugin', enabled: true } },
     { argv: ['addons', 'disable', 'fixture-plugin', '--kind', 'plugin'], path: '/api/addons/v1/set-enabled', method: 'POST', value: addon, body: { kind: 'plugin', id: 'fixture-plugin', enabled: false } },
-    { argv: ['addons', 'uninstall', 'fixture-plugin', '--kind', 'plugin'], path: '/api/addons/v1/uninstall', method: 'POST', value: completed({ kind: 'plugin', id: 'fixture-plugin', removed: true }), body: { kind: 'plugin', id: 'fixture-plugin' } },
+    { argv: ['addons', 'uninstall', 'fixture-plugin', '--kind', 'plugin'], path: '/api/addons/v1/uninstall', method: 'POST', value: completed({ output: { kind: 'plugin', id: 'fixture-plugin', removed: true } }), body: { kind: 'plugin', id: 'fixture-plugin' } },
     { argv: ['integrations', 'list'], path: '/api/addons/v1/integrations?limit=25', method: 'GET', value: { items: [connection], cursor: null }, body: undefined },
-    { argv: ['integrations', 'disconnect', 'account-one'], path: '/api/addons/v1/integrations/disconnect', method: 'POST', value: completed({ ...connection, status: 'disconnected' }), body: { connectionId: 'account-one' } },
+    { argv: ['integrations', 'disconnect', 'account-one'], path: '/api/addons/v1/integrations/disconnect', method: 'POST', value: completed({ output: { ...connection, status: 'disconnected' } }), body: { connectionId: 'account-one' } },
     { argv: ['integrations', 'mail-provider', 'get'], path: '/api/addons/v1/provider-settings/mail', method: 'GET', value: { selected: 'fixture-mail', candidates: [{ pluginId: 'fixture-mail', label: 'Fixture mail', status: 'connected' }] }, body: undefined },
     { argv: ['integrations', 'mail-provider', 'select', '--plugin', 'fixture-mail'], path: '/api/addons/v1/provider-settings/mail', method: 'POST', value: { selected: 'fixture-mail' }, body: { selected: 'fixture-mail' } },
     { argv: ['integrations', 'mail-provider', 'select', '--plugin', 'p', '--alert-from', 'a@b.co'], path: '/api/addons/v1/provider-settings/mail', method: 'POST', value: { selected: 'p', alertFrom: 'a@b.co' }, body: { selected: 'p', alertFrom: 'a@b.co' } },
@@ -207,7 +207,7 @@ it.each(['google-ads', 'meta-ads'])('sets %s client JSON from stdin and clears w
   expect((await runOmCli({ argv: ['integrations', 'oauth', 'client', 'set', '--plugin', pluginId, '--json'], runtime })).ok).toBe(true);
   expect(f.reads).toEqual(['-']); expect(f.calls[0].body).toEqual({ pluginId, client });
   expect(f.stdout.join('') + f.stderr.join('')).not.toContain(client.clientSecret);
-  const clear = fixture({ value: completed({ configured: false }) });
+  const clear = fixture({ value: completed({ output: { configured: false } }) });
   expect((await runOmCli({ argv: ['integrations', 'oauth', 'client', 'clear', '--plugin', pluginId], runtime: clear.runtime })).ok).toBe(true);
   expect(clear.reads).toEqual([]); expect(clear.calls[0].body).toEqual({ pluginId, client: null });
 });
@@ -243,7 +243,7 @@ it.each([false, true])('maps plugin-secret set/clear/status with secret-free ter
   expect(f.calls[0]).toMatchObject({ url: 'http://fixture.test/api/addons/v1/integrations/plugin-secret', init: { method: 'POST' }, body: { pluginId, values } });
   expect(f.stdout.join('') + f.stderr.join('')).not.toContain(sentinel);
   for (const action of ['clear', 'status']) {
-    const next = fixture({ value: action === 'clear' ? completed({ configured: false }) : { configured: false } });
+    const next = fixture({ value: action === 'clear' ? completed({ output: { configured: false } }) : { configured: false } });
     expect((await runOmCli({ argv: ['integrations', 'plugin-secret', action, '--plugin', pluginId, ...flags], runtime: next.runtime })).ok).toBe(true);
     expect(next.reads).toEqual([]);
     expect(next.calls[0]).toMatchObject({ url: 'http://fixture.test/api/addons/v1/integrations/plugin-secret' + (action === 'status' ? '?pluginId=' + pluginId : ''),

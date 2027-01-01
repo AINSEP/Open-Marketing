@@ -102,7 +102,7 @@ describe('error rows', () => {
         async function* whole() { yield new Uint8Array([1]); }
         for (const chunks of [stopped(), whole()]) {
             const response = await timing.request({ request: { ...request, signal: left.signal }, run: async () => ({ status: 200, body: null, stream: { chunks, cancel: async () => {} } }) });
-            await (async () => { for await (const _chunk of response.stream!.chunks); })().catch(() => {});
+            await (async () => { for await (const _chunk of response.stream!.chunks); })().catch(() => { /* The reader that left cannot use the error; the records are read below. */ });
         }
         expect(await recorder.errors({})).toEqual([]);
         expect(await recorder.spans({ name: 'http.outcome' })).toEqual([]);

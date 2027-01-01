@@ -257,8 +257,8 @@ it('explains planted failures of the server\'s own work from saved records alone
     expect(explained).toMatch(/cancelled +job.run[\s\S]*canceled +agent-run attempt 1/);
 
     const entry = fileURLToPath(new URL('../src/cli/explain-failure.ts', import.meta.url));
-    const cli = async (...args: string[]) => (await promisify(execFile)(process.execPath, ['--import', 'tsx', entry, path, ...args])).stdout;
-    const [job, run] = await Promise.all([cli('--job', jobId), cli('--run', 'routine-fixture')]);
+    const cli = async ({ args }: { args: string[] }) => (await promisify(execFile)(process.execPath, ['--import', 'tsx', entry, path, ...args])).stdout;
+    const [job, run] = await Promise.all([cli({ args: ['--job', jobId] }), cli({ args: ['--run', 'routine-fixture'] })]);
     expect(job).toMatch(/final failure +job.run alerts.evaluate.*Evaluation is not due/);
     expect(job).toMatch(/failed attempt +alerts.evaluate attempt 1 +invalid_input/);
     expect(run).toContain('lease_lost');

@@ -3,7 +3,7 @@ import { apiKeyField, apiKeyValue, pluginDisplayName, connectionPlaintext } from
 import { withRefreshHint } from '../../shared/api/write-error.js';
 export { pluginDisplayName };
 import { connectIntegrationTokenSchema, pluginSecretSaveSchema } from '@open-marketing/contracts';
-import type { AddonSummary, AppError, CredentialCard, IntegrationSummary, Outcome, credentialPluginStatusSchema } from '@open-marketing/contracts';
+import type { AddonSummary, AppError, CredentialCard, IntegrationSummary, Outcome, TokenPasteResult, credentialPluginStatusSchema } from '@open-marketing/contracts';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { findPluginLogo } from '../../shared/ui/plugin-logo.rules.js';
 import type { PluginLogoAsset } from '../../shared/ui/plugin-logo.rules.js';
@@ -143,18 +143,23 @@ function saveRefusal({ message, card, values }: { message: string; card: Credent
 /** The connection this card already has, or the card's own. A disconnected one cannot be reused, so it gets a new name.
  * The list is read again first: one saved a moment ago must be replaced, not joined by a second. */
 async function connectionFor(required: { addons: KeysApi; runtime: StudioRuntime; row: KeyCard; signal: AbortSignal }): Promise<string> {
-  const current = await refreshKeyStatus(required).catch(() => /* The server still refuses a taken name. */ required.row);
+  const current = await refreshKeyStatus(required).catch(() => /* The save still goes ahead, because the server refuses a name that is taken. */ required.row);
   const { target } = required.row.card;
   const saved = current.connections.find(row => row.status === 'saved');
   if (saved) return saved.connectionId;
   return current.connections.some(row => row.connectionId === target) ? target + '.' + required.runtime.ids.next({}) : target;
 }
 
+/** The paste route finds the plugin from the key itself, so its answer has to name this card. */
+function savedBy({ card, result }: { card: CredentialCard; result: TokenPasteResult }): boolean {
+  return result.status === 'saved' && result.pluginId === card.pluginId && result.target === card.target;
+}
+
 /** The one way this app saves a key or a credential form. Route by the card declaration: a patternless credential
  * needs an explicit plugin target. */
 export async function saveKey(required: { api: StudioApiPort; addons: KeysApi; runtime: StudioRuntime; row: KeyCard; values: Record<string, string>; signal: AbortSignal }): Promise<KeySave> {
   const { api, addons, row: { card }, values, signal } = required;
-  const { pluginId, target, tokenPattern } = card;
+  const { pluginId, tokenPattern } = card;
   const settle = (result: Outcome<unknown>): KeySave => result.ok ? { ok: true } : saveRefusal({ message: result.error.message, card, values });
   if (card.saveKind === 'plugin-secret') {
     const request = pluginSecretSaveSchema.safeParse({ pluginId, values });
@@ -162,8 +167,7 @@ export async function saveKey(required: { api: StudioApiPort; addons: KeysApi; r
   }
   if (tokenPattern && api.tokenPaste) {
     const result = await api.tokenPaste({ request: { text: apiKeyValue({ card, values }) }, signal });
-    const saved = result.ok && result.value.status === 'saved' && result.value.pluginId === pluginId && result.value.target === target;
-    return result.ok && !saved ? { ok: false, message: unconfirmed } : settle(result);
+    return result.ok && !savedBy({ card, result: result.value }) ? { ok: false, message: unconfirmed } : settle(result);
   }
   const plaintext = connectionPlaintext({ card, values });
   if (!plaintext) return invalidCredentials;

@@ -49,7 +49,7 @@ function timedRows({ open, ...watch }: Watch & { open: () => Rows }): IterableIt
         reported = true;
         report({ ...watch, started: performance.now() - durationMs, failed });
     };
-    const timed = <Result>(work: () => Result): Result => {
+    const timed = <Result>({ work }: { work(): Result }): Result => {
         const started = performance.now();
         try {
             const result = work();
@@ -63,11 +63,11 @@ function timedRows({ open, ...watch }: Watch & { open: () => Rows }): IterableIt
         }
     };
     // Opened at once, as the driver does, so a wrong value is refused here and not at the first row.
-    const rows = timed(open);
+    const rows = timed({ work: open });
     return {
         [Symbol.iterator]() { return this; },
         next() {
-            const row = timed(() => rows.next());
+            const row = timed({ work: () => rows.next() });
             if (row.done) finish({ failed: false });
             return row;
         },
@@ -87,7 +87,7 @@ function timeStatement({ statement, ...watch }: Watch & { statement: SqliteSyncS
     statement.run = (...values) => measure({ ...watch, step: 'run', work: () => run(...values) });
     statement.get = (...values) => measure({ ...watch, step: 'get', work: () => get(...values) });
     statement.all = (...values) => measure({ ...watch, step: 'all', work: () => all(...values) });
-    if (iterate) Object.assign(statement, { iterate: (...values: unknown[]) => timedRows({ ...watch, open: () => iterate(...values) }) });
+    if (iterate) (statement as unknown as Database.Statement).iterate = (...values) => timedRows({ ...watch, open: () => iterate(...values) });
 }
 
 /** Call once, before anything prepares statements on this handle. */

@@ -50,7 +50,7 @@ function thrownText({ error }: { error: unknown }): { name?: string; message?: s
   try {
     const { name, message } = (error ?? {}) as { name?: unknown; message?: unknown };
     return { ...(typeof name === 'string' && { name }), ...(typeof message === 'string' && { message }) };
-  } catch { return {}; }
+  } catch { /* A thrown object can refuse to be read, and that must not hide the first error. */ return {}; }
 }
 
 /** @example describeError({ error: new TypeError('Cannot read name') })

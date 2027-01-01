@@ -133,7 +133,7 @@ function validationLabel({ evidence, compact, t }: { evidence: z.infer<typeof ca
 /** Currency units are formatted independently; never combine destinations or imply a spending cap. */
 export function summaryMoney(required: { money: { currency: string; minorUnits: number }; locale?: string; t?: ReturnType<typeof useApprovalText> }): string {
   try { return formatMoney({ money: required.money, locale: required.locale ?? 'en-US' }); }
-  catch { /* Unsupported currencies still need the original amount and currency displayed. */ const args = { amount: new Intl.NumberFormat(required.locale ?? 'en-US').format(required.money.minorUnits), currency: required.money.currency };
+  catch { /* A currency that cannot be formatted still needs its original amount and code displayed. */ const args = { amount: new Intl.NumberFormat(required.locale ?? 'en-US').format(required.money.minorUnits), currency: required.money.currency };
     const t = required.t ?? approvalTranslator({ locale: required.locale });
     return t('{amount} minor units {currency}', args); }
 }

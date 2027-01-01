@@ -241,7 +241,7 @@ async function pluginSecret(required: { args: Args; runtime: CliRuntime; session
   if (!bytes.ok) return bytes;
   let values: unknown;
   try { values = pluginSecretSetSchema.shape.values.unwrap().parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.value))); }
-  catch { return failure({ code: 'invalid_input', message: 'Secret stdin must be a JSON field map' }); }
+  catch { /* The parse error cannot be shown, because it can quote the secret. */ return failure({ code: 'invalid_input', message: 'Secret stdin must be a JSON field map' }); }
   const body = pluginSecretSetSchema.safeParse({ ...query.data, values });
   return body.success ? requestOm({ session: required.session, route: { ...route, method: 'POST' }, body: body.data }) : failure({ code: 'invalid_input', message: 'Invalid secret field map' });
 }

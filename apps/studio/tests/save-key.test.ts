@@ -6,8 +6,8 @@ import { testRuntime } from './support/runtime.js';
 
 type Addons = NonNullable<StudioApiPort['addons']>;
 const pluginId = 'fixture';
-const secret = (name: string) => ({ name, label: name, hint: '', required: true });
-const card = (optional: Partial<CredentialCard> = {}) => ({ pluginId, target: 'fixture', saveKind: 'api-key', title: 'Fixture', intro: '', secretFields: [secret('token')], ...optional }) as CredentialCard;
+const secret = ({ name }: { name: string }) => ({ name, label: name, hint: '', required: true });
+const card = (optional: Partial<CredentialCard> = {}) => ({ pluginId, target: 'fixture', saveKind: 'api-key', title: 'Fixture', intro: '', secretFields: [secret({ name: 'token' })], ...optional }) as CredentialCard;
 
 /** A server that keeps connections by ID, as the real one does. */
 function server({ cards, connections = [], refuse }: { cards: CredentialCard[]; connections?: IntegrationSummary[]; refuse?: string }) {
@@ -33,14 +33,14 @@ async function save({ f, values, row, tokenPaste }: { f: ReturnType<typeof serve
 const stale = (shown: CredentialCard): KeyCard => ({ card: shown, saved: null, connections: [] });
 
 it.each(['token', 'apiKey'])('saves the one secret of a key card whatever the card calls it (%s)', async name => {
-  const shown = card({ secretFields: [secret(name)] as CredentialCard['secretFields'] });
+  const shown = card({ secretFields: [secret({ name })] as CredentialCard['secretFields'] });
   const f = server({ cards: [shown] });
   expect(await save({ f, row: stale(shown), values: { [name]: 'fixture-key' } })).toEqual({ ok: true });
   expect(f.requests).toEqual([{ pluginId, connectionId: 'fixture', plaintext: 'fixture-key', replace: true }]);
 });
 
 it.each(['token', 'apiKey'])('sends a key with a known shape to the paste route under any field name (%s)', async name => {
-  const shown = card({ secretFields: [secret(name)] as CredentialCard['secretFields'], tokenPattern: 'fx-[a-z]+' });
+  const shown = card({ secretFields: [secret({ name })] as CredentialCard['secretFields'], tokenPattern: 'fx-[a-z]+' });
   const f = server({ cards: [shown] });
   const tokenPaste = vi.fn(async () => ({ ok: true as const, value: { status: 'saved' as const, pluginId, target: 'fixture' } })) as unknown as NonNullable<StudioApiPort['tokenPaste']>;
   expect(await save({ f, row: stale(shown), values: { [name]: 'fx-key' }, tokenPaste })).toEqual({ ok: true });
@@ -74,7 +74,7 @@ it('says why the server refused, and never repeats the key', async () => {
     .toEqual({ ok: false, message: 'This key has expired. Refresh before another submission.' });
   expect(await save({ f: server({ cards: [shown], refuse: 'Bad key fixture-key' }), row, values: { token: 'fixture-key' } }))
     .toEqual({ ok: false, message: 'Connection could not be saved. Refresh before another submission.' });
-  const form = card({ saveKind: 'app-credentials', secretFields: [secret('appSecret')] as CredentialCard['secretFields'], fields: [{ name: 'appId', label: 'App', hint: '', required: true, type: 'integer' }] as CredentialCard['fields'] });
+  const form = card({ saveKind: 'app-credentials', secretFields: [secret({ name: 'appSecret' })] as CredentialCard['secretFields'], fields: [{ name: 'appId', label: 'App', hint: '', required: true, type: 'integer' }] as CredentialCard['fields'] });
   const f = server({ cards: [form] });
   expect(await save({ f, row: stale(form), values: { appId: 'twelve', appSecret: 'x' } })).toEqual({ ok: false, message: 'Enter valid credentials and whole-number integer fields.' });
   expect(f.requests).toEqual([]);

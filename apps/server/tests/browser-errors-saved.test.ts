@@ -44,11 +44,11 @@ function page({ offline = 0 }: { offline?: number } = {}) {
         }
     } };
 }
-const raise = (error: unknown) => host.dispatchEvent(new host.ErrorEvent('error', { error, filename: 'https://host.test/assets/app.js', lineno: 3, colno: 7 }));
+const raise = ({ error }: { error: unknown }) => host.dispatchEvent(new host.ErrorEvent('error', { error, filename: 'https://host.test/assets/app.js', lineno: 3, colno: 7 }));
 
 it('saves each error a page throws, whatever was thrown, with its place and masked message', async () => {
     const studio = page();
-    raise(Object.assign(new TypeError('no user person@example.test'), { stack: '' }));
+    raise({ error: Object.assign(new TypeError('no user person@example.test'), { stack: '' }) });
     host.dispatchEvent(Object.assign(new host.Event('unhandledrejection'), { reason: 'save refused for person@example.test' }));
     await studio.settle();
     studio.stop();
@@ -62,9 +62,9 @@ it('saves each error a page throws, whatever was thrown, with its place and mask
 it('saves an error once when the server was away for its first two sends', async () => {
     const studio = page({ offline: 2 });
     const error = new RangeError('list too long');
-    raise(error);
+    raise({ error });
     await studio.settle();
-    raise(error);
+    raise({ error });
     await studio.settle();
     studio.stop();
     expect(studio.sends).toEqual(['page-1', 'page-1', 'page-1']);
@@ -75,10 +75,10 @@ it('saves an error that comes back after every send of its first report was lost
     const now = vi.spyOn(host.performance, 'now').mockReturnValue(0);
     try {
         const studio = page({ offline: 3 });
-        raise(new RangeError('list too long'));
+        raise({ error: new RangeError('list too long') });
         await studio.settle();
         now.mockReturnValue(1000);
-        raise(new RangeError('list too long'));
+        raise({ error: new RangeError('list too long') });
         await studio.settle();
         studio.stop();
     } finally { now.mockRestore(); }

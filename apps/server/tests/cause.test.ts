@@ -28,19 +28,19 @@ async function saved({ work }: { work(required: { native: Database.Database; rep
    code: (row.attributes as Record<string, string>)['om.code'] }));
  } finally { native.close(); await recorder.close({}); }
 }
-const attempt = (work: () => unknown) => { expect(work).toThrow(); };
+const attempt = ({ work }: { work(): unknown }) => { expect(work).toThrow(); };
 
 it('keeps the schema names SQLite gives for any table, and where the call was made', async () => {
  const rows = await saved({ work({ native }) {
   native.exec('CREATE TABLE lead (email TEXT UNIQUE, name TEXT NOT NULL, age INTEGER CHECK (age > 0), PRIMARY KEY (name, age))');
-  attempt(() => native.prepare('SELECT phone FROM lead'));
-  attempt(() => native.prepare('SELECT 1 FROM lead_old'));
+  attempt({ work: () => native.prepare('SELECT phone FROM lead') });
+  attempt({ work: () => native.prepare('SELECT 1 FROM lead_old') });
   const insert = native.prepare('INSERT INTO lead VALUES (?, ?, ?)');
   insert.run('person@example.test', 'Ada', 3);
-  attempt(() => insert.run('person@example.test', 'Bea', 4));
-  attempt(() => insert.run('other@example.test', 'Ada', 3));
-  attempt(() => insert.run('third@example.test', null, 3));
-  attempt(() => insert.run('third@example.test', 'Cy', -1));
+  attempt({ work: () => insert.run('person@example.test', 'Bea', 4) });
+  attempt({ work: () => insert.run('other@example.test', 'Ada', 3) });
+  attempt({ work: () => insert.run('third@example.test', null, 3) });
+  attempt({ work: () => insert.run('third@example.test', 'Cy', -1) });
  } });
  expect(rows.map(row => [row.message, row.code])).toEqual([
   ['prepare: no such column: phone', 'SQLITE_ERROR'], ['prepare: no such table: lead_old', 'SQLITE_ERROR'],
@@ -55,10 +55,10 @@ it('keeps the schema names SQLite gives for any table, and where the call was ma
 it('masks each part of the sentence that could be a value', async () => {
  const rows = await saved({ work({ native }) {
   native.exec('CREATE TABLE lead (email TEXT)');
-  attempt(() => native.prepare("SELECT 1 FROM lead WHERE email = 'O'Brien'"));
-  attempt(() => native.prepare('SELECT "Ada Lovelace" . x FROM lead'));
-  attempt(() => native.prepare('SELECT "Lovelace" FROM lead'));
-  attempt(() => native.exec('SELECT * FROM "Ada Lovelace"'));
+  attempt({ work: () => native.prepare("SELECT 1 FROM lead WHERE email = 'O'Brien'") });
+  attempt({ work: () => native.prepare('SELECT "Ada Lovelace" . x FROM lead') });
+  attempt({ work: () => native.prepare('SELECT "Lovelace" FROM lead') });
+  attempt({ work: () => native.exec('SELECT * FROM "Ada Lovelace"') });
  } });
  expect(rows).toHaveLength(4);
  expect(rows[0]!.message).toBe('prepare: near [value]: syntax error');
@@ -69,10 +69,10 @@ it('masks each part of the sentence that could be a value', async () => {
 it('records a failed batch and a failed row read, as it does any other statement', async () => {
  const rows = await saved({ work({ native }) {
   native.exec('CREATE TABLE lead (age INTEGER)');
-  attempt(() => native.exec('INSERT INTO missing VALUES (1)'));
+  attempt({ work: () => native.exec('INSERT INTO missing VALUES (1)') });
   native.function('refuse', () => { throw new TypeError('no answer'); });
-  attempt(() => [...native.prepare('SELECT refuse()').iterate()]);
-  attempt(() => native.prepare('SELECT ?').iterate());
+  attempt({ work: () => [...native.prepare('SELECT refuse()').iterate()] });
+  attempt({ work: () => native.prepare('SELECT ?').iterate() });
  } });
  expect(rows.map(row => row.message)).toEqual(['exec: no such table: missing', 'iterate: no answer', expect.stringMatching(/^iterate: Too few parameter/)]);
 });

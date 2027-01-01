@@ -3,14 +3,14 @@ import { Component } from 'react';
 import type { ReactNode } from 'react';
 import type { StudioNavigationTarget } from '@open-marketing/contracts';
 import type { StudioTrack } from '../../shared/api/index.js';
-import { screenCrashReporter } from './screen-crash.js';
+import { reportScreenCrash } from './screen-crash.js';
 
 /** React's class lifecycle ABI is required for render errors. */
 export class StudioErrorBoundary extends Component<{ track: StudioTrack; screen(): StudioNavigationTarget; children?: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   override componentDidCatch(error: Error) {
-    screenCrashReporter(this.props)(error);
+    reportScreenCrash({ ...this.props, error });
   }
   override render() { return this.state.failed ? <StudioErrorFallback /> : this.props.children; }
 }

@@ -341,7 +341,7 @@ async function recordedRun({ runs, act }: { runs: ReturnType<typeof fakeRuns>; a
         const { timing, reporter, port } = recorder.observability;
         let startedIn: string | undefined;
         const start = runs.port.start.bind(runs.port);
-        runs.port.start = (...args) => { startedIn = port.activeTraceIds?.()?.traceId; return start(...args); };
+        runs.port.start = (required, options) => { startedIn = port.activeTraceIds?.()?.traceId; return start(required, options); };
         const routines = await open({ runs: runs.port, jobSpan: timing.job, reporter });
         const { saved } = await call({ routines, name: 'om_scheduler_create', input: assistantRun({ name: 'Recorded',
             schedule: { kind: 'once', at: Date.now() + 60_000, timezone: 'UTC' } }) });
