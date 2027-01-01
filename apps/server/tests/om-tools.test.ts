@@ -641,9 +641,9 @@ it('reports a bad tool result as the tool’s fault, naming the field without it
     const f = fixture({});
     f.definition.effects = ['read']; f.definition.policy = 'read';
     const cases = [
-        { field: 'result.slides[0].style', output: { title: 'Private launch plan', slides: [{ style: undefined }] } },
+        { field: 'result.slides[0].style', output: { title: 'Private launch plan', slides: [{ style: Number.NaN }] } },
         // A record key can be submitted data, so the path stops before it.
-        { field: 'result.byContact', output: { byContact: { 'jane@example.com': undefined } } },
+        { field: 'result.byContact', output: { byContact: { 'jane@example.com': 1n } } },
     ];
     try {
         for (const [index, { field, output }] of cases.entries()) {
