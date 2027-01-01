@@ -24,8 +24,8 @@ export const captureEventSchema = z.discriminatedUnion('name', [
     z.strictObject({ ...envelope, ...card, kind: z.literal('product'), name: z.literal('approval.expired'), durationMs }),
     z.strictObject({ ...envelope, kind: z.literal('error'), name: z.literal('approval.invalid_card'), errorCode: z.literal('invalid_card') }),
     z.strictObject({ ...envelope, ...card, ...trace, kind: z.literal('error'), name: z.literal('approval.submit_failed'), errorCode: z.enum([...appErrorSchema.shape.code.options, 'timeout']) }),
-    z.strictObject({ ...envelope, kind: z.literal('error'), name: z.literal('studio.render_crash'), screen: studioNavigationTargetSchema, errorCode: z.literal('render_crash'), errorName: errorName.optional(), location, errorMessage }),
-    z.strictObject({ ...envelope, kind: z.literal('error'), name: z.literal('studio.uncaught_error'), screen: studioNavigationTargetSchema, errorCode: z.enum(['uncaught_error', 'unhandled_rejection']), errorName, location, errorMessage }),
+    z.strictObject({ ...envelope, eventId: identifier.optional(), kind: z.literal('error'), name: z.literal('studio.render_crash'), screen: studioNavigationTargetSchema, errorCode: z.literal('render_crash'), errorName: errorName.optional(), location, errorMessage }),
+    z.strictObject({ ...envelope, eventId: identifier.optional(), kind: z.literal('error'), name: z.literal('studio.uncaught_error'), screen: studioNavigationTargetSchema, errorCode: z.enum(['uncaught_error', 'unhandled_rejection']), errorName, location, errorMessage }),
     z.strictObject({ ...envelope, ...trace, kind: z.literal('trace'), name: z.literal('approval.submit'), outcome: z.enum(['recorded', 'error']) }),
 ]).refine(event => new TextEncoder().encode(JSON.stringify(event)).byteLength <= 2048, 'Event exceeds 2 KiB');
 export type CaptureEvent = z.infer<typeof captureEventSchema>;

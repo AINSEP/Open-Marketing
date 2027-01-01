@@ -86,6 +86,8 @@ jobs:
         if: ${{ !cancelled() && (env.FULL == 'true') }}
         run: pnpm lint:ox 2>&1 | tee lint.log
       - name: Source integrity and complexity
+        env:
+          OM_PR_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         if: ${{ !cancelled() && (env.FULL == 'true' || env.SOURCE_CHECKS == 'true') }}
         # Reports peak memory ("Maximum resident set size") so the allocation can be lowered from evidence.
         run: /usr/bin/time -v node --max-old-space-size=6144 development/scripts/lint.mjs 2>&1 | tee integrity.log
@@ -212,6 +214,9 @@ jobs:
             --coverage.reporter=json --coverage.reporter=json-summary --coverage.reporter=text-summary \
             --reporter=default --reporter=json --outputFile.json=test-results/ci-cases.json \
             2>&1 | tee test.log
+      - name: Explain saved failure records
+        if: ${{ !cancelled() && env.SELECTED == 'true' && matrix.project.name == 'server' }}
+        run: pnpm --filter @open-marketing/server exec vitest run tests/explain-failure.test.ts tests/observability-faults.test.ts
       # The catalog reads these files from disk, outside Vitest's import graph.
       - name: Test shipped connector listings
         if: ${{ !cancelled() && env.FULL != 'true' && matrix.project.name == 'server' && needs.changes.outputs.connectors == 'true' }}

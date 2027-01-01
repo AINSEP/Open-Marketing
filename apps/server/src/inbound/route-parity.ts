@@ -89,7 +89,7 @@ const exempt = [
         'GET /api/connectors/oauth/start/:id', 'GET /api/connectors/oauth/callback/:id',
         'GET /api/addons/v1/integrations/oauth/callback', 'POST /api/addons/v1/integrations/oauth/callback']],
     ['streaming-transport', 'Run start, context, stream and correlated frontend acknowledgements', [
-        'POST /api/runs', 'POST /api/runs/:id/surfaces', 'GET /api/frontend-sessions/stream', 'POST /api/frontend-sessions/:id/responses',
+        'POST /api/runs', 'POST /api/runs/:id/navigation', 'POST /api/runs/:id/surfaces', 'GET /api/frontend-sessions/stream', 'POST /api/frontend-sessions/:id/responses',
         'POST /api/frontend-sessions/mcp-ui/tool-calls', 'GET /api/agent/v1/runs/:id/context', 'POST /api/agent/v1/runs/:id/events',
         ...Object.values(modelProtocols).map(protocol => 'POST /api/agent/v1/model/:providerId' + protocol.inboundSuffix.replace('{model}', ':model'))]],
     ['binary-ingress', 'Owner media bytes through the same canonical library', ['POST /api/media/upload']],

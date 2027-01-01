@@ -534,7 +534,7 @@ export async function bootServer(required: {
         phase = phases.enter({ name: 'SQLite migrations' });
         resources.native = openDurableSqlite({ filePath: appDb,
             open: ({ filePath }) => required.io.openSqlite({ path: filePath }) });
-        timeDatabase({ native: resources.native, sink: input => resources.trace?.timing.query(input) });
+        timeDatabase({ reporter: { record(input) { resources.trace?.reporter.record(input); } }, native: resources.native, sink: input => resources.trace?.timing.query(input) });
         const database = bindServerDatabase({ native: resources.native, context, observer: required.observer });
         await migrateBootConnectorDatabase({ database, clock: required.clock,
             readSql: async ({ path }) => (await readLocalFile({ fs: required.io.fs,
@@ -596,7 +596,7 @@ export async function bootServer(required: {
             readCredentialAsset: async input => resources.addons?.readCredentialAsset(input) ?? localFailure({ message: 'Connection asset unavailable' }),
             redirectUri: () => { const origin = listener.origin({}); return origin ? origin + oauthCallbackPath : null; } }) });
         const modelClock = { now: () => required.clock.now({}) };
-        const directory = createModelDirectory({ ...modelClock, integrations, lookup: required.io.modelLookup ?? jiniModelLookup(modelClock) });
+        const directory = createModelDirectory({ reporter: resources.trace.reporter, ...modelClock, integrations, lookup: required.io.modelLookup ?? jiniModelLookup(modelClock) });
         exportCredentials = integrations;
         const { tracker, timing } = resources.trace;
         resources.agentUsage = bindAgentUsage({ agentPid: () => resources.agent?.pid({}) ?? null, appPid: desktopPid({ env: required.env }) });
@@ -606,8 +606,10 @@ export async function bootServer(required: {
             diagnosticRetention: resources.diagnosticRetention,
             databaseBackup: resources.databaseBackup = required.io.databaseBackup?.({ appDb, native: resources.native, now: () => required.clock.now({}), schedule: required.io.schedule }),
             recentEvents: resources.recentEvents = createRecentEvents({}, { captured: ({ event }) => {
-                keepPageError({ port: resources.trace!.port, event });
-                trackRecentEvent({ event, track: usage.track });
+                const saved = keepPageError({ port: resources.trace!.pagePort, local: resources.trace!.localPort, event });
+                try { trackRecentEvent({ event, track: usage.track }); }
+                catch { /* A sink failure must not change the result after recording the event. */ }
+                return saved;
             } }),
             memory: createMemoryMonitor({ ports: { appPid: desktopPid({ env: required.env }), serverPid: process.pid, agentPid: () => resources.agent?.pid({}) ?? null,
                 platform: process.platform, now: () => Date.now(),
@@ -682,7 +684,7 @@ export async function bootServer(required: {
         readWorkspaceDocument = persistence.readWorkspaceDocument;
         bindWorkspaceFileServices({ ...required, services, stateRoot: config.value.stateRoot, runScope: persistence.localImportScope });
         services.localImportMaxBytes = readByteLimit({ value: required.env.OM_LOCAL_IMPORT_MAX_BYTES });
-        services.ownerLanguage = bindOwnerLanguage({ db: campaignDb });
+        services.ownerLanguage = bindOwnerLanguage({ reporter: resources.trace.reporter, db: campaignDb });
         services.observability = resources.trace.service;
         const manualLeads = bindManualLeads({ ...required, language: services.ownerLanguage, unit: database.unit, reads: database.reads, digestKey, tokens: visits.tokens, subjectLane });
         services.leadEntry = { ...manualLeads, ...bindLeadImport({ manual: manualLeads, read: media.readPublishedAttachment, readLocalImport: services.readLocalImport, canRead: persistence.hasLeadAttachment, resolveName: persistence.leadAttachmentIdByName }) };
@@ -704,7 +706,7 @@ export async function bootServer(required: {
             // A reload or closed tab is not an answer. Stop and revocation still cancel cards through onRevoked below.
             disconnected: async input => { await resources.tools?.cancel(input, { keepWaitingCards: true }); } });
         services.ui = { runtime: { clock: required.clock, ids: required.ids }, frontend: resources.frontend.frontend, sessions: resources.frontend };
-        resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ observer: required.observer, projectRoot: required.io.projectRoot,
+        resources.agent = createLocalAgent({ effects: required.io.agentEffects ?? createNodeAgentEffects({ reporter: resources.trace.reporter, observer: required.observer, projectRoot: required.io.projectRoot,
             stateRoot: config.value.stateRoot, ids: required.ids, hostEnvironment: required.env,
             recordCrash: createAgentCrashRecorder({ stateRoot: config.value.stateRoot, clock: required.clock, local: resources.trace.localPort, crashes: resources.trace.crashes }) }),
             clock: required.clock, ids: required.ids, observer: required.observer, randomToken: required.io.randomToken, persistence,
@@ -767,7 +769,7 @@ export async function bootServer(required: {
             dispatch: input => resources.tools!.dispatch(input), operation: input => resources.tools!.operation(input) });
         services.organicSchedules = organicSchedules;
         services.postDrafts = bindPostDrafts({ unit: database.unit, clock: required.clock });
-        resources.workers = createFormWorkers({ conversions: conversions.worker, privacy: resources.privacy.privacy, textErasure: resources.privacy.textErasure, collectMediaBlobs: media.collectMediaBlobs, organicSchedules, budgetPause, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule, jobSpan: timing.job });
+        resources.workers = createFormWorkers({ reporter: resources.trace.reporter, conversions: conversions.worker, privacy: resources.privacy.privacy, textErasure: resources.privacy.textErasure, collectMediaBlobs: media.collectMediaBlobs, organicSchedules, budgetPause, alerts, reporting, alertEmail: ownerSettings.alertEmail, unit: database.unit, forms, creative: services.creative, halt, clock: required.clock, ids: required.ids, observer: required.observer, context, schedule: required.io.schedule, jobSpan: timing.job });
         phase = phases.enter({ name: 'alert seeding' });
         await alerts.seed({ context });
         const authorize: Parameters<typeof createOmTools>[0]['authorize'] = input => input.context.principal.kind === 'owner'
@@ -785,7 +787,7 @@ export async function bootServer(required: {
             federation: resources.addons?.federation, deliverAuthUrl: resources.frontend.connectorSignIn });
         services.connectorGrantInstaller = connectors.grantInstaller;
         connectorFederation = connectors.federation;
-        resources.routines = await openBootRoutines({ bundled: required.io.routines, stateRoot: config.value.stateRoot,
+        resources.routines = await openBootRoutines({ reporter: resources.trace.reporter, bundled: required.io.routines, stateRoot: config.value.stateRoot,
             desktop: optional.desktop,
             fs: required.io.fs, openSqlite: required.io.openSqlite, context, unit: database.unit, runs: resources.agent.owner, clock: required.clock, ids: required.ids, observer: required.observer, timeZone: config.value.timezone, jobSpan: timing.job });
         const routines = bootRoutines({ routines: resources.routines, addons: resources.addons, reader: required.io.routines?.page, observer: required.observer });

@@ -1,3 +1,4 @@
+import type { Reporter } from '../observability/evidence.js';
 import { databaseUses } from './media-use.js';
 import { deletedSchedules } from '../storage/deleted-schedule-store.js';
 import { createHash } from 'node:crypto';
@@ -23,6 +24,7 @@ import { localFailure, type LocalFilesystem } from './local-auth.js';
 type RoutinesInput = { plugin: SchedulerPlugin; stateRoot: string; fs: LocalFilesystem; context: CallContext;
     unit: UnitOfWork; clock: ClockPort; ids: IdPort; observer: ObserverPort; timeZone: string; runs: OwnerRunPort;
     openSqlite(input: { path: string }): Database.Database;
+    reporter?: Reporter;
     jobSpan?: Timing['job'];
     /** A host advancing a simulated clock can use a longer renewal interval. */
     leaseTtlMs?: number;

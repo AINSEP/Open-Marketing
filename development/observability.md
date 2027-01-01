@@ -10,7 +10,7 @@ Record durations and outcomes at boundaries such as boot phases, HTTP handlers, 
 
 ## Bound collection and reads
 
-Studio batches recording during idle time and retains at most 500 queued spans, dropping the oldest under pressure. Delivery is best effort and has no retries. The server validates batches before recording them. Local metadata recording uses a separate SQLite file with a 60-day retention limit and a 250 MiB size limit. The summary reader scans at most 200,000 rows in pages of 5,000, yielding between pages. It returns up to 500 groups, and a trace detail returns up to 500 spans. See [browser delivery](../apps/studio/src/shared/observability/delivery.ts), [batch ingestion](../apps/server/src/inbound/observability.ts), [local recorder](../apps/server/src/composition/sqlite-trace.ts) and [the trace reader](../apps/server/src/observability/reader.ts).
+Studio batches recording during idle time and retains at most 500 queued spans, dropping the oldest under pressure. Delivery is best effort and has no retries. The server validates batches before recording them. Local metadata recording uses a separate SQLite file with a 30-day retention limit and a 250 MiB size limit. The summary reader scans at most 200,000 rows in pages of 5,000, yielding between pages. It returns up to 500 groups, and a trace detail returns up to 500 spans. See [browser delivery](../apps/studio/src/shared/observability/delivery.ts), [batch ingestion](../apps/server/src/inbound/observability.ts), [local recorder](../apps/server/src/composition/sqlite-trace.ts) and [the trace reader](../apps/server/src/observability/reader.ts).
 
 ## Redact before storage and export
 

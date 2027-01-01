@@ -1,3 +1,4 @@
+import { report as diagnose, type Reporter } from './evidence.js';
 /** Times each statement of the app database at its one native handle. */
 import type { SqliteClient, SqliteSyncStatement } from '@jini-ai/core/contracts/storage';
 import type Database from 'better-sqlite3';
@@ -15,7 +16,7 @@ export function describeStatement({ sql }: { sql: string }): { operation: string
     return table ? { operation, table } : { operation };
 }
 
-type Watch = { describe: () => Statement; sink: Sink };
+type Watch = { reporter?: Reporter; describe: () => Statement; sink: Sink };
 
 function report({ started, failed, sink, describe }: Watch & { started: number; failed: boolean }): void {
     try { sink({ durationMs: performance.now() - started, failed, describe }); }
@@ -23,13 +24,16 @@ function report({ started, failed, sink, describe }: Watch & { started: number; 
 }
 
 /** A fast query costs two clock reads here and two adds in the sink: no text is read or built. */
-function measure<Result>({ work, describe, sink }: Watch & { work: () => Result }): Result {
+function measure<Result>({ work, reporter, step, describe, sink }: Watch & { step: string; work: () => Result }): Result {
     const started = performance.now();
     let failed = true;
     try {
         const result = work();
         failed = false;
         return result;
+    } catch (error) {
+        diagnose({ reporter, error, operation: 'db.query', step });
+        throw error;
     } finally { report({ started, failed, sink, describe }); }
 }
 
@@ -37,13 +41,13 @@ function timeStatement({ statement, ...watch }: Watch & { statement: SqliteSyncS
     const run = statement.run.bind(statement);
     const get = statement.get.bind(statement);
     const all = statement.all.bind(statement);
-    statement.run = (...values) => measure({ ...watch, work: () => run(...values) });
-    statement.get = (...values) => measure({ ...watch, work: () => get(...values) });
-    statement.all = (...values) => measure({ ...watch, work: () => all(...values) });
+    statement.run = (...values) => measure({ ...watch, step: 'run', work: () => run(...values) });
+    statement.get = (...values) => measure({ ...watch, step: 'get', work: () => get(...values) });
+    statement.all = (...values) => measure({ ...watch, step: 'all', work: () => all(...values) });
 }
 
 /** Call once, before anything prepares statements on this handle. */
-export function timeDatabase({ native, sink }: { native: Database.Database; sink: Sink }): void {
+export function timeDatabase({ native, sink, reporter }: { reporter?: Reporter; native: Database.Database; sink: Sink }): void {
     const client = native as unknown as SqliteClient;
     const prepare = client.prepare.bind(client);
     client.prepare = source => {
@@ -51,10 +55,11 @@ export function timeDatabase({ native, sink }: { native: Database.Database; sink
         const started = performance.now();
         try { statement = prepare(source) as SqliteSyncStatement; }
         catch (error) {
+            diagnose({ reporter, error, operation: 'db.query', step: 'prepare' });
             report({ started, failed: true, sink, describe: () => describeStatement({ sql: source }) });
             throw error;
         }
-        timeStatement({ statement, describe: () => describeStatement({ sql: source }), sink });
+        timeStatement({ statement, reporter, describe: () => describeStatement({ sql: source }), sink });
         return statement;
     };
 }

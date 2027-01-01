@@ -1,11 +1,13 @@
 
-function documented({ node, sourceCode }) {
+function documented({ node, sourceCode, strict }) {
   const comments = sourceCode.getCommentsInside(node);
   const statement = node.type === 'FunctionDeclaration' ? node : sourceCode.getAncestors(node).findLast(({ type }) => ['ExpressionStatement', 'VariableDeclaration', 'ReturnStatement'].includes(type));
   const previous = statement && sourceCode.getCommentsBefore(statement).at(-1);
   if (previous && previous.loc.end.line + 1 === node.loc.start.line) comments.push(previous);
   const next = sourceCode.getTokenAfter(node, { includeComments: true, filter: ({ value }) => ![')', ';', ','].includes(value) });
   if (next?.loc.start.line === node.loc.end.line && ['Block', 'Line'].includes(next.type)) comments.push(next);
+  if (strict) return comments.some(({ value }) => value.trim().split(/\s+/).length >= 6
+    && /\b(?:cannot|must not|must never|because|retry|already recorded)\b/i.test(value));
   return comments.some(({ value }) => /[a-z]{2,}\s+\w+/i.test(value.trim()));
 }
 
@@ -74,9 +76,13 @@ function rejectionHandler({ argument, sourceCode }) {
 
 export default {
   meta: { type: 'problem', schema: [] },
-  create({ sourceCode, report }) {
+  create({ sourceCode, report, filename, settings }) {
+    const ranges = settings?.changedCatches?.[filename] ?? [];
+    const changed = ({ node }) => ranges.some(({ 0: first, 1: last }) => first <= node.loc.end.line && last >= node.loc.start.line);
     function check({ node }) {
-      if (usesCause({ node, sourceCode }) || handlesFailure({ body: node.body }) || documented({ node, sourceCode })) return;
+      const strict = changed({ node });
+      if (usesCause({ node, sourceCode }) || (!strict && handlesFailure({ body: node.body }))) return;
+      if (documented({ node, sourceCode, strict })) return;
       report({ node, message: 'Report the cause, propagate failure or explain why ignoring it is safe here.' });
     }
     return {
@@ -87,7 +93,7 @@ export default {
         const argument = args[method === 'catch' ? 0 : 1];
         const node = rejectionHandler({ argument, sourceCode });
         if (!['ArrowFunctionExpression', 'FunctionExpression', 'FunctionDeclaration'].includes(node?.type)) return;
-        if (node !== argument && documented({ node: argument, sourceCode })) return;
+        if (node !== argument && !changed({ node }) && documented({ node: argument, sourceCode })) return;
         check({ node });
       },
     };

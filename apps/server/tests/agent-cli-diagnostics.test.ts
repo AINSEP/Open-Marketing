@@ -55,3 +55,23 @@ it('drains a final split frame without a trailing newline', async () => {
     await new Promise<void>(resolve => stream.once('end', resolve));
     expect(receive).toHaveBeenCalledOnce();
 });
+
+it('admits only fixed model cause facts with the exact run id', () => {
+ const stream = new PassThrough();
+ const service = vi.fn();
+ readCliDiagnostics({ stream, service, receive: vi.fn() });
+ const frame = { service: 'om-agent', operation: 'agent.model', runId: 'run', outcome: 'turn', vendorMessage: 'ECONNRESET' };
+ stream.write(JSON.stringify(frame) + '\n');
+ stream.write(JSON.stringify({ ...frame, vendorMessage: 'private' }) + '\n');
+ expect(service.mock.calls).toEqual([[{ operation: frame.operation, runId: 'run', outcome: 'turn', vendorMessage: 'ECONNRESET' }]]);
+});
+
+it('links a checked model failure to its run in local evidence', () => {
+ const stream = new PassThrough();
+ const record = vi.fn();
+ readCliDiagnostics({ stream, receive: vi.fn(), reporter: { record } });
+ stream.write(JSON.stringify({ service: 'om-agent', operation: 'agent.model', runId: 'fixture-run',
+  outcome: 'turn', vendorMessage: 'ECONNRESET' }) + '\n');
+ expect(record).toHaveBeenCalledWith(expect.objectContaining({ operation: 'agent.model', step: 'turn ECONNRESET' }),
+  { attributes: { 'om.run_id': 'fixture-run' } });
+});

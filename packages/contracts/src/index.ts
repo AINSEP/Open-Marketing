@@ -120,3 +120,4 @@ export type { ContactSync, ContactSyncCall, ContactSyncHost, ContactSyncOperatio
 
 export { desktopCommandSchema, desktopHelloSchema, desktopMessageSchema } from "./browser/index.js";
 export type { DesktopCommand, DesktopMessage, DesktopRequest, DesktopEvent, DesktopHello } from "./browser/index.js";
+export { reportFailure, type FailureReporter } from './failure-reporter.js';

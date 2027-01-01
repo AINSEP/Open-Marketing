@@ -339,7 +339,7 @@ async function captureEvent(required: OwnerInput): Promise<HttpResponse> {
     const parsed = body.ok ? parseBoundary({ schema: captureEventSchema, input: body.value }) : body;
     if (!parsed.ok) return respond({ outcome: parsed, schema: routes.answer.schema });
     if (parsed.value.kind === 'trace') return respond({ outcome: localFailure({ code: 'invalid_input', message: 'Browser trace events are not accepted' }), schema: routes.answer.schema });
-    const outcome = required.services.recentEvents?.capture({ event: parsed.value }) ?? localFailure<never>({ message: 'Local events unavailable' });
+    const outcome = await required.services.recentEvents?.capture({ event: parsed.value }) ?? localFailure<never>({ message: 'Local events unavailable' });
     return respond({ outcome, schema: routes.answer.schema });
 }
 
@@ -641,6 +641,7 @@ async function runRequest(required: OwnerInput): Promise<HttpResponse> {
     switch (required.request.method + ' /api/runs/:id/' + match[2]) {
         case 'GET /api/runs/:id/events': return pollRun({ ...required, runs: required.services.runs, ...input });
         case 'POST /api/runs/:id/cancel': return cancelRun({ ...required, runs: required.services.runs, ...input });
+        case 'POST /api/runs/:id/navigation': return { status: 403, rule: 'sandbox_navigation', body: localFailure({ code: 'forbidden', message: 'Sandbox runtime requests no navigation' }) };
         default: return { status: 403, body: localFailure({ code: 'forbidden', message: 'Sandbox runtime requests no navigation' }) };
     }
 }

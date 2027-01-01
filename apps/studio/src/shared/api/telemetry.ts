@@ -17,6 +17,16 @@ export function instrumentStudioApi(required: { api: StudioApiPort; runtime: Stu
   let click: { cardId: string; operationId: string; choice: string; trace: StudioTrace } | undefined;
   const nextTrace = (): StudioTrace | undefined => attempt({ run: () => ({ correlationId: required.runtime.ids.next({}), traceId: required.runtime.ids.next({}) }) });
   const release = (): void => { inFlight--; };
+  const dropped = () => attempt({ run: () => required.observability.metric?.({ name: 'capture.dropped', value: 1 }, { kind: 'counter' }) });
+  async function deliver(event: Parameters<NonNullable<StudioApiPort['captureEvent']>>[0]['event']) {
+    for (let tries = 0; tries < 3; tries++) {
+      try {
+        const result = await required.api.captureEvent?.({ event });
+        if (result?.ok) return;
+      } catch { /* Retry the same report, including its id, within this slot. */ }
+    }
+    dropped();
+  }
   /** Strict validation owns privacy and size; diagnostic endpoints bypass their own decorator. */
   const capture = (input: { event: unknown }): void => {
     attempt({ run: () => {
@@ -24,6 +34,13 @@ export function instrumentStudioApi(required: { api: StudioApiPort; runtime: Stu
       if (!event.success || event.data.kind === 'trace' || !required.api.captureEvent) return;
       if (inFlight >= 4) {
         required.observability.metric?.({ name: 'capture.capacity', value: 1 }, { kind: 'counter' });
+        return;
+      }
+      if (event.data.name === 'studio.render_crash' || event.data.name === 'studio.uncaught_error') {
+        const eventId = attempt({ run: () => required.runtime.ids.next({}) });
+        if (!eventId) { dropped(); return; }
+        inFlight++;
+        void deliver({ ...event.data, eventId }).finally(release);
         return;
       }
       const result = required.api.captureEvent({ event: event.data });
