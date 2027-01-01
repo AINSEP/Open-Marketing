@@ -39,7 +39,7 @@ export function useBudgetAlertSettings(host: { api: Pick<SettingsHost['api'], 'b
       if (result.ok) { setSettings(result.value); setLink(''); return; }
       setError(result.error.code === 'invalid_input' && 'notificationLink' in input
         ? 'That link does not work here. Use a public HTTPS webhook link.' : 'Could not save that change. Try again.');
-    } catch { setError('Could not save that change. Try again.'); }
+    } catch { /* No reply arrived, so ask the owner to retry the save. */ setError('Could not save that change. Try again.'); }
     finally { saving.current = false; setBusy(false); }
   }
 

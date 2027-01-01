@@ -4,7 +4,8 @@
  */
 import { randomUUID } from "node:crypto";
 import type { BrowserWindow, BrowserWindowConstructorOptions, DownloadItem, Event, Session, WebContents } from "electron";
-import { desktopCommandSchema as commandSchema, type DesktopCommand as Command, type DesktopMessage, type DesktopHello } from "@open-marketing/contracts";
+import type { DesktopCommand as Command, DesktopMessage, DesktopHello } from "@open-marketing/contracts";
+import { z } from "zod";
 import type { ServerChannel } from "./ports.js";
 
 
@@ -21,6 +22,17 @@ const tag = "browser";
 export const browserPartition = "persist:om-browser-default";
 const allowedPermissions = new Set(["clipboard-sanitized-write", "fullscreen"]);
 const requestProtocols = new Set(["http:", "https:", "ws:", "wss:", "data:", "blob:", "about:"]);
+/** The packaged shell ships no workspace packages, so it checks commands itself. Only types come from the
+ * shared contract, and this annotation and the command handling below are checked against them. */
+const commandSchema: z.ZodType<Command> = z.discriminatedUnion("t", [
+ z.strictObject({ om: z.literal(tag), t: z.literal("connect"), id: z.number().int() }),
+ z.strictObject({ om: z.literal(tag), t: z.literal("cmd"), id: z.number().int(), tabId: z.number().int(), method: z.string().min(1).max(128),
+  params: z.record(z.string(), z.unknown()).optional(), sessionId: z.string().max(128).optional() }),
+ z.strictObject({ om: z.literal(tag), t: z.literal("open"), id: z.number().int(), url: z.string().max(2048).optional() }),
+ z.strictObject({ om: z.literal(tag), t: z.literal("close"), id: z.number().int(), tabId: z.number().int() }),
+ z.strictObject({ om: z.literal(tag), t: z.literal("focus"), id: z.number().int(), tabId: z.number().int() }),
+]);
+
 /** Top-level pages: http(s) and about:blank only. */
 export function pageUrlAllowed(required: { url: string }): boolean {
  if (required.url === "about:blank") return true;
@@ -53,7 +65,7 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
  let seq = 0;
  let closed = false;
  type Body<T> = T extends unknown ? Omit<T, "om" | "seq"> : never;
- const send = (message: Body<DesktopMessage>, owner = connection) => { if (connected && !closed && owner === connection) required.channel.send({ message: { om: tag, seq: ++seq, ...message } }); };
+ const send = (message: Body<DesktopMessage>, { owner = connection }: { owner?: number } = {}) => { if (connected && !closed && owner === connection) required.channel.send({ message: { om: tag, seq: ++seq, ...message } }); };
 
  function onDownload(item: DownloadItem, contents: WebContents | undefined): void {
   const name = safeName({ name: item.getFilename() });
@@ -155,7 +167,7 @@ export function createBrowserHost(required: BrowserHostEffects & { channel: Serv
   const command = parsed.data;
   if (command.t === "connect") return connect(command);
   const owner = connection;
-  run(command).then(result => send({ t: "res", id: command.id, result }, owner), (error: unknown) => send({ t: "res", id: command.id, error: error instanceof Error ? error.message : "Browser command failed" }, owner));
+  run(command).then(result => send({ t: "res", id: command.id, result }, { owner }), (error: unknown) => send({ t: "res", id: command.id, error: error instanceof Error ? error.message : "Browser command failed" }, { owner }));
  } });
 
  return {

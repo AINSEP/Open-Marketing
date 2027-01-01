@@ -51,7 +51,7 @@ export function useShareConnection(input: ShareConnectionInput) {
         const url = challenge.authorizationUrl;
         if (popup.current && !popup.current.closed) popup.current.location.replace(url);
         else void openBrowserSignIn({ api, runtime, url, signal: owner })
-            .catch(() => false).then(ready => {
+            .catch(() => { /* The window cannot open here, so the screen explains it. */ return false; }).then(ready => {
                 if (!ready && !owner.aborted) setBrowserError(true);
             });
         function poll() {

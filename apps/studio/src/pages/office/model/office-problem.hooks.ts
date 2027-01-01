@@ -1,14 +1,7 @@
-import { describeProblem, viewerRows } from './office-recovery.js';
+import { describeProblem, viewerRows, type OfficeProblem } from './office-recovery.js';
 import { useEffect, useState, type RefObject } from 'react';
 
-/** A failure in plain words, with the way to try again when there is one. */
-export type OfficeProblem = {
-    message: string; actionLabel?: string; run?: () => void | Promise<void>;
-    /** Something is still unsaved or missing, so the toast cannot be closed: it holds the only way to try again. */
-    keep?: boolean;
-    /** For a page whose status row stays filled after a later save works. */
-    saved?: () => boolean;
-};
+export type { OfficeProblem };
 
 /** Spreadsheets and documents reuse one status row for progress and failures; `data-code` is set only for a failure. */
 const statusRows = '.jini-office-spreadsheets__message, .jini-office-docs-status';
@@ -58,7 +51,7 @@ export function watchOfficeProblems({ root, reopen, publish }: {
         const retry = async () => {
             if (active !== failed || !root.contains(row)) return;
             try { await problem.run?.(); }
-            catch { return; }
+            catch { /* The message and its button stay, so the owner can retry. */ return; }
             if (active === failed && problem.saved?.()) clear();
         };
         publish({ problem: { ...problem, run: problem.run && retry } });

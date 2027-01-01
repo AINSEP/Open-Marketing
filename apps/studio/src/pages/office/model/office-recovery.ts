@@ -1,5 +1,13 @@
 import { editorSave } from './office-save-guard.js';
-import type { OfficeProblem } from './office-problem.hooks.js';
+
+/** A failure in plain words, with the way to try again when there is one. */
+export type OfficeProblem = {
+    message: string; actionLabel?: string; run?: () => void | Promise<void>;
+    /** Something is still unsaved or missing, so the toast cannot be closed: it holds the only way to try again. */
+    keep?: boolean;
+    /** For a page whose status row stays filled after a later save works. */
+    saved?: () => boolean;
+};
 
 /** The PDF viewer prints this in place of the pages when it cannot draw the file. */
 export const viewerRows = '.om-office__pdf-sheet > p[role="alert"], .jini-office-pdf-viewer p[role="alert"]';

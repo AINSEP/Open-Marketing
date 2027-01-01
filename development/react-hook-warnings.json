@@ -456,18 +456,6 @@
     "key": "apps/studio/src/widgets/workspace-canvas/ui/PauseAllAds.hooks.ts exhaustive-effect-dependencies 3b11cd498f8fec5dce9bd77212348985a8279b6db31048f28bcd1fb52753dc62"
   },
   {
-    "key": "apps/studio/src/widgets/workspace-canvas/ui/ShareConnection.hooks.ts exhaustive-deps 69bd9deb997b5bcff4a2f8d608ed600b7b27d6977f1d8d2027ae5b9b07894a0b"
-  },
-  {
-    "key": "apps/studio/src/widgets/workspace-canvas/ui/ShareConnection.hooks.ts exhaustive-deps a854f89fb639333d8dd1b60404918b080a13008a58a3ed1634dc09edeac36daf"
-  },
-  {
-    "key": "apps/studio/src/widgets/workspace-canvas/ui/ShareConnection.hooks.ts exhaustive-effect-dependencies 1271f05ec83b9d6eaa192ee6c6f68de8ef60179b8f068c75fcbd8e0b40812c28"
-  },
-  {
-    "key": "apps/studio/src/widgets/workspace-canvas/ui/ShareConnection.hooks.ts exhaustive-effect-dependencies 1b2898d9cd3bc6e6a2011e250250a410d2126db795b6d2ef33a73c1fa8450248"
-  },
-  {
     "key": "apps/studio/src/widgets/workspace-canvas/ui/WorkspaceCanvas.hooks.ts exhaustive-deps 95a1e1e6ed6e065f7a396c0794f89ee097c70dd66367fa2b8b863678c979e7e4"
   },
   {
