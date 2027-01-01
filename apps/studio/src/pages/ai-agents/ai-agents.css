@@ -27,7 +27,7 @@
 }
 .ai-runtime-row > button[aria-pressed]:disabled { color: var(--jini-muted); }
 .ai-runtime-row > button[aria-pressed="true"] { border-color: var(--jini-accent-strong); }
-/* The API tab is one short column: chips, the key card, then the model. */
+/* The API tab is one short column: chips, then the key card. */
 .ai-api { display: grid; gap: var(--jini-space-4); max-inline-size: 40rem; }
 .ai-api .jini-provider-chip-row { margin: 0; }
 .ai-api .jini-provider-chip-row-label { font-size: var(--jini-font-size-xs); }
@@ -39,13 +39,9 @@
 .ai-api .jini-byok-card { background: var(--jini-panel-bg); margin: 0; }
 .ai-api .jini-input { max-inline-size: 26rem; }
 /* JINI gap: ByokProviderForm cannot leave out its model row. OM's models come from the plugin (no
-   free text) and there is no connection probe, so the picker below the card replaces the row. */
+   free text), the chat composer picks it and there is no connection probe, so the row is hidden. */
 .ai-api-key .jini-byok-model-row { display: none; }
 .ai-api-save { display: flex; align-items: center; flex-wrap: wrap; gap: var(--jini-space-3); margin-block-start: var(--jini-space-2); }
-.ai-api > .jini-field { justify-items: start; }
-.ai-api > .ai-agents-actions { justify-content: flex-start; flex-wrap: wrap; }
-/* The model and Start chat sit under the key card, so they share its inner left edge (padding plus border). */
-.ai-api:has(> .ai-api-key) > :is(.jini-field, .ai-agents-actions) { padding-inline-start: calc(var(--jini-space-4) + 1px); }
 .ai-runtime-status { color: var(--jini-muted); font-size: var(--jini-font-size-sm); }
 .ai-runtime-status[data-ready="true"] { color: var(--jini-text); }
 .ai-runtime-action {

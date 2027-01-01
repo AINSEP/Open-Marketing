@@ -17,7 +17,8 @@
 }
 :root .settings-card .settings-card { background:transparent; box-shadow:none }
 :root .operation-review > .approval-card { border:0; background:transparent; box-shadow:none }
-:root .jini-agent-card.is-selected { border:2px solid var(--jini-card-emphasis); box-shadow:none }
+/* A chosen CLI card keeps its neighbours' edge; its check mark and open settings say it is chosen. */
+:root .jini-agent-card.is-selected { border:1px solid var(--jini-card-border, var(--jini-panel-border)); box-shadow:var(--jini-card-shadow, var(--jini-panel-shadow)) }
 /* Settings and form cards stay readable; tables, reports and cards holding other cards keep the full width. */
 :root .settings-card:where(:not([data-page="addons-packages"], .reports-page):not(:has(table, [role="grid"], canvas, .settings-card))) { max-width:40rem }
 :root .settings-card .mail-provider-fields { display:grid; grid-template-columns:minmax(0, 26.25rem); gap:var(--jini-space-3); margin-top:var(--jini-space-3) }
