@@ -71,11 +71,14 @@ function anthropicResults({ messages }) {
   });
 }
 
+/** A new engine session starts with the earlier chat, in one block ahead of the message. */
+const earlierChat = /^<conversation_history>\n[\s\S]*?\n<\/conversation_history>\n\n/;
+
 /** The owner's latest message. OpenAI's format sends a tool's picture as an extra user message, which is not one. */
 function activePrompt({ messages }) {
   return messages.filter(({ role }) => role === 'user')
     .map(({ content }) => ({ text: Array.isArray(content) ? content[0]?.text : content }))
-    .findLast(({ text }) => !/^(?:Image output from tool `|Attached media from tool result:)/.test(text ?? ''))?.text;
+    .findLast(({ text }) => !/^(?:Image output from tool `|Attached media from tool result:)/.test(text ?? ''))?.text?.replace(earlierChat, '');
 }
 
 function toolResults({ body }) {

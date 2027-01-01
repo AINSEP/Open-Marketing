@@ -11,7 +11,7 @@ import { prompt, writePromptValues } from './chat.mjs';
 import { assertWithinClocks } from './budget.mjs';
 import { desktopLifecycle } from './desktop.mjs';
 import { until } from './environment.mjs';
-import { assertCalls, dig, matches, query, runRecords } from './evidence.mjs';
+import { assertCalls, dig, inScriptOrder, matches, query, runRecords } from './evidence.mjs';
 import { alternateImage, png } from './fake-services/sites.mjs';
 import { substitute } from './model.mjs';
 import { catalog, ownerHandoff, ownerTool, watch, watchSurfaces, apiKeys, branding, chromeReady, chromeWitness } from './journeys.mjs';
@@ -362,7 +362,7 @@ async function labelled({ label, work }) {
 async function verify({ ctx }) {
   const { expect } = ctx.scenario;
   const runs = runRecords({ db: ctx.files.db });
-  const calls = runs.flatMap(run => run.calls);
+  const calls = inScriptOrder({ calls: runs.flatMap(run => run.calls), turns: ctx.scenario.modelTurns });
   const expected = substitute({ value: expect.calls, lookup: ({ key }) => valueOf({ ctx, key }) });
   assertCalls({ calls, expected });
   rememberToolEvidence({ ctx, expected });

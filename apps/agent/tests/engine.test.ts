@@ -52,6 +52,16 @@ it('shows the model a picture and a refusal reason from an app tool', async () =
  expect(JSON.stringify(result.events)).not.toContain(picture);
 }, 60_000);
 
+it('ends the turn when a tool outcome is unknown, so nothing is tried twice', async () => {
+ const call = { name: appTool, input: { toolId: 'om_campaign_deploy_paused', input: {} } };
+ const f = await fixture({ script: [{ call }, { call }, { text: 'Tried again.' }], tool: () => ({ ok: false, unknownOutcome: true, error: { code: 'unavailable', message: 'The reply was lost', retryable: false } }) });
+ const turn = await f.ask();
+ expect(turn.end).toMatchObject({ kind: 'error', payload: { code: 'unavailable' } });
+ expect(turn.end.payload).not.toHaveProperty('detail');
+ expect(f.calls).toHaveLength(1);
+ expect(f.service.steps).toHaveLength(1);
+}, 60_000);
+
 it('keeps text already shown and does not repeat it when the service breaks off', async () => {
  const f = await fixture({ script: [{ breakOff: true, text: 'Partial' }] });
  expect((await f.ask()).end.kind).toBe('error');

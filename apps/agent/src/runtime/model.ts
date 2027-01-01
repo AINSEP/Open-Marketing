@@ -392,14 +392,17 @@ async function performModelTurn(required: Turn): Promise<void> {
 /** Answer on the embedded coding agent. Its failures reach the chat the way a provider's do. */
 async function performEngineTurn(required: Turn & { engine: ModelEngine; system: string; prompt: string; historyNote: string }): Promise<string> {
     const { state, deps, context, engine, system, prompt, historyNote } = required;
+    let toolFailure: unknown;
     try {
         const result = await engine.run({ run: state.request, protocol: context.protocol!, model: context.settings.model, system, prompt, historyNote, context,
             brokerUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(context.settings.provider!), images: context.images ?? [], tools: state.tools, signal: state.signal,
-            executeTool: input => callOmTool({ ...required, ...input }),
+            executeTool: input => callOmTool({ ...required, ...input }).catch((error: unknown) => { toolFailure = error; throw error; }),
             onText: ({ text, exactSecrets }) => providerEvent({ ...required, exactSecrets, event: { type: 'text_delta', delta: text } }),
             onTextBoundary: () => markTextBoundary(required) });
         return result.stopReason;
     } catch (error) {
+        // The tool step already says what happened; only the service's or the engine's own words are added here.
+        if (error === toolFailure) throw error;
         const message = error instanceof Error ? error.message : 'The built-in assistant failed.';
         providerEvent({ ...required, event: { type: 'error', message } });
         throw error;

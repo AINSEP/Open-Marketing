@@ -63,10 +63,12 @@ async function runTurn(required: Pick<Turn, 'deps' | 'turn' | 'approvals' | 'sig
  if (!provider) throw new Error('The built-in assistant cannot use the ' + turn.protocol + ' protocol.');
  const cwd = await prepareCliWorkspace({ fs: deps.fs, root: deps.workspaceRoot, run: turn.run });
  let failure: Error | undefined;
- const gate = await startModelGate({ target: turn.brokerUrl + versionPaths[provider], fetch: deps.fetch, signal,
-  failed({ error }) { failure ??= error; required.stop(); } });
+ const failed = ({ error }: { error: Error }) => { failure ??= error; required.stop(); };
+ const gate = await startModelGate({ target: turn.brokerUrl + versionPaths[provider], fetch: deps.fetch, signal, failed });
+ // A refused tool answers with its reason. One that throws has no answer, such as an unknown outcome, and must not be tried again.
+ const executeTool: ModelEngineTurn['executeTool'] = input => turn.executeTool(input).catch((error: Error) => { failed({ error }); throw error; });
  try {
-  const bridge = turn.tools.length ? await deps.prepareBridge({ tools: turn.tools, signal, executeTool: turn.executeTool }) : undefined;
+  const bridge = turn.tools.length ? await deps.prepareBridge({ tools: turn.tools, signal, executeTool }) : undefined;
   try { return await askEngine({ ...required, cwd, gate, bridge }, { provider, failure: () => failure }); }
   finally { await bridge?.close({}); }
  } finally { await gate.close(); }

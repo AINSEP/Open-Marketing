@@ -93,6 +93,28 @@ export function matches({ value, expected }) {
   return Object.is(value, expected);
 }
 
+/** The engine runs the calls of one model step side by side, so they are recorded in any order. Put each step's calls back
+ * in the order the script gave. Steps keep their own order, and a step with a missing or other call stays as recorded.
+ * @param {{ calls: any[], turns?: { calls?: { name: string, input: any }[] }[] }} required */
+export function inScriptOrder({ calls, turns = [] }) {
+  const rest = [...calls];
+  const ordered = turns.flatMap(({ calls: scripted = [] }) => stepOrder({ ran: rest.splice(0, scripted.length), scripted }));
+  return [...ordered, ...rest];
+}
+
+function stepOrder({ ran, scripted }) {
+  const left = [...ran];
+  const ordered = [];
+  for (const { name, input } of scripted) {
+    const target = input?.toolId === undefined ? { name, input } : { name: input.toolId, input: input.input };
+    const exact = left.findIndex(({ ...call }) => matches({ value: call, expected: target }));
+    const index = exact >= 0 ? exact : left.findIndex(({ name: called }) => called === target.name);
+    if (index < 0) return ran;
+    ordered.push(...left.splice(index, 1));
+  }
+  return ordered;
+}
+
 export function assertCalls({ calls, expected }) {
   let cursor = 0;
   for (const wanted of expected) {
