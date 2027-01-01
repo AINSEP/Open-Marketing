@@ -123,10 +123,10 @@ for (const transport of ['memory', 'http'] as const) describe('model broker / ' 
         const f = await fixture({ transport });
         try {
             const tool = { name: 'fixture_tool', input_schema: { type: 'object' }, strict: true };
-            for (const invalid of [{ strict: 'true' }, { strict: null }, { strict: 1 }, { unknown: true }, { name: 'x'.repeat(257) }, { description: 'x'.repeat(4097) }]) {
+            for (const invalid of [{ strict: 'true' }, { strict: null }, { strict: 1 }, { unknown: true }, { name: 'x'.repeat(257) }, { description: 'x'.repeat(32769) }]) {
                 expect((await f.request({ body: { ...message, tools: [tool, { ...tool, ...invalid }] } })).status).toBe(400);
             }
-            expect((await f.request({ body: { ...message, tools: Array(101).fill(tool) } })).status).toBe(400);
+            expect((await f.request({ body: { ...message, tools: Array(513).fill(tool) } })).status).toBe(400);
             expect(f.credentials).not.toHaveBeenCalled(); expect(f.send).not.toHaveBeenCalled();
         } finally { await f.dispose(); }
     });
@@ -234,7 +234,7 @@ for (const transport of ['memory', 'http'] as const) describe('model broker / ' 
     it('rejects malformed/oversized wire bodies and a mismatched settings model', async () => {
         const f = await fixture({ transport });
         try {
-            for (const body of [{ ...message, max_tokens: 16385 }, { ...message, stream: false }, { ...message, apiKey: secret }, { ...message, messages: [] }]) {
+            for (const body of [{ ...message, max_tokens: 32001 }, { ...message, stream: false }, { ...message, apiKey: secret }, { ...message, messages: [] }]) {
                 expect((await f.request({ body })).status).toBe(400);
             }
             expect((await f.request({ body: { ...message, messages: [{ role: 'user', content: 'x'.repeat(8388609) }] } })).status).toBe(413);

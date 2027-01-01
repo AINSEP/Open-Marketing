@@ -1,0 +1,903 @@
+{
+ "anthropic": {
+  "path": "/api/agent/v1/model/anthropic/v1/messages",
+  "title": {
+   "model": "claude-sonnet-5-5",
+   "max_tokens": 32000,
+   "thinking": {
+    "type": "adaptive",
+    "block_binding": {
+     "prefix_mismatch_behavior": "drop_block"
+    }
+   },
+   "system": [
+    {
+     "type": "text",
+     "text": "<2123 characters>",
+     "cache_control": {
+      "type": "ephemeral"
+     }
+    }
+   ],
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "Generate a title for this conversation:\n",
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      },
+      {
+       "type": "text",
+       "text": "<conversation_history>\n<user>\na\n</user>\n<assistant>\nb\n</assistant>\n</conversation_history>\n\nhello\n\nAttached image: \"p.png\" (image/png)"
+      },
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+       },
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      }
+     ]
+    }
+   ],
+   "stream": true
+  },
+  "step": {
+   "model": "claude-sonnet-5-5",
+   "max_tokens": 32000,
+   "thinking": {
+    "type": "adaptive",
+    "block_binding": {
+     "prefix_mismatch_behavior": "drop_block"
+    }
+   },
+   "system": [
+    {
+     "type": "text",
+     "text": "<9285 characters>",
+     "cache_control": {
+      "type": "ephemeral"
+     }
+    }
+   ],
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "<conversation_history>\n<user>\na\n</user>\n<assistant>\nb\n</assistant>\n</conversation_history>\n\nhello\n\nAttached image: \"p.png\" (image/png)"
+      },
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+       },
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      }
+     ]
+    }
+   ],
+   "tools": [
+    {
+     "name": "bash",
+     "description": "<4628 characters>",
+     "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+       "command": {
+        "type": "string",
+        "description": "The command to execute"
+       },
+       "timeout": {
+        "minimum": -9007199254740991,
+        "exclusiveMinimum": 0,
+        "type": "integer",
+        "maximum": 9007199254740991,
+        "description": "Optional timeout in milliseconds"
+       },
+       "workdir": {
+        "type": "string",
+        "description": "The working directory to run the command in. Defaults to the current directory. Use this instead of 'cd' commands."
+       }
+      },
+      "required": [
+       "command"
+      ]
+     },
+     "eager_input_streaming": true
+    },
+    {
+     "name": "task",
+     "description": "<3019 characters>",
+     "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+       "description": {
+        "type": "string",
+        "description": "A short (3-5 words) description of the task"
+       },
+       "prompt": {
+        "type": "string",
+        "description": "The task for the agent to perform"
+       },
+       "subagent_type": {
+        "type": "string",
+        "description": "The type of specialized agent to use for this task"
+       },
+       "task_id": {
+        "type": "string",
+        "description": "This should only be set if you mean to resume a previous task (you can pass a prior task_id and the task will continue the same subagent session as before instead of creating a fresh one)"
+       },
+       "command": {
+        "type": "string",
+        "description": "The command that triggered this task"
+       }
+      },
+      "required": [
+       "description",
+       "prompt",
+       "subagent_type"
+      ]
+     },
+     "eager_input_streaming": true
+    }
+   ],
+   "tool_choice": {
+    "type": "auto"
+   },
+   "stream": true
+  },
+  "followUp": {
+   "model": "claude-sonnet-5-5",
+   "max_tokens": 32000,
+   "thinking": {
+    "type": "adaptive",
+    "block_binding": {
+     "prefix_mismatch_behavior": "drop_block"
+    }
+   },
+   "system": [
+    {
+     "type": "text",
+     "text": "<9285 characters>",
+     "cache_control": {
+      "type": "ephemeral"
+     }
+    }
+   ],
+   "messages": [
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "<conversation_history>\n<user>\na\n</user>\n<assistant>\nb\n</assistant>\n</conversation_history>\n\nhello\n\nAttached image: \"p.png\" (image/png)"
+      },
+      {
+       "type": "image",
+       "source": {
+        "type": "base64",
+        "media_type": "image/png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+       }
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "Looking. "
+      },
+      {
+       "type": "tool_use",
+       "id": "toolu_bjx662fpksh",
+       "name": "bash",
+       "input": {
+        "command": "echo hi",
+        "description": "say hi"
+       }
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "toolu_bjx662fpksh",
+       "content": "hi\n"
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "toolu_md2yeszuoi",
+       "name": "task",
+       "input": {
+        "description": "sub",
+        "prompt": "say sub",
+        "subagent_type": "general"
+       },
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "toolu_md2yeszuoi",
+       "content": "<task id=\"ses_d2cb894a9ffeDDwIKfcBbVOCQ9\" state=\"completed\">\n<task_result>\nsub done\n</task_result>\n</task>",
+       "cache_control": {
+        "type": "ephemeral"
+       }
+      }
+     ]
+    }
+   ],
+   "tools": [
+    {
+     "name": "bash",
+     "description": "<4628 characters>",
+     "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+       "command": {
+        "type": "string",
+        "description": "The command to execute"
+       },
+       "timeout": {
+        "minimum": -9007199254740991,
+        "exclusiveMinimum": 0,
+        "type": "integer",
+        "maximum": 9007199254740991,
+        "description": "Optional timeout in milliseconds"
+       },
+       "workdir": {
+        "type": "string",
+        "description": "The working directory to run the command in. Defaults to the current directory. Use this instead of 'cd' commands."
+       }
+      },
+      "required": [
+       "command"
+      ]
+     },
+     "eager_input_streaming": true
+    },
+    {
+     "name": "task",
+     "description": "<3019 characters>",
+     "input_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+       "description": {
+        "type": "string",
+        "description": "A short (3-5 words) description of the task"
+       },
+       "prompt": {
+        "type": "string",
+        "description": "The task for the agent to perform"
+       },
+       "subagent_type": {
+        "type": "string",
+        "description": "The type of specialized agent to use for this task"
+       },
+       "task_id": {
+        "type": "string",
+        "description": "This should only be set if you mean to resume a previous task (you can pass a prior task_id and the task will continue the same subagent session as before instead of creating a fresh one)"
+       },
+       "command": {
+        "type": "string",
+        "description": "The command that triggered this task"
+       }
+      },
+      "required": [
+       "description",
+       "prompt",
+       "subagent_type"
+      ]
+     },
+     "eager_input_streaming": true
+    }
+   ],
+   "tool_choice": {
+    "type": "auto"
+   },
+   "stream": true
+  }
+ },
+ "openai": {
+  "path": "/api/agent/v1/model/openai/chat/completions",
+  "title": {
+   "model": "gpt-5.2",
+   "max_tokens": 32000,
+   "messages": [
+    {
+     "role": "system",
+     "content": "<2123 characters>"
+    },
+    {
+     "role": "user",
+     "content": "Generate a title for this conversation:\n"
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "<conversation_history>\n<user>\na\n</user>\n<assistant>\nb\n</assistant>\n</conversation_history>\n\nhello\n\nAttached image: \"p.png\" (image/png)"
+      },
+      {
+       "type": "image_url",
+       "image_url": {
+        "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+       }
+      }
+     ]
+    }
+   ],
+   "stream": true,
+   "stream_options": {
+    "include_usage": true
+   }
+  },
+  "step": {
+   "model": "gpt-5.2",
+   "max_tokens": 32000,
+   "reasoning_effort": "medium",
+   "messages": [
+    {
+     "role": "system",
+     "content": "<10327 characters>"
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "<conversation_history>\n<user>\na\n</user>\n<assistant>\nb\n</assistant>\n</conversation_history>\n\nhello\n\nAttached image: \"p.png\" (image/png)"
+      },
+      {
+       "type": "image_url",
+       "image_url": {
+        "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+       }
+      }
+     ]
+    }
+   ],
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "description": "<4628 characters>",
+      "parameters": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "command": {
+         "type": "string",
+         "description": "The command to execute"
+        },
+        "timeout": {
+         "minimum": -9007199254740991,
+         "exclusiveMinimum": 0,
+         "type": "integer",
+         "maximum": 9007199254740991,
+         "description": "Optional timeout in milliseconds"
+        },
+        "workdir": {
+         "type": "string",
+         "description": "The working directory to run the command in. Defaults to the current directory. Use this instead of 'cd' commands."
+        }
+       },
+       "required": [
+        "command"
+       ]
+      }
+     }
+    },
+    {
+     "type": "function",
+     "function": {
+      "name": "task",
+      "description": "<3019 characters>",
+      "parameters": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "description": {
+         "type": "string",
+         "description": "A short (3-5 words) description of the task"
+        },
+        "prompt": {
+         "type": "string",
+         "description": "The task for the agent to perform"
+        },
+        "subagent_type": {
+         "type": "string",
+         "description": "The type of specialized agent to use for this task"
+        },
+        "task_id": {
+         "type": "string",
+         "description": "This should only be set if you mean to resume a previous task (you can pass a prior task_id and the task will continue the same subagent session as before instead of creating a fresh one)"
+        },
+        "command": {
+         "type": "string",
+         "description": "The command that triggered this task"
+        }
+       },
+       "required": [
+        "description",
+        "prompt",
+        "subagent_type"
+       ]
+      }
+     }
+    }
+   ],
+   "tool_choice": "auto",
+   "stream": true,
+   "stream_options": {
+    "include_usage": true
+   }
+  },
+  "followUp": {
+   "model": "gpt-5.2",
+   "max_tokens": 32000,
+   "reasoning_effort": "medium",
+   "messages": [
+    {
+     "role": "system",
+     "content": "<10327 characters>"
+    },
+    {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "<conversation_history>\n<user>\na\n</user>\n<assistant>\nb\n</assistant>\n</conversation_history>\n\nhello\n\nAttached image: \"p.png\" (image/png)"
+      },
+      {
+       "type": "image_url",
+       "image_url": {
+        "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+       }
+      }
+     ]
+    },
+    {
+     "role": "assistant",
+     "content": "Looking. ",
+     "tool_calls": [
+      {
+       "id": "call_2fegg6b1t6n",
+       "type": "function",
+       "function": {
+        "name": "bash",
+        "arguments": "{\"command\":\"echo hi\",\"description\":\"say hi\"}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "call_2fegg6b1t6n",
+     "content": "hi\n"
+    },
+    {
+     "role": "assistant",
+     "content": "",
+     "tool_calls": [
+      {
+       "id": "call_ccfqht8yk54",
+       "type": "function",
+       "function": {
+        "name": "task",
+        "arguments": "{\"description\":\"sub\",\"prompt\":\"say sub\",\"subagent_type\":\"general\"}"
+       }
+      }
+     ]
+    },
+    {
+     "role": "tool",
+     "tool_call_id": "call_ccfqht8yk54",
+     "content": "<task id=\"ses_d2cb8956cffeV2gpwFfS4cimhX\" state=\"completed\">\n<task_result>\nsub done\n</task_result>\n</task>"
+    }
+   ],
+   "tools": [
+    {
+     "type": "function",
+     "function": {
+      "name": "bash",
+      "description": "<4628 characters>",
+      "parameters": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "command": {
+         "type": "string",
+         "description": "The command to execute"
+        },
+        "timeout": {
+         "minimum": -9007199254740991,
+         "exclusiveMinimum": 0,
+         "type": "integer",
+         "maximum": 9007199254740991,
+         "description": "Optional timeout in milliseconds"
+        },
+        "workdir": {
+         "type": "string",
+         "description": "The working directory to run the command in. Defaults to the current directory. Use this instead of 'cd' commands."
+        }
+       },
+       "required": [
+        "command"
+       ]
+      }
+     }
+    },
+    {
+     "type": "function",
+     "function": {
+      "name": "task",
+      "description": "<3019 characters>",
+      "parameters": {
+       "$schema": "https://json-schema.org/draft/2020-12/schema",
+       "type": "object",
+       "properties": {
+        "description": {
+         "type": "string",
+         "description": "A short (3-5 words) description of the task"
+        },
+        "prompt": {
+         "type": "string",
+         "description": "The task for the agent to perform"
+        },
+        "subagent_type": {
+         "type": "string",
+         "description": "The type of specialized agent to use for this task"
+        },
+        "task_id": {
+         "type": "string",
+         "description": "This should only be set if you mean to resume a previous task (you can pass a prior task_id and the task will continue the same subagent session as before instead of creating a fresh one)"
+        },
+        "command": {
+         "type": "string",
+         "description": "The command that triggered this task"
+        }
+       },
+       "required": [
+        "description",
+        "prompt",
+        "subagent_type"
+       ]
+      }
+     }
+    }
+   ],
+   "tool_choice": "auto",
+   "stream": true,
+   "stream_options": {
+    "include_usage": true
+   }
+  }
+ },
+ "google": {
+  "path": "/api/agent/v1/model/google/v1beta/models/gemini-3-pro-preview:streamGenerateContent",
+  "title": {
+   "generationConfig": {
+    "maxOutputTokens": 32000,
+    "topK": 64,
+    "topP": 0.95
+   },
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "Generate a title for this conversation:\n"
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "<conversation_history>\n<user>\na\n</user>\n<assistant>\nb\n</assistant>\n</conversation_history>\n\nhello\n\nAttached image: \"p.png\" (image/png)"
+      },
+      {
+       "inlineData": {
+        "mimeType": "image/png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+       }
+      }
+     ]
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "<2123 characters>"
+     }
+    ]
+   }
+  },
+  "step": {
+   "generationConfig": {
+    "maxOutputTokens": 32000,
+    "topK": 64,
+    "topP": 0.95
+   },
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "<conversation_history>\n<user>\na\n</user>\n<assistant>\nb\n</assistant>\n</conversation_history>\n\nhello\n\nAttached image: \"p.png\" (image/png)"
+      },
+      {
+       "inlineData": {
+        "mimeType": "image/png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+       }
+      }
+     ]
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "<16451 characters>"
+     }
+    ]
+   },
+   "tools": [
+    {
+     "functionDeclarations": [
+      {
+       "name": "bash",
+       "description": "<4628 characters>",
+       "parameters": {
+        "required": [
+         "command"
+        ],
+        "type": "object",
+        "properties": {
+         "command": {
+          "description": "The command to execute",
+          "type": "string"
+         },
+         "timeout": {
+          "description": "Optional timeout in milliseconds",
+          "type": "integer"
+         },
+         "workdir": {
+          "description": "The working directory to run the command in. Defaults to the current directory. Use this instead of 'cd' commands.",
+          "type": "string"
+         }
+        }
+       }
+      },
+      {
+       "name": "edit",
+       "description": "<1369 characters>",
+       "parameters": {
+        "required": [
+         "filePath",
+         "oldString",
+         "newString"
+        ],
+        "type": "object",
+        "properties": {
+         "filePath": {
+          "description": "The absolute path to the file to modify",
+          "type": "string"
+         },
+         "oldString": {
+          "description": "The text to replace",
+          "type": "string"
+         },
+         "newString": {
+          "description": "The text to replace it with (must be different from oldString)",
+          "type": "string"
+         },
+         "replaceAll": {
+          "description": "Replace all occurrences of oldString (default false)",
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "toolConfig": {
+    "functionCallingConfig": {
+     "mode": "AUTO"
+    }
+   }
+  },
+  "followUp": {
+   "generationConfig": {
+    "maxOutputTokens": 32000,
+    "topK": 64,
+    "topP": 0.95
+   },
+   "contents": [
+    {
+     "role": "user",
+     "parts": [
+      {
+       "text": "<conversation_history>\n<user>\na\n</user>\n<assistant>\nb\n</assistant>\n</conversation_history>\n\nhello\n\nAttached image: \"p.png\" (image/png)"
+      },
+      {
+       "inlineData": {
+        "mimeType": "image/png",
+        "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+       }
+      }
+     ]
+    },
+    {
+     "role": "model",
+     "parts": [
+      {
+       "text": "Looking. "
+      },
+      {
+       "functionCall": {
+        "name": "bash",
+        "args": {
+         "command": "echo hi",
+         "description": "say hi"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "parts": [
+      {
+       "functionResponse": {
+        "name": "bash",
+        "response": {
+         "name": "bash",
+         "content": "hi\n"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "role": "model",
+     "parts": [
+      {
+       "functionCall": {
+        "name": "task",
+        "args": {
+         "description": "sub",
+         "prompt": "say sub",
+         "subagent_type": "general"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "role": "user",
+     "parts": [
+      {
+       "functionResponse": {
+        "name": "task",
+        "response": {
+         "name": "task",
+         "content": "<task id=\"ses_d2cb894a1ffeVC0NT8lYwnyzzU\" state=\"completed\">\n<task_result>\nsub done\n</task_result>\n</task>"
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "systemInstruction": {
+    "parts": [
+     {
+      "text": "<16451 characters>"
+     }
+    ]
+   },
+   "tools": [
+    {
+     "functionDeclarations": [
+      {
+       "name": "bash",
+       "description": "<4628 characters>",
+       "parameters": {
+        "required": [
+         "command"
+        ],
+        "type": "object",
+        "properties": {
+         "command": {
+          "description": "The command to execute",
+          "type": "string"
+         },
+         "timeout": {
+          "description": "Optional timeout in milliseconds",
+          "type": "integer"
+         },
+         "workdir": {
+          "description": "The working directory to run the command in. Defaults to the current directory. Use this instead of 'cd' commands.",
+          "type": "string"
+         }
+        }
+       }
+      },
+      {
+       "name": "edit",
+       "description": "<1369 characters>",
+       "parameters": {
+        "required": [
+         "filePath",
+         "oldString",
+         "newString"
+        ],
+        "type": "object",
+        "properties": {
+         "filePath": {
+          "description": "The absolute path to the file to modify",
+          "type": "string"
+         },
+         "oldString": {
+          "description": "The text to replace",
+          "type": "string"
+         },
+         "newString": {
+          "description": "The text to replace it with (must be different from oldString)",
+          "type": "string"
+         },
+         "replaceAll": {
+          "description": "Replace all occurrences of oldString (default false)",
+          "type": "boolean"
+         }
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "toolConfig": {
+    "functionCallingConfig": {
+     "mode": "AUTO"
+    }
+   }
+  }
+ }
+}
