@@ -5,7 +5,16 @@
 :root[data-color-scheme="dark"] { --om-action-fill:var(--jini-accent) }
 /* A hovered, focused or chosen card gets a stronger neutral edge, mixed from the text colour so it is never tinted.
  * A theme may set its own. */
-:root { --jini-card-emphasis:color-mix(in srgb, var(--jini-text) 40%, transparent) }
+:root { --jini-card-emphasis:color-mix(in srgb, var(--jini-text) 22%, transparent) }
+
+/* Two strengths of line. A theme's control border is dark enough to find a field by (3:1 on the page), and as an
+ * outline round every button, segmented control and pill it boxed the whole screen in. Fields keep it. Everything
+ * else takes this softer line; buttons and file pickers get it by redefining the token on themselves, so Jini's
+ * and plugins' button styles follow too. The dropdown trigger is a field, whatever element it is. */
+:root { --jini-line-soft:color-mix(in srgb, var(--jini-control-border) 30%, var(--jini-border)) }
+:root :where(button:not(.jini-select-trigger)),
+:root input[type="file"]::file-selector-button { --jini-control-border:var(--jini-line-soft) }
+:root label.jini-btn-secondary { border-color:var(--jini-line-soft) }
 
 /* Cards: one regular card from the theme's card tokens, never grey and never outlined in the accent.
  * A theme without those tokens (Glass, theme packs) keeps its own panel. Flat sections stay flat. */
@@ -220,9 +229,10 @@ label:where(.jini-checkbox-field) > input { flex:none; margin:0 }
 /* Jini 0.7.66 made Find, Save and Compare primary buttons. Draw them like the other Observability buttons: with the
    white background above, the primary text colour is invisible. */
 :root .jini-obs .jini-obs-button--primary { background:var(--jini-observability-field); border-color:var(--jini-observability-border); color:inherit; font-weight:inherit }
-:root .workspace-main span.row-status { background:var(--jini-bg); border:1px solid var(--jini-control-border) }
+:root .workspace-main span.row-status { background:var(--jini-bg); border:1px solid var(--jini-line-soft) }
 :root .workspace-main .audience-tag { background:var(--jini-accent-soft) }
-:root .om-jini-chat .jini-composer, :root .om-jini-chat .jini-chat-pane .jini-composer:focus-within { background:var(--jini-bg); border:1px solid var(--jini-control-border) }
+:root .om-jini-chat .jini-composer, :root .om-jini-chat .jini-chat-pane .jini-composer:focus-within { background:var(--jini-bg); border:1px solid var(--jini-line-soft) }
+:root .om-jini-chat .jini-chat-pane .jini-composer:focus-within { border-color:var(--jini-accent-ring, var(--jini-accent-strong)) }
 /* Send is filled with a white arrow (Jini's), so only its disabled state may be whitened. */
 :root .om-jini-chat .jini-composer :is(.jini-composer-leading,.jini-composer-send:disabled) { background:var(--jini-bg) }
 :root .workspace-main th, :root .workspace-main thead { background:var(--jini-bg) }
