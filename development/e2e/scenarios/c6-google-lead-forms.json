@@ -1,6 +1,6 @@
 {
   "id": "91-google",
-  "why": "A linked Google Ads account lists lead forms and reads submissions. Importing the same page again adds nothing.",
+  "why": "A linked Google Ads account lists lead forms and imports sign-ups into the lead inbox, without showing contact details to the assistant. Importing the same page again adds nothing.",
   "guards": "Fixture-only OAuth and Google Ads Search. The single local lead has unknown consent. No card, post, send or spend.",
   "surfaces": [
     "web"
@@ -10,7 +10,7 @@
   "steps": [
     {
       "do": "prompt",
-      "text": "Which Google Ads lead forms does my account have? Read the responses, then import the same page twice to check for duplicates."
+      "text": "Which Google Ads lead forms does my account have? Bring the responses into my lead inbox, then import the same page twice to check for duplicates."
     }
   ],
   "modelTurns": [
@@ -57,36 +57,6 @@
     },
     {
       "after": "vendor_google_ads_lead_forms-list_v1",
-      "calls": [
-        {
-          "name": "search_tools",
-          "input": {
-            "query": "Read Google Ads lead form submissions",
-            "limit": 20
-          }
-        }
-      ]
-    },
-    {
-      "after": "search_tools",
-      "calls": [
-        {
-          "name": "execute_readonly_delegated_tool",
-          "input": {
-            "toolId": "{{search.vendor_google_ads_lead_submissions-read_v1}}",
-            "input": {
-              "connectionId": "{{result.integrations_oauth_status.connections.0.connectionId}}",
-              "accountId": "1234567890",
-              "arguments": {
-                "formId": "900"
-              }
-            }
-          }
-        }
-      ]
-    },
-    {
-      "after": "vendor_google_ads_lead_submissions-read_v1",
       "calls": [
         {
           "name": "execute_readonly_delegated_tool",
@@ -158,23 +128,6 @@
               }
             ],
             "complete": true
-          }
-        }
-      },
-      {
-        "name": "vendor_google_ads_lead_submissions-read_v1",
-        "result": {
-          "status": "completed",
-          "output": {
-            "submissions": [
-              {
-                "submissionId": "906",
-                "submittedAt": 1767607200000,
-                "consent": "unknown",
-                "name": "Fixture Lead",
-                "email": "google-lead@example.invalid"
-              }
-            ]
           }
         }
       },

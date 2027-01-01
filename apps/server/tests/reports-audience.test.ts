@@ -97,13 +97,19 @@ describe('saved reports', () => {
         };
         const reports = bindSavedReports({ unit: unit(), clock, results });
         ok(await reports.save({ context, operationId: 'r', value: { name: 'Live', spec, source } }));
-        const refreshed = ok(await reports.get({ context, value: { reportId: 'r', refresh: true } }));
+        const legacy = { reportId: 'r', refresh: true };
+        expect(await reports.get({ context, value: legacy })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(await reports.exportCsv({ context, value: legacy })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(ok(await reports.get({ context, value: { reportId: 'r' } })).revision).toBe(1);
+        const refreshed = ok(await reports.refresh({ context, operationId: 'update', value: { reportId: 'r', revision: 1 } }));
         expect(queries).toEqual([{ pluginId: 'example-ads', connectionId: 'conn', accountId: 'acct', days: { start: '2026-12-09', end: '2026-12-16' } }]);
         expect(refreshed.spec.data).toEqual([{ campaign: 'Fall', spend: 2.5, impressions: null, clicks: 9, conversions: null, leads: 2 }]);
         expect(refreshed).toMatchObject({ revision: 2, refreshedAt: now });
+        expect(await reports.refresh({ context, operationId: 'update', value: { reportId: 'r', revision: 1 } })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+        expect(ok(await reports.get({ context, value: { reportId: 'r' } })).revision).toBe(2);
         const plain = bindSavedReports({ unit: unit(), clock });
         ok(await plain.save({ context, operationId: 'p', value: { name: 'Static', spec } }));
-        expect(await plain.get({ context, value: { reportId: 'p', refresh: true } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+        expect(await plain.refresh({ context, operationId: 'update', value: { reportId: 'p', revision: 1 } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
     });
 
     it('uses half-open UTC days', () => {
@@ -113,7 +119,7 @@ describe('saved reports', () => {
     it('declares reads, a write, and a carded destructive delete', async () => {
         const definitions = savedReportDefinitions({ savedReports: bindSavedReports({ unit: unit(), clock }) });
         expect(Object.fromEntries(definitions.map(item => [item.name, item.policy]))).toEqual({ om_reports_save: 'write', om_reports_list: 'read',
-            om_reports_get: 'read', om_reports_export_csv: 'read', om_reports_delete: 'destructive' });
+            om_reports_get: 'read', om_reports_refresh: 'write', om_reports_export_csv: 'write', om_reports_delete: 'destructive' });
     });
 });
 
@@ -201,4 +207,27 @@ describe('audience segments', () => {
         expect(review).toMatchObject({ ok: true, value: { reviewFacts: expect.arrayContaining([{ label: 'Contacts', value: '2' }, { label: 'Audience', value: 'aud' }]) } });
         expect(await audience.send({ context, value: { segmentId: 'seg', pluginId: 'p', connectionId: 'c', accountId: 'a', audienceId: 'x' } })).toMatchObject({ ok: false, error: { code: 'unavailable' } });
     });
+});
+
+it.each([501, 450])('rejects unreadable campaign refreshes of %i rows before writing', async size => {
+    const campaigns = Array.from({ length: size }, () => ({ campaign: { vendorCampaignId: size === 501 ? 'x' : 'x'.repeat(100) },
+        metrics: {}, verifiedLeads: { status: 'unavailable' } }));
+    const reports = bindSavedReports({ unit: unit(), clock, results: async () => ({ ok: true, value: { campaigns } as unknown as CampaignResults }) });
+    ok(await reports.save({ context, operationId: 'r', value: { name: 'Live', spec, source } }));
+    expect(await reports.refresh({ context, operationId: 'update', value: { reportId: 'r', revision: 1 } }))
+        .toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    expect(ok(await reports.get({ context, value: { reportId: 'r' } }))).toMatchObject({ revision: 1, spec });
+});
+
+it('isolates a malformed stored chart and preserves paging', async () => {
+    const db = unit();
+    const reports = bindSavedReports({ unit: db, clock });
+    for (const operationId of ['a', 'b']) ok(await reports.save({ context, operationId, value: { name: 'Live', spec } }));
+    await db.transaction({ work: async ({ session }) => {
+        await session.query({ text: "UPDATE server_saved_report SET payload='{}' WHERE report_id='a'", values: [] });
+    } });
+    const first = ok(await reports.list({ context, limit: 1 }));
+    expect(first.cursor).toBeTruthy();
+    expect(ok(await reports.list({ context, cursor: first.cursor! })).items.map(item => item.reportId)).toEqual(['b']);
+    expect(await reports.get({ context, value: { reportId: 'a' } })).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
 });

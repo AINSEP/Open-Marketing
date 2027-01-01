@@ -3,10 +3,10 @@ import { createHubspotFake } from './hubspot.mjs';
 export const hubspotFixtureToken = 'synthetic-hubspot-e2e-token';
 const hubspotOrigin = 'https://api.hubapi.com';
 
-/** 85-hubspot only: the real HubSpot plugin adapter talks to the in-memory CRM fake. Every other
+/** HubSpot scenarios: the real HubSpot plugin adapter talks to the in-memory CRM fake. Every other
  * host and every other scenario still reaches the shared fail-closed plugin fetch guard. */
 export function configureHubspotCoverage({ plugins, scenario }) {
-  if (scenario !== '85-hubspot') return;
+  if (!['85-hubspot', '92-crm'].includes(scenario)) return;
   const fake = createHubspotFake({ token: hubspotFixtureToken });
   const fallback = plugins.fetch;
   /** @type {typeof globalThis.fetch} */

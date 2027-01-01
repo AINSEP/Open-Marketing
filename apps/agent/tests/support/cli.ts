@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import type { ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stageCliImages, createAgentRuntimeBindings, createNativeAgentRuntime } from '@jini-ai/agent-runtime';
@@ -93,7 +93,8 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; liv
  /** Plays the CLI's own part for one spawned process, such as loading the plugin its environment names. */
  onSpawn?(input: { child: ReturnType<typeof cliChild>; argv: readonly string[]; env: NodeJS.ProcessEnv }): void;
  stdio?(input: { home: string; ports: AgentExecutorRuntimePorts }): Promise<StdioFixture>; agentIds?: readonly string[] }) {
- const directory = await mkdtemp(join(tmpdir(), 'om-cli-offline-'));
+ // Real path: the runtime resolves links, and macOS keeps its temporary folder behind one.
+ const directory = await realpath(await mkdtemp(join(tmpdir(), 'om-cli-offline-')));
  const root = join(directory, 'run'); const home = required.home ?? join(directory, 'home');
  const store = required.store ?? join(directory, 'profile state', 'codex-state');
  await mkdir(root); await mkdir(join(home, '.codex'), { recursive: true });
@@ -186,7 +187,7 @@ export async function cliFixture(required: { adapter: 'structural' | 'jini'; liv
  });
  const cli = createCliRuntime({ now: Date.now, native, lifecycle, retainFailureSecrets, agentIds: required.agentIds ?? [runtimeId], observer: required.observer, loginEnvironment: required.loginEnvironment, providerEnvSource: required.providerEnvSource, savedKeys: required.savedKeys,
   exitDeadline: required.exitDeadline ?? (() => ({ signal: AbortSignal.timeout(5000), dispose() {} })),
-  stageImages: stageCliImages, attachmentFiles: { mkdir, mkdtemp, writeFile }, cwd: required.cwd ?? root, system: 'Use OM tools.', executors,
+  stageImages: stageCliImages, attachmentFiles: { mkdir, mkdtemp, writeFile, realpath }, cwd: required.cwd ?? root, system: 'Use OM tools.', executors,
   stdioRegistration: stdio?.registration,
   async prepareBridge(input) { prepared++; if (required.bridgeFails) throw new Error('private bridge failure'); return (stdio?.prepareBridge ?? required.prepareBridge)?.(input) ?? bridge; },
  });
