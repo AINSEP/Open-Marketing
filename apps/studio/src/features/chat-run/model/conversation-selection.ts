@@ -12,7 +12,8 @@ export function newestConversation(required: { cached?: ConversationSummary | nu
   return cached && cached.title !== 'New chat' && cached.updatedAt >= incoming.updatedAt ? cached : incoming;
 }
 
-export function createSelection(required: Pick<Dependencies, 'api' | 'runtime'>, store: SessionStore, actions: {
+export function createSelection(required: Pick<Dependencies, 'api' | 'runtime'>, { store, ...actions }: {
+  store: SessionStore;
   restore(input: { conversationId: string }): boolean;
   refresh: ChatSession['refresh'];
   supersedeNavigation(): void;
@@ -30,9 +31,9 @@ export function createSelection(required: Pick<Dependencies, 'api' | 'runtime'>,
     if (store.disposed || controller.signal.aborted) return;
     const list = result.ok && conversationListSchema.safeParse(result.value);
     if (!list || !list.success) { update({ historyStatus: 'failed' }); return; }
-    publishHistory(list.data.items);
+    publishHistory({ items: list.data.items });
   }
-  function publishHistory(items: ConversationSummary[]) {
+  function publishHistory({ items }: { items: ConversationSummary[] }) {
     const cached = new Map(store.state.conversations.map(row => [row.conversationId, row]));
     if (store.state.activeConversation) cached.set(store.state.activeConversation.conversationId, store.state.activeConversation);
     const conversations = items.map(row => newestConversation({ cached: cached.get(row.conversationId), incoming: row }));
@@ -98,17 +99,17 @@ export function createSelection(required: Pick<Dependencies, 'api' | 'runtime'>,
       if (options.notice) update({ notice: 'Chat deletion failed. Try again.', secureNotice: 'Chat deletion failed. Try again.' });
       return false;
     }
-    clearRemoved(conversationId, options);
+    clearRemoved({ conversationId, notice: options.notice });
     await refresh();
     return true;
   }
-  function clearRemoved(conversationId: string, options: { notice?: string }) {
+  function clearRemoved({ conversationId, notice }: { conversationId: string; notice?: string }) {
       if (store.state.conversationId !== conversationId) return;
       historyController?.abort();
       update({ transcriptVersion: store.state.transcriptVersion + 1, unconfirmedMessage: undefined, conversationId: null, activeConversation: null,
-        messages: [], cards: [], tools: [], mcpSurfaces: [], surfaces: [], omittedChartRunIds: undefined, status: 'idle', turnOutcome: undefined, notice: options.notice ?? '' });
+        messages: [], cards: [], tools: [], mcpSurfaces: [], surfaces: [], omittedChartRunIds: undefined, status: 'idle', turnOutcome: undefined, notice: notice ?? '' });
     }
-  function renamedSummary(value: unknown, conversationId: string) {
+  function renamedSummary({ value, conversationId }: { value: unknown; conversationId: string }) {
     const renamed = conversationSummarySchema.safeParse(value);
     if (renamed.success && renamed.data.conversationId === conversationId && isSafeUiValue({ value: renamed.data, maxCharacters: 4096 })) return renamed.data;
   }
@@ -140,7 +141,7 @@ export function createSelection(required: Pick<Dependencies, 'api' | 'runtime'>,
       if (store.disposed || isActive({ status: store.state.status })) return;
       const result = await required.api.renameConversation?.(input);
       if (store.disposed) return;
-      const summary = result?.ok && renamedSummary(result.value, input.conversationId);
+      const summary = result?.ok && renamedSummary({ value: result.value, conversationId: input.conversationId });
       if (!summary) {
         update({ notice: 'Chat rename failed. Try again.', secureNotice: 'Chat rename failed. Try again.' }); throw new Error('Chat rename failed. Try again.');
       }

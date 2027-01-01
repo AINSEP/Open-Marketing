@@ -6,7 +6,7 @@ import type { ApprovalResponse, ConfirmationCard, Outcome } from "@open-marketin
 import { isSafeUiValue } from "../../../shared/api/index.js";
 import { formatDateTime } from '../../../shared/ui/format-date.js';
 
-function denied<T>(code: "forbidden" | "expired" = "forbidden"): Outcome<T> { return { ok: false, error: { code, message: "Card is unavailable, expired, or does not permit this choice", retryable: false } }; }
+function denied<T>({ code = "forbidden" }: { code?: "forbidden" | "expired" } = {}): Outcome<T> { return { ok: false, error: { code, message: "Card is unavailable, expired, or does not permit this choice", retryable: false } }; }
 /** Reject unsafe display data intact. Client checks add friction and never grant authority. */
 export function readApprovalCard(required: { input: unknown }): Outcome<ConfirmationCard> {
   if (!isSafeUiValue({ value: required.input, maxCharacters: 131072 })) return denied();
@@ -26,7 +26,7 @@ export function prepareApproval(required: { card: unknown; choice: ApprovalRespo
   if (!parsed.ok) return parsed;
   const card = parsed.value;
   if (card.decision || !card.allowedChoices.includes(required.choice)) return denied();
-  if (required.now >= card.expiresAt) return denied("expired");
+  if (required.now >= card.expiresAt) return denied({ code: "expired" });
   return { ok: true, value: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: required.choice } };
 }
 

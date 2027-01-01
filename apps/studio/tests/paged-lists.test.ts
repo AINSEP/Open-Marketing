@@ -8,21 +8,21 @@ import { testRuntime } from './support/runtime.js';
 
 afterEach(cleanup);
 
-function post(id: string, state = 'scheduled') {
+function post({ id, state = 'scheduled' }: { id: string; state?: string }) {
   return { scheduleId: id, revision: 1, scheduledAt: 0, timeZone: 'UTC', state, imageMode: 'publish',
     image: { assetId: id, title: id }, publisher: { accountId: 'account', arguments: { text: id } }, reviewOperationId: id };
 }
-function draft(id: string) {
+function draft({ id }: { id: string }) {
   return { draftId: id, revision: 1, recipient: null, subject: id, body: id, state: 'draft' };
 }
-function report(id: string) {
+function report({ id }: { id: string }) {
   return { reportId: id, name: id, revision: 1, updatedAt: 1, spec: {} };
 }
-function fixture(read: (name: string, cursor: unknown) => unknown) {
+function fixture({ read }: { read(request: { name: string; cursor: unknown }): unknown }) {
   const host = testRuntime();
   const api: StudioApiPort = { ...createSampleStudioApi(host),
     async tool({ call }) {
-      const output = read(call.name, (call.input as { cursor?: string }).cursor);
+      const output = read({ name: call.name, cursor: (call.input as { cursor?: string }).cursor });
       return { ok: true, value: { status: 'completed', output: output as never } };
     },
   };
@@ -31,9 +31,9 @@ function fixture(read: (name: string, cursor: unknown) => unknown) {
 }
 
 it('continues after a full page of reports and retains the first page', async () => {
-  const { props } = fixture((_, cursor) => cursor === 'older'
-    ? { items: [report('old')], cursor: null }
-    : { items: Array.from({ length: 50 }, (_, i) => report('report-' + i)), cursor: 'older' });
+  const { props } = fixture({ read: ({ cursor }) => cursor === 'older'
+    ? { items: [report({ id: 'old' })], cursor: null }
+    : { items: Array.from({ length: 50 }, (_, i) => report({ id: 'report-' + i })), cursor: 'older' } });
   const { result } = renderHook(() => useReports(props));
   await waitFor(() => expect(result.current.cards).toHaveLength(50));
   expect(result.current.hasMore).toBe(true);
@@ -44,11 +44,11 @@ it('continues after a full page of reports and retains the first page', async ()
 });
 
 it('keeps separate cursors for drafts and image reviews across refresh', async () => {
-  const { props } = fixture((name, cursor) => {
+  const { props } = fixture({ read: ({ name, cursor }) => {
     const row = name === 'om_posts_list' ? post : draft;
-    return cursor === name ? { items: [row('older')], cursor: null }
-      : { items: Array.from({ length: 20 }, (_, i) => row('item-' + i)), cursor: name };
-  });
+    return cursor === name ? { items: [row({ id: 'older' })], cursor: null }
+      : { items: Array.from({ length: 20 }, (_, i) => row({ id: 'item-' + i })), cursor: name };
+  } });
   const { result } = renderHook(() => useDraftsAndReviews(props));
   await waitFor(() => expect(result.current.posts).toHaveLength(20));
   expect(result.current.hasMorePosts).toBe(true);
@@ -64,11 +64,11 @@ it('keeps separate cursors for drafts and image reviews across refresh', async (
 });
 
 it.each(['mail', 'social'])('preserves the other list when %s fails', async failed => {
-  const { props } = fixture(name => {
+  const { props } = fixture({ read: ({ name }) => {
     const social = name === 'om_posts_list';
     if (social === (failed === 'social')) return null;
-    return { items: [social ? post('visible') : draft('visible')] };
-  });
+    return { items: [social ? post({ id: 'visible' }) : draft({ id: 'visible' })] };
+  } });
   const { result } = renderHook(() => useDraftsAndReviews(props));
   await waitFor(() => expect(result.current.error).toBeTruthy());
   const rows = failed === 'mail' ? result.current.posts : result.current.drafts;
@@ -79,8 +79,8 @@ it.each(['mail', 'social'])('preserves the other list when %s fails', async fail
 
 it.each(['scheduled', 'awaiting_approval', 'publishing', 'processing'])('polls %s until publication is terminal', async state => {
   let reads = 0;
-  const { props, host } = fixture(name => name === 'om_posts_list'
-    ? { items: [post('pending', ++reads === 1 ? state : 'published')] } : { items: [] });
+  const { props, host } = fixture({ read: ({ name }) => name === 'om_posts_list'
+    ? { items: [post({ id: 'pending', state: ++reads === 1 ? state : 'published' })] } : { items: [] } });
   const { result } = renderHook(() => useDraftsAndReviews(props));
   await waitFor(() => expect(result.current.posts[0]?.state).toBe(state));
   await act(async () => host.advance({ ms: 2000 }));
@@ -90,11 +90,11 @@ it.each(['scheduled', 'awaiting_approval', 'publishing', 'processing'])('polls %
 
 it('continues polling after a temporary social read failure', async () => {
   let reads = 0;
-  const { props, host } = fixture(name => {
+  const { props, host } = fixture({ read: ({ name }) => {
     if (name !== 'om_posts_list') return { items: [] };
     if (++reads === 2) return null;
-    return { items: [post('pending', reads === 1 ? 'scheduled' : 'published')] };
-  });
+    return { items: [post({ id: 'pending', state: reads === 1 ? 'scheduled' : 'published' })] };
+  } });
   const { result } = renderHook(() => useDraftsAndReviews(props));
   await waitFor(() => expect(result.current.posts[0]?.state).toBe('scheduled'));
   await act(async () => host.advance({ ms: 2000 }));

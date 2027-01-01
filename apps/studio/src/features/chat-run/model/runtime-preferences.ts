@@ -29,8 +29,11 @@ function discoveredSelection({ selection, runtime }: { selection: ProviderSelect
   return model ? { provider: selection.provider, model, effort } : selection;
 }
 
-export function createPreferences(required: Pick<Dependencies, 'api' | 'runtime'>, store: SessionStore, lifetime: AbortController,
-  secureFailure: (input: { message: string }) => void) {
+export function createPreferences(required: Pick<Dependencies, 'api' | 'runtime'>, { store, lifetime, secureFailure }: {
+  store: SessionStore;
+  lifetime: AbortController;
+  secureFailure(input: { message: string }): void;
+}) {
   const { update } = store;
   let settingsSave: Promise<boolean> | null = null;
   let runtimeSelectionAttempted = false;
@@ -95,19 +98,22 @@ export function createPreferences(required: Pick<Dependencies, 'api' | 'runtime'
     const signal = AbortSignal.any([lifetime.signal, deadline.signal]);
     const timer = required.runtime.timers.schedule({ delayMs: 20000, callback: () => deadline.abort(timeoutReason()) });
     try {
-      while (!signal.aborted && selectionRevision === providerSelectionRevision) {
-        const status = await fetchRuntimeSettings({ signal, ...preferredRead({ selection }) });
-        if (!status || signal.aborted) return null;
-        const runtime = discoveredRuntime(status, selection);
-        if (!runtime) return null;
-        if (!runtime.discoveryPending) return runtimeSettings({ status, ...discoveredSelection({ selection, runtime }) });
-        await required.runtime.timers.wait({ delayMs: 1000, signal });
-      }
-      return null;
+      return await pollDiscoveredRuntime({ selection, selectionRevision, signal });
     } catch (error) {
       if (!signal.aborted) throw error;
       return null;
     } finally { required.runtime.timers.cancel({ handle: timer }); }
+  }
+  async function pollDiscoveredRuntime({ selection, selectionRevision, signal }: { selection: ProviderSelection; selectionRevision: number; signal: AbortSignal }): Promise<AssistantSettings | null> {
+    while (!signal.aborted && selectionRevision === providerSelectionRevision) {
+      const status = await fetchRuntimeSettings({ signal, ...preferredRead({ selection }) });
+      if (!status || signal.aborted) return null;
+      const runtime = discoveredRuntime(status, selection);
+      if (!runtime) return null;
+      if (!runtime.discoveryPending) return runtimeSettings({ status, ...discoveredSelection({ selection, runtime }) });
+      await required.runtime.timers.wait({ delayMs: 1000, signal });
+    }
+    return null;
   }
   async function runtimeSettled(input: { signal?: AbortSignal }): Promise<boolean> {
     const deadline = required.runtime.abort();

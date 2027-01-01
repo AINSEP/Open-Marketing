@@ -171,11 +171,11 @@ export function createChatSession(required: Dependencies): ChatSession {
     const result = await required.api.cancel({ runId, reason: 'owner', signal }).catch(error => dropped({ operation: 'studio.chat.cancel', error }));
     if (cancelling.get(runId) !== controller) return result;
     const current = !signal.aborted && selectedRunId() === runId;
-    if (!current || !stopPending(runId, result)) cancelling.delete(runId);
+    if (!current || !stopPending({ runId, result })) cancelling.delete(runId);
     if (current) applyStopReceipt({ runId, result });
     return result;
   }
-  function stopPending(runId: string, result?: Awaited<ReturnType<StudioApiPort['cancel']>>) {
+  function stopPending({ runId, result }: { runId: string; result?: Awaited<ReturnType<StudioApiPort['cancel']>> }) {
     return result?.ok && result.value.runId === runId && result.value.status === 'requested';
   }
   function applyStopReceipt({ runId, result }: { runId: string; result?: Awaited<ReturnType<StudioApiPort['cancel']>> }): void {
@@ -247,9 +247,9 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (!secured.ok) return null;
       input = afterSecuring({ input, text: secured.value.text });
     }
-    return startWhenReady(input, version);
+    return startWhenReady({ input, version });
   }
-  async function startWhenReady(input: SendInput, version: number): Promise<ActiveRun | null> {
+  async function startWhenReady({ input, version }: { input: SendInput; version: number }): Promise<ActiveRun | null> {
     // A send right after a model change waits for the save, so it runs on the chosen model.
     if (!(await settingsSettled()) || sendBlocked(input)) return null;
     if (runtimePending() && !(await runtimeSettled(input))) return null;
@@ -262,7 +262,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     const { text } = input;
     const message = prepareMessage({ text: redactChatText({ text }).text, id: required.runtime.ids.next({}) });
     if (!message.ok) { secureFailure({ message: message.error.message }); return null; }
-    observation.reset(true); lastRun = null;
+    observation.reset({ keepSlots: true }); lastRun = null;
     selection.interrupt(); frontendRun = null;
     frontendCardIds.clear();
     const typed = typedText(input);
@@ -298,7 +298,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (signal.aborted) return null;
     required.runtime.timers.cancel({ handle: pendingTimer }); pendingTimer = null;
     const receipt = await reconcileStart({ messageId: input.message.id, conversationId, signal, result });
-    const run = acceptStartReceipt({ result: scopedReceipt(receipt, conversationId), controller, frontendSessionId: attachment.sessionId });
+    const run = acceptStartReceipt({ result: scopedReceipt({ result: receipt, conversationId }), controller, frontendSessionId: attachment.sessionId });
     if (run || (!signal.aborted && !receipt.ok && !receipt.acceptanceUnknown)) update({ unconfirmedMessage: undefined });
     return run;
   }
@@ -327,14 +327,14 @@ export function createChatSession(required: Dependencies): ChatSession {
     if (input.conversationId) return acceptedInHistory({ ...match, conversationId: input.conversationId });
     let cursor: string | undefined;
     for (let page = 0; page < 5 && !input.signal.aborted; page++) {
-      const rows = await listChats(input.signal, cursor);
+      const rows = await listChats({ signal: input.signal, cursor });
       if (!rows || !rows.success) return;
       const receipt = await findAcceptedInChats({ ...match, chats: rows.data.items });
       if (receipt || !rows.data.cursor) return receipt;
       cursor = rows.data.cursor;
     }
   }
-  async function listChats(signal: AbortSignal, cursor?: string) {
+  async function listChats({ signal, cursor }: { signal: AbortSignal; cursor?: string }) {
     const list = await required.api.conversations?.({ signal, cursor });
     return list?.ok && conversationListSchema.safeParse(list.value);
   }
@@ -360,7 +360,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       cursor = saved.cursor;
     }
   }
-  function scopedReceipt(result: StartResult, conversationId?: string): StartResult {
+  function scopedReceipt({ result, conversationId }: { result: StartResult; conversationId?: string }): StartResult {
     if (!result.ok || !conversationId || !result.value.conversationId || result.value.conversationId === conversationId) return result;
     return { ok: false, error: { code: 'protocol_mismatch', message: 'Run could not be started.', retryable: false } };
   }
@@ -372,9 +372,9 @@ export function createChatSession(required: Dependencies): ChatSession {
       if (!result.ok || !validReceipt(result.value)) { update({ status: "unavailable", notice: result.ok ? 'Run could not be started.' : result.error.message, turnOutcome: { kind: 'failed' } }); return null; }
       if (!matchingFrontendReceipt({ binding: frontendRun, receipt: result.value })) { update({ status: 'unavailable', notice: 'Frontend run binding disagrees with the server receipt.', turnOutcome: { kind: 'failed' } }); return null; }
       if (result.value.expiresAt <= required.runtime.clock.now({})) { update({ status: "expired", notice: "Server run receipt already expired.", turnOutcome: { kind: 'failed' } }); return null; }
-      return beginRun(result.value, controller, frontendSessionId);
+      return beginRun({ receipt: result.value, controller, frontendSessionId });
   }
-  function beginRun(receipt: StudioRun, controller: AbortController, frontendSessionId?: string) {
+  function beginRun({ receipt, controller, frontendSessionId }: { receipt: StudioRun; controller: AbortController; frontendSessionId?: string }) {
       const timer = required.runtime.timers.schedule({ delayMs: receipt.expiresAt - required.runtime.clock.now({}), callback: () => expire({ runId: receipt.runId }) });
       active = { pendingCards: state.mcpSurfaces?.length, frontendSessionId, receipt: receipt, controller, timer, sequence: 0, count: 0, bytes: 0, cardIds: new Set(frontendCardIds), seen: new Map(),
         navigation: frontendSessionId ? { handled: new Set() } : undefined };
@@ -387,9 +387,9 @@ export function createChatSession(required: Dependencies): ChatSession {
       return active;
   }
   const store: SessionStore = { get state() { return state; }, get disposed() { return disposed; }, update };
-  const preferences = createPreferences(required, store, lifetime, secureFailure);
+  const preferences = createPreferences(required, { store, lifetime, secureFailure });
   const { settingsSettled, runtimePending, runtimeSettled, refreshRuntime, selectRuntime } = preferences;
-  const selection = createSelection(required, store, { restore, refresh, supersedeNavigation, dropped });
+  const selection = createSelection(required, { store, restore, refresh, supersedeNavigation, dropped });
   const { selectConversation, refreshHistory, readConversation } = selection;
   const observation = createObservation(required, {
     get state() { return state; }, get disposed() { return disposed; }, update,
@@ -398,7 +398,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     limit(patch) { state = { ...state, ...patch }; },
   });
   const { consumeSafely, emit, finishDisplay, observe } = observation;
-  function validateReconnect(runId: string, known: boolean) {
+  function validateReconnect({ runId, known }: { runId: string; known: boolean }) {
       if (disposed || !idSchema.safeParse(runId).success) throw new Error('Invalid run.');
       if (owners.has(runId) && owners.get(runId) !== state.conversationId) throw new Error('Invalid run.');
       if (!known && isActive({ status: state.status })) throw new Error('A reply is still running.');
@@ -409,7 +409,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     return { ...run, navigation: undefined, controller: required.runtime.abort(),
       timer: required.runtime.timers.schedule({ delayMs: expiresAt - required.runtime.clock.now({}), callback: () => expire({ runId }) }) };
   }
-  function resume(run: ActiveRun, handlers: import('@jini-ai/chat').RunHandlers, signal?: AbortSignal) {
+  function resume({ run, handlers, signal }: { run: ActiveRun; handlers: import('@jini-ai/chat').RunHandlers; signal?: AbortSignal }) {
       const { runId } = run.receipt;
       const alreadyObserving = active?.receipt.runId === runId;
       if (!alreadyObserving) {
@@ -448,7 +448,7 @@ export function createChatSession(required: Dependencies): ChatSession {
     },
     async reattachRun(runId, handlers, options) {
       const known = lastRun?.receipt.runId === runId;
-      validateReconnect(runId, known);
+      validateReconnect({ runId, known });
       if (lastRun?.receipt.runId !== runId) {
         clearRun(); observation.reset(); update({ turnOutcome: undefined });
         lastRun = { receipt: { runId, status: 'pending', expiresAt: required.runtime.clock.now({}) + reattachObservationMs }, controller: required.runtime.abort(), timer: null,
@@ -456,7 +456,7 @@ export function createChatSession(required: Dependencies): ChatSession {
       }
       if (known && ['complete', 'cancelled'].includes(state.status)) { observe({ handlers, signal: options?.signal }); return; }
       if (lastRun.receipt.expiresAt <= required.runtime.clock.now({})) throw new Error('Run observation expired.');
-      resume(lastRun, handlers, options?.signal);
+      resume({ run: lastRun, handlers, signal: options?.signal });
     },
     async fetchRunStatus(runId) {
       if ((active?.receipt.runId === runId || ['complete', 'cancelled'].includes(state.status)) && lastRun?.receipt.runId === runId) return displayStatus({ status: state.status });

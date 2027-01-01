@@ -77,7 +77,7 @@ export function createObservation(required: Dependencies, store: SessionStore & 
     displayEvents.push(said);
     handlers.onEvent(said);
   };
-  function checkpoint(runId: string, runStatus: NonNullable<ChatState['messages'][number]['runStatus']>) {
+  function checkpoint({ runId, runStatus }: { runId: string; runStatus: NonNullable<ChatState['messages'][number]['runStatus']> }) {
     return transcriptMessage({ message: { id: runId + '-reply', role: 'assistant', text: '', runId, runStatus }, events: displayEvents });
   }
   const finishDisplay = ({ footerOnly }: { footerOnly?: boolean } = {}): void => {
@@ -87,7 +87,7 @@ export function createObservation(required: Dependencies, store: SessionStore & 
     const handlers = display.handlers; display.release();
     const explain = status === 'failed' && !footerOnly;
     if (explain) sayFailureOnReply({ handlers });
-    handlers.onCheckpoint?.(checkpoint(store.lastRun.receipt.runId, status));
+    handlers.onCheckpoint?.(checkpoint({ runId: store.lastRun.receipt.runId, runStatus: status }));
     if (explain) explainFailure(handlers);
     handlers.onDone([...displayEvents]);
   };
@@ -104,7 +104,7 @@ export function createObservation(required: Dependencies, store: SessionStore & 
       throw new Error('Surface run/frontend mismatch');
     update({ surfaces: updateChatSurface({ surfaces: store.state.surfaces, payload }) });
   };
-  function appendText(run: ActiveRun, delta: string) {
+  function appendText({ run, delta }: { run: ActiveRun; delta: string }) {
     const id = run.receipt.runId + '-reply';
     const prior = store.state.messages.find(message => message.id === id)?.text ?? '';
     const combined = prior + delta;
@@ -131,7 +131,7 @@ export function createObservation(required: Dependencies, store: SessionStore & 
       case 'a2ui': applySurface({ payload, run: input.run }); return;
       case "message": update({ messages: mergeMessage({ messages: store.state.messages, message: payload.message }) }); return;
       case "confirmation": input.run.cardIds.add(payload.card.cardId); update({ cards: [...store.state.cards.filter(card => card.cardId !== payload.card.cardId), payload.card].slice(-50) }); return;
-      case "text_delta": return appendText(input.run, payload.text);
+      case "text_delta": return appendText({ run: input.run, delta: payload.text });
       case "tool_requested": update({ tools: [...store.state.tools.filter(tool => tool.operationId !== payload.call.operationId), { operationId: payload.call.operationId, name: payload.call.name, status: 'running' as const }].slice(-100) }); return;
       case "tool_result": {
         retainConversationNavigation({ payload, tools: store.state.tools, navigation: input.run.navigation });
@@ -225,7 +225,7 @@ export function createObservation(required: Dependencies, store: SessionStore & 
     const detach = (): void => { release(); clearRun(); };
     display = { handlers: input.handlers, release };
     input.signal?.addEventListener('abort', detach, { once: true });
-    input.handlers.onCheckpoint?.(checkpoint(store.lastRun!.receipt.runId, 'running'));
+    input.handlers.onCheckpoint?.(checkpoint({ runId: store.lastRun!.receipt.runId, runStatus: 'running' }));
     if (input.signal?.aborted) detach();
     else finishDisplay();
   }
@@ -235,7 +235,7 @@ export function createObservation(required: Dependencies, store: SessionStore & 
       if (holdRender) heldNotify = true; else notify();
     },
     release() { display?.release(); },
-    reset(keepSlots = false) {
+    reset({ keepSlots = false }: { keepSlots?: boolean } = {}) {
       display?.release();
       displayEvents = []; heldEvents = []; holdRender = false; heldNotify = false;
       extensionIds.clear(); mcpDocuments.clear();
