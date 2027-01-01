@@ -248,7 +248,9 @@ label:where(.jini-checkbox-field) > input { flex:none; margin:0 }
 /* Search sits beside its box; the saved list goes to the far side. */
 :root .audience-page .audience-filters label:first-child { flex:0 1 420px }
 :root .audience-page .audience-filters button + label { margin-inline-start:auto; flex:0 1 15rem }
-@media (max-width:520px) { :root .audience-page .audience-filters button + label { margin-inline-start:0; flex:1 1 100% } }
+/* When both do not fit on one row, the saved list starts under the search box instead of sitting alone at the far side. */
+:root .audience-page { container:audience / inline-size }
+@container audience (max-width:47.5rem) { :root .audience-page .audience-filters button + label { margin-inline-start:0; flex:0 1 420px } }
 /* An empty list says so in the middle, in the quiet colour. */
 :root .om-automations__plugin .jini-scheduler > p[data-status] { text-align:center; color:var(--jini-muted); padding-block:var(--jini-space-8) }
 /* The add-tag button is visible and sits beside its box, level with the tags. */

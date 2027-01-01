@@ -18,7 +18,7 @@ export function FormsSettings(props: SettingsHost) {
   </section>;
   if (forms.slug) return <FormEditor key={forms.slug} {...props} slug={forms.slug} close={forms.close} />;
   return <section className="settings-card" data-shell-surface="card" aria-label={t('Published lead forms')}>
-    <p>{t('A form collects sign-ups and enquiries from visitors. Their answers are kept with the form and show up as leads in Activity.')}</p>
+    <p>{t('A form collects sign-ups and enquiries from visitors. Their answers are kept with the form and show up as leads in Audience.')}</p>
     {forms.localOnly && <Notice tone="warning">{t('These links work only on this computer. To put a form on your website, your workspace needs a public web address.')}</Notice>}
     <NewForm {...props} takenSlugs={forms.takenSlugs} created={forms.reload} />
     <DataTable rows={forms.rows} rowKey={formKey} columns={columns} empty={<p>{t('No lead forms have been published yet.')}</p>} />

@@ -15,9 +15,12 @@
 .om-office__plugin .jini-office-file-list > :is(.jini-office-create, .jini-office-notice, .jini-office-results) { order: 5; flex: 0 0 100%; min-inline-size: 0; margin: 0 }
 .om-office__plugin .jini-office-file-list > .jini-office-create:empty { display: none }
 /* The button says what it opens, so the list's label is for screen readers only. */
-.om-office__plugin .jini-office-page .om-office__import { flex: none }
-.om-office__plugin .jini-office-page .om-office__import label { display: block; flex: none; inline-size: 14rem; font-size: 0 }
-.om-office__plugin .jini-office-page .om-office__import label select { font-size: var(--jini-font-size-base) }
+/* The import row stays inside a narrow page: the list of files shrinks, never the button's words. */
+.om-office__plugin .jini-office-page > .om-office__controls { min-inline-size: 0; max-inline-size: 100% }
+.om-office__plugin .jini-office-page .om-office__import { flex: 0 1 auto; min-inline-size: 0; max-inline-size: 100% }
+.om-office__plugin .jini-office-page .om-office__import button { flex: none; white-space: nowrap }
+.om-office__plugin .jini-office-page .om-office__import label { display: block; flex: 0 1 14rem; min-inline-size: 0; font-size: 0 }
+.om-office__plugin .jini-office-page .om-office__import label select { inline-size: 100%; font-size: var(--jini-font-size-base) }
 
 /* PDF. Its drop area is the upload button; a file dropped anywhere on the page is still taken. */
 .om-office__plugin .jini-office-pdfs-list > * { order: 5; flex: 0 0 100% }
@@ -33,7 +36,9 @@
 :root .workspace-main .om-office__plugin .jini-office-pdfs-drop > strong { color: inherit; font-size: var(--jini-font-size-base) }
 .om-office__plugin .jini-office-pdfs-drop > span { display: none }
 
-/* One bordered list with one short line per file. */
+/* One bordered list with one short line per file. The list measures itself, so that Jini's two-line rows apply when it
+ * is narrow: the wrappers it measures by default have no box here, and names were cut to a few letters. */
+.om-office__plugin .jini-office-files { container-type: inline-size }
 .om-office__plugin :is(.jini-office-files, .jini-office-pdfs-rows) { overflow: hidden; border: var(--jini-border-width, 1px) solid var(--jini-border); border-radius: var(--jini-radius-md) }
 .om-office__plugin :is(.jini-office-file, .jini-office-pdfs-row) { box-sizing: border-box; min-block-size: 3rem; margin: 0; padding-block: var(--jini-space-1, 4px); padding-inline: var(--jini-space-3, 12px); border-block-end: var(--jini-border-width, 1px) solid var(--jini-border) }
 .om-office__plugin :is(.jini-office-file, .jini-office-pdfs-row):last-child { border-block-end: 0 }
