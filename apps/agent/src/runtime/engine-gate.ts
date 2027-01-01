@@ -52,9 +52,13 @@ async function relay({ gate, request, response }: Exchange): Promise<Step | unde
   return { tools, cut: await forward({ gate, request, response, body, signal }) };
  } catch (error) {
   // Report before closing: the engine must see the turn end, not a connection it would try again.
-  if (tools && !signal.aborted) gate.failed({ error: error instanceof Error ? error : new Error('The model request failed.') });
+  if (tools && !signal.aborted) reportFailure({ gate, error });
   response.destroy();
  }
+}
+
+function reportFailure({ gate, error }: { gate: Gate; error: unknown }): void {
+ gate.failed({ error: error instanceof Error ? error : new Error('The model request failed.') });
 }
 
 async function readBody({ request }: Pick<Exchange, 'request'>): Promise<Buffer> {

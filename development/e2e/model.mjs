@@ -141,10 +141,10 @@ function scriptedFrames({ turn, body, index, config }) {
   /** @type {Array<{ name: string, input: unknown }>} */
   const calls = turn.calls ?? [];
   const advertised = body.tools?.map(({ function: declared }) => declared.name) ?? [];
-  const offered = ({ name }) => advertised.find(tool => appTool({ name: tool }) === name) ?? name;
+  const offered = new Map((body.tools ?? []).map(({ function: { name } }) => [appTool({ name }), name]));
   const toolCalls = calls.map(({ name, input }, position) => ({
     index: position, id: 'e2e_' + index + '_' + position, type: 'function',
-    function: { name: offered({ name: substitute({ value: name, lookup }) }), arguments: JSON.stringify(substitute({ value: input, lookup })) },
+    function: { name: offered.get(substitute({ value: name, lookup })) ?? name, arguments: JSON.stringify(substitute({ value: input, lookup })) },
   }));
   assert(toolCalls.every(({ function: called }) => advertised.includes(called.name)), 'Scripted tool absent from provider request');
   const frame = ({ delta, finish = null }) => JSON.stringify({ id: 'e2e-' + index, model: body.model,

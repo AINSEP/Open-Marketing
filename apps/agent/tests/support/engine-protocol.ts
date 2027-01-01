@@ -63,7 +63,8 @@ export function describeEngine({ protocol }: { protocol: WireProtocol }): void {
    const f = await fixture({ script: [{ hold: true, text: 'Never finished' }] });
    const runId = await f.start();
    await vi.waitFor(() => expect(f.service.steps).toHaveLength(1), { timeout: 20_000 });
-   expect(engineProcesses({ root: f.root })).not.toEqual([]);
+   // Only Linux tells which folder a process works in.
+   if (process.platform === 'linux') expect(engineProcesses({ root: f.root })).not.toEqual([]);
    expect(await f.runtime.cancelRun({ protocolVersion: 1, runId, reason: 'owner' })).toMatchObject({ ok: true });
    await vi.waitFor(() => expect(engineProcesses({ root: f.root })).toEqual([]), { timeout: 10_000 });
    expect(f.service.dropped()).toBeGreaterThan(0);
