@@ -90,7 +90,7 @@ export function createNodeBootIo(required: { projectRoot: string; studioRoot: st
             method: 'POST', headers: init?.headers, body: typeof init?.body === 'string' ? init.body : undefined,
             signal: init?.signal ?? undefined, redirect: 'error',
         });
-    return { ...required, outbound, budgetNotificationFetch, connectorFederationExchange: connectorExchange, fs, memoryFiles: fs, importFiles: createNodeGuardedReaderFilesystem({}), ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path }) => new Database(path), loadPluginModule,
+    return { ...required, outbound, budgetNotificationFetch, connectorFederationExchange: connectorExchange, fs, memoryFiles: fs, importFiles: createNodeGuardedReaderFilesystem({}), ...(optional.studioDevUrl ? { studioAsset: createStudioDevProxy({ devUrl: optional.studioDevUrl, fetch }) } : {}), createNodeListener, openSqlite: ({ path, fileMustExist = false }) => new Database(path, { fileMustExist }), loadPluginModule,
         randomToken: () => randomBytes(32).toString('hex'),
         addonEffects: input => createNodeAddonEffects({ ...input, loadModule: loadAddonModule }),
         addonYaml: { read: readAddonYaml }, oauth: createOAuthHttp({}, { timed: outbound.wrapClient }),
