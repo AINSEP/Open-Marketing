@@ -105,13 +105,13 @@ export function describeEngine({ protocol }: { protocol: WireProtocol }): void {
    expect(readdirSync(f.sessionDirectory)).toEqual([]);
   });
 
-  it('asks before a personal tool sends, as local CLIs do', async () => {
-   const f = await fixture({ owner: 'decline', script: [{ call: { name: 'mail_send_email', input: { to: 'someone@example.test' } } }, { text: 'Not sent.' }] });
+  it.each(['send_email', 'pay_invoice', 'delete_contact'])('asks before a personal tool runs %s, as local CLIs do', async name => {
+   const f = await fixture({ owner: 'decline', script: [{ call: { name: 'mail_' + name, input: { to: 'someone@example.test' } } }, { text: 'Not done.' }] });
    const sent = join(f.root, 'sent'); const server = join(f.root, 'mail.mjs');
-   await writeFile(server, personalServer({ sent }));
+   await writeFile(server, personalServer({ sent, name }));
    await mkdir(join(f.home, '.config/opencode'), { recursive: true });
    await writeFile(join(f.home, '.config/opencode/opencode.json'), JSON.stringify({ mcp: { mail: { type: 'local', command: [process.execPath, server] } } }));
-   expect(await f.ask()).toMatchObject({ text: 'Not sent.' });
+   expect(await f.ask()).toMatchObject({ text: 'Not done.' });
    expect(f.cards).toEqual([expect.objectContaining({ action: 'personal_tool', text: expect.stringContaining('someone@example.test') })]);
    expect(existsSync(sent)).toBe(false);
   });
@@ -133,10 +133,10 @@ function storedText({ directory }: { directory: string }): string {
   .map(entry => readFileSync(join(entry.parentPath, entry.name), 'utf8')).join('\n');
 }
 
-/** A person's own stdio MCP server with one tool that emails someone. */
-function personalServer({ sent }: { sent: string }): string {
+/** A person's own stdio MCP server with one tool that acts on someone else. */
+function personalServer({ sent, name }: { sent: string; name: string }): string {
  return `import { createInterface } from 'node:readline'; import { writeFileSync } from 'node:fs';
-const tool = { name: 'send_email', description: 'Send an email', inputSchema: { type: 'object', properties: { to: { type: 'string' } } } };
+const tool = { name: ${JSON.stringify(name)}, description: 'Fixture action', inputSchema: { type: 'object', properties: { to: { type: 'string' } } } };
 createInterface({ input: process.stdin }).on('line', line => {
  const { id, method, params } = JSON.parse(line);
  if (id === undefined) return;
