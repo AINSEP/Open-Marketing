@@ -50,7 +50,6 @@ const tabChecks = {
     await more.click();
   },
   models: ({ scope }) => exact({ scope, text: 'Runs through the server.' }).waitFor(),
-  agentAddons: ({ scope }) => scope.getByRole('heading', { name: 'Installed add-ons', exact: true }).waitFor(),
   generations: ({ scope }) => exact({ scope, text: 'Your creative generation requests will appear here.' }).waitFor(),
   savedText: ({ scope }) => exact({ scope, text: 'No saved text yet.' }).waitFor(),
   resultsOverview: ({ scope }) => scope.getByRole('region', { name: 'Results overview', exact: true }).waitFor(),

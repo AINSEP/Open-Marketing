@@ -25,7 +25,7 @@ import { OwnerApprovalCard } from '../../features/approve/index.js';
 
 import { MeasureSections, SettingsSections, ActivitySections, WorkspaceLanguage } from '../../pages/sections/index.js';
 import {
-  PluginsPage, AgentPluginsPage, SkillsPage, InstalledAgentAddons, MessagingSettings, WorkspaceConnectorsPage,
+  PluginsPage, AgentPluginsPage, SkillsPage, MessagingSettings, WorkspaceConnectorsPage,
   MarketplacePage, MarketplaceLink, AgentRuntimes, PlannedPage, CalendarPage, AutomationsPage,
   OfficePage, InboxPage, AudiencePage, ReportsPage, ObservabilityPage, TrackingPage,
   LeadsPage, MeasurePage, ResultsOverview, SyncNotices, Playground, BrowserPage,
@@ -223,8 +223,7 @@ function AiAgents({ shell, host }: { shell: ReturnType<typeof useShell>; host: S
   if (!shell.snapshot) return <p role="status">{t('Opening your workspace…')}</p>;
   return <AgentRuntimes session={host.session} state={shell.session} inventory={shell.inventory} available={shell.chatAvailable}
     sample={shell.mode === 'sample'} sampleSelection={shell.chatRoute.sampleSelection} openChat={shell.chatRoute.openChat} isCurrent={shell.chatRoute.isCurrent}
-    keys={{ api: host.api, runtime: host.runtime }}
-    addons={<InstalledAgentAddons api={host.api} runtime={host.runtime} catalog={shell.installedAddons} revision={host.addonRevision ?? host.reconnectVersion} />} />;
+    keys={{ api: host.api, runtime: host.runtime }} />;
 }
 /** Local shell chrome follows Tovu's grouped sidebar without taking over OM routing. */
 function Sidebar(props: { shell: ReturnType<typeof useShell>; api: StudioApiPort }) {
