@@ -71,7 +71,11 @@ it.each(['damaged', ''])('does not report a damaged daily copy as saved after re
     try {
         await mkdir(copies, { mode: 0o700 });
         native.exec('CREATE TABLE records (value TEXT)');
-        await native.backup(join(copies, 'backup-2026-01-01.sqlite'));
+        const expired = 'backup-2026-01-01.sqlite';
+        await native.backup(join(copies, expired));
+        const sidecars = ['-journal', '-wal', '-shm'].map(suffix => expired + suffix);
+        for (const name of sidecars) await writeFile(join(copies, name), 'expired');
+        expect(await readdir(copies)).toEqual(expect.arrayContaining(sidecars));
         await writeFile(join(copies, 'backup-2026-01-02.sqlite'), contents);
         await backup.runOnce();
         expect(await backup.read()).toMatchObject({ value: { status: 'failed', lastBackupDay: null } });
@@ -113,7 +117,11 @@ it('removes SQLite sidecars with expired daily copies after a restart', async ()
         native.pragma('journal_mode = WAL');
         native.exec('CREATE TABLE records (value TEXT)');
         await mkdir(copies, { mode: 0o700 });
-        await native.backup(join(copies, 'backup-2026-01-01.sqlite'));
+        const expired = 'backup-2026-01-01.sqlite';
+        await native.backup(join(copies, expired));
+        const sidecars = ['-journal', '-wal', '-shm'].map(suffix => expired + suffix);
+        for (const name of sidecars) await writeFile(join(copies, name), 'expired');
+        expect(await readdir(copies)).toEqual(expect.arrayContaining(sidecars));
         await backup.set({ enabled: true, keep: 1 });
         await backup.runOnce();
         now += 86_400_000;
