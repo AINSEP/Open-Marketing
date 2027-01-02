@@ -152,19 +152,21 @@ it('one accepted choice records duration; duplicate clicks and a late failure af
 it('reads the durable operation after a timed-out approval instead of reporting failure', async () => {
   const pending = Promise.withResolvers<Awaited<ReturnType<StudioApiPort['approve']>>>();
   const fixture = approvalTelemetry({ approve: () => pending.promise });
-  let reads = 0;
-  const operation: StudioApiPort['operation'] = async ({ operationId }) => {
-    const first = reads++ === 0;
+  const reads: string[] = [];
+  const operation: StudioApiPort['operation'] = async request => {
+    const operationId = fixture.card.operationId;
+    const first = reads.push(request.operationId) === 1;
     const value: ToolOperation = first ? { status: 'pending', operationId } : { status: 'completed', operationId, output: { saved: true } };
     return { ok: true, value };
   };
   const hook = renderHook(() => useApprovalCard({ card: fixture.card, api: { ...fixture.api, operation }, runtime: fixture.runtime, sample: false }));
   act(() => { void hook.result.current.buttons[0].onClick(); });
   await act(async () => { fixture.timer.advance({ ms: 15000 }); });
-  await waitFor(() => expect(reads).toBe(1));
+  await waitFor(() => expect(reads).toEqual([fixture.card.operationId]));
   expect(hook.result.current.statusText).toBe('Sending your choice…');
   await act(async () => { fixture.timer.advance({ ms: 1000 }); });
   await waitFor(() => expect(hook.result.current.statusText).toBe('Choice recorded · the server action finished'));
+  expect(reads).toEqual([fixture.card.operationId, fixture.card.operationId]);
   hook.unmount();
 });
 it('unanswered expiry emits once while a decision at the deadline sends no approval', async () => {
