@@ -634,6 +634,21 @@ it('commits the new chat and typed message to disk before dispatch', async () =>
   expect(launch).toHaveBeenCalledOnce();
  } finally { f.close(); await fs.rm(directory, { recursive: true, force: true }); }
 });
+it.each([
+ { name: 'typed apart from the composed prompt', prompt: 'Composer hint.\n\nMy question', typed: ' My question ' },
+ { name: 'with a secret', prompt: 'Composer hint.\n\npassword=fixture-secret-1234', typed: 'password=fixture-secret-1234' },
+ { name: 'sent as typed', prompt: ' My question ', typed: undefined },
+])('tells the agent the message exactly as the next turn will read it from the chat: $name', async ({ prompt, typed }) => {
+ const f = await fixture();
+ const launched: { runId: string; conversationId: string; savedText?: string }[] = [];
+ try {
+  const run = value({ result: await f.runs.start({ context, prompt, typed, async launch(input) { launched.push(input); return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
+  const settings = { mode: 'sandbox' as const, model: 'sandbox', connectionId: null };
+  const { messages } = value({ result: await f.conversations.modelContext({ context, conversationId: run.conversationId, settings }) });
+  expect(messages[0]).toMatchObject({ role: 'user', text: launched[0].savedText });
+  expect(launched[0].savedText).not.toContain('fixture-secret');
+ } finally { f.close(); }
+});
 it('persists the redacted launch refusal on the accepted run', async () => {
  const f = await fixture();
  const refusal = { ok: false, error: { code: 'unavailable', message: 'Agent launch failed. token=fixture-secret', retryable: false } } as const;

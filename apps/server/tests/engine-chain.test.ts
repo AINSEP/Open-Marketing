@@ -79,12 +79,14 @@ it.each(['anthropic', 'openai', 'google'] as const)('answers a %s chat with the 
   // The key a person saves on the existing card is all the chat needs.
   await post({ path: '/api/addons/v1/integrations/token', body: { pluginId: provider, connectionId: 'saved', plaintext: savedKey } });
   await post({ path: '/api/assistant/settings', body: { mode: 'model', provider, model: service.model, connectionId: 'saved' } });
-  const run = await post({ path: '/api/runs', body: { prompt: 'Look around' } });
-  const page = await vi.waitFor(async () => {
-   const { value } = await (await fetch(origin + '/api/runs/' + run.runId + '/events?after=0', { headers })).json() as { value: { status: string; events: RunEvent[] } };
+  const finished = ({ runId }: { runId: string }) => vi.waitFor(async () => {
+   const { value } = await (await fetch(origin + '/api/runs/' + runId + '/events?after=0', { headers })).json() as { value: { status: string; events: RunEvent[] } };
    if (value.status === 'running') throw new Error('The run is still going');
    return value;
   }, { timeout: 40_000, interval: 50 });
+  // A picked add-on, skill or folder adds a line that the chat neither saves nor shows.
+  const run = await post({ path: '/api/runs', body: { prompt: 'Use these enabled add-ons when relevant: Fixture.\n\nLook around', typed: 'Look around' } });
+  const page = await finished(run);
   expect(page.status, JSON.stringify(page.events.at(-1))).toBe('completed');
   const saved = (await (await fetch(origin + '/api/conversations/' + run.conversationId + '?limit=100', { headers })).json()).value;
   expect(saved.messages.at(-1).text).toBe('All done.');
@@ -98,6 +100,11 @@ it.each(['anthropic', 'openai', 'google'] as const)('answers a %s chat with the 
    ...readdirSync(stateRoot, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
     .map(entry => [join(entry.parentPath, entry.name).slice(stateRoot.length), readFileSync(join(entry.parentPath, entry.name), 'latin1')] as const)]);
   expect([...places].filter(([, text]) => text.includes(savedKey)).map(([place]) => place)).toEqual([]);
+  // The next turn continues the same session: what the shell printed is still there, and nothing is run again.
+  const next = await finished(await post({ path: '/api/runs', body: { prompt: 'What did you see?', conversationId: run.conversationId } }));
+  expect(next.status, JSON.stringify(next.events.at(-1))).toBe('completed');
+  expect(sent).toHaveLength(4);
+  expect(sent[3].body).toContain('shell-ran\\n');
   // Deleting the chat deletes what the engine kept of it.
   expect((await fetch(origin + '/api/conversations/' + run.conversationId, { method: 'DELETE', headers })).status).toBe(200);
   await vi.waitFor(() => expect(readdirSync(join(stateRoot, 'engine-sessions'))).toEqual([]));

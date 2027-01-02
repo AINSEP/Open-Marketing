@@ -99,7 +99,7 @@ async function askEngine(required: Turn, { provider, failure }: { provider: Prov
   if (refused) throw refused;
   if (result.limit) return { stopReason: toolStepLimitReason };
   if (result.reason !== 'done') throw new Error(events.error());
-  await chat.save({ text: turn.run.prompt, prompt: turn.prompt, reply: events.reply(), exactSecrets: secrets(required) });
+  await chat.save({ text: turn.run.savedText ?? turn.run.prompt, prompt: turn.prompt, reply: events.reply(), exactSecrets: secrets(required) });
   return { stopReason: gate.outputLimitReached() ? 'output_limit' : 'stop' };
  } finally { await agent.dispose?.(); }
 }
