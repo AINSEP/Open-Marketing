@@ -105,7 +105,11 @@ it('sends a wire-safe email-only lead and refreshes the list', async () => {
   const f = fixture({ items: [] });
   const items: LeadDisplay[] = [];
   const tool = vi.fn<NonNullable<StudioApiPort['tool']>>(async ({ call }) => {
-    if (call.name === 'om_leads_add') items.push(unattributed);
+    if (call.name === 'om_leads_add') {
+      items.push({ ...unattributed, source: { kind: 'manual', ref: 'referral' },
+        manual: { name: 'Taylor Moss', source: 'Manual referral', consent: 'unknown' } });
+      return { ok: true, value: { status: 'completed', output: { leadId: unattributed.leadId } } };
+    }
     return { ok: true, value: { status: 'completed', output: { items: [...items], cursor: null } } };
   });
   render(<LeadsPage api={{ ...f.api, tool }} runtime={f.host.runtime} />);
@@ -114,7 +118,9 @@ it('sends a wire-safe email-only lead and refreshes the list', async () => {
   fireEvent.change(screen.getByLabelText('Lead email'), { target: { value: 'taylor@example.test' } });
   fireEvent.change(screen.getByLabelText('Lead source'), { target: { value: 'Manual referral' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add lead' }));
-  await within(await screen.findByRole('list', { name: 'Leads' })).findByText('Form submission');
+  const rows = within(await screen.findByRole('list', { name: 'Leads' }));
+  await rows.findByText('Taylor Moss');
+  expect(rows.getByRole('listitem').textContent).toContain('Manual referral');
   expect(tool.mock.calls.map(([{ call }]) => call.name)).toEqual(['om_leads_list', 'om_leads_add', 'om_leads_list']);
   for (const label of ['Lead name', 'Lead email', 'Lead source']) {
     expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe('');
