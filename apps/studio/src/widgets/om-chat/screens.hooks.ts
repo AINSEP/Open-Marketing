@@ -1,28 +1,28 @@
 /** Drawn screens in the chat, full page or docked. A switched-off chat never loads an engine. */
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject } from 'react';
 import { getPlaygroundRenderTarget, subscribeToPlaygroundRenderTarget } from '@jini-ai/admin/shell/lib/playground-render-target-bus';
 import { useT } from '@jini-ai/ui';
 import type { ChatMessage } from '@jini-ai/chat';
-import { defaultScreenConfig, hasScreenReply, readDrawnScreens, saveDrawnScreens, screenRuntime, useScreenRuntime, type ScreenAction, type ScreenAppConfig, type ScreenSurface } from '../../features/screen-engines/index.js';
+import type { ChatPaneProps } from '@jini-ai/chat/react/chat-pane';
+import { hasScreenReply, loadScreenRuntime, readDrawnScreens, saveDrawnScreens, screenRuntime, useScreenRuntime, type ScreenAction, type ScreenAppConfig, type ScreenSurface } from '../../features/screen-engines/index.js';
 
 export type ScreenSend = MutableRefObject<((required: { text: string }) => Promise<void>) | undefined>;
 
-interface Options { fullPage?: boolean; storage?: Pick<Storage, 'getItem' | 'setItem'> | null; config?: ScreenAppConfig; insert(required: { text: string }): void }
+interface Options { open: boolean; fullPage?: boolean; storage?: Pick<Storage, 'getItem' | 'setItem'> | null; config?: ScreenAppConfig; composer: NonNullable<ChatPaneProps['composerHandle']> }
 
-export function useDrawnScreens({ fullPage, storage, config = defaultScreenConfig, insert }: Options) {
+export function useDrawnScreens({ open, fullPage, storage, config, composer }: Options) {
   const t = useT();
   const [on, setOn] = useState(() => readDrawnScreens({ storage }));
   const onRef = useRef(on);
   useLayoutEffect(() => { onRef.current = on; }, [on]);
   const board = useSyncExternalStore(subscribeToPlaygroundRenderTarget, getPlaygroundRenderTarget, () => null);
   const send: ScreenSend = useRef(undefined);
-  const insertRef = useRef(insert);
-  useLayoutEffect(() => { insertRef.current = insert; }, [insert]);
+  useEffect(() => { if (open) void loadScreenRuntime(); }, [open]);
   // An action or a picture comes from a drawn screen, so the screen code is already here.
-  const onAction = useCallback((action: ScreenAction) => screenRuntime()?.runChatAction({ action, send: send.current, insert: input => insertRef.current(input) }), []);
+  const onAction = useCallback((action: ScreenAction) => screenRuntime()?.runChatAction({ action, send: send.current, insert: ({ text }) => composer.current?.insertText(text) }), [composer]);
   /** The engine to instruct the model with, or null. */
-  const engine = useCallback(async () => onRef.current ? screenRuntime()?.currentEngine() ?? null : null, []);
-  const colorScheme = config.colorScheme();
+  const engine = useCallback(async () => onRef.current ? (await loadScreenRuntime())?.currentEngine() ?? null : null, []);
+  const colorScheme = config?.colorScheme() ?? 'light';
   const surface = useMemo<ScreenSurface>(() => ({ enabled: on, onAction, board, host: {
     colorScheme,
     resolveMedia: input => screenRuntime()?.screenMediaUrl(input) ?? null,

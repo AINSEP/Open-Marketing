@@ -113,6 +113,18 @@ describe('chat transport', () => {
     expect(run.seen).toEqual([{ kind: 'text', text: 'Hello ' }, { kind: 'text', text: 'there.' }]);
   });
 
+  it('starts an ordinary run without waiting for the screen code', async () => {
+    vi.resetModules();
+    vi.doMock('../src/features/screen-engines/runtime.js', () => new Promise(() => {}));
+    try {
+      const unloaded = await import('../src/features/screen-engines/transport.js');
+      const startRun = vi.fn(async () => ({ runId: 'run' }));
+      const transport = unloaded.screenTransport({ transport: { startRun } as unknown as ChatTransport, engine: async () => null });
+      void transport.startRun({ history: [] } as never, {} as never);
+      await vi.waitFor(() => expect(startRun).toHaveBeenCalledTimes(1));
+    } finally { vi.doUnmock('../src/features/screen-engines/runtime.js'); vi.resetModules(); }
+  });
+
   it('moves a saved screen out of a reply, and returns other messages unchanged', () => {
     const plain = { id: 'a', role: 'assistant' as const, content: 'Hello' };
     expect(screenMessage({ message: plain })).toBe(plain);

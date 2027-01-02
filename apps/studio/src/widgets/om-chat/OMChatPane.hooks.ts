@@ -80,8 +80,7 @@ export function useOMChatPane(required: OMChatPaneProps & { providers?: ChartPro
   const panelRef = useRef<HTMLElement>(null), wasOpen = useRef(false);
   const [opened, setOpened] = useState(required.open);
   const draft = useDockDraft({ ...required, state, panelRef });
-  const screens = useDrawnScreens({ fullPage: required.fullPage, storage: required.storage, config: required.screens,
-    insert: ({ text }) => draft.handle.current?.insertText(text) });
+  const screens = useDrawnScreens({ open: required.open, fullPage: required.fullPage, storage: required.storage, config: required.screens, composer: draft.handle });
   const fab = useDockFab({ panelRef, open: required.open, storage: required.storage, onToggle: draft.toggle });
   const tokenPaste = useTokenPaste({ session: required.session, panelRef });
   // Jini passes the same upload refs to startRun. A queue move retains those refs until acceptance.

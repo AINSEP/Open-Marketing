@@ -6,9 +6,8 @@ import { liveSplitter, splitEvents, textWithoutScreens } from './events.js';
 
 type RunInput = Parameters<ChatTransport['startRun']>[0];
 
-export async function screenInput({ input, engine }: { input: RunInput; engine(): Promise<ScreenEngine | null> }): Promise<RunInput> {
-  const chosen = await engine();
-  return chosen ? { ...input, context: { ...input.context, screenEngine: { id: chosen.id, version: chosen.version, instructions: chosen.instructions } } } : input;
+export function screenInput({ input, engine: { id, version, instructions } }: { input: RunInput; engine: ScreenEngine }): RunInput {
+  return { ...input, context: { ...input.context, screenEngine: { id, version, instructions } } };
 }
 
 export function screenMessage({ message }: { message: ChatMessage }): ChatMessage {

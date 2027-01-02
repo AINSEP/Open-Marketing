@@ -1,6 +1,2 @@
-/** App configuration for drawn screens, supplied by composition. */
+/** App configuration for drawn screens, supplied by composition. Without it screens are drawn light. */
 export interface ScreenAppConfig { colorScheme(): 'light' | 'dark' }
-
-export const defaultScreenConfig: ScreenAppConfig = {
-  colorScheme: () => 'light',
-};

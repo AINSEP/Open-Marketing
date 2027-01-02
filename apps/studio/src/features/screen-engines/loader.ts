@@ -1,4 +1,4 @@
-/** Fetches ./runtime.js when a message is first sent or a saved screen is first shown, never at start-up. */
+/** Fetches ./runtime.js when a chat is first open, so it is here before a reply can hold a screen. */
 export type ScreenRuntime = typeof import('./runtime.js');
 
 let loaded: ScreenRuntime | null = null;
