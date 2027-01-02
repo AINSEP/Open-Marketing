@@ -2,6 +2,7 @@
 import { createElement } from 'react';
 import { readFileSync } from 'node:fs';
 import { URL as FileUrl } from 'node:url';
+import type { ToolCall } from '@open-marketing/contracts';
 import type { ConnectorListing, ConnectorInstaller, ConnectResult } from '@jini-ai/connectors/ports';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -10,12 +11,12 @@ import { renderWithStudioUi as render } from './support/render.js';
 import { testRuntime } from "./support/runtime.js";
 import { createSampleStudioApi } from "../src/shared/api/index.js";
 
-const listing: ConnectorListing = {
+const listing = {
   id: 'example.org/mail', name: 'example.org/mail', publisher: 'example.org',
   title: 'Fixture mail', description: '', version: '1.0.0', transport: 'remote',
   remoteUrl: 'https://example.org/mcp', auth: 'oauth', requiredHeaders: [],
   verifiedPublisher: true, source: 'registry',
-};
+} satisfies ConnectorListing;
 
 function renderConnectors({ listings, connect }: { listings: ConnectorListing[]; connect: ConnectorInstaller['connect'] }) {
   return render(createElement(WorkspaceConnectorsPage, {
@@ -132,13 +133,13 @@ it('shows a catalog failure that arrives without a connector code in plain words
 
 it('lists a saved connector that waits for sign-in, with a way to sign in again and to remove it', async () => {
   const { runtime } = testRuntime();
-  const installed = { id: 'mail', title: 'Fixture mail', listingId: listing.id, url: listing.remoteUrl!, transport: 'remote', auth: 'oauth', status: 'needs_auth' };
+  const installed = { id: 'mail', title: 'Fixture mail', listingId: listing.id, url: listing.remoteUrl, transport: 'remote', auth: 'oauth', status: 'needs_auth' };
   let removed = false;
   const writes: unknown[] = [];
   const tool: NonNullable<import('../src/shared/api/index.js').StudioApiPort['tool']> = async ({ call }) => {
     if (call.name === 'om_connector_disconnect') removed = true;
     if (!['om_connector_catalog', 'om_connectors_list'].includes(call.name)) writes.push({ name: call.name, input: call.input });
-    const output = call.name === 'om_connectors_list' ? (removed ? [] : [installed])
+    const output: ToolCall['input'] = call.name === 'om_connectors_list' ? (removed ? [] : [installed])
       : call.name === 'om_connector_catalog' ? { listings: [listing], nextCursor: null, dropped: 0, stale: false }
       : { status: 'connected', serverId: 'mail' };
     return { ok: true, value: { status: 'completed', output } };
@@ -177,7 +178,7 @@ it('adds a connector by its HTTPS address', async () => {
   const { runtime } = testRuntime();
   const url = 'https://custom.example.test/mcp';
   const tool = vi.fn<NonNullable<import('../src/shared/api/index.js').StudioApiPort['tool']>>(async ({ call }) => {
-    const output = call.name === 'om_connectors_list' ? [] : call.name === 'om_connector_catalog'
+    const output: ToolCall['input'] = call.name === 'om_connectors_list' ? [] : call.name === 'om_connector_catalog'
       ? { listings: [], nextCursor: null, dropped: 0, stale: false } : { status: 'connected', serverId: 'custom' };
     return { ok: true, value: { status: 'completed', output } };
   });
