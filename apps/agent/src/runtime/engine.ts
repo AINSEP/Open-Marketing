@@ -33,8 +33,7 @@ const maxSteps = 100;
 /** The harness's own cards are off because every call outside the app goes to the app's approval gate instead. */
 const gateDecides = { deletion: false, spending: false, outbound: false, access: false, toolChanges: false, browserActions: false };
 /** The prompt replaces one that introduces a command-line coding tool and keeps answers to a few lines.
- * JINI gap: the harness sets these two rules on the main session only. Here they reach subagents too, so every shell command
- * and file edit goes through the harness, which asks before a delete. */
+ * The permissions send every agent's shell commands and file edits through the harness, which asks before a delete. */
 const engineSettings = JSON.stringify({ permission: { bash: 'ask', edit: 'ask' },
  agent: { build: { prompt: 'Follow the assistant instructions below. Use your tools to do the work.' } } });
 
