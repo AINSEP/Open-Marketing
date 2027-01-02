@@ -121,8 +121,13 @@ it('uses the active save guard during edits even without retry controls', async 
     root.querySelector('p')!.dataset.code = 'open-failed';
     await waitFor(() => expect(publish).toHaveBeenCalledTimes(3));
     dirty = true;
-    await publish.mock.calls[2]![0].problem?.run?.();
+    const problem = publish.mock.calls[2]![0].problem!;
+    expect(problem).toMatchObject({ message: "Couldn't open this spreadsheet.", actionLabel: 'Try again', run: expect.any(Function) });
+    await problem.run!();
     expect(reopen).not.toHaveBeenCalled();
+    dirty = false;
+    await problem.run!();
+    expect(reopen).toHaveBeenCalledOnce();
     if (typeof dispose === 'function') dispose();
     expect(release).toHaveBeenCalledOnce();
   } finally { stop(); root.remove(); }
