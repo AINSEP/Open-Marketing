@@ -66,8 +66,9 @@ export async function startModelService({ protocol, token, script }: { protocol:
   response.writeHead(200, { 'content-type': 'text/event-stream' });
   const text = wire.reply(reply);
   if (!reply.hold && !reply.breakOff) { response.end(text); return; }
-  response.write(text.split('\n\n')[0] + '\n\n');
-  if (reply.breakOff) setTimeout(() => response.destroy(), 20);
+  // A broken-off reply ends the moment its text is out. A held one never gets that far.
+  const sent = reply.breakOff ? text.indexOf(JSON.stringify(reply.text)) : 0;
+  response.write(text.slice(0, text.indexOf('\n\n', sent) + 2), () => { if (reply.breakOff) response.destroy(); });
  }
  const server = createServer((request, response) => { void (async () => {
   const chunks: Buffer[] = [];

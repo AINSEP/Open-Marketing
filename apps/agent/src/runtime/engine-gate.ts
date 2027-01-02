@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { setTimeout as wait } from 'node:timers/promises';
 import { z } from 'zod';
 
 type Gate = { target: string; path: string; fetch: typeof fetch; signal: AbortSignal; failed(required: { error: Error }): void };
@@ -19,6 +20,8 @@ const refusalSchema = z.object({ error: z.object({ message: z.string(), vendorMe
 /** Inside a JSON string these quotes would be escaped, so reply text cannot match. */
 const outputLimit = /"(?:stop_reason|finish_reason|finishReason)"\s*:\s*"(?:max_tokens|length|MAX_TOKENS)"/u;
 const markerLength = 64;
+/** The engine shows text a few milliseconds after it gets it. Ending the turn sooner than that would lose the last words. */
+const lastWordsMs = 500;
 
 /** @example const gate = await startModelGate({ target, fetch, signal, failed }); */
 export async function startModelGate(required: Omit<Gate, 'path'>): Promise<ModelGate> {
@@ -56,6 +59,7 @@ async function relay({ gate, request, response }: Exchange): Promise<Step | unde
   return { tools, cut: await forward({ gate, request, response, body, signal }) };
  } catch (error) {
   // Report before closing: the engine must see the turn end, not a connection it would try again.
+  if (response.headersSent) await wait(lastWordsMs, undefined, { signal }).catch(() => { /* Safe to ignore because the turn was stopped, which the check below sees. */ });
   if (tools && !signal.aborted) reportFailure({ gate, error });
   response.destroy();
  }

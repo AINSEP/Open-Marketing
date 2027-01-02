@@ -77,7 +77,7 @@ it('adds no internal words when two tools of one step fail', async () => {
 
 it('keeps text already shown and does not repeat it when the service breaks off', async () => {
  const f = await fixture({ script: [{ breakOff: true, text: 'Partial' }] });
- expect((await f.ask()).end.kind).toBe('error');
+ expect(await f.ask()).toMatchObject({ text: 'Partial', end: { kind: 'error' } });
  expect(f.service.steps).toHaveLength(1);
 }, 60_000);
 
