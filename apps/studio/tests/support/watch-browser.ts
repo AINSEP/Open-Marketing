@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client';
-import { chatWatchPreferenceHandle, watchCapability, type ConfirmationCard, type MediaItem, type RunEvent, type WatchMessage } from '@open-marketing/contracts';
+import { chatWatchPreferenceHandle, watchCapability, type ApprovalResponse, type ToolCall, type ConfirmationCard, type MediaItem, type RunEvent, type WatchMessage } from '@open-marketing/contracts';
 import { createStudioApp } from '../../src/composition/index.js';
 import { browserRuntime, browserRoutes } from '../../src/composition/adapters/browser.js';
 import { createSampleStudioApi, type StudioApiPort, type StudioRun } from '../../src/shared/api/index.js';
@@ -23,7 +23,13 @@ let media: MediaItem = { id: 'fixture-photo', title: 'Spring photo', alt: 'Photo
 let starts: Parameters<StudioApiPort['start']>[0] | undefined;
 let card: ConfirmationCard | undefined;
 let approvals = 0;
-const writes: unknown[] = [];
+const decisions: ApprovalResponse[] = [];
+function pendingBrand({ operationId, input }: Pick<ToolCall, 'operationId' | 'input'>) {
+  card = { ...sampleCards({ clock: runtime.clock })[0], cardId: 'brand-review', operationId, classification: 'write',
+    arguments: { tool: 'om_brand_save_draft', input } };
+  return { ok: true, value: { status: 'pending', cardId: card.cardId, operationId } } as const;
+}
+const writes: { call: ToolCall; runId?: string; frontendSessionId?: string; watchToken?: string }[] = [];
 const events = ({ input }: { input: unknown }) => channel.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(input) }));
 const api: StudioApiPort = { ...sample,
   async snapshot() {
@@ -45,13 +51,27 @@ const api: StudioApiPort = { ...sample,
     if (input.call.name === 'om_brand_get') return { ok: true, value: { status: 'completed', output: revision } };
     if (input.call.name === 'om_brand_confirmed') return { ok: true, value: { status: 'completed', output: null } };
     writes.push({ call: input.call, runId: input.runId, frontendSessionId: input.frontendSessionId, watchToken: input.watchToken });
+    if (input.call.name === 'om_brand_save_draft' && !input.watchToken) return pendingBrand(input.call);
     revision = { ...revision, revision: 8, kit: intended.kit };
     return { ok: true, value: { status: 'completed', output: revision } };
   },
-  async operation({ operationId }) { return { ok: true, value: { status: 'completed', operationId, output: operationId === 'media-op' ? media : revision } }; },
+  async approvalCard() {
+    if (!card) throw new Error('Missing review');
+    return { ok: true, value: card };
+  },
+  async operation({ operationId }) {
+    if (card?.cardId === 'brand-review' && card.operationId === operationId) {
+      if (!approvals) return { ok: true, value: { status: 'pending', operationId, cardId: card.cardId } };
+      return { ok: true, value: { status: 'unknown', operationId, error: { code: 'conflict', message: 'Brand revision changed', retryable: false } } };
+    }
+    return { ok: true, value: { status: 'completed', operationId, output: operationId === 'media-op' ? media : revision } }; },
   async approve({ response }) {
     if (response.cardId === card?.cardId && response.operationId === card.operationId && response.argumentsDigest === card.argumentsDigest && response.choice === 'allow') {
-      approvals++; media = { ...media, status: 'trashed' };
+      approvals++;
+      decisions.push(response);
+      if (card.cardId === 'media-card') media = { ...media, status: 'trashed' };
+      if (card.cardId === 'brand-review') revision = { ...revision, revision: 8,
+        kit: { ...kit, business: { ...kit.business, name: 'Changed elsewhere' } } };
       return { ok: true, value: { status: 'recorded' } };
     }
     return { ok: false, error: { code: 'forbidden', message: 'Fixture card mismatch', retryable: false } };
@@ -94,6 +114,12 @@ export const watchFixture = {
   requestedScreen: () => starts?.screen,
   effects: () => ({ approvals, writes }),
   mediaStatus: () => media.status,
+  decisions: () => decisions,
+  activation() {
+    card = { ...sampleCards({ clock: runtime.clock })[1], cardId: 'launch-review', operationId: 'launch',
+      arguments: { tool: 'om_campaign_activate', input: { campaignId: 'draft', deploymentOperationId: 'paused' } } };
+    return card;
+  },
   intended,
   review() {
     card = { ...sampleCards({ clock: runtime.clock })[0], cardId: 'media-card', operationId: 'media-op',

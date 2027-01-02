@@ -212,3 +212,46 @@ it.skipIf(!process.env.CI && process.env.OM_BROWSER_REQUIRED !== 'yes' && !exist
     }
   } });
 }, 45000);
+
+it.skipIf(!process.env.CI && process.env.OM_BROWSER_REQUIRED !== 'yes' && !existsSync(binary))('keeps edits when a trusted Brand draft approval encounters a conflict', async () => {
+  await browserJourney({ run: async page => {
+    page.setDefaultTimeout(7000);
+    await page.goto(new URL('/creative?tab=brand-profile', page.url()).href);
+    const name = page.getByRole('textbox', { name: 'Business name' });
+    await page.locator('input[value="Fixture studio"]').waitFor();
+    await name.fill('Keep my typed text');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    const allow = page.getByRole('button', { name: 'Allow', exact: true });
+    await allow.evaluate(button => (button as HTMLButtonElement).click());
+    expect(await page.evaluate(() => window.watchFixture.decisions())).toEqual([]);
+    await allow.click();
+    const effects = await page.evaluate(() => window.watchFixture.effects());
+    expect(effects.writes).toEqual([expect.objectContaining({ call: expect.objectContaining({ name: 'om_brand_save_draft' }) })]);
+    const [{ call }] = effects.writes;
+    expect(await page.evaluate(() => window.watchFixture.decisions())).toEqual([{
+      cardId: 'brand-review', operationId: call.operationId, argumentsDigest: 'a'.repeat(64), choice: 'allow',
+    }]);
+    const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+    await refresh.click();
+    await page.getByText('Brand changed elsewhere. Copy your edits, then Refresh').waitFor();
+    expect(await name.inputValue()).toBe('Keep my typed text');
+    expect(await name.isDisabled()).toBe(true);
+    await refresh.click();
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('input[value="Changed elsewhere"]') !== null);
+    expect(await name.inputValue()).toBe('Changed elsewhere');
+  } });
+}, 30000);
+
+it.skipIf(!process.env.CI && process.env.OM_BROWSER_REQUIRED !== 'yes' && !existsSync(binary))('records a trusted campaign activation approval from chat', async () => {
+  await browserJourney({ run: async page => {
+    await send({ page, text: 'Review the paused campaign.' });
+    await page.evaluate(() => window.watchFixture.publish({ value: window.watchFixture.activation() }));
+    const allow = page.getByRole('button', { name: 'Approve and launch' });
+    await allow.evaluate(button => (button as HTMLButtonElement).click());
+    expect(await page.evaluate(() => window.watchFixture.decisions())).toEqual([]);
+    await allow.click();
+    expect(await page.evaluate(() => window.watchFixture.decisions())).toEqual([{
+      cardId: 'launch-review', operationId: 'launch', argumentsDigest: 'b'.repeat(64), choice: 'allow',
+    }]);
+  } });
+}, 30000);

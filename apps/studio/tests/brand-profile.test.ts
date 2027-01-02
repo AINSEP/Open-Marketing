@@ -25,7 +25,7 @@ const kit: Revision['kit'] = { business: { name: 'Fixture studio', facts: ['Owne
   colours: [{ hex: '#00C896', role: 'accent' }], fonts: [{ family: 'Fixture font', role: 'body' }], logoAssetIds: ['logo-one'], assetIds: ['asset-one'] };
 
 /** Real editor and ApprovalCard, fixture-only port responses, independently controlled ack and completion. */
-function fixture() {
+function fixture({ externalConflict = false } = {}) {
   const { runtime } = testRuntime();
   let latest: Revision = { revision: 7, status: 'draft', at: 1000, kit };
   let confirmed: typeof latest | null = null;
@@ -46,12 +46,17 @@ function fixture() {
     return { ok: true, value };
   });
   const approve = vi.fn<StudioApiPort['approve']>(async () => ({ ok: true, value: { status: 'recorded' } }));
-  const approvalCard = vi.fn<NonNullable<StudioApiPort['approvalCard']>>(async () => ({ ok: true, value: card }));
+  const approvalCard = vi.fn<NonNullable<StudioApiPort['approvalCard']>>(async () => {
+    if (externalConflict) {
+      result = 'conflict';
+      latest = { ...latest, revision: 8, kit: { ...kit, business: { ...kit.business, name: 'Changed elsewhere' } } };
+    }
+    return { ok: true, value: card };
+  });
   const projections = createProjectionRevisions();
   const api: StudioApiPort = { ...createSampleStudioApi({ runtime }), tool, operation, approve, approvalCard, projections };
   return { props: { api, runtime, sample: false, onOpenChat: vi.fn() }, tool, operation, approve, approvalCard, projections,
     lastWrite: () => writeCall, latest: () => latest, setLatest({ value }: { value: Revision }) { latest = value; },
-    conflict() { result = 'conflict'; latest = { ...latest, revision: 8, kit: { ...kit, business: { ...kit.business, name: 'Changed elsewhere' } } }; },
     complete() { result = 'completed'; latest = { ...latest, revision: 8, status: 'confirmed' }; confirmed = latest; } };
 }
 
@@ -79,13 +84,13 @@ it('saves the loaded expectedRevision and preserves colours, fonts and asset ref
 });
 
 it('keeps typed text on conflict and requires an explicit refresh before another write', async () => {
-  const f = fixture(); const user = userEvent.setup(); render(createElement(BrandProfile, f.props));
+  const f = fixture({ externalConflict: true }); const user = userEvent.setup(); render(createElement(BrandProfile, f.props));
   const name = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Business name' });
   await waitFor(() => expect(name.value).toBe('Fixture studio'));
   fireEvent.change(name, { target: { value: 'Keep my typed text' } });
   await user.click(screen.getByRole('button', { name: 'Save draft' }));
   await user.click(await screen.findByRole('button', { name: 'Allow' }));
-  f.conflict();
+  expect(f.approve.mock.calls).toEqual([]);
   await user.click(screen.getByRole('button', { name: 'Refresh' }));
   await screen.findByText('Brand changed elsewhere. Copy your edits, then Refresh');
   expect(name.value).toBe('Keep my typed text');
