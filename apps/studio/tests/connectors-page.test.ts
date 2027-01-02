@@ -172,3 +172,21 @@ it('opens the grant panel and refreshes it after revocation', async () => {
   expect(await screen.findByText('No active connector grants.')).toBeDefined();
   expect(grants.revoke).toHaveBeenCalledWith(expect.objectContaining({ operationId: item.operationId }));
 });
+
+it('adds a connector by its HTTPS address', async () => {
+  const { runtime } = testRuntime();
+  const url = 'https://custom.example.test/mcp';
+  const tool = vi.fn<NonNullable<import('../src/shared/api/index.js').StudioApiPort['tool']>>(async ({ call }) => {
+    const output = call.name === 'om_connectors_list' ? [] : call.name === 'om_connector_catalog'
+      ? { listings: [], nextCursor: null, dropped: 0, stale: false } : { status: 'connected', serverId: 'custom' };
+    return { ok: true, value: { status: 'completed', output } };
+  });
+  const api = { ...createSampleStudioApi({ runtime }), tool };
+  render(createElement(WorkspaceConnectorsPage, { host: { api, runtime } }));
+  await openAddConnector();
+  fireEvent.change(await screen.findByLabelText('Add a connector by web address'), { target: { value: url } });
+  fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  await waitFor(() => expect(tool).toHaveBeenCalledWith(expect.objectContaining({
+    call: { name: 'connect_connector', input: { url }, operationId: expect.any(String) },
+  })));
+});
