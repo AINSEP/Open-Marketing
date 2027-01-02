@@ -3,6 +3,8 @@
  * The harness is driven directly, not through createAgentHarnessByokTurn. That helper can take the same tools, MCP servers,
  * approval policy and environment through its createAgent function. But it returns nothing, reports the result and any error
  * as events, and closes the agent after one run, while a turn here reads the result and may ask the same running engine again. */
+import { extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { AgentHarnessEvent, AgentHarnessOptions } from '@jini-ai/agent-harness';
 import type { ModelEngine, ModelEngineTurn } from '../ports.js';
 import { createCliApprovals, type CliApprovalRun } from './cli-approvals.js';
@@ -36,8 +38,8 @@ const maxSteps = 100;
 /** The harness's own cards are off because every call outside the app goes to the app's approval gate instead. */
 const gateDecides = { deletion: false, spending: false, outbound: false, access: false, toolChanges: false, browserActions: false };
 /** The prompt replaces one that introduces a command-line coding tool and keeps answers to a few lines.
- * The permissions send every agent's shell commands and file edits through the harness, which asks before a delete. */
-const engineSettings = JSON.stringify({ permission: { bash: 'ask', edit: 'ask' },
+ * The plugin sends every agent's shell commands and file edits through the harness, which asks before a delete. */
+const engineSettings = JSON.stringify({ plugin: [fileURLToPath(new URL('./engine-permissions' + extname(import.meta.url), import.meta.url))],
  agent: { build: { prompt: 'Follow the assistant instructions below. Use your tools to do the work.' } } });
 
 /** Construction performs no I/O. @example createBuiltInEngine({ loadHarness, prepareBridge, environment, fs, fetch, workspaceRoot, sessionDirectory }) */
