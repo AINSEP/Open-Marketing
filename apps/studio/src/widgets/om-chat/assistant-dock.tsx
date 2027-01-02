@@ -167,6 +167,7 @@ function StudioSettings(bound: KitChatSettingsDialogProps) {
   return <>
     {props.open && bound.open && <ChatSettingsDialog {...bound} {...chat.behavior} keepSubagentsRow open displaySections={chat.watch.section ? [...bound.displaySections, chat.watch.section] : bound.displaySections} displayExtra={<>{bound.displayExtra}<div className="jini-chat-cleanup">
       {chat.runtime.nativeBrowser && <Switch {...chat.runtime.nativeBrowser} />}
+      {chat.screens.toggle && <Switch {...chat.screens.toggle} />}
     </div></>} />}
     {props.open && chat.keys.open && <ApiKeysDialog api={props.api} runtime={props.runtime} close={chat.keys.close} leave={chat.keys.leave} />}
   </>;

@@ -93,6 +93,15 @@
   min-width: 0;
 }
 
+/* A drawn screen is one white panel; the end padding keeps its content clear of the close button. */
+.playground-drawn-surface.om-board-screen {
+  padding: var(--jini-space-5) var(--jini-space-8) var(--jini-space-5) var(--jini-space-5);
+  border: 1px solid var(--jini-border);
+  border-radius: var(--om-chart-radius);
+  background: var(--jini-panel-bg);
+  box-shadow: var(--jini-shadow-sm);
+}
+
 /* Headline-number cards: three still fit beside an open chat, and the number leads. */
 .playground-render-target .a2ui-surface-card .a2ui-row > [class~="bg-card"] { flex-basis: 11rem }
 .playground-render-target .a2ui-row > [class~="bg-card"] [class~="tracking-tight"] { font-size: var(--jini-font-size-xl) }

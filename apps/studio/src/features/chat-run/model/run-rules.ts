@@ -8,7 +8,7 @@ import { excludedAgentPluginLimit, cliFailureSchema, modelFailureSchema, service
 import type { ChatFailure, ChatMessage, Outcome } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioPayload, StudioRun } from "../../../shared/api/index.js";
 import { isSafeUiValue } from "../../../shared/api/index.js";
-import { replyLengthSchema } from "@open-marketing/contracts";
+import { replyLengthSchema, screenEngineRunSchema } from "@open-marketing/contracts";
 import type { AssistantRunRequest } from "@open-marketing/contracts";
 import type { StudioRuntime } from "../../../shared/api/index.js";
 import { composerPrompt } from './composer-context.js';
@@ -42,7 +42,8 @@ export function composerTurn(input: Parameters<ChatTransport['startRun']>[0]) {
   const message = input.history.findLast(item => item.role === 'user');
   const text = composerPrompt({ text: message?.content ?? '', context: input.context, folders: message?.folders });
   const replyLength = replyLengthSchema.safeParse(input.context?.replyLength).data;
-  return { text, watchText: message?.content, displayId: message?.id, attachments: attachments.data, signal: input.signal, replyLength };
+  const screenEngine = screenEngineRunSchema.safeParse(input.context?.screenEngine).data;
+  return { text, watchText: message?.content, displayId: message?.id, attachments: attachments.data, signal: input.signal, replyLength, screenEngine };
 }
 export const transcriptLimit = 200;
 export const startingNotice = 'Still starting… Checking saved chat for your message.';

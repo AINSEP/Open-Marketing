@@ -1526,5 +1526,12 @@
   "{title} preview": "Aperçu de {title}",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "Écrans dessinés (essai)",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "Cette réponse contient un écran dessiné. Ouvrez la page de discussion complète et activez les écrans dessinés pour le voir.",
+  "This screen needs a drawing engine that is not available.": "Cet écran nécessite un moteur de dessin qui n’est pas disponible.",
+  "Drawing the screen…": "Dessin de l’écran…",
+  "This screen could not be drawn.": "Impossible de dessiner cet écran.",
+  "This screen was cut off before it finished.": "Cet écran a été coupé avant la fin.",
+  "This screen stopped working.": "Cet écran a cessé de fonctionner."
 }

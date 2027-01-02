@@ -1533,5 +1533,12 @@
   "{title} preview": "{title} کا پیش منظر",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "بنائی گئی اسکرینیں (آزمائشی)",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "اس جواب میں ایک بنائی گئی اسکرین ہے۔ اسے دیکھنے کے لیے مکمل چیٹ صفحہ کھولیں اور بنائی گئی اسکرینیں آن کریں۔",
+  "This screen needs a drawing engine that is not available.": "اس اسکرین کو جس ڈرائنگ انجن کی ضرورت ہے وہ دستیاب نہیں۔",
+  "Drawing the screen…": "اسکرین بنائی جا رہی ہے…",
+  "This screen could not be drawn.": "یہ اسکرین نہیں بنائی جا سکی۔",
+  "This screen was cut off before it finished.": "یہ اسکرین مکمل ہونے سے پہلے کٹ گئی۔",
+  "This screen stopped working.": "اس اسکرین نے کام کرنا بند کر دیا۔"
 }

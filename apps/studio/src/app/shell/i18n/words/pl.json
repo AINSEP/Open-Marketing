@@ -1531,5 +1531,12 @@
   "{title} preview": "Podgląd: {title}",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "Rysowane ekrany (wersja próbna)",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "Ta odpowiedź zawiera rysowany ekran. Otwórz pełną stronę czatu i włącz rysowane ekrany, aby go zobaczyć.",
+  "This screen needs a drawing engine that is not available.": "Ten ekran wymaga silnika rysującego, który jest niedostępny.",
+  "Drawing the screen…": "Rysowanie ekranu…",
+  "This screen could not be drawn.": "Nie udało się narysować tego ekranu.",
+  "This screen was cut off before it finished.": "Ten ekran został urwany przed ukończeniem.",
+  "This screen stopped working.": "Ten ekran przestał działać."
 }

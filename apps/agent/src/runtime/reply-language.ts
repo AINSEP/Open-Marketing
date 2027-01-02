@@ -8,6 +8,6 @@ export function replyLanguage({ locale }: { locale?: Locale }): string | undefin
 }
 
 /** System instructions for the person's reply settings, shared by the CLI and API-key paths. */
-export function replyGuidance({ locale, replyLength }: { locale?: Locale; replyLength?: StartRunRequest['replyLength'] }): string[] {
- return [replyLanguage({ locale }), replyLength && replyLengthGuidance({ replyLength })].filter((line): line is string => Boolean(line));
+export function replyGuidance({ locale, replyLength, screenEngine }: { locale?: Locale; replyLength?: StartRunRequest['replyLength']; screenEngine?: StartRunRequest['screenEngine'] }): string[] {
+ return [replyLanguage({ locale }), replyLength && replyLengthGuidance({ replyLength }), screenEngine?.instructions].filter((line): line is string => Boolean(line));
 }

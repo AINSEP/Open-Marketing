@@ -1524,5 +1524,12 @@
   "{title} preview": "ตัวอย่าง {title}",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "หน้าจอที่วาด (ทดลอง)",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "คำตอบนี้มีหน้าจอที่วาดไว้ เปิดหน้าแชทแบบเต็มและเปิดหน้าจอที่วาดเพื่อดู",
+  "This screen needs a drawing engine that is not available.": "หน้าจอนี้ต้องใช้เอนจินวาดภาพที่ไม่พร้อมใช้งาน",
+  "Drawing the screen…": "กำลังวาดหน้าจอ…",
+  "This screen could not be drawn.": "วาดหน้าจอนี้ไม่ได้",
+  "This screen was cut off before it finished.": "หน้าจอนี้ถูกตัดก่อนจะเสร็จ",
+  "This screen stopped working.": "หน้าจอนี้หยุดทำงาน"
 }

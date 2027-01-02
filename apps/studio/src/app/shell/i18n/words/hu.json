@@ -1530,5 +1530,12 @@
   "{title} preview": "{title} előnézete",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "Rajzolt képernyők (próba)",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "Ez a válasz rajzolt képernyőt tartalmaz. A megtekintéséhez nyisd meg a teljes csevegőoldalt, és kapcsold be a rajzolt képernyőket.",
+  "This screen needs a drawing engine that is not available.": "Ehhez a képernyőhöz olyan rajzoló motor kell, amely nem érhető el.",
+  "Drawing the screen…": "A képernyő rajzolása…",
+  "This screen could not be drawn.": "Ezt a képernyőt nem sikerült megrajzolni.",
+  "This screen was cut off before it finished.": "Ez a képernyő félbeszakadt, mielőtt elkészült volna.",
+  "This screen stopped working.": "Ez a képernyő leállt."
 }

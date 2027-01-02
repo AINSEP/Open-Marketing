@@ -1528,5 +1528,12 @@
   "{title} preview": "Pratinjau {title}",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "Layar gambar (uji coba)",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "Balasan ini berisi layar gambar. Buka halaman obrolan penuh dan aktifkan layar gambar untuk melihatnya.",
+  "This screen needs a drawing engine that is not available.": "Layar ini memerlukan mesin gambar yang tidak tersedia.",
+  "Drawing the screen…": "Menggambar layar…",
+  "This screen could not be drawn.": "Layar ini tidak dapat digambar.",
+  "This screen was cut off before it finished.": "Layar ini terpotong sebelum selesai.",
+  "This screen stopped working.": "Layar ini berhenti berfungsi."
 }

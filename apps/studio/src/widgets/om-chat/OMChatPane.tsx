@@ -18,6 +18,7 @@ import { fixedFabPosition, useOMChatPane, usePluginOMChatPane, useQuietTitle } f
 import type { OMChatPaneProps, OMChatPaneModel } from './OMChatPane.hooks.js';
 import { waitingForApproval } from './dock-chrome.hooks.js';
 import { StudioChatSurface } from './assistant-dock.js';
+import { ScreenSurfaceContext } from '../../features/screen-engines/index.js';
 
 /** Only same-origin content from this workspace's Media library can load in chat. */
 
@@ -62,7 +63,9 @@ function ChatPaneView({ props, chat }: { props: OMChatPaneProps; chat: OMChatPan
     {!props.fullPage && <AssistantToggle slot={props.toggleSlot} fab={chat.fab} />}
     <aside id="om-chat" className={props.fullPage ? "chat-page om-jini-chat admin-chat-dock" : "chat-panel om-jini-chat admin-chat-dock"} data-shell-region={props.fullPage ? undefined : "chat-dock"} hidden={!props.open} inert={!props.open} data-awaiting-approval={waitingForApproval(chat) || undefined} aria-label={t('Assistant')}
       tabIndex={-1} ref={chat.panelRef} onKeyDown={chat.keyDown} onKeyDownCapture={chat.keysCapture} onClickCapture={chat.click}>
-      {(props.open || chat.hasOpened) && <StudioChatSurface props={props} chat={chat} />}
+      <ScreenSurfaceContext.Provider value={chat.screens.surface}>
+        {(props.open || chat.hasOpened) && !chat.screensLoading && <StudioChatSurface props={props} chat={chat} />}
+      </ScreenSurfaceContext.Provider>
     </aside>
   </>;
 }

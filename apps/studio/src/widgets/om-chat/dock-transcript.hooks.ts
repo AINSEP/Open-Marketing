@@ -21,6 +21,8 @@ import { sandboxProxyUrl } from './sandbox-proxy-url.js';
 import { createTranscriptProjection, readableAssistantMessage } from './dock-markdown.rules.js';
 import { useBoundedFolderComposer } from './dock-folders.hooks.js';
 import { useConversationDraft } from './dock-draft.hooks.js';
+import { ScreenSlot, screenSlotKey, screenSlotName } from '../../features/screen-engines/index.js';
+import type { ScreenSend } from './screens.hooks.js';
 
 export interface StudioChatBinding {
   session: ChatSession;
@@ -32,6 +34,8 @@ export interface StudioChatBinding {
   renderedMessages: { current: readonly JiniMessage[] };
   reserveDraftFiles?(input: { attachments: ChatAttachment[] }): void;
   releaseQueuedAttachments(input: { attachments: readonly ChatAttachment[] | undefined }): void;
+  /** Where a drawn screen's button sends from: the pane's own send path. */
+  screenSend?: ScreenSend;
 }
 
 export const StudioChatContext = createContext<StudioChatBinding | null>(null);
@@ -43,6 +47,8 @@ export function useStudioChatPane(input: Parameters<typeof useChatPane>[0]): Ret
   if (!binding) throw new Error('Studio chat requires its session binding.');
   const { session, releaseQueuedAttachments, draftStorage, sample } = binding;
   const state = usePortSnapshot(session);
+  const { sendAsNewMessage } = pane;
+  useEffect(() => { if (binding.screenSend) binding.screenSend.current = ({ text }) => sendAsNewMessage(text); }, [binding.screenSend, sendAsNewMessage]);
   const composer = useBoundedFolderComposer({ composer: pane.composer, onLimit: binding.setFolderLimit });
   const { draft, setDraft } = composer;
   useConversationDraft({ storage: sample ? undefined : draftStorage, workspace: binding.workspace, conversationId: state.conversationId, draft, setDraft,
@@ -196,6 +202,7 @@ function registerRenderers(required: { registry: ExtEventRendererRegistry; host:
     required.registry.register({ name: 'om.browser-handoff', renderer: render => createElement(BrowserHandoffLink, { data: render.events.at(-1) }) }),
     required.registry.register({ name: omittedChartsSlotName, renderer: () => createElement(OmittedCharts) }),
     required.registry.register({ name: 'om.sample-usage', renderer: () => createElement(SampleUsageEvidence) }),
+    required.registry.register({ name: screenSlotName, renderer: render => createElement(ScreenSlot, { events: render.events, streaming: render.runStreaming }) }, { slotKey: screenSlotKey }),
     required.registry.register({ name: a2uiSlotName, renderer: render => createElement(SurfaceSlot, { render, host: required.host, providers: required.providers }) }, { slotKey: slotIdentity })];
   return () => { dispose.forEach(unregister => unregister()); };
 }

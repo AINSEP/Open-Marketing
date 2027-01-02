@@ -13,8 +13,10 @@ import { reattachObservationMs, noProgressMs, runStoppedNotice, type StartResult
 import { createPreferences } from './runtime-preferences.js';
 import { createSelection } from './conversation-selection.js';
 import { createObservation } from './run-observation.js';
+import type { AssistantRunRequest } from '@open-marketing/contracts';
 
-type SendInput = { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal; replyLength?: ReplyLength };
+type SendInput = { text: string; watchText?: string; displayId?: string; attachments?: ChatAttachmentRef[]; signal?: AbortSignal; replyLength?: ReplyLength; screenEngine?: ScreenEngineRun };
+type ScreenEngineRun = AssistantRunRequest['screenEngine'];
 
 /** Headless chat lifecycle; stopping observation never asserts remote no-charge/no-effect.
  * Ports return typed failures; the HTTP adapter must translate opaque exceptions.
@@ -270,9 +272,9 @@ export function createChatSession(required: Dependencies): ChatSession {
     const unconfirmedMessage = input.displayId ? { ...sent, id: input.displayId, text: redactChatText({ text: input.watchText ?? text }).text } : undefined;
     update({ messages: mergeMessage({ messages: state.messages, message: sent }), unconfirmedMessage,
       transcriptNotice: undefined, mcpSurfaces: [], tools: [], status: "starting", notice: "Requesting a run…", turnOutcome: undefined });
-    return requestStart({ message: message.value, typed, attachments: input.attachments, replyLength: input.replyLength }, { watchText: input.watchText ?? text });
+    return requestStart({ message: message.value, typed, attachments: input.attachments, replyLength: input.replyLength, screenEngine: input.screenEngine }, { watchText: input.watchText ?? text });
   }
-  async function requestStart(input: { message: ChatMessage; typed?: string; attachments?: ChatAttachmentRef[]; replyLength?: ReplyLength }, options: { watchText: string }): Promise<ActiveRun | null> {
+  async function requestStart(input: { message: ChatMessage; typed?: string; attachments?: ChatAttachmentRef[]; replyLength?: ReplyLength; screenEngine?: ScreenEngineRun }, options: { watchText: string }): Promise<ActiveRun | null> {
     const controller = required.runtime.abort(); pendingController = controller;
     const deadline = required.runtime.abort();
     const signal = controller.signal;

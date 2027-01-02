@@ -1529,5 +1529,12 @@
   "{title} preview": "معاينة {title}",
   "Share qualified and won lead conversions": "Share qualified and won lead conversions",
   "Connect an ad account and grant conversion access before leads can be shared.": "Connect an ad account and grant conversion access before leads can be shared.",
-  "Lead conversion settings unavailable.": "Lead conversion settings unavailable."
+  "Lead conversion settings unavailable.": "Lead conversion settings unavailable.",
+  "Drawn screens (trial)": "شاشات مرسومة (تجريبي)",
+  "This reply has a drawn screen. Open the full chat page and turn on drawn screens to see it.": "يحتوي هذا الرد على شاشة مرسومة. افتح صفحة الدردشة الكاملة وشغّل الشاشات المرسومة لرؤيتها.",
+  "This screen needs a drawing engine that is not available.": "تحتاج هذه الشاشة إلى محرك رسم غير متوفر.",
+  "Drawing the screen…": "جارٍ رسم الشاشة…",
+  "This screen could not be drawn.": "تعذّر رسم هذه الشاشة.",
+  "This screen was cut off before it finished.": "انقطعت هذه الشاشة قبل أن تكتمل.",
+  "This screen stopped working.": "توقفت هذه الشاشة عن العمل."
 }
