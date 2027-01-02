@@ -77,9 +77,10 @@ it.each(['damaged', ''])('does not report a damaged daily copy as saved after re
         for (const name of sidecars) await writeFile(join(copies, name), 'expired');
         expect(await readdir(copies)).toEqual(expect.arrayContaining(sidecars));
         await writeFile(join(copies, 'backup-2026-01-02.sqlite'), contents);
+        await backup.set({ enabled: true, keep: 1 });
         await backup.runOnce();
         expect(await backup.read()).toMatchObject({ value: { status: 'failed', lastBackupDay: null } });
-        expect(await readdir(copies)).toContain('backup-2026-01-01.sqlite');
+        expect(await readdir(copies)).toEqual(expect.arrayContaining([expired, ...sidecars]));
     } finally {
         await backup.stop();
         native.close();
