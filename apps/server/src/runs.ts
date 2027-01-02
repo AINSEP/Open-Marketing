@@ -36,7 +36,8 @@ type Receipt = Awaited<ReturnType<OwnerRunPort['start']>>;
 /** Which AI a run was admitted with. A CLI left on its default model names none here. */
 export interface RunAi { provider?: string; model?: string; cli?: string }
 type StartInput = { deps: Dependencies } & Parameters<AssistantRuns['start']>[0];
-type LaunchInput = { runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; ai?: RunAi };
+/** `savedText` is the person's message exactly as the chat keeps it. */
+type LaunchInput = { runId: string; savedText?: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; ai?: RunAi };
 /** Extends the existing process controller; scope, grants and revocation stay with OM. */
 export interface AssistantRuns {
  start(required: { context: CallContext; prompt: string; typed?: string; attachments?: ChatAttachmentRef[]; conversationId?: string; surface?: AssistantRunSurface; beforeAccept?(): Outcome<void>; launch(required: LaunchInput): Promise<Receipt> }): Promise<Receipt>;
@@ -237,6 +238,9 @@ async function prepareRun(required: { deps: Dependencies; context: CallContext }
    const workspaceTime = deps.workspaceClock && readWorkspaceTime(deps.workspaceClock);
    return { ok: true, value: { conversationId, modelContext: { ...contextResult.value, ...(workspaceTime ? { workspaceTime } : {}) } } };
 }
+/** Chat storage masks the person's words this way. */
+function storedText({ prompt, typed }: { prompt: string; typed?: string }): string { return redactUserText({ text: typed ?? prompt }).text; }
+
 /** The chat saves only the person's words; the composed prompt stays with the request for this turn's checks. */
 function acceptedContext(required: { deps: Dependencies; prompt: string; typed?: string; messageId: string; modelContext: AssistantContext }): string {
  const { prompt, typed } = required;
@@ -265,7 +269,7 @@ async function acceptRun(required: { deps: Dependencies; context: CallContext; p
      await deps.kernel.run(db => db.insertInto('om_assistant_runs').values({ run_id: run.runId, owner_id: context.scope.ownerId,
       workspace_id: context.scope.workspaceId, conversation_id: conversationId, message_id: run.messageId,
       context_json: JSON.stringify(context), settings_json: JSON.stringify(modelContext), status: 'running', expires_at: expiresAt, retained_bytes: 0 }).execute());
-     dispatch = { runId: run.runId, conversationId, mode: modelContext.settings.mode, expiresAt, ai: runAi(modelContext) };
+     dispatch = { runId: run.runId, savedText: storedText(required), conversationId, mode: modelContext.settings.mode, expiresAt, ai: runAi(modelContext) };
     } });
    // Jini accepts the logical turn; its launch hook only records OM metadata in this transaction.
    // The actual process request follows commit, so callbacks never wait on an HTTP-held DB lock.
@@ -320,7 +324,7 @@ async function sameDelivery(required: StartInput & { messageId: string; attachme
  if (!attempt) return false;
  const request = z.object({ contextRef: z.string() }).parse(JSON.parse(attempt.accepted_json));
  const turn = z.object({ userMessage: z.object({ content: z.string() }), prompt: z.string().optional() }).parse(JSON.parse(request.contextRef));
- return turn.userMessage.content === redactUserText({ text: required.typed ?? required.prompt }).text
+ return turn.userMessage.content === storedText(required)
   && (turn.prompt ?? turn.userMessage.content) === redactUserText({ text: required.prompt }).text;
 }
 

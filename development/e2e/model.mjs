@@ -20,17 +20,20 @@ function upstreamUrl({ model }) {
   return model.endpoint + prefixes[model.protocol];
 }
 
+/** The embedded engine offers the app's tools under its server name. Scripts use the app's own names. */
+const appTool = ({ name }) => name?.replace(/^open-marketing_/, '');
+
 function partShape({ part }) {
-  if (part.functionCall) return ['call', part.functionCall.name];
-  if (part.functionResponse) return ['result', part.functionResponse.name];
-  if (part.type === 'tool_use') return ['call', part.name];
+  if (part.functionCall) return ['call', appTool(part.functionCall)];
+  if (part.functionResponse) return ['result', appTool(part.functionResponse)];
+  if (part.type === 'tool_use') return ['call', appTool(part)];
   return [part.type ?? 'text'];
 }
 
 function projectMessages({ body }) {
   return (body.messages ?? body.contents).map(({ role, tool_calls: calls, parts, content }) => ({
     role,
-    tools: (calls ?? []).map(({ function: called }) => called.name),
+    tools: (calls ?? []).map(({ function: called }) => appTool(called)),
     parts: (parts ?? (Array.isArray(content) ? content : [])).map(({ ...part }) => partShape({ part })),
   }));
 }
@@ -44,7 +47,8 @@ function decodeResult({ value }) {
   try { return JSON.parse(value); } catch { /* The fixture also accepts plain text responses. */ return value; }
 }
 
-function resultName({ name, input }) {
+function resultName({ name: offered, input }) {
+  const name = appTool({ name: offered });
   return name === META_TOOLS.execute || name === META_TOOLS.executeReadonly ? input?.toolId : name;
 }
 
@@ -67,17 +71,20 @@ function anthropicResults({ messages }) {
   });
 }
 
+/** A new engine session starts with the earlier chat, in one block ahead of the message. */
+const earlierChat = /^<conversation_history>\n[\s\S]*?\n<\/conversation_history>\n\n/;
+
 /** The owner's latest message. OpenAI's format sends a tool's picture as an extra user message, which is not one. */
 function activePrompt({ messages }) {
   return messages.filter(({ role }) => role === 'user')
     .map(({ content }) => ({ text: Array.isArray(content) ? content[0]?.text : content }))
-    .findLast(({ text }) => !text?.startsWith('Image output from tool `'))?.text;
+    .findLast(({ text }) => !/^(?:Image output from tool `|Attached media from tool result:)/.test(text ?? ''))?.text?.replace(earlierChat, '');
 }
 
 function toolResults({ body }) {
   if (body.contents) return body.contents.flatMap(({ parts }) => parts ?? [])
     .filter(({ functionResponse }) => functionResponse).map(({ functionResponse: result }) =>
-      ({ name: result.name, value: decodeResult({ value: result.response?.content }) }));
+      ({ name: appTool(result), value: decodeResult({ value: result.response?.content }) }));
   const messages = body.messages ?? [];
   return messages.some(({ role }) => role === 'tool') ? openAiResults({ messages }) : anthropicResults({ messages });
 }
@@ -136,11 +143,12 @@ function scriptedFrames({ turn, body, index, config }) {
   }
   /** @type {Array<{ name: string, input: unknown }>} */
   const calls = turn.calls ?? [];
+  const advertised = body.tools?.map(({ function: declared }) => declared.name) ?? [];
+  const offered = new Map((body.tools ?? []).map(({ function: { name } }) => [appTool({ name }), name]));
   const toolCalls = calls.map(({ name, input }, position) => ({
     index: position, id: 'e2e_' + index + '_' + position, type: 'function',
-    function: { name: substitute({ value: name, lookup }), arguments: JSON.stringify(substitute({ value: input, lookup })) },
+    function: { name: offered.get(substitute({ value: name, lookup })) ?? name, arguments: JSON.stringify(substitute({ value: input, lookup })) },
   }));
-  const advertised = body.tools?.map(({ function: declared }) => declared.name) ?? [];
   assert(toolCalls.every(({ function: called }) => advertised.includes(called.name)), 'Scripted tool absent from provider request');
   const frame = ({ delta, finish = null }) => JSON.stringify({ id: 'e2e-' + index, model: body.model,
     object: 'chat.completion.chunk', created: 1, choices: [{ index: 0, delta, finish_reason: finish }] });
@@ -277,12 +285,38 @@ function hasRates({ pricing }) {
     typeof rate === 'string' && /^\d+(?:\.\d+)?$/.test(rate) && Number.isFinite(Number(rate)));
 }
 
-function budgetAllows({ files, config, activeRun }) {
+/** The request asking is the one still without a receipt. Another that has just ended writes its own within moments. */
+async function budgetAllows({ files, config }) {
   if (!hasRates({ pricing: config.model.pricing })) return false;
-  const [current] = query({ db: files.db, sql: "SELECT request_id FROM om_model_usage WHERE run_id=? AND kind='intent' ORDER BY rowid DESC LIMIT 1",
-    params: [activeRun] });
-  const spend = usage({ db: files.db, pricing: config.model.pricing, inFlight: current?.request_id });
-  return spend.unpriced === 0 && spend.micros + config.priorMicros < config.maxMicros;
+  const spend = await until({ label: 'the receipt of the last model request', timeout: 2_000, check() {
+    const read = usage({ db: files.db, pricing: config.model.pricing });
+    return read.unpriced <= 1 && read;
+  } }).catch(() => /* No cause is lost, because without a receipt the spending is unknown and the request is refused. */ undefined);
+  return spend !== undefined && spend.micros + config.priorMicros < config.maxMicros;
+}
+
+/** The engine names a new chat in a request of its own, without tools. Each protocol carries the instructions elsewhere. */
+function isTitle({ body }) {
+  return !body.tools?.length && JSON.stringify([body.system, body.systemInstruction, body.messages?.[0]]).includes('title generator');
+}
+
+const titleText = 'Fixture title';
+const titleFrames = {
+  openai: [{ choices: [{ index: 0, delta: { role: 'assistant', content: titleText }, finish_reason: null }] }, { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+    { choices: [], usage: { prompt_tokens: 100, completion_tokens: 20 } }],
+  anthropic: [{ type: 'message_start', message: { id: 'title', type: 'message', role: 'assistant', content: [], usage: { input_tokens: 100, output_tokens: 1 } } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: titleText } },
+    { type: 'content_block_stop', index: 0 }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 20 } }, { type: 'message_stop' }],
+  google: [{ candidates: [{ content: { role: 'model', parts: [{ text: titleText }] }, finishReason: 'STOP', index: 0 }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20 } }],
+};
+
+/** A title is no step of a turn, so no run sends, records or replays it. In a live run it would also wait for the
+ * step beside it and be cut off at the end of a short turn, leaving a request without a receipt. */
+function titleReply({ protocol }) {
+  let stream = '';
+  for (const frame of titleFrames[protocol]) stream += 'data: ' + JSON.stringify(frame) + '\n\n';
+  if (protocol === 'openai') stream += 'data: [DONE]\n\n';
+  return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
 }
 
 export function modelUpstream({ config, files, fault, release }) {
@@ -291,10 +325,11 @@ export function modelUpstream({ config, files, fault, release }) {
   let liveRunning = false;
   const endpoint = upstreamUrl({ model: config.model });
   async function live({ input, body, digest }) {
-    if (liveRunning || !budgetAllows({ files, config, activeRun: input.headers['x-om-run-id'] }))
-      throw fault({ message: 'Recorded usage reached the ceiling or a prior request is unpriced', budget: true, kind: 'budget' });
+    const refused = () => fault({ message: 'Recorded usage reached the ceiling or a prior request is unpriced', budget: true, kind: 'budget' });
+    if (liveRunning) throw refused();
     liveRunning = true;
     try {
+      if (!await budgetAllows({ files, config })) throw refused();
       const response = await fetch(input.url, { method: 'POST', headers: input.headers, body: input.body,
         signal: input.signal, redirect: 'error' });
       return recordResponse({ response, input, body, config, files, digest });
@@ -344,6 +379,7 @@ export function modelUpstream({ config, files, fault, release }) {
       if (config.liveCli) throw fault({ message: 'Live CLI unexpectedly reached the scripted model broker' });
       const body = z.object({ messages: z.array(z.json()).optional(), contents: z.array(z.json()).optional() })
         .passthrough().parse(JSON.parse(input.body));
+      if (isTitle({ body })) return titleReply(config.model);
       const digest = requestDigest({ body });
       if (config.live) return live({ input, body, digest });
       try { return await scripted({ body, digest, signal: input.signal }); }

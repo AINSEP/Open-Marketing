@@ -18,7 +18,7 @@ import type { AssistantRuns, RunAi } from '../runs.js';
 import type { OwnerRunOptions, OwnerRunPort } from '../ports.js';
 import { runSurface } from '../product-usage/capture.js';
 import { runDeadlineMs } from '../run-limits.js';
-import { chatFailureSchema, agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliProviderEnvAllowed, cliProviderEnvValue, savedCliKeysTokenLabel, cliRunSchema, cliSessionSchema, modelFailureSchema, reportedUsageSchema } from '@open-marketing/contracts';
+import { chatFailureSchema, agentPluginsPayloadSchema, toolRequestedPayloadSchema, toolResultPayloadSchema, approvalPayloadSchema, cliFailureSchema, cliHostEnvironmentSchema, cliProviderEnvAllowed, cliProviderEnvValue, savedCliKeysTokenLabel, cliRunSchema, cliSessionSchema, modelFailureSchema, reportedUsageSchema, windowsRuntimeEnvironment } from '@open-marketing/contracts';
 import { publicAssistantEvent } from '../conversation-cli-sessions.js';
 import type { RunGrantVerifierPort, SandboxCallbacks } from '../inbound/om.js';
 import type { FrontendSessions } from '../inbound/frontend.js';
@@ -630,7 +630,7 @@ export function createLocalAgent(required: {
     }
 
     /** Control acceptance happens only after Jini has committed the question and assistant stub. */
-    async function begin(input: { agent?: RunningAgent; context: CallContext; prompt: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; ai?: RunAi; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[]; watch?: boolean; screen?: StudioScreen; replyLength?: StartRunRequest['replyLength']; authenticatedOwner?: boolean }): ReturnType<OwnerRunPort['start']> {
+    async function begin(input: { agent?: RunningAgent; context: CallContext; prompt: string; savedText?: string; runId: string; conversationId: string; mode: 'sandbox' | 'model' | 'cli'; expiresAt: number; ai?: RunAi; frontendSessionId?: string; frontendBindToken?: string; excludedAgentPluginIds?: string[]; watch?: boolean; screen?: StudioScreen; replyLength?: StartRunRequest['replyLength']; authenticatedOwner?: boolean }): ReturnType<OwnerRunPort['start']> {
         if (!input.agent || input.agent !== running) return unavailable();
         const { control, instanceId, grantKey, controlToken } = input.agent;
         const exactSecrets = [...(required.exactSecrets ?? []), controlToken, grantKey];
@@ -649,6 +649,7 @@ export function createLocalAgent(required: {
         runs.set(input.runId, run); tokens.set('Bearer ' + bearer, run);
         const request: StartRunRequest = { protocolVersion: 1, context, agentInstanceId: instanceId,
             conversationId: input.conversationId, runId: input.runId, grant, prompt: input.prompt,
+            ...(input.savedText === undefined || input.savedText === input.prompt ? {} : { savedText: input.savedText }),
             ...(input.mode !== 'sandbox' ? { runBearer: bearer, deadlineAt: grant.expiresAt } : {}), frontendSessionId: input.frontendSessionId, frontendBindToken: input.frontendBindToken, excludedAgentPluginIds: input.excludedAgentPluginIds, screen: input.frontendSessionId ? input.screen : undefined, replyLength: input.replyLength };
         void dispatchRun({ control, run, request, exactSecrets }).catch(error =>
             observeFailureCause({ observer: required.observer, context, operation: 'server.agent.dispatch', error }, { classOnly: true }));
@@ -737,7 +738,7 @@ export function createLocalAgent(required: {
             if (!owned.ok || !owned.value.trace) return;
             return owned.value.trace;
         },
-        modelTrace: ({ runId }: { runId: string }) => runs.get(runId)?.failure.modelTrace,
+        modelTrace: ({ runId, title }: { runId: string; title?: boolean }) => runs.get(runId)?.failure[title ? 'titleTrace' : 'modelTrace'],
         /** The running agent's OS pid, or null before start and after stop. */
         pid(_input: Record<string, never>): number | null { return running ? child?.pid ?? null : null; },
         state(_input: Record<string, never>): AssistantHelperState { return state; },
@@ -805,20 +806,6 @@ export function agentFault(required: { env: Readonly<Record<string, string | und
 export function agentHostEnvironment(required: { env: Readonly<Record<string, string | undefined>> }): import('@open-marketing/contracts').CliHostEnvironment {
  return cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, required.env[key]])));
 }
-
-/** Windows system variables a Node child needs to start: without SystemRoot, Winsock cannot load and the agent
- * cannot listen; TEMP/TMP and the per-user folders keep tmpdir() and homedir() working. None carries a credential.
- * Other platforms get nothing, so the POSIX child environment stays the strict projection above.
- * @example windowsRuntimeEnvironment({ env: { SystemRoot: 'C:\\Windows' }, platform: 'win32' }) // { SystemRoot: 'C:\\Windows' }
- */
-export function windowsRuntimeEnvironment(required: { env: Readonly<Record<string, string | undefined>>; platform: NodeJS.Platform }): Record<string, string> {
- if (required.platform !== 'win32') return {};
- return Object.fromEntries(windowsRuntimeKeys.flatMap(key => {
-  const value = required.env[key];
-  return value && /^[^\0\r\n]{1,32768}$/.test(value) ? [[key, value]] : [];
- }));
-}
-const windowsRuntimeKeys = ['SystemRoot', 'windir', 'SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'PATHEXT', 'COMSPEC'] as const;
 
 /** Operator opt-in for terminal/self-hosted servers: `OM_CLI_PROVIDER_ENV` lists env NAMES (max 16, each passing the shared
  * credential-name predicate; invalid entries are ignored) whose values are copied from the injected host environment into the

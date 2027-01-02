@@ -24,9 +24,13 @@
     "@jini-ai/node-adapters": "0.7.69",
     "@jini-ai/daemon": "0.7.69",
     "@jini-ai/agent-runtime": "0.7.69",
+    "@jini-ai/agent-harness": "0.7.69",
     "@jini-ai/platform": "0.7.69",
     "@jini-ai/protocol": "0.7.69",
     "@open-marketing/contracts": "workspace:*",
+    "@opencode-ai/plugin": "1.19.6",
+    "@opencode-ai/sdk": "1.19.6",
+    "opencode-ai": "1.19.6",
     "zod": "4.6.7"
   }
 }

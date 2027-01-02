@@ -9,7 +9,9 @@ export interface ServiceControlCredential { readonly kind: "service-control"; re
 /** Sent only over authenticated service control. Model runtimes require runBearer; sandbox callers may omit it.
  * The run-scoped bearer authenticates OM requests, never the vendor; it must not enter events/history.
  */
-export const startRunSchema = z.strictObject({ protocolVersion: z.literal(1), context: callContextSchema, agentInstanceId: idSchema, conversationId: idSchema, runId: idSchema, grant: runGrantMetadataSchema, prompt: z.string().min(1).max(65536), runBearer: z.string().min(1).max(8192).optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), deadlineAt: epochSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), screen: studioScreenSchema.optional(), replyLength: replyLengthSchema.optional() });
+export const startRunSchema = z.strictObject({ protocolVersion: z.literal(1), context: callContextSchema, agentInstanceId: idSchema, conversationId: idSchema, runId: idSchema, grant: runGrantMetadataSchema, prompt: z.string().min(1).max(65536),
+ /** The message as the chat stores it, when `prompt` differs: composer hints left out, secrets masked. Later turns read this text. */
+ savedText: z.string().max(65536).optional(), runBearer: z.string().min(1).max(8192).optional(), frontendSessionId: idSchema.optional(), frontendBindToken: z.string().min(1).max(8192).optional(), deadlineAt: epochSchema.optional(), excludedAgentPluginIds: excludedAgentPluginIdsSchema.optional(), screen: studioScreenSchema.optional(), replyLength: replyLengthSchema.optional() });
 export const watchCapability = 'om.watch.run';
 export const watchMessageSchema = z.discriminatedUnion('phase', [
  z.strictObject({ phase: z.literal('offer'), runId: idSchema }),
@@ -249,6 +251,20 @@ export const cliHostEnvironmentSchema = z.strictObject({
  XDG_CONFIG_HOME: z.string().max(4096).regex(hostAbsolutePath).optional(),
 });
 export type CliHostEnvironment = z.infer<typeof cliHostEnvironmentSchema>;
+
+/** Windows system variables the agent process and the engine it starts need: without SystemRoot, Winsock cannot load and the agent
+ * cannot listen; TEMP/TMP and the per-user folders keep tmpdir() and homedir() working. None carries a credential.
+ * Other platforms get nothing, so the POSIX child environment stays the strict projection above.
+ * @example windowsRuntimeEnvironment({ env: { SystemRoot: 'C:\\Windows' }, platform: 'win32' }) // { SystemRoot: 'C:\\Windows' }
+ */
+export function windowsRuntimeEnvironment(required: { env: Readonly<Record<string, string | undefined>>; platform: string }): Record<string, string> {
+ if (required.platform !== 'win32') return {};
+ return Object.fromEntries(windowsRuntimeKeys.flatMap(key => {
+  const value = required.env[key];
+  return value && /^[^\0\r\n]{1,32768}$/.test(value) ? [[key, value]] : [];
+ }));
+}
+const windowsRuntimeKeys = ['SystemRoot', 'windir', 'SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'PATHEXT', 'COMSPEC'] as const;
 
 /** Human-only ephemeral resource; never a run event or durable transcript payload. */
 export const mcpUiSurfaceFrameSchema = z.strictObject({ type: z.literal('mcp-ui'), runId: idSchema,

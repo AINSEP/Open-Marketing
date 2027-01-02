@@ -634,6 +634,21 @@ it('commits the new chat and typed message to disk before dispatch', async () =>
   expect(launch).toHaveBeenCalledOnce();
  } finally { f.close(); await fs.rm(directory, { recursive: true, force: true }); }
 });
+it.each([
+ { name: 'typed apart from the composed prompt', prompt: 'Composer hint.\n\nMy question', typed: ' My question ' },
+ { name: 'with a secret', prompt: 'Composer hint.\n\npassword=fixture-secret-1234', typed: 'password=fixture-secret-1234' },
+ { name: 'sent as typed', prompt: ' My question ', typed: undefined },
+])('tells the agent the message exactly as the next turn will read it from the chat: $name', async ({ prompt, typed }) => {
+ const f = await fixture();
+ const launched: { runId: string; conversationId: string; savedText?: string }[] = [];
+ try {
+  value({ result: await f.runs.start({ context, prompt, typed, async launch(input) { launched.push(input); return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
+  const settings = { mode: 'sandbox' as const, model: 'sandbox', connectionId: null };
+  const { messages } = value({ result: await f.conversations.modelContext({ context, conversationId: launched[0].conversationId, settings }) });
+  expect(messages[0].text).toBe(launched[0].savedText);
+  expect(launched[0].savedText).not.toContain('fixture-secret');
+ } finally { f.close(); }
+});
 it('persists the redacted launch refusal on the accepted run', async () => {
  const f = await fixture();
  const refusal = { ok: false, error: { code: 'unavailable', message: 'Agent launch failed. token=fixture-secret', retryable: false } } as const;
@@ -791,41 +806,44 @@ it('composes an agent Jini turn through the REAL server broker and a fixture ups
   expect(modelLookup).toHaveBeenCalledTimes(2);
   loadPluginModule.mockClear();
   const receipt = await post({ path: '/api/runs', body: { prompt: 'fixture prompt' } });
-  let page: { ok: boolean; value: { status: string; events: RunEvent[] } } | undefined;
-  for (let count = 0; count < 100; count++) {
-   page = await (await fetch(origin + '/api/runs/' + receipt.value.runId + '/events?after=0', { headers })).json();
-   if (page?.value.status !== 'running') break;
-   await new Promise<void>(resolve => setTimeout(resolve, 20));
-  }
-  expect(page?.value.status).toBe('completed');
-  expect(page?.value.events.map(item => item.kind)).toEqual(['started', 'agent_plugins', 'delta', 'ended']);
-  expect(upstreamRequests).toHaveLength(1);
+  type Page = { ok: boolean; value: { status: string; events: RunEvent[] } };
+  // The embedded engine starts its own server process for each turn.
+  const finished = ({ runId }: { runId: string }): Promise<Page> => vi.waitFor(async () => {
+   const reply = await (await fetch(origin + '/api/runs/' + runId + '/events?after=0', { headers })).json() as Page;
+   if (reply.value.status === 'running') throw new Error('The run is still going');
+   return reply;
+  }, { timeout: 30_000, interval: 50 });
+  let page = await finished(receipt.value);
+  expect(page.value.status).toBe('completed');
+  expect(page.value.events.map(item => item.kind)).toEqual(['started', 'agent_plugins', 'delta', 'ended']);
+  // One step of the turn, and the engine's own request to name its session.
+  expect(upstreamRequests).toHaveLength(2);
+  const steps = () => upstreamRequests.map(request => JSON.parse(request.body)).filter(({ tools }) => tools?.length);
+  expect(steps()).toHaveLength(1);
   expect(loadPluginModule).not.toHaveBeenCalled();
-  expect(JSON.parse(upstreamRequests[0].body).tools.map(({ name }: { name: string }) => name)).toEqual(Object.values(META_TOOLS));
+  const prefix = 'open-marketing_';
+  expect(steps()[0].tools.flatMap(({ name }: { name: string }) => name.startsWith(prefix) ? [name.slice(prefix.length)] : []).sort()).toEqual(Object.values(META_TOOLS).sort());
   expect(upstreamRequests[0].url).toBe('https://api.anthropic.com/v1/messages');
   expect(upstreamRequests[0].headers['x-api-key']).toBe('sealed-fixture-key');
   expect(JSON.parse(upstreamRequests[0].body).model).toBe('claude-sonnet-5-5');
   expect(JSON.stringify(page)).not.toContain('sealed-fixture-key');
   const saved = await (await fetch(origin + '/api/conversations/' + receipt.value.conversationId + '?limit=100', { headers })).json();
   expect(saved.value.messages.at(-1).text).toBe('Composed fixture answer.');
-  expect(saved.value.usageTotals).toMatchObject({ runs: 1, inputTokens: 1, outputTokens: 1 });
+  expect(saved.value.usageTotals).toMatchObject({ runs: 1, inputTokens: 2, outputTokens: 2 });
   const continued = await post({ path: '/api/runs', body: { prompt: 'Continue saved chat', conversationId: receipt.value.conversationId } });
   expect(continued.value.conversationId).toBe(receipt.value.conversationId);
-  for (let count = 0; count < 100; count++) {
-   page = await (await fetch(origin + '/api/runs/' + continued.value.runId + '/events?after=0', { headers })).json();
-   if (page?.value.status !== 'running') break;
-   await new Promise<void>(resolve => setTimeout(resolve, 20));
-  }
-  expect(page?.value.status).toBe('completed'); expect(upstreamRequests).toHaveLength(2);
+  page = await finished(continued.value);
+  expect(page.value.status, JSON.stringify(page.value.events.at(-1))).toBe('completed'); expect(upstreamRequests).toHaveLength(3);
   expect(modelLookup).toHaveBeenCalledTimes(2);
-  expect(JSON.parse(upstreamRequests[1].body).messages).toEqual([{ role: 'user', content: 'fixture prompt' },
-   { role: 'assistant', content: 'Composed fixture answer.' }, { role: 'user', content: expect.stringMatching(/^Continue saved chat\n\nWorkspace time at the start of this turn: .*\(UTC\)/) }]);
+  const spoken = steps()[1].messages.map(({ role, content }: { role: string; content: { text: string }[] }) => ({ role, text: content.map(({ text }) => text).join('') }));
+  expect(spoken).toEqual([{ role: 'user', text: expect.stringMatching(/^fixture prompt\n\nWorkspace time/) }, { role: 'assistant', text: 'Composed fixture answer.' },
+   { role: 'user', text: expect.stringMatching(/^Continue saved chat\n\nWorkspace time at the start of this turn: .*\(UTC\)/) }]);
   const reloaded = await (await fetch(origin + '/api/conversations/' + continued.value.conversationId + '?limit=100', { headers })).json();
   expect(reloaded.value.messages.map((message: { text: string }) => message.text)).toEqual(['fixture prompt', 'Composed fixture answer.', 'Continue saved chat', 'Composed fixture answer.']);
-  expect(reloaded.value.usageTotals).toMatchObject({ runs: 2, inputTokens: 2, outputTokens: 2 });
+  expect(reloaded.value.usageTotals).toMatchObject({ runs: 2, inputTokens: 3, outputTokens: 3 });
   expect(JSON.stringify(reloaded)).not.toContain('sealed-fixture-key');
  } finally { if (boot.ok) await boot.value.stop({}); await removeStateRoot({ path: directory }); }
-});
+}, 60_000);
 
 it('freezes one provider connection at acceptance, persists usage, and excludes later turns from old totals', async () => {
  let connectionId = 'first';

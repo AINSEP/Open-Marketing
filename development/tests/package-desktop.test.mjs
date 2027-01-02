@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, renameSync, readFileSync, readdirSync, statSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { createRequire } from 'node:module';
@@ -269,3 +269,26 @@ it('carries the Darwin minimum from each build\'s latest-mac.yml into the merged
   expect(parse(mergeLatestMac({ inputs }).text)).toMatchObject({ minimumSystemVersion: '22.0.0', version: '0.2.0' });
  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+it('ships the assistant engine with the agent: its native program for this platform and its plugin package', () => {
+ const root = mkdtempSync(join(tmpdir(), 'om-agent-stage-'));
+ try {
+  // The agent's own manifest and installed packages, without the workspace packages: those ship their build, which this test does not need.
+  const agent = fileURLToPath(new URL('../../apps/agent', import.meta.url));
+  const manifest = JSON.parse(readFileSync(join(agent, 'package.json'), 'utf8'));
+  const dependencies = Object.fromEntries(Object.entries(manifest.dependencies).filter(([, version]) => !version.startsWith('workspace:')));
+  const source = join(root, 'agent'); const outDir = join(root, 'staged');
+  mkdirSync(source);
+  writeFileSync(join(source, 'package.json'), JSON.stringify({ ...manifest, dependencies }));
+  symlinkSync(join(agent, 'node_modules'), join(source, 'node_modules'), 'junction');
+  stageTransitiveDependencies({ source, outDir });
+  stripShipped({ outDir });
+  const packages = join(outDir, 'node_modules');
+  const [engine, ...others] = readdirSync(packages).filter(name => /^opencode-(?:darwin|linux|windows)/.test(name));
+  expect(others).toEqual([]);
+  const program = statSync(join(packages, engine, 'bin', process.platform === 'win32' ? 'opencode.exe' : 'opencode'));
+  expect(program.size).toBeGreaterThan(100_000_000);
+  if (process.platform !== 'win32') expect(program.mode & 0o111).toBeTruthy();
+  for (const name of ['@opencode-ai/plugin', '@opencode-ai/sdk', '@jini-ai/agent-harness']) expect(existsSync(join(packages, name, 'package.json'))).toBe(true);
+ } finally { rmSync(root, { recursive: true, force: true }); }
+}, 30_000);

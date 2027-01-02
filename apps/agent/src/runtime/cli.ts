@@ -620,13 +620,16 @@ function planIsolatedHttpRun({ deps, current }: { deps: ExecutorDependencies; cu
  };
 }
 const subagentSafety = 'Subagents use the same tools and approvals; approval cards still go to the owner.';
+/** The person's own PATH, home and language, from their login shell when it can be read. Nothing else is passed on. */
+export async function hostEnvironment({ base, loginEnvironment }: { base: NodeJS.ProcessEnv } & Pick<Dependencies, 'loginEnvironment'>): Promise<CliHostEnvironment> {
+ const env = await loginEnvironment?.({ env: base }).catch(() => /* Safe to ignore because the app's own environment still has a path, home and language; the login shell only adds to it. */ base) ?? base;
+ return cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, env[key]])));
+}
 /** Launch env: the flat host projection plus ONLY the owner-selected provider names for this runtime.
  * Provider values come from the run's single discovery resolution, never a second read of the login shell. */
 export type CliLaunchEnvironment = CliHostEnvironment & Record<string, string | undefined>;
 async function nativeEnvironment({ deps, launch, providerValues }: { deps: Dependencies; launch: CliLaunch; providerValues: ProviderValues }): Promise<CliLaunchEnvironment> {
- const base = deps.native.hostEnv;
- const env = launch.nativeCapabilities.loginEnvironment ? await deps.loginEnvironment?.({ env: base }).catch(() => /* The native environment remains available without login shell enrichment. */ base) ?? base : base;
- const flat = cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, env[key]])));
+ const flat = await hostEnvironment({ base: deps.native.hostEnv, loginEnvironment: launch.nativeCapabilities.loginEnvironment ? deps.loginEnvironment : undefined });
  const extra = Object.entries(providerValues[launch.runtimeId] ?? {}).filter(([name]) => cliSavedKeyNameAllowed({ name }) && !(name in flat));
  return { ...flat, ...Object.fromEntries(extra) };
 }

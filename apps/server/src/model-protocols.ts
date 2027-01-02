@@ -5,15 +5,31 @@ import type { AssistantSettings, ModelProtocol, ModelProvider, Outcome } from '@
 
 const jsonRecord = z.record(z.string(), z.json());
 const messages = z.array(z.strictObject({ role: z.enum(['user', 'assistant']), content: z.union([z.string(), z.array(jsonRecord).max(100)]) })).min(1).max(1000);
-const limit = z.number().int().min(1).max(16384);
+/** The output limit every request is sent with at most. The embedded engine asks for 32,000, which some models refuse. */
+const outputTokens = 16384;
+const limit = z.number().int().min(1).max(32000);
+// Sized for the embedded engine: its shell tool alone is described in 4,628 characters, and its own tools and a person's MCP servers join the app's.
+const toolCount = 512;
+const toolDescription = z.string().max(32768).optional();
+const temperature = z.number().min(0).max(2).optional();
+const topP = z.number().min(0).max(1).optional();
+const topK = z.number().int().min(1).max(1000).optional();
+const cacheControl = z.strictObject({ type: z.literal('ephemeral'), ttl: z.enum(['5m', '1h']).optional() }).optional();
+const systemText = z.string().max(131072);
 const anthropic = z.strictObject({ model: z.string().min(1).max(256), stream: z.literal(true), max_tokens: limit, messages,
- system: z.string().max(131072).optional(), tools: z.array(z.strictObject({ name: z.string().min(1).max(256), description: z.string().max(4096).optional(), input_schema: jsonRecord, strict: z.boolean().optional() })).max(100).optional() });
-const functionSchema = z.strictObject({ name: z.string().min(1).max(256), description: z.string().max(4096).optional(), parameters: jsonRecord, strict: z.boolean().optional() });
+ system: z.union([systemText, z.array(z.strictObject({ type: z.literal('text'), text: systemText, cache_control: cacheControl })).max(16)]).optional(),
+ thinking: z.strictObject({ type: z.literal('adaptive'), block_binding: z.strictObject({ prefix_mismatch_behavior: z.enum(['drop_block', 'error']) }).optional() }).optional(),
+ tool_choice: z.strictObject({ type: z.enum(['auto', 'any', 'none']) }).optional(), temperature, top_p: topP, top_k: topK,
+ tools: z.array(z.strictObject({ name: z.string().min(1).max(256), description: toolDescription, input_schema: jsonRecord, strict: z.boolean().optional(),
+  cache_control: cacheControl, eager_input_streaming: z.boolean().optional() })).max(toolCount).optional() });
+const functionSchema = z.strictObject({ name: z.string().min(1).max(256), description: toolDescription, parameters: jsonRecord, strict: z.boolean().optional() });
 /** GPT-5 and o-series models take max_completion_tokens; every other OpenAI-compatible model takes max_tokens. Exactly one is required. */
 const openai = z.strictObject({ model: z.string().min(1).max(256), stream: z.literal(true), max_completion_tokens: limit.optional(), max_tokens: limit.optional(),
- stream_options: z.strictObject({ include_usage: z.literal(true) }), messages: z.array(jsonRecord).min(1).max(1000), tools: z.array(z.strictObject({ type: z.literal('function'), function: functionSchema })).max(100).optional() })
+ stream_options: z.strictObject({ include_usage: z.literal(true) }), messages: z.array(jsonRecord).min(1).max(1000),
+ reasoning_effort: z.string().max(40).optional(), tool_choice: z.enum(['auto', 'required', 'none']).optional(), temperature, top_p: topP,
+ tools: z.array(z.strictObject({ type: z.literal('function'), function: functionSchema })).max(toolCount).optional() })
  .refine(body => (body.max_completion_tokens === undefined) !== (body.max_tokens === undefined), { message: 'Send exactly one of max_tokens or max_completion_tokens' });
-const google = z.strictObject({ contents: z.array(jsonRecord).min(1).max(1000), systemInstruction: jsonRecord.optional(), tools: z.array(z.strictObject({ functionDeclarations: z.array(functionSchema.omit({ strict: true })).max(100) })).max(1).optional(), toolConfig: z.strictObject({ functionCallingConfig: z.strictObject({ mode: z.literal('VALIDATED') }) }).optional(), generationConfig: z.strictObject({ maxOutputTokens: limit }) });
+const google = z.strictObject({ contents: z.array(jsonRecord).min(1).max(1000), systemInstruction: jsonRecord.optional(), tools: z.array(z.strictObject({ functionDeclarations: z.array(functionSchema.omit({ strict: true })).max(toolCount) })).max(1).optional(), toolConfig: z.strictObject({ functionCallingConfig: z.strictObject({ mode: z.enum(['AUTO', 'VALIDATED']) }) }).optional(), generationConfig: z.strictObject({ maxOutputTokens: limit, temperature, topP, topK }) });
 
 const count = z.number().int().nonnegative().max(1e9);
 const anthropicCounts = z.object({ input_tokens: count.optional(), output_tokens: count.optional(), cache_read_input_tokens: count.optional(), cache_creation_input_tokens: count.optional(), cache_creation: z.object({ ephemeral_5m_input_tokens: count, ephemeral_1h_input_tokens: count }).optional() });
@@ -107,6 +123,28 @@ function wireProperty({ value, declared, alternatives }: { value: unknown; decla
  }
  return value;
 }
+/** JINI gap: token-params has this rule but does not export it. */
+const completionTokenModels = /^(?:gpt-5|o[134])(?:[.-]|$)/i;
+const capped = ({ value }: { value: unknown }) => Math.min(value as number, outputTokens);
+/** The embedded engine picks an output limit and a reasoning effort without knowing the model or the person's choice.
+ * Send the limit chats always had, in the field the model accepts. Effort comes only from the person's setting. */
+const modelSettings: Record<SupportedProtocol, (required: { body: Json }) => Json> = {
+ anthropic: ({ body }) => ({ ...body, max_tokens: capped({ value: body.max_tokens }) }),
+ openai({ body }) {
+  const { max_tokens: older, max_completion_tokens: newer, reasoning_effort: _engineDefault, ...rest } = body;
+  const field = newer !== undefined || completionTokenModels.test(body.model as string) ? 'max_completion_tokens' : 'max_tokens';
+  return { ...rest, [field]: capped({ value: newer ?? older }) };
+ },
+ google({ body }) {
+  const config = body.generationConfig as Json;
+  return { ...body, generationConfig: { ...config, maxOutputTokens: capped({ value: config.maxOutputTokens }) } };
+ },
+};
+/** Saved thinking is tied to the instructions and tools before it. When those change between turns, this setting drops
+ * the old thinking instead of failing the chat, and the service accepts it only with this header. */
+function featureHeaders({ body }: { body: Json }): Record<string, string> {
+ return plainObject({ value: body.thinking })?.block_binding ? { 'anthropic-beta': 'thinking-binding-controls-2026-08-01' } : {};
+}
 /** Flatten every tool schema of an already validated native request. */
 function upstreamBody({ protocol, body }: { protocol: SupportedProtocol; body: Json }): Json {
  const tools = body.tools as Json[] | undefined;
@@ -123,7 +161,8 @@ export function providerRequest(required: { settings: AssistantSettings; declara
  const model = required.declaration.models.find(model => model.id === required.settings.model)!;
  const fragment = model.efforts.find(effort => effort.id === required.settings.effort)?.request ?? {};
  return { ok: true, value: { url: required.declaration.endpoint + protocol.upstreamPath.replace('{model}', encodeURIComponent(required.settings.model)),
-  headers: protocol.authHeaders({ apiKey: required.apiKey }), body: JSON.stringify(upstreamBody({ protocol: required.declaration.protocol, body: mergeEffort({ fragment, body: required.body }) })) } };
+  headers: { ...protocol.authHeaders({ apiKey: required.apiKey }), ...featureHeaders(required) },
+  body: JSON.stringify(upstreamBody({ protocol: required.declaration.protocol, body: mergeEffort({ fragment, body: modelSettings[required.declaration.protocol]({ body: required.body }) }) })) } };
 }
 
 /** Replace cumulative snapshots; normalize cache inclusivity and reasoning.

@@ -43,7 +43,8 @@ export interface ModelTrace {
 interface BrokerInput {
     request: HttpRequest; grants: RunGrantVerifierPort; credentials: ModelCredentials;
     upstream: ModelUpstream; clock: ClockPort; observer: ObserverPort; exactSecrets?: readonly string[]; usage?: { db: CampaignSqlPort; ids: IdPort };
-    trace?(required: { runId: string }): ModelTrace | undefined;
+    /** `title` marks a request without tools: the agent naming a new chat, which is no step of the turn. */
+    trace?(required: { runId: string; title: boolean }): ModelTrace | undefined;
 }
 
 function traceIdentifiers(required: { input: BrokerInput; grant: Pick<RunGrantMetadata, 'grantId'> }) {
@@ -158,13 +159,19 @@ async function modelSelection(required: { input: BrokerInput; grant: RunGrantMet
     return wire.ok ? { ok: true, value: { ...credentials.value, wire: wire.value } } : wire;
 }
 
+/** Every step of a run that may use tools offers them. A request without any is the agent naming a new chat. */
+function isTitle({ grant, body }: { grant: RunGrantMetadata; body: Record<string, unknown> }): boolean {
+    return grant.capabilities.includes('tools') && !(Array.isArray(body.tools) && body.tools.length);
+}
+
 /** Own the upstream reader/deadline until the listener cancels or finishes. All caller auth,
  * cookies, routing and beta headers are discarded; only fixed provider headers are constructed.
  * @complexity O(b) serialization, one upstream request and one active reader.
  */
 async function openModelStream(required: { input: BrokerInput; grant: RunGrantMetadata; authorization: string; token: string; route: NonNullable<ReturnType<typeof modelRoute>>; body: Record<string, unknown> }): Promise<HttpResponse> {
     const { input, grant } = required;
-    const modelTrace = input.trace?.({ runId: grant.runId });
+    const title = isTitle({ grant, body: required.body });
+    const modelTrace = input.trace?.({ runId: grant.runId, title });
     const admitted = await verifyModelGrant({ input, authorization: required.authorization });
     if (!admitted.ok) return { status: 403, body: admitted };
     const deadline = input.upstream.deadline({ timeoutMs: Math.min(300000, grant.expiresAt - input.clock.now({})) });
@@ -186,7 +193,9 @@ async function openModelStream(required: { input: BrokerInput; grant: RunGrantMe
     try {
         const selection = await modelSelection({ ...required, signal });
         if (!selection.ok) { await cancel(); return selectionFailure(selection); }
-        return await dispatchModel({ ...required, selection: selection.value, modelTrace, lifetime });
+        // A rejected key is reported by the turn's own step. Marked by the title beside it, the step would not reach the service at all.
+        const { requireReconnect, ...chosen } = selection.value;
+        return await dispatchModel({ ...required, selection: title ? chosen : { ...chosen, requireReconnect }, modelTrace, lifetime });
     } catch (error) {
         const diagnostic = reportStreamInterruption({ input, grant, modelTrace, deadline: deadline.signal, signal, error, secrets: [required.token, ...(input.exactSecrets ?? [])] });
         await cancel();

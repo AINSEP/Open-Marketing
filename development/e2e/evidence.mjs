@@ -35,15 +35,15 @@ function requestMicros({ pricing, usage }) {
   return Math.ceil(parts.reduce((sum, [tokens, rate]) => sum + tokens * Number(rate ?? 0), 0));
 }
 
-export function usage({ db, pricing, inFlight }) {
+export function usage({ db, pricing }) {
   if (!existsSync(db)) return { micros: 0, unpriced: 0 };
-  const receipts = query({ db, sql: `SELECT i.request_id, c.evidence_json FROM om_model_usage i
+  const receipts = query({ db, sql: `SELECT c.evidence_json FROM om_model_usage i
     LEFT JOIN om_model_usage c ON c.request_id=i.request_id AND c.kind='completion' WHERE i.kind='intent'` });
   const total = { micros: 0, unpriced: 0 };
   for (const receipt of receipts) {
     const micros = requestMicros({ pricing, usage: JSON.parse(receipt.evidence_json ?? '{}').usage });
     if (micros !== undefined) total.micros += micros;
-    else if (receipt.request_id !== inFlight) total.unpriced += 1;
+    else total.unpriced += 1;
   }
   return total;
 }
@@ -91,6 +91,28 @@ export function matches({ value, expected }) {
   if (expected && typeof expected === 'object') return !!value &&
     Object.entries(expected).every(([key, entry]) => matches({ value: value[key], expected: entry }));
   return Object.is(value, expected);
+}
+
+/** The engine runs the calls of one model step side by side, so they are recorded in any order. Put each step's calls back
+ * in the order the script gave. Steps keep their own order, and a step with a missing or other call stays as recorded.
+ * @param {{ calls: any[], turns?: { calls?: { name: string, input: any }[] }[] }} required */
+export function inScriptOrder({ calls, turns = [] }) {
+  const rest = [...calls];
+  const ordered = turns.flatMap(({ calls: scripted = [] }) => stepOrder({ ran: rest.splice(0, scripted.length), scripted }));
+  return [...ordered, ...rest];
+}
+
+function stepOrder({ ran, scripted }) {
+  const left = [...ran];
+  const ordered = [];
+  for (const { name, input } of scripted) {
+    const target = input?.toolId === undefined ? { name, input } : { name: input.toolId, input: input.input };
+    const exact = left.findIndex(({ ...call }) => matches({ value: call, expected: target }));
+    const index = exact >= 0 ? exact : left.findIndex(({ name: called }) => called === target.name);
+    if (index < 0) return ran;
+    ordered.push(...left.splice(index, 1));
+  }
+  return ordered;
 }
 
 export function assertCalls({ calls, expected }) {

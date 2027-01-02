@@ -77,7 +77,7 @@ export type { CliFailure } from './agent/index.js';
 export { cliRunSchema } from './agent/index.js';
 export type { CliRunReport, ReportedUsage } from './agent/index.js';
 
-export { cliHostEnvironmentSchema } from './agent/index.js';
+export { cliHostEnvironmentSchema, windowsRuntimeEnvironment } from './agent/index.js';
 export type { CliHostEnvironment } from './agent/index.js';
 
 export { mcpUiSurfaceFrameSchema } from './agent/index.js';
