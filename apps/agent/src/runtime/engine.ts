@@ -1,6 +1,8 @@
 /** "Use API" turns on the coding agent that ships with the app. Jini's harness owns the agent and its server process;
  * this binds Open Marketing's tools, cards, workspace, chat history and run token to it.
- * JINI gap: createAgentHarnessByokTurn takes no tools, MCP servers, approval policy or environment, so the harness is driven directly. */
+ * The harness is driven directly, not through createAgentHarnessByokTurn. That helper can take the same tools, MCP servers,
+ * approval policy and environment through its createAgent function. But it returns nothing, reports the result and any error
+ * as events, and closes the agent after one run, while a turn here reads the result and may ask the same running engine again. */
 import type { AgentHarnessEvent, AgentHarnessOptions } from '@jini-ai/agent-harness';
 import type { ModelEngine, ModelEngineTurn } from '../ports.js';
 import { createCliApprovals, type CliApprovalRun } from './cli-approvals.js';
