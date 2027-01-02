@@ -67,7 +67,7 @@ export function describeEngine({ protocol }: { protocol: WireProtocol }): void {
    if (process.platform === 'linux') expect(engineProcesses({ root: f.root })).not.toEqual([]);
    expect(await f.runtime.cancelRun({ protocolVersion: 1, runId, reason: 'owner' })).toMatchObject({ ok: true });
    await vi.waitFor(() => expect(engineProcesses({ root: f.root })).toEqual([]), { timeout: 10_000 });
-   expect(f.service.dropped()).toBeGreaterThan(0);
+   await vi.waitFor(() => expect(f.service.dropped()).toBeGreaterThan(0), { timeout: 10_000 });
    expect((await f.events({ runId })).at(-1)).toMatchObject({ kind: 'cancelled' });
   });
 
