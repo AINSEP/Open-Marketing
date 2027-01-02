@@ -45,3 +45,15 @@ it('locks access and shows the token only on request after remount', async () =>
   fireEvent.click(show);
   expect((await screen.findByRole<HTMLInputElement>('textbox')).value).toBe('fixture-only');
 });
+
+it('requests open access and removes the displayed token', async () => {
+  const f = fixture('locked');
+  f.mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Show tool token' }));
+  await screen.findByDisplayValue('fixture-only');
+  fireEvent.click(radio(/^Open:/));
+  await waitFor(() => expect(radio(/^Open:/).checked).toBe(true));
+  expect(f.requestOpen).toHaveBeenCalledWith({});
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Show tool token' })).toBeNull();
+});
