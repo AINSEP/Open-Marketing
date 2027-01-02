@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import * as files from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -126,6 +127,33 @@ it('keeps the newest 200 chats and never brings back one deleted during its turn
  await deleteEngineChat(owned);
  await chat.save(turn);
  expect(await files.readdir(directory)).toHaveLength(200);
+}, 30_000);
+
+it('stores and continues a chat although listed files disappear before they are read', async () => {
+ const directory = await files.mkdtemp(join(tmpdir(), 'om-engine-chats-'));
+ open.push({ close: () => files.rm(directory, { recursive: true, force: true }) });
+ const turn = { text: 'q', prompt: 'q + time', reply: 'a', exactSecrets: [] };
+ for (let index = 0; index < 200; index++) await (await openEngineChat({ fs: files, directory, chatId: 'chat-' + index, context: { messages: [] }, note: '' })).save(turn);
+ const vanish = new Set<string>();
+ // Another chat is deleted, and a draft is renamed, between the listing and the reading.
+ const gone = async ({ path }: { path: string }) => { if ([...vanish].some(name => path.endsWith(name))) await files.rm(path, { force: true }); };
+ const fs = { ...files, stat: (async (path: string) => { await gone({ path }); return files.stat(path); }) as typeof files.stat,
+  readFile: (async (path: string, encoding: 'utf8') => { await gone({ path }); return files.readFile(path, encoding); }) as typeof files.readFile };
+ const owned = { fs, directory, chatId: 'chat', note: '' };
+ const chat = await openEngineChat({ ...owned, context: { messages: [] } });
+ const mine = (await files.readdir(directory)).filter(name => !name.endsWith('.tmp'));
+ vanish.add(mine.find(name => name !== createHash('sha256').update('chat').digest('hex') + '.chat.json')!);
+ await chat.save(turn);
+ expect(await files.readdir(directory)).toHaveLength(200);
+ vanish.add('.tmp');
+ const draft = join(directory, createHash('sha256').update('chat').digest('hex') + '.opencode.json.1.tmp');
+ const context = { messages: [{ id: '1', role: 'user' as const, text: 'q' }, { id: '2', role: 'assistant' as const, text: 'a' }] };
+ await files.writeFile(draft, 'draft');
+ expect((await openEngineChat({ ...owned, context })).history.map(({ content }) => content)).toEqual(['q + time', 'a']);
+ // Any other failure is still reported.
+ const refused = { ...files, stat: (async () => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); }) as typeof files.stat };
+ await (await openEngineChat({ ...owned, fs: files, context: { messages: [] } })).save(turn);
+ await expect(openEngineChat({ ...owned, fs: refused, context })).rejects.toThrow('denied');
 }, 30_000);
 
 it('continues a long chat of which only the newest part is sent', async () => {

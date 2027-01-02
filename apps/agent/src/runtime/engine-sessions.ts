@@ -33,10 +33,15 @@ async function chatFiles({ fs, directory, chatId }: Owned): Promise<string[]> {
  return (await fs.readdir(directory)).filter(name => name.startsWith(digest));
 }
 
+/** A chat deleted or a draft renamed since the folder was listed counts as not being there. */
+function gone(error: NodeJS.ErrnoException): undefined {
+ if (error.code !== 'ENOENT') throw error;
+}
+
 async function storedBytes(required: Owned): Promise<number> {
  const { fs, directory } = required;
  const names = await chatFiles(required);
- const sizes = await Promise.all(names.map(async name => (await fs.stat(join(directory, name))).size));
+ const sizes = await Promise.all(names.map(async name => (await fs.stat(join(directory, name)).catch(gone))?.size ?? 0));
  return sizes.reduce((total, size) => total + size, 0);
 }
 
@@ -73,9 +78,9 @@ export async function openEngineChat(required: Owned & { context: Shown; note: s
  // An empty record until the turn is stored. If the chat is deleted meanwhile, the file is gone and nothing is written back.
  await fs.writeFile(file, '{}', { mode: 0o600 });
  const sessions = await Promise.all((await chatFiles(required)).filter(name => !name.endsWith(recordSuffix))
-  .map(async name => ({ path: join(directory, name), text: await fs.readFile(join(directory, name), 'utf8') })));
+  .map(async name => ({ path: join(directory, name), text: await fs.readFile(join(directory, name), 'utf8').catch(gone) })));
  /** Put the session back as it was before the turn, to run the turn again. */
- async function restore(): Promise<void> { await Promise.all(sessions.map(({ path, text }) => fs.writeFile(path, text, { mode: 0o600 }))); }
+ async function restore(): Promise<void> { await Promise.all(sessions.map(({ path, text }) => text === undefined ? undefined : fs.writeFile(path, text, { mode: 0o600 }))); }
  const withUnsent = ({ prompt }: { prompt: string }) => [...unsent, prompt].join('\n\n');
  return { history, restore,
   /** The new message, after any earlier ones the model never got. */
@@ -105,7 +110,7 @@ async function removeOldChats({ fs, directory }: Owned): Promise<void> {
  const names = await fs.readdir(directory);
  const records = names.filter(name => name.endsWith(recordSuffix));
  if (records.length <= keptChats) return;
- const dated = await Promise.all(records.map(async name => ({ name, at: (await fs.stat(join(directory, name))).mtimeMs })));
+ const dated = await Promise.all(records.map(async name => ({ name, at: (await fs.stat(join(directory, name)).catch(gone))?.mtimeMs ?? 0 })));
  const old = new Set(dated.toSorted((a, b) => b.at - a.at).slice(keptChats).map(({ name }) => name.slice(0, -recordSuffix.length)));
  await Promise.all(names.filter(name => old.has(name.slice(0, 64))).map(name => fs.rm(join(directory, name), { force: true })));
 }
