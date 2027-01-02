@@ -650,7 +650,12 @@ select.jini-select.jini-input {
 .shell[data-rail=true] { grid-template-columns:var(--jini-sidebar-rail-width) minmax(0,1fr) var(--jini-dock-width,0px) }
 [data-rail=true] .sidebar-inner { padding-inline:12px }
 [data-rail=true] .brand { justify-content:center }
-[data-rail=true] .brand-label,[data-rail=true] .group-toggle,[data-rail=true] .nav-label,[data-rail=true] .nav-soon,[data-rail=true] .connection { display:none }
+[data-rail=true] .brand-label,[data-rail=true] .group-toggle,[data-rail=true] .nav-label,[data-rail=true] .connection { display:none }
+/* The collapsed rail keeps the Soon tag as a dot at full strength; only the icon stays muted. */
+[data-rail=true] .nav-soon { position:absolute; top:4px; inset-inline-end:4px; width:6px; height:6px; margin:0; padding:0; overflow:hidden; border:0; background:currentColor; font-size:0 }
+[data-rail=true] .nav-link[data-soon] { opacity:1 }
+[data-rail=true] .nav-link[data-soon] .nav-icon { opacity:.55 }
+[data-rail=true] .nav-link[data-soon]:is(:hover,[aria-current=page]) .nav-icon { opacity:.8 }
 [data-rail=true] .nav-group { margin-top:12px }
 [data-rail=true] .nav-link { justify-content:center; padding-inline:10px }
 [data-rail=true] .nav-links[hidden] { display:flex }
