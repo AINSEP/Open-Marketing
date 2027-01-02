@@ -72,7 +72,6 @@ export function bindCampaignActivationJobs(required: { unit: UnitOfWork; clock: 
 
     async function runLeased(input: Attempt & { job: OutboxJob }): Promise<Outcome<unknown>> {
         const { intent, job } = input;
-        const { operationId } = intent.request.envelope;
         try {
             const fence = { id: job.id, tenantId: job.tenantId, token: job.leaseToken!, now: now() };
             const recorded = await audit({ ...input, event: 'activation_claim', kind: 'intent' });
