@@ -5,6 +5,7 @@ import { LeadsPage } from '../src/pages/leads/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import type { LeadDisplay } from '../src/shared/api/validation.js';
 import { fixture, unattributed } from './support/leads.js';
+import { completedTool } from './support/addon-calls.js';
 import { screenDriver } from './support/page-driver.js';
 
 afterEach(cleanup);
@@ -108,7 +109,7 @@ it('sends a wire-safe email-only lead and refreshes the list', async () => {
     if (call.name === 'om_leads_add') {
       items.push({ ...unattributed, source: { kind: 'manual', ref: 'referral' },
         manual: { name: 'Taylor Moss', source: 'Manual referral', consent: 'unknown' } });
-      return { ok: true, value: { status: 'completed', output: { leadId: unattributed.leadId } } };
+      return completedTool({ output: { leadId: unattributed.leadId } });
     }
     return { ok: true, value: { status: 'completed', output: { items: [...items], cursor: null } } };
   });
