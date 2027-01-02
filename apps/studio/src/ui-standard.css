@@ -5,7 +5,16 @@
 :root[data-color-scheme="dark"] { --om-action-fill:var(--jini-accent) }
 /* A hovered, focused or chosen card gets a stronger neutral edge, mixed from the text colour so it is never tinted.
  * A theme may set its own. */
-:root { --jini-card-emphasis:color-mix(in srgb, var(--jini-text) 40%, transparent) }
+:root { --jini-card-emphasis:color-mix(in srgb, var(--jini-text) 22%, transparent) }
+
+/* Two strengths of line. A theme's control border is dark enough to find a field by (3:1 on the page), and as an
+ * outline round every button, segmented control and pill it boxed the whole screen in. Fields keep it. Everything
+ * else takes this softer line; buttons and file pickers get it by redefining the token on themselves, so Jini's
+ * and plugins' button styles follow too. The dropdown trigger is a field, whatever element it is. */
+:root { --jini-line-soft:color-mix(in srgb, var(--jini-control-border) 30%, var(--jini-border)) }
+:root :where(button:not(.jini-select-trigger)),
+:root input[type="file"]::file-selector-button { --jini-control-border:var(--jini-line-soft) }
+:root label.jini-btn-secondary { border-color:var(--jini-line-soft) }
 
 /* Cards: one regular card from the theme's card tokens, never grey and never outlined in the accent.
  * A theme without those tokens (Glass, theme packs) keeps its own panel. Flat sections stay flat. */
@@ -17,7 +26,8 @@
 }
 :root .settings-card .settings-card { background:transparent; box-shadow:none }
 :root .operation-review > .approval-card { border:0; background:transparent; box-shadow:none }
-:root .jini-agent-card.is-selected { border:2px solid var(--jini-card-emphasis); box-shadow:none }
+/* A chosen CLI card keeps its neighbours' edge; its check mark and open settings say it is chosen. */
+:root .jini-agent-card.is-selected { border:1px solid var(--jini-card-border, var(--jini-panel-border)); box-shadow:var(--jini-card-shadow, var(--jini-panel-shadow)) }
 /* Settings and form cards stay readable; tables, reports and cards holding other cards keep the full width. */
 :root .settings-card:where(:not([data-page="addons-packages"], .reports-page):not(:has(table, [role="grid"], canvas, .settings-card))) { max-width:40rem }
 :root .settings-card .mail-provider-fields { display:grid; grid-template-columns:minmax(0, 26.25rem); gap:var(--jini-space-3); margin-top:var(--jini-space-3) }
@@ -139,6 +149,11 @@
 /* Headings, checkboxes and buttons stacked in a card keep their distance. */
 .settings-card > .jini-btn + h2 { margin-block-start:var(--jini-space-4) }
 .settings-card .jini-field + .jini-checkbox-field { margin-block-start:var(--jini-space-2) }
+
+/* A labelled switch or checkbox is one row: the control, a gap, then its words, centred. Jini's kit ships no
+ * layout for it, so the words sat against the control and below its middle. */
+label:where(.jini-checkbox-field) { display:flex; align-items:center; gap:var(--jini-space-3) }
+label:where(.jini-checkbox-field) > input { flex:none; margin:0 }
 .settings-card > fieldset ~ button.jini-btn { margin-block-start:var(--jini-space-3) }
 .settings-card > button.jini-btn + button.jini-btn { margin-inline-start:var(--jini-space-2) }
 
@@ -214,9 +229,10 @@
 /* Jini 0.7.66 made Find, Save and Compare primary buttons. Draw them like the other Observability buttons: with the
    white background above, the primary text colour is invisible. */
 :root .jini-obs .jini-obs-button--primary { background:var(--jini-observability-field); border-color:var(--jini-observability-border); color:inherit; font-weight:inherit }
-:root .workspace-main span.row-status { background:var(--jini-bg); border:1px solid var(--jini-control-border) }
+:root .workspace-main span.row-status { background:var(--jini-bg); border:1px solid var(--jini-line-soft) }
 :root .workspace-main .audience-tag { background:var(--jini-accent-soft) }
-:root .om-jini-chat .jini-composer, :root .om-jini-chat .jini-chat-pane .jini-composer:focus-within { background:var(--jini-bg); border:1px solid var(--jini-control-border) }
+:root .om-jini-chat .jini-composer, :root .om-jini-chat .jini-chat-pane .jini-composer:focus-within { background:var(--jini-bg); border:1px solid var(--jini-line-soft) }
+:root .om-jini-chat .jini-chat-pane .jini-composer:focus-within { border-color:var(--jini-accent-ring, var(--jini-accent-strong)) }
 /* Send is filled with a white arrow (Jini's), so only its disabled state may be whitened. */
 :root .om-jini-chat .jini-composer :is(.jini-composer-leading,.jini-composer-send:disabled) { background:var(--jini-bg) }
 :root .workspace-main th, :root .workspace-main thead { background:var(--jini-bg) }
@@ -232,7 +248,9 @@
 /* Search sits beside its box; the saved list goes to the far side. */
 :root .audience-page .audience-filters label:first-child { flex:0 1 420px }
 :root .audience-page .audience-filters button + label { margin-inline-start:auto; flex:0 1 15rem }
-@media (max-width:520px) { :root .audience-page .audience-filters button + label { margin-inline-start:0; flex:1 1 100% } }
+/* When both do not fit on one row, the saved list starts under the search box instead of sitting alone at the far side. */
+:root .audience-page { container:audience / inline-size }
+@container audience (max-width:47.5rem) { :root .audience-page .audience-filters button + label { margin-inline-start:0; flex:0 1 420px } }
 /* An empty list says so in the middle, in the quiet colour. */
 :root .om-automations__plugin .jini-scheduler > p[data-status] { text-align:center; color:var(--jini-muted); padding-block:var(--jini-space-8) }
 /* The add-tag button is visible and sits beside its box, level with the tags. */

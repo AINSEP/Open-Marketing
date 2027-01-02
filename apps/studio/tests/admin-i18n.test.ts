@@ -25,6 +25,7 @@ vi.mock(import('../src/widgets/om-chat/index.js'), async importOriginal => ({
 /** Shown in English in every language until the next batch of translations. A word file never holds English placeholders. */
 const awaitingTranslation = [
   'Control what the assistant does in a web browser, or stop it.',
+  'Summaries of your results that you can share.',
   'Turn raw video into a clean cut, without the pauses and mistakes.',
   'VidCut',
   'Your pictures, videos and files.',

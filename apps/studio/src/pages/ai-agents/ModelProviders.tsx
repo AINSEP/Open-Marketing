@@ -1,11 +1,10 @@
 import { ByokProviderForm, ProviderChipGroup, RemixIcon, useT } from '@jini-ai/ui';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
-import { Select } from '@jini-ai/ui-kit/react';
 import type { ByokConfig } from '@jini-ai/core/contracts/execution';
 import type { Runtime } from '../../widgets/om-chat/index.js';
 import type { useAgentRuntimes } from './ai-agents.hooks.js';
 import { providerPreset, useModelKeys, type ModelKeysHost } from './model-providers.hooks.js';
-import { modelOptions, pluginSetupHref } from './runtime.rules.js';
+import { pluginSetupHref } from './runtime.rules.js';
 import '@jini-ai/ui/settings-dialog.css';
 
 const noDiscovery = { status: 'idle' } as const;
@@ -15,7 +14,7 @@ function noConnectionTest() {}
 
 type Page = ReturnType<typeof useAgentRuntimes>;
 
-/** The API tab: pick a provider, keep its key, pick its model. Jini draws the chips and the key card. */
+/** The API tab: pick a provider and keep its key; the model is picked in the chat. Jini draws the chips and the key card. */
 export function ModelProviders({ page, host }: { page: Page; host: ModelKeysHost }) {
   const t = useT();
   const keys = useModelKeys({ runtimes: page.models, chosen: page.selectedModelRuntime, host });
@@ -29,7 +28,6 @@ export function ModelProviders({ page, host }: { page: Page; host: ModelKeysHost
     {keys.failed && <LoadFailureNotice message={t('API keys could not be loaded.')} retryLabel={t('Try again')} retryingLabel={t('Trying again…')} onRetry={keys.retry} />}
     {keys.key === null && !keys.failed && <p><a href={pluginSetupHref(shown)}><RemixIcon name="settings-3-line" size={16} /> {t('Manage')}</a></p>}
     {keys.key && <ProviderKey page={page} shown={shown} keys={keys} />}
-    <ModelChoice page={page} shown={shown} />
   </div>;
 }
 
@@ -47,19 +45,4 @@ function ProviderKey({ page, shown, keys }: { page: Page; shown: Runtime; keys: 
         {keys.notice && <span role={keys.notice.ok ? 'status' : 'alert'} className={keys.notice.ok ? 'muted' : 'error-notice'}>{t(keys.notice.message)}</span>}
       </div>} />
   </form>;
-}
-
-function ModelChoice({ page, shown }: { page: Page; shown: Runtime }) {
-  const t = useT();
-  const selection = page.selectionFor({ runtime: shown });
-  const options = modelOptions({ models: shown.models });
-  const start = page.startWith.bind(null, { runtime: shown });
-  return <>
-    {options.length > 0 && <Select label={t('Model')} agentHandle={false} value={selection.model ?? ''}
-      onValueChange={page.chooserFor({ runtime: shown })} options={options} />}
-    <div className="ai-agents-actions">
-      {page.error && <LoadFailureNotice message={page.error} retryLabel={t('Try again')} retryingLabel={t('Trying again…')} onRetry={start} />}
-      <button type="button" className="primary-button" data-agent-element="ai-agents-start-chat" disabled={!page.canStart({ selection })} onClick={start}>{t('Start chat')}</button>
-    </div>
-  </>;
 }

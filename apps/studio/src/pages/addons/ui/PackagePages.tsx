@@ -1,7 +1,7 @@
 import { useIntegrations, useMailProvider, useOAuthVendor } from '../model/integrations.hooks.js';
 import { AddonApproval, AdvancedIntegrations, PluginConnectionDetails } from './IntegrationsPage.js';
 import { bundledSkillPaths, type PackageFileNode } from '../model/package-tree.rules.js';
-import { Badge, Select } from '@jini-ai/ui-kit/react';
+import { Select } from '@jini-ai/ui-kit/react';
 import { CodeWrapToggle, RemixIcon, useT } from '@jini-ai/ui';
 import { PageTabs, PageTabIcon, PluginLogo } from '../../../shared/ui/index.js';
 import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
@@ -10,8 +10,7 @@ import { PreviewModalShell } from '@jini-ai/ui/preview-modal-shell';
 /** Three named routes share the owner package list and upload controls. */
 import { createPortal } from 'react-dom';
 import { usePackages, usePackageRow, usePackageModal, usePackageInspection, useShowNamedRow } from '../model/packages.hooks.js';
-import type { InstalledAddons } from '../../../shared/api/installed-addons.hooks.js';
-import { addonDescriptionKey, addonName } from '../model/presentation.rules.js';
+import { addonDescriptionKey } from '../model/presentation.rules.js';
 import type { PackagePageProps, PackageRowProps } from '../model/packages.hooks.js';
 import { PluginSkills } from './PluginSkills.js';
 import { usePluginSkills } from '../model/plugin-skills.hooks.js';
@@ -107,8 +106,7 @@ function ConnectedPackageRow(props: PackageRowProps & { connection: NonNullable<
     connectionButton={<button type="button" onClick={plugin.connect} aria-label={t('Connect {name}', { name: props.addon.name })} aria-expanded={plugin.expanded} data-agent-element="integration-connect" data-addon-id={props.addon.id}>{t('Connect')}</button>}
     connectionDetails={<PluginConnectionDetails plugin={plugin} rows={props.connectionRows ?? []} />} />;
 }
-type InstalledRowProps = PackageRowProps & { manageHref?: string };
-function PackageRow(props: InstalledRowProps) {
+function PackageRow(props: PackageRowProps) {
   const t = useT();
   const row = usePackageRow(props);
   const setup = useHashSelection({ page: '/addons/agent-plugins', key: 'setup' });
@@ -135,7 +133,7 @@ function PackageCatalogFailure({ addon, retryCatalog }: Pick<PackageRowProps, 'a
   return <div className="package-expanded">{retryCatalog ? <LoadFailureNotice retryLabel={t('Try again')} retryingLabel={t('Trying again…')} message={t(catalogFailureText[addon.catalogFailure ?? 'tools'])} onRetry={retryCatalog} /> : <p role="alert" className="error-notice">{t(catalogFailureText[addon.catalogFailure ?? 'tools'])}</p>}</div>;
 }
 
-type PackageRowView = { props: InstalledRowProps; row: ReturnType<typeof usePackageRow> };
+type PackageRowView = { props: PackageRowProps; row: ReturnType<typeof usePackageRow> };
 function packageStatus({ addon }: Pick<PackageRowProps, 'addon'>) {
   if (addon.catalogFailed) return { label: 'Failed', tone: 'package-failed' };
   return { label: addon.enabled ? 'Enabled' : 'Disabled', tone: '' };
@@ -144,8 +142,7 @@ function PackageActions({ props, row }: PackageRowView) {
   const t = useT();
   const status = packageStatus({ addon: props.addon });
   return <div className="package-actions">
-    {props.manageHref ? <Badge className={'row-status ' + status.tone}>{t(status.label)}</Badge> : <span className={'package-status ' + status.tone} data-enabled={props.addon.enabled && !props.addon.catalogFailed}>{t(status.label)}</span>}
-    {props.manageHref && <a href={props.manageHref}>{t('Manage')}</a>}
+    <span className={'package-status ' + status.tone} data-enabled={props.addon.enabled && !props.addon.catalogFailed}>{t(status.label)}</span>
     {props.setEnabled && <button type="button" role="switch" className="package-switch" aria-checked={props.addon.enabled} aria-busy={props.busy} aria-label={t('Enable {name}', { name: props.addon.name })} onClick={row.toggle} disabled={props.busy} data-action="addons_set_enabled" data-addon-id={props.addon.id} data-agent-element={'addons-toggle-' + props.addon.id}><span aria-hidden="true" /></button>}
     <button type="button" className="package-icon" aria-label={t('Inspect package files — {name}', { name: props.addon.name })} title={t('Inspect package files — {name}', { name: props.addon.name })} onClick={row.inspect} data-agent-element={'addons-inspect-' + props.addon.id}><RemixIcon name="eye-line" /></button>
     {props.uninstall && !props.addon.builtIn && <button type="button" className="package-icon" aria-label={t('Uninstall {name}', { name: props.addon.name })} title={t('Uninstall {name}', { name: props.addon.name })} onClick={row.remove} disabled={props.busy} data-action="addons_uninstall" data-addon-id={props.addon.id} data-agent-element={'addons-uninstall-' + props.addon.id}><RemixIcon name="delete-bin-line" /></button>}
@@ -184,39 +181,13 @@ export function SkillsPage(props: Omit<PackagePageProps, 'kind'>) {
     {inspection.addon && <PackageFiles inspection={inspection} />}</>;
 }
 
-/** The AI Agents page reuses package rows and inspection with management links. */
-export function InstalledAgentAddons({ catalog, api, runtime, revision }: Pick<PackagePageProps, 'api' | 'runtime'> & { catalog: InstalledAddons; revision?: number }) {
-  const t = useT();
-  const inspection = usePackageInspection({ api, runtime, revision });
-  const rows = renderInstalledAgentAddons({ catalog, inspect: inspection.open });
-  return <section className="settings-card package-panel installed-agent-addons" data-shell-surface="card" aria-label={t('Installed add-ons')}>
-    <h2>{t('Installed add-ons')}</h2>
-    {catalog.error && <p role="alert" className="error-notice">{t(catalog.error)}</p>}
-    {catalog.loading && <p role="status">{t('Updating add-ons…')}</p>}
-    <ul className="package-list">{rows}</ul>
-    {!rows.length && !catalog.loading && !catalog.error && <p>{t('No agent plugins or skills installed.')}</p>}
-    {inspection.addon && <PackageFiles inspection={inspection} showSkills />}
-  </section>;
-}
-
-function renderInstalledAgentAddons({ catalog, inspect }: { catalog: InstalledAddons; inspect: PackageRowProps['inspect'] }) {
-  const rows = [];
-  for (const addon of catalog.items) {
-    if (addon.kind === 'plugin') continue;
-    const manageHref = addon.kind === 'skill' ? '#/addons/skills?tab=installed' : '#/addons/agent-plugins?tab=installed&setup=' + encodeURIComponent(addon.id);
-    rows.push(<PackageRow key={addon.kind + ':' + addon.id} addon={{ ...addon, name: addonName(addon) }}
-      busy={catalog.loading} retryCatalog={catalog.refresh} inspect={inspect} manageHref={manageHref} />);
-  }
-  return rows;
-}
-
 function renderSkillPaths({ paths }: { paths: readonly string[] }) {
   const rows = [];
   for (const path of paths) rows.push(<li key={path}>{path}</li>);
   return rows;
 }
 
-function PackageFiles(props: { inspection: ReturnType<typeof usePackages>['inspection']; showSkills?: boolean }) {
+function PackageFiles(props: { inspection: ReturnType<typeof usePackages>['inspection'] }) {
   const t = useT();
   const files = props.inspection;
   const modal = usePackageModal();
@@ -226,11 +197,11 @@ function PackageFiles(props: { inspection: ReturnType<typeof usePackages>['inspe
   const label = files.skill ? t('Skill files') : t('Package files');
   return createPortal(<div ref={modal.ref} onKeyDown={modal.keyDown} data-agent-selection="dialog" data-agent-selection-id={addon.id}>
     <PreviewModalShell useTHook={useT} className="package-files-modal" title={files.skill?.title ?? t('{name} package files', { name: addon.name })} onClose={files.close} headerExtras={<CodeWrapToggle wrap={files.wrap} onToggle={files.toggleWrap} t={t} agentHandleId="addons-file-wrap" />} views={[{ id: 'files', label, custom:
-      <PackageFileBrowser files={files} showSkills={props.showSkills && addon.kind === 'agent-plugin'} /> }]} />
+      <PackageFileBrowser files={files} showSkills={addon.kind === 'agent-plugin'} /> }]} />
   </div>, document.body);
 }
 
-function PackageFileBrowser({ files, showSkills }: { files: ReturnType<typeof usePackageInspection>; showSkills?: boolean }) {
+function PackageFileBrowser({ files, showSkills }: { files: ReturnType<typeof usePackageInspection>; showSkills: boolean }) {
   const t = useT();
   const skills = showSkills ? bundledSkillPaths({ files: files.listing?.files ?? [] }) : [];
   return <div className="package-file-browser">

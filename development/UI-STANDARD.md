@@ -8,11 +8,15 @@ in light and dark.
 | Importance | Style |
 |---|---|
 | Main action (one per card, at most two per view) | solid `--jini-accent-strong`, white text |
-| Other actions | page-background fill, 1px `--jini-control-border`, normal text |
+| Other actions | page-background fill, 1px `--jini-line-soft`, normal text |
 | Minor actions (e.g. "Use plugin default") | green underlined text link |
 | Destructive | red |
 
 No grey or black buttons. Order of preference is shown by style, never by size.
+
+## Lines
+No dark outlines. `--jini-control-border` (3:1) is for the edge of a field only. Buttons, segmented controls,
+pills and the chat box use the softer `--jini-line-soft`; dividers use `--jini-border`.
 
 ## Cards
 One regular card everywhere, no grey cards and no accent outlines. Light: white, 1px `#e3e5e8`, shadow
