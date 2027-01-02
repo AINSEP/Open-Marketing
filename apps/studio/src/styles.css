@@ -179,7 +179,7 @@
 .nav-icon { width:16px; height:16px; flex-shrink:0; opacity:1 }
 .nav-link[data-soon] { opacity:.55 }
 .nav-link[data-soon]:hover,.nav-link[data-soon][aria-current=page] { opacity:.8 }
-.nav-soon { margin-inline-start:auto; padding:0 6px; border:1px solid currentColor; border-radius:var(--jini-radius-pill); font-size:10px; font-weight:600; line-height:16px; text-transform:uppercase; letter-spacing:.04em }
+.nav-soon { margin-inline-start:auto; padding:0 6px; border:1px solid var(--jini-line-soft, currentColor); border-radius:var(--jini-radius-pill); font-size:10px; font-weight:600; line-height:16px; text-transform:uppercase; letter-spacing:.04em }
 .sidebar-footer { display:flex; flex-shrink:0; align-items:center; justify-content:space-between; gap:8px; margin-top:auto; padding-top:12px; border-top:var(--jini-border-width) solid var(--jini-rail-border); font-size:var(--jini-font-size-xs); color:var(--jini-rail-muted) }
 .topbar-menu { position:relative }
 .topbar-menu-list { position:absolute; inset-block-start:calc(100% + var(--jini-space-1)); inset-inline-end:0; z-index:5; display:grid; min-width:200px; padding:var(--jini-space-1); border:var(--jini-border-width) solid var(--jini-panel-border); border-radius:var(--jini-radius-md); background:var(--jini-surface); box-shadow:var(--jini-control-shadow-hover) }
@@ -590,7 +590,7 @@ select.jini-select.jini-input {
 .settings-card input[type=radio],.settings-card input[type=checkbox] { width:16px; height:16px; min-height:0; flex-shrink:0; margin:0; padding:0; box-shadow:none }
 .appearance-card fieldset { margin:var(--jini-space-5) 0 0 }
 .appearance-theme-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:var(--jini-space-3); border:0; padding:0; min-width:0 }
-.appearance-theme-choice { display:grid; gap:var(--jini-space-2); padding:var(--jini-space-3); border:var(--jini-border-width) solid var(--jini-control-border); border-radius:var(--jini-radius-sm); cursor:pointer }
+.appearance-theme-choice { display:grid; gap:var(--jini-space-2); padding:var(--jini-space-3); border:var(--jini-border-width) solid var(--jini-line-soft); border-radius:var(--jini-radius-sm); cursor:pointer }
 .appearance-theme-choice:has(input:checked) { outline:var(--jini-border-width) solid var(--jini-card-emphasis) }
 .appearance-theme-choice:has(input:focus-visible) { outline:2px solid var(--jini-accent-strong); outline-offset:2px }
 #appearance-pack-file::file-selector-button { background:var(--jini-surface); color:var(--jini-text); border:var(--jini-border-width) solid var(--jini-control-border); padding:var(--jini-space-2); border-radius:var(--jini-radius-sm) }
@@ -1032,9 +1032,6 @@ select.jini-select.jini-input {
 .workspace-main[data-agent-page="settings"] .page-heading p,.workspace-main[data-agent-page="/addons/skills"] .page-heading p { font-size:var(--jini-font-size-sm) }
 .settings-card .package-expand { display:block; text-align:left; padding:0; border:0; box-shadow:none; background:transparent; height:auto; margin:0 }
 .package-name { display:block; font-size:var(--jini-font-size-base); font-weight:var(--jini-font-weight-semibold) }
-.installed-agent-addons .package-actions .row-status { margin:0 }
-.installed-agent-addons .package-actions a { color:var(--jini-link); text-decoration:underline }
-.installed-agent-addons .package-name small { font-family:inherit; color:var(--jini-text-muted) }
 .package-name small { margin-left:var(--jini-space-2); font:var(--jini-font-size-xs) var(--jini-font-mono); color:var(--jini-muted) }
 .package-description { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--jini-font-size-sm); font-weight:var(--jini-font-weight-normal); color:var(--jini-muted); margin-top:var(--jini-space-1) }
 .package-expanded { flex:1 0 100%; min-width:0; border-top:var(--jini-border-width) solid var(--jini-panel-border); padding-top:var(--jini-space-4) }
@@ -1044,7 +1041,7 @@ select.jini-select.jini-input {
 
 .workspace-main[data-agent-page="settings"] .om-tabpanel,.workspace-main[data-agent-page^="/addons/"] .om-tabpanel { padding:var(--jini-space-5) 0 0; border:0; border-radius:0; background:none }
 
-.package-dropzone { border:var(--jini-border-width) dashed var(--jini-control-border); border-radius:var(--jini-radius-sm); padding:var(--jini-space-5); max-inline-size:40rem }
+.package-dropzone { border:var(--jini-border-width) dashed var(--jini-line-soft); border-radius:var(--jini-radius-sm); padding:var(--jini-space-5); max-inline-size:40rem }
 .package-dropzone[data-drag-over=true] { border-color:var(--jini-accent-strong); background:var(--jini-accent-soft) }
 .package-dropzone>p { margin-bottom:var(--jini-space-4) }
 .package-empty { gap:var(--jini-space-3); padding:var(--jini-space-6); max-width:60ch; margin-inline:auto }

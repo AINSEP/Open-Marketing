@@ -130,7 +130,7 @@ export const NAV_ICONS = {
 export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; description: string; icon: string }>> = {
   workspaces: { label: "Dashboard", description: "Start something new or pick up where you left off.", icon: NAV_ICONS.overview },
   "/chat": { label: "Chat", description: "Talk with your assistant.", icon: NAV_ICONS.chat },
-  "/ai-agents": { label: "AI Agents", description: "Choose which AI does the work and see your installed add-ons.", icon: NAV_ICONS.assistant },
+  "/ai-agents": { label: "AI Agents", description: "Choose which AI does the work.", icon: NAV_ICONS.assistant },
   playground: { label: "Playground", description: "Explore your marketing data with charts and tables.", icon: NAV_ICONS.playground },
   creative: { label: "Creative", description: "Turn a brief into creative worth testing.", icon: NAV_ICONS.creative },
   "media-library": { label: "Media", description: "Your pictures, videos and files.", icon: NAV_ICONS.media },
@@ -164,7 +164,7 @@ export const ROUTES: Readonly<Record<StudioNavigationTarget, { label: string; de
   "/spreadsheets": { label: "Spreadsheets", description: "Edit and analyze spreadsheets.", icon: NAV_ICONS.spreadsheet },
   "/pdf": { label: "PDF", description: "Read and arrange Library PDFs.", icon: NAV_ICONS.pdf },
   "/slides": { label: "Slides", description: "Make slide decks here or ask the assistant to build one.", icon: NAV_ICONS.slides },
-  "/reports": { label: "Reports", description: "Shareable summaries built from Measure.", icon: NAV_ICONS.reports },
+  "/reports": { label: "Reports", description: "Summaries of your results that you can share.", icon: NAV_ICONS.reports },
 };
 /** Narrow shared route names without admitting arbitrary paths. */
 export function isAddonTarget(required: { target: StudioNavigationTarget }): required is { target: AddonNavigationTarget } {
