@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react';
-import { loadScreenRuntime, screenRuntime, type ScreenRuntime } from './loader.js';
+import { loadScreenRuntime, screenRuntime } from './loader.js';
 
-/** Loads the screen code once `needed`, and renders again when it arrives or cannot be fetched. */
+/** Loads the screen code once `needed`. `loading` ends when it arrives or cannot be fetched. */
 export function useScreenRuntime({ needed }: { needed: boolean }) {
-  const [result, setResult] = useState<ScreenRuntime | null>();
+  const [settled, setSettled] = useState(false);
   const runtime = screenRuntime();
   useEffect(() => {
     if (!needed || runtime) return;
     let active = true;
-    void loadScreenRuntime().then(next => { if (active) setResult(next); });
+    void loadScreenRuntime().then(() => { if (active) setSettled(true); });
     return () => { active = false; };
   }, [needed, runtime]);
-  const failed = !runtime && result === null;
-  return { runtime, failed, loading: needed && !runtime && !failed };
+  return { runtime, loading: needed && !runtime && !settled };
 }

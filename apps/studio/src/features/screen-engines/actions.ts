@@ -31,3 +31,15 @@ export function runScreenAction({ action, ports }: { action: ScreenAction; ports
   }
   if (action.message.trim()) ports.send({ text: actionText(action) });
 }
+
+/** Runs a screen's action in the chat it was drawn in. */
+export function runChatAction({ action, send, insert }: { action: ScreenAction; send?: (required: { text: string }) => Promise<void>; insert(required: { text: string }): void }): void {
+  runScreenAction({ action, ports: {
+    send: ({ text }) => void send?.({ text }).catch((error: unknown) => {
+      // A send the pane refuses stays in the draft, so nothing the person clicked is lost.
+      console.warn('A screen message was not sent.', error);
+      insert({ text });
+    }),
+    openLink: ({ url }) => window.open(url, '_blank', 'noopener,noreferrer'),
+  } });
+}

@@ -1,29 +1,23 @@
 /** Wraps the chat transport: adds the engine's instructions to a new run and has screens in the reply
- * split out of it. */
+ * split out of it. Without the screen code a run goes out, and its reply is shown, as written. */
 import type { ChatTransport, RunHandlers } from '@jini-ai/chat';
 import type { ScreenEngine } from './contract.js';
-import { loadScreenRuntime } from './loader.js';
+import { loadScreenRuntime, screenRuntime } from './loader.js';
 
 export interface ScreenTransportDependencies {
   readonly transport: ChatTransport;
-  /** The engine to instruct the model with for this send, or null when drawn screens are off here. */
+  /** null when drawn screens are off, so the run is an ordinary one. Asked only once the screen code is here. */
   engine(): Promise<ScreenEngine | null>;
 }
 
 export function screenTransport({ transport, engine }: ScreenTransportDependencies): ChatTransport {
+  const splitting = async (handlers: RunHandlers) => (await loadScreenRuntime())?.screenHandlers({ handlers }) ?? handlers;
   return {
     ...transport,
-    async startRun(input, handlers) {
-      const chosen = await engine();
-      const context = chosen ? { ...input.context, screenEngine: { id: chosen.id, version: chosen.version, instructions: chosen.instructions } } : input.context;
-      return transport.startRun({ ...input, context }, await splitting({ handlers }));
+    startRun: async (input, handlers) => {
+      const split = await splitting(handlers);
+      return transport.startRun(await screenRuntime()?.screenInput({ input, engine }) ?? input, split);
     },
-    reattachRun: async (runId, handlers, options) => transport.reattachRun(runId, await splitting({ handlers }), options),
+    reattachRun: async (runId, handlers, options) => transport.reattachRun(runId, await splitting(handlers), options),
   };
-}
-
-/** Without the splitting code a reply is still shown, as it was written. */
-async function splitting({ handlers }: { handlers: RunHandlers }): Promise<RunHandlers> {
-  const runtime = await loadScreenRuntime();
-  return runtime ? runtime.screenHandlers({ handlers }) : handlers;
 }

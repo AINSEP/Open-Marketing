@@ -1,10 +1,7 @@
-import { useT } from '@jini-ai/ui';
-import { useScreenRuntime } from './loader.hooks.js';
+import { screenRuntime } from './loader.js';
 
-/** A reply's screen slot. The view that fills it arrives with the screen code. */
+/** A reply's screen slot. Only the screen code puts a slot in a reply, so that code is here by the time one renders. */
 export function ScreenSlot(props: { events: readonly unknown[]; streaming: boolean }) {
-  const t = useT();
-  const { runtime, failed } = useScreenRuntime({ needed: true });
-  if (runtime) return <runtime.ScreenSlotView {...props} />;
-  return failed ? <p role="note">{t('This screen could not be drawn.')}</p> : <p role="status">{t('Drawing the screen…')}</p>;
+  const runtime = screenRuntime();
+  return runtime && <runtime.ScreenSlotView {...props} />;
 }

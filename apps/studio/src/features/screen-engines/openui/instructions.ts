@@ -1,6 +1,7 @@
 /** What the model is told. Built from the library's own prompt, so the signatures never drift. */
 import { promptOptions } from '@openuidev/intelligent-ui-library';
-import { screenFence } from '../reply.js';
+import { screenOpenMark } from '../slot.js';
+// Nothing here may import the screen runtime: every icon file names each file the engine needs.
 import { removedComponents, screenLibrary } from './library.js';
 
 const preamble = ({ fence }: { fence: string }): string => [
@@ -18,7 +19,7 @@ const naming = new RegExp('\\b(' + removedComponents.join('|') + ')\\b');
 export function openUiInstructions({ version }: { version: string }): string {
   return screenLibrary.prompt({
     ...promptOptions,
-    preamble: preamble({ fence: screenFence({ id: 'openui', version }) }),
+    preamble: preamble({ fence: screenOpenMark + 'openui@' + version }),
     toolCalls: false,
     additionalRules: promptOptions.additionalRules?.filter(rule => !naming.test(rule)),
   });

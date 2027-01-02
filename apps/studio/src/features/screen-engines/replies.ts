@@ -1,6 +1,15 @@
-/** Moves screens in replies into their own slots. A reply with no screen passes through unchanged. */
-import type { ChatMessage, RunHandlers } from '@jini-ai/chat';
+/** Gives a run the engine's instructions, and moves screens in replies into their own slots. A reply with
+ * no screen passes through unchanged. */
+import type { ChatMessage, ChatTransport, RunHandlers } from '@jini-ai/chat';
+import type { ScreenEngine } from './contract.js';
 import { liveSplitter, splitEvents, textWithoutScreens } from './events.js';
+
+type RunInput = Parameters<ChatTransport['startRun']>[0];
+
+export async function screenInput({ input, engine }: { input: RunInput; engine(): Promise<ScreenEngine | null> }): Promise<RunInput> {
+  const chosen = await engine();
+  return chosen ? { ...input, context: { ...input.context, screenEngine: { id: chosen.id, version: chosen.version, instructions: chosen.instructions } } } : input;
+}
 
 export function screenMessage({ message }: { message: ChatMessage }): ChatMessage {
   if (message.role !== 'assistant') return message;

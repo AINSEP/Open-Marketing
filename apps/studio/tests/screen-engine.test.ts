@@ -3,15 +3,17 @@
 import { createElement } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { ScreenSlot, ScreenSurfaceContext, createScreenEngineRegistry, openUiEntry, type ScreenSurface } from '../src/features/screen-engines/index.js';
+import { ScreenSlot, ScreenSurfaceContext, type ScreenSurface } from '../src/features/screen-engines/index.js';
+import { loadScreenRuntime } from '../src/features/screen-engines/loader.js';
+import { createScreenEngineRegistry, openUiEntry } from '../src/features/screen-engines/registry.js';
 import { screenFence, splitReply } from '../src/features/screen-engines/reply.js';
 import { screenWords } from '../src/features/screen-engines/ScreenSlot.hooks.js';
 import { openUiEngine } from '../src/features/screen-engines/openui/engine.js';
-import { screenMediaUrl } from '../src/widgets/om-chat/screens.hooks.js';
+import { screenMediaUrl } from '../src/features/screen-engines/media-url.js';
 beforeAll(async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   // The first import compiles the whole library; do it outside the per-test clock.
-  await openUiEntry.load();
+  await Promise.all([openUiEntry.load(), loadScreenRuntime()]);
 }, 60_000);
 afterEach(cleanup);
 

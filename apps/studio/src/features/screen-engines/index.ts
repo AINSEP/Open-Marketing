@@ -6,7 +6,7 @@ export { screenTransport } from './transport.js';
 export { screenRuntime } from './loader.js';
 export { useScreenRuntime } from './loader.hooks.js';
 export { drawnScreensKey, readDrawnScreens, saveDrawnScreens } from './preference.js';
-export { createScreenEngineRegistry, screenEngines, openUiEntry, type ScreenEngineRegistry } from './registry.js';
+export type { ScreenEngineRegistry } from './registry.js';
 export { ScreenSurfaceContext, type ScreenSurface } from './context.js';
 export { ScreenSlot } from './ScreenSlot.js';
 export { defaultScreenConfig, type ScreenAppConfig } from './config.js';

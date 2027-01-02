@@ -28,3 +28,11 @@ export const openUiEntry: ScreenEngineEntry = {
 };
 
 export const screenEngines = createScreenEngineRegistry({ entries: [openUiEntry] });
+
+/** null when it cannot be loaded, so the message still goes out as an ordinary text turn. */
+export function currentEngine(): Promise<ScreenEngine | null> {
+  return screenEngines.current.load().catch((error: unknown) => {
+    console.warn('The drawing engine did not load.', error);
+    return null;
+  });
+}

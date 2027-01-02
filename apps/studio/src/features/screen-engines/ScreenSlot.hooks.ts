@@ -2,6 +2,7 @@ import { Component, createElement, useCallback, useContext, useEffect, useState,
 import type { ScreenEngine, ScreenEngineEntry, ScreenError } from './contract.js';
 import { ScreenSurfaceContext } from './context.js';
 import { foldScreen } from './events.js';
+import { screenEngines } from './registry.js';
 
 type Loaded = { entry: ScreenEngineEntry; engine: ScreenEngine | null } | null;
 
@@ -33,7 +34,7 @@ export const screenWords = {
 export function useScreenSlot({ events, streaming }: { events: readonly unknown[]; streaming: boolean }) {
   const surface = useContext(ScreenSurfaceContext);
   const screen = foldScreen({ events });
-  const entry = surface?.enabled ? surface.engines.find(screen.engine) : null;
+  const entry = surface?.enabled ? (surface.engines ?? screenEngines).find(screen.engine) : null;
   const loaded = useEngine({ entry });
   const [error, setError] = useState<ScreenError | null>(null);
   const [removed, setRemoved] = useState(false);

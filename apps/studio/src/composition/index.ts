@@ -28,7 +28,7 @@ import { createThemePacks } from "../themes/packs.js";
 import { THEMES, ACCENTS } from "../themes/registry.js";
 import { createChatDisplay, type ChatDisplay } from '../shared/ui/chat-display.js';
 import { AdminKitProvider } from '@jini-ai/admin/react/kit';
-import { defaultScreenConfig, type ScreenAppConfig } from '../features/screen-engines/index.js';
+import type { ScreenAppConfig } from '../features/screen-engines/index.js';
 import { browserFrontendStream } from "./adapters/browser.js";
 import { studioAdminKit } from '../shared/ui/admin-kit.js';
 
