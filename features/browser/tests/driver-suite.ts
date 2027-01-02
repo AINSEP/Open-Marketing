@@ -37,7 +37,7 @@ function value<T>(outcome: Outcome<T>): T {
 function failure(outcome: Outcome<unknown>): string { return outcome.ok ? "ok" : outcome.error.message; }
 
 /** One mechanical contract for every BrowserDriver (memory, in-app, AINSEP). Policy is the core's; this checks mechanics only. */
-export function browserDriverSuite(required: { name: string; snapshotFieldNames?: false; create: () => Promise<{ driver: BrowserDriver; url: string; frameUrl: string; close?: () => Promise<void> }> }): void {
+export function browserDriverSuite(required: { name: string; expectedMissing: readonly string[]; snapshotFieldNames?: false; create: () => Promise<{ driver: BrowserDriver; url: string; frameUrl: string; close?: () => Promise<void> }> }): void {
   // Every case here drives a real backend on a shared runner, so none of them fits the unit-test default.
   describe(required.name, { timeout: 20_000 }, () => {
     let driver: BrowserDriver;
@@ -59,7 +59,9 @@ export function browserDriverSuite(required: { name: string; snapshotFieldNames?
     function has(input: { item: string }): boolean { return !driver.capabilities({}).missing.includes(input.item as never); }
 
     it("declares contract 1 capabilities", () => {
-      expect(browserCapabilitiesSchema.parse(driver.capabilities({})).contract).toBe(1);
+      const capabilities = browserCapabilitiesSchema.parse(driver.capabilities({}));
+      expect(capabilities.contract).toBe(1);
+      expect(capabilities.missing).toEqual(required.expectedMissing);
     });
     it("opens and lists tabs in the contract shape", async () => {
       const tabId = await openFixture();

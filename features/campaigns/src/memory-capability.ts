@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { callContextSchema, idSchema } from "@open-marketing/contracts";
+import { callContextSchema } from "@open-marketing/contracts";
 import type { CallContext, ClockPort, Outcome } from "@open-marketing/contracts";
 import type { CampaignCapabilityPort } from "./ports.js";
 import type { CampaignReadback } from "./types.js";
 import { checkCancelled } from "./repo-rules.js";
-import { digest, draftSchema, exactMatch, fail, parseBoundary, proposalSchema, readbackSchema, requestSchema, scopedKey, success } from "./rules.js";
+import { digest, exactMatch, fail, parseBoundary, readbackSchema, scopedKey, success } from "./rules.js";
 import { capabilityCreateSchema, capabilityLaunchSchema, capabilityReadSchema } from "./capability-schemas.js";
 interface PlatformRecord { connectionId: string; accountId: string; draftDigest: string; readback: CampaignReadback }
 /** Fixture controls model a provider completing partial/unknown writes asynchronously. */

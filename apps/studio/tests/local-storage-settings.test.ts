@@ -65,3 +65,34 @@ it('shows protected storage overages with the matching table and refreshes unava
   expect(screen.queryByRole('table')).toBeNull();
   expect(screen.queryByText('Internal tables combined')).toBeNull();
 });
+
+it('submits backup changes and displays the saved policy', async () => {
+  const initial = backup7;
+  const write = vi.fn().mockResolvedValue({ ok: true, value: { ...initial, keep: 12 } });
+  const api = { read: async () => ({ ok: true as const, value: initial }), write };
+  render(createElement(DatabaseBackupSettings, { api, runtime: testRuntime().runtime }));
+  const toggle = 'Create a local database backup each day';
+  const count = 'Daily copies to keep';
+  fireEvent.click(await screen.findByLabelText(toggle));
+  fireEvent.change(screen.getByLabelText(count), { target: { value: '15' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save backup settings' }));
+  await waitFor(() => expect((screen.getByLabelText(count) as HTMLInputElement).value).toBe('12'));
+  expect((screen.getByLabelText(toggle) as HTMLInputElement).checked).toBe(true);
+  expect(write.mock.calls).toEqual([[{ enabled: false, keep: 15 }]]);
+});
+
+it('submits cleanup changes and displays the saved policy', async () => {
+  const initial = cleanup30;
+  const write = vi.fn().mockResolvedValue({ ok: true, value: { ...initial, days: 12 } });
+  const api = { read: async () => ({ ok: true as const, value: initial }), write };
+  render(createElement(DiagnosticRetentionSettings, { api, runtime: testRuntime().runtime }));
+  const toggle = 'Clear old local diagnostics automatically';
+  const count = 'Days to keep';
+  fireEvent.click(await screen.findByLabelText(toggle));
+  fireEvent.change(screen.getByLabelText(count), { target: { value: '15' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save cleanup settings' }));
+  await waitFor(() => expect((screen.getByLabelText(count) as HTMLInputElement).value).toBe('12'));
+  expect((screen.getByLabelText(toggle) as HTMLInputElement).checked).toBe(true);
+  expect(write.mock.calls).toEqual([[{ enabled: false, days: 15, failureNotices: true, recordsEnabled: true,
+    recordsDays: 60, recordTableLimitMb: 50, recordTotalLimitMb: 250 }]]);
+});

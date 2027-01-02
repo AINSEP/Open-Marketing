@@ -1101,7 +1101,7 @@ it('opens a single-use bootstrap link in an existing browser tab', async () => {
 });
 
 const bootstrapChromium = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? chromium.executablePath();
-it.skipIf(!existsSync(bootstrapChromium))('completes a cross-site bootstrap navigation in Chromium', async () => {
+it.skipIf(!process.env.CI && process.env.OM_BROWSER_REQUIRED !== 'yes' && !existsSync(bootstrapChromium))('completes a cross-site bootstrap navigation in Chromium', async () => {
     const browser = await chromium.launch({ executablePath: bootstrapChromium });
     const { fixture, origin, server } = await startLocalAccessFixture();
     try {
@@ -1134,7 +1134,7 @@ it('asks again from its own origin when a signed-in owner opens a locked Studio 
     } finally { await fixture.close(); }
 });
 
-it.skipIf(!existsSync(bootstrapChromium))('opens a locked Studio for a signed-in owner who follows a link from another site', async () => {
+it.skipIf(!process.env.CI && process.env.OM_BROWSER_REQUIRED !== 'yes' && !existsSync(bootstrapChromium))('opens a locked Studio for a signed-in owner who follows a link from another site', async () => {
     const browser = await chromium.launch({ executablePath: bootstrapChromium });
     const { fixture, origin, server } = await startLocalAccessFixture();
     try {

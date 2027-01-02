@@ -24,8 +24,8 @@ async function ref(input: { driver: BrowserDriver; tabId: string; name: string }
   return found.matches[0].ref;
 }
 
-browserDriverSuite({ name: "AINSEP driver (Chrome)", snapshotFieldNames: false, create: async () => ({ driver: setup().driver, url, frameUrl }) });
-browserDriverSuite({ name: "AINSEP driver (Firefox, partial)", snapshotFieldNames: false, create: async () => ({ driver: setup({ browser: "firefox" }).driver, url, frameUrl }) });
+browserDriverSuite({ expectedMissing: ["popups"], name: "AINSEP driver (Chrome)", snapshotFieldNames: false, create: async () => ({ driver: setup().driver, url, frameUrl }) });
+browserDriverSuite({ expectedMissing: ["popups", "screenshot", "dialogs", "hover"], name: "AINSEP driver (Firefox, partial)", snapshotFieldNames: false, create: async () => ({ driver: setup({ browser: "firefox" }).driver, url, frameUrl }) });
 
 describe("AINSEP backend specifics", () => {
   it("owns a private companion session from its settings and declares no federated MCP server", async () => {

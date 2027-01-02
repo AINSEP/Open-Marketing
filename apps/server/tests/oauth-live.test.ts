@@ -198,7 +198,7 @@ it('connects uploaded OAuth plugins live and expires only the callbacks for remo
 
 
 const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? chromium.executablePath();
-it.skipIf(!existsSync(chromiumPath))('completes a connection by clicking through the browser return', async () => {
+it.skipIf(!process.env.CI && process.env.OM_BROWSER_REQUIRED !== 'yes' && !existsSync(chromiumPath))('completes a connection by clicking through the browser return', async () => {
     const directory = await fs.mkdtemp(join(tmpdir(), 'oauth-return-'));
     const fake = await startFake({});
     let server: BootedServer | undefined;

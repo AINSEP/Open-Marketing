@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { commandValueAt, readCommandInputRecovery } from '@jini-ai/core';
 import { readFetchResponseText } from '@jini-ai/platform/fetch-with-timeout';
 import { readDelegatedOperationReceipt } from '@jini-ai/protocol';
-import { addonZipExtension, toolFailureDetailSchema, agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, assistantContextMaxBytes, boundedJsonSchema, chatDocumentMaxBytes, chatImageMaxBytes, chatImagesMaxBytes, confirmationCardSchema, fileToolOutputMaxBytes, idSchema, parseBoundary, toolDisplayNameSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema, savedCliKeysPath, savedCliKeysSchema, savedCliKeyNamesMax } from "@open-marketing/contracts";
+import { addonZipExtension, toolFailureDetailSchema, agentPluginUsageItemSchema, assistantContextSchema, appErrorSchema, assistantContextMaxBytes, boundedJsonSchema, chatDocumentMaxBytes, chatImagesMaxBytes, confirmationCardSchema, fileToolOutputMaxBytes, idSchema, parseBoundary, toolDisplayNameSchema, toolDescriptorSchema, toolOperationSchema, toolResultSchema, savedCliKeysPath, savedCliKeysSchema, savedCliKeyNamesMax } from "@open-marketing/contracts";
 import type { AppError, Outcome, ObserverPort, StartRunRequest, ToolCall, ToolResult } from "@open-marketing/contracts";
 import type { ModelToolReply, RunDocument } from '../ports.js';
 /** All tool traffic uses fixed OM routes and the same bounded callback adapter. */

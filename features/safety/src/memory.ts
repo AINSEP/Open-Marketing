@@ -1,4 +1,4 @@
-import type { CallContext, ClockPort, IdPort, Outcome, Scope, ServiceContext, GenerationCostQuote } from "@open-marketing/contracts";
+import type { ClockPort, IdPort, Scope, ServiceContext, GenerationCostQuote } from "@open-marketing/contracts";
 import { effectEnvelopeSchema, haltStopRequestSchema } from "@open-marketing/contracts";
 import type { AccountDispatchLockPort, SafetyAuditPort, SpendPolicyPort, VerifiedEffectResolverPort, PlatformLimitEvidencePort, SafetyRepoPort, SafetyCalendarPort } from "./ports.js";
 import type { EffectRequest, FrozenGenerationRequest, PlatformLimitEvidence } from "./types.js";

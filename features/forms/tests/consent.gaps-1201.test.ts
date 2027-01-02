@@ -71,14 +71,14 @@ describe("hosted form consent", () => {
       fields: hosted.fields.map(field => field.id === emailConsent.fieldId ? { ...field, name: "email_opt_in" } : field),
     };
     const published = await service.publish({ context, publication: aliased });
-    if (!published.ok) {
-      expect(published.error.code).toBe("invalid_input");
-      return;
-    }
+    expect(published).toMatchObject({ ok: false, error: { code: "invalid_input", message: "Invalid fields or consent wording" } });
+    const matching = { ...aliased, fields: aliased.fields.map(field => field.name ? { ...field, name: field.id } : field) };
+    expect(await service.publish({ context, publication: matching })).toMatchObject({ ok: true });
     const rendered = await service.renderHostedForm({ context, slug: aliased.slug });
     if (!rendered.ok) throw new Error("Expected the hosted form");
     const checkbox = rendered.value.html.match(/<input\b(?=[^>]*\bdata-om-field="marketing")[^>]*>/)?.[0];
     const name = checkbox?.match(/\sname="([^"]+)"/)?.[1];
+    expect(name).toBe(emailConsent.fieldId);
     if (!name) throw new Error("Expected a named email consent checkbox");
     const submitted = await service.submitPublic({
       context, slug: aliased.slug, publicationId: aliased.publicationId, attemptId: "aliased-choice",

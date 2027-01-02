@@ -5,6 +5,7 @@ import { LeadsPage } from '../src/pages/leads/index.js';
 import type { StudioApiPort } from '../src/shared/api/index.js';
 import type { LeadDisplay } from '../src/shared/api/validation.js';
 import { fixture, unattributed } from './support/leads.js';
+import { completedTool } from './support/addon-calls.js';
 import { screenDriver } from './support/page-driver.js';
 
 afterEach(cleanup);
@@ -103,8 +104,14 @@ it('reads the inbox again on Try again, with the filter unchanged', async () => 
 
 it('sends a wire-safe email-only lead and refreshes the list', async () => {
   const f = fixture({ items: [] });
-  const tool = vi.fn<NonNullable<StudioApiPort['tool']>>().mockResolvedValue({
-    ok: true, value: { status: 'completed', output: { items: [], cursor: null } },
+  const items: LeadDisplay[] = [];
+  const tool = vi.fn<NonNullable<StudioApiPort['tool']>>(async ({ call }) => {
+    if (call.name === 'om_leads_add') {
+      items.push({ ...unattributed, source: { kind: 'manual', ref: 'referral' },
+        manual: { name: 'Taylor Moss', source: 'Manual referral', consent: 'unknown' } });
+      return completedTool({ output: { leadId: unattributed.leadId } });
+    }
+    return { ok: true, value: { status: 'completed', output: { items: [...items], cursor: null } } };
   });
   render(<LeadsPage api={{ ...f.api, tool }} runtime={f.host.runtime} />);
   await screen.findByText('No leads yet.');
@@ -112,8 +119,13 @@ it('sends a wire-safe email-only lead and refreshes the list', async () => {
   fireEvent.change(screen.getByLabelText('Lead email'), { target: { value: 'taylor@example.test' } });
   fireEvent.change(screen.getByLabelText('Lead source'), { target: { value: 'Manual referral' } });
   fireEvent.click(screen.getByRole('button', { name: 'Add lead' }));
-  await screen.findByText('No leads yet.');
-  expect(tool).toHaveBeenCalledTimes(3);
+  const rows = within(await screen.findByRole('list', { name: 'Leads' }));
+  await rows.findByText('Taylor Moss');
+  expect(rows.getByRole('listitem').textContent).toContain('Manual referral');
+  expect(tool.mock.calls.map(([{ call }]) => call.name)).toEqual(['om_leads_list', 'om_leads_add', 'om_leads_list']);
+  for (const label of ['Lead name', 'Lead email', 'Lead source']) {
+    expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe('');
+  }
   const call = tool.mock.calls[1][0].call;
   expect(call.name).toBe('om_leads_add');
   expect(call.input).toStrictEqual({ name: 'Taylor Moss', email: 'taylor@example.test', source: 'Manual referral', consent: 'unknown' });

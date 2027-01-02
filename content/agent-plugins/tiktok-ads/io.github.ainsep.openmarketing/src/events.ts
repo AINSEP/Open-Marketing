@@ -96,7 +96,7 @@ function mapPayload(required: { event: TikTokConversionEvent; configuration: Tik
 
 /** Local grant checks constrain dispatch; only host authority can establish current consent. O(1). */
 function checkConversionAuthority(required: { request: Prepared["request"]; configuration: TikTokEventsConfiguration; now: number }): Outcome<void> {
-  const { request, configuration, now } = required;
+  const { request, now } = required;
   if (!Number.isSafeInteger(now) || now < request.event.occurredAt || now - request.event.occurredAt > maxEventAgeMs) return failure({ code: "expired", message: "TikTok event outside allowed occurrence age" });
   if (request.grant.revoked || now >= request.grant.expiresAt) return failure({ code: "forbidden", message: "TikTok measurement grant revoked or expired" });
   if (!grantMatches(required)) return failure({ code: "forbidden", message: "TikTok measurement grant binding mismatch" });

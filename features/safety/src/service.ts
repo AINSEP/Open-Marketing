@@ -1,6 +1,6 @@
 import { failedWithCause } from "@open-marketing/contracts";
 import type { Outcome, CallContext, CallOptions, ClockPort, IdPort, ObserverPort, ConfirmationCard, ServiceContext, HaltStopPermit } from "@open-marketing/contracts";
-import { confirmationCardSchema, effectEnvelopeSchema, haltStopRequestSchema, scopeSchema, idSchema } from "@open-marketing/contracts";
+import { confirmationCardSchema, effectEnvelopeSchema, haltStopRequestSchema, idSchema } from "@open-marketing/contracts";
 import type { SafetyRepoPort, SpendPolicyPort, ConfirmationExchangePort, VerifiedEffectResolverPort, PlatformLimitEvidencePort, AccountDispatchLockPort, SafetyAuditPort } from "./ports.js";
 import type { CampaignConstituent, EffectRequest, FrozenDispatchRequest, DispatchPermit, DispatchAdmission, SafetyService, GenerationAuthorization, GenerationReservation } from "./types.js";
 import { allowanceEditSchema, choices, classify, digestArguments, dispatchRequestSchema, effectRequestSchema, evidenceSchema, activationLimitSchema, failure, freezeJson, generationAssessmentSchema, sameValue, settlementSchema, success, validContext } from "./rules.js";

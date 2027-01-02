@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { addonListRequestSchema, addonListSchema, addonSummarySchema, addonUninstallReceiptSchema,
     installAddonSchema, parseBoundary, setAddonEnabledSchema, uninstallAddonSchema } from '@open-marketing/contracts';
-import type { AddonKind, AddonList, AddonSummary, AddonUninstallReceipt, CallContext, CallOptions,
+import type { AddonKind, AddonSummary, AddonUninstallReceipt, CallContext, CallOptions,
     InstallAddon, Outcome, SetAddonEnabled, UninstallAddon } from '@open-marketing/contracts';
 import type { AddonDependencies, AddonDescription, AddonRepository, PreparedAddon, PluginService } from './types.js';
 import { addonBoundary, addonFailure, attempt, installRefusal, reconciliationFailure } from './results.js';

@@ -58,7 +58,7 @@ async function invoke(required: { dependencies: RedditDependencies; input: Reddi
   const prepared = prepare(required, optional);
   if (!prepared.ok) return prepared;
   const { dependencies } = required;
-  const { configuration, invocation, request } = prepared.value;
+  const { configuration, request } = prepared.value;
   const access = await dependencies.credentials.access({ connectionId: configuration.connectionId, accountId: configuration.accountId }, optional);
   if (!access.ok) return failure({ code: access.error.code });
   const credential = credentialSchema.safeParse(access.value);

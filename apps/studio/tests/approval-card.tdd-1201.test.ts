@@ -227,8 +227,8 @@ it('keeps an unconfirmed card locked and accepts a deliberate decision on a fres
 
 it('aborts on the submission deadline and reads the operation instead of a late reply', async () => {
   const f = controlledApproval();
-  const operation = vi.fn<NonNullable<StudioApiPort['operation']>>(async ({ operationId }) => {
-    const value: ToolOperation = { status: 'completed', operationId, output: { saved: true } };
+  const operation = vi.fn<NonNullable<StudioApiPort['operation']>>(async () => {
+    const value: ToolOperation = { status: 'completed', operationId: f.card.operationId, output: { saved: true } };
     return { ok: true, value };
   });
   render(createElement(ApprovalCard, { ...f.props, api: { ...f.props.api, operation } }));
@@ -239,7 +239,7 @@ it('aborts on the submission deadline and reads the operation instead of a late 
   act(() => f.host.advance({ ms: 1 }));
   expect(signal.reason).toBe('timeout');
   await act(async () => f.approved.resolve(recorded));
-  await waitFor(() => expect(operation).toHaveBeenCalled());
+  await waitFor(() => expect(operation).toHaveBeenCalledWith(expect.objectContaining({ operationId: f.card.operationId })));
   await waitFor(() => expect(decisionStatus()).toBe('Choice recorded · the server action finished'));
 });
 it('keeps the failure when the timed-out operation cannot be read', async () => {

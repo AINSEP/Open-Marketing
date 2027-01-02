@@ -1,4 +1,4 @@
-import type { Outcome, CallContext, CallOptions, ClockPort, IdPort, ObserverPort, Scope, Page, PageQuery, ConfirmationCard, EffectEnvelope, GenerationAllowanceSettings, GenerationCostQuote, GenerationApprovalRequirement, HaltStopRequest, HaltStopPermit, ServiceContext, MeasurementGrant, CapabilityEnvelope } from "@open-marketing/contracts";
+import type { Outcome, CallContext, CallOptions, Scope } from "@open-marketing/contracts";
 /** All times are UTC epoch milliseconds; windows include start and exclude end. */
 export interface TimeWindow {
     readonly start: number;

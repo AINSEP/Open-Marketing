@@ -325,3 +325,30 @@ it('puts the search and upload toolbar below the Library and Trash tabs', async 
   const search = screen.getByRole('textbox', { name: 'Search media' });
   expect(tabs.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
+
+it('restores the selected asset through the tool API and displays it in Library', async () => {
+  const { runtime } = testRuntime();
+  const calls: ToolCall[] = [];
+  let photo = item({ id: 'poster', alt: 'Spring poster', status: 'trashed' });
+  const api = createHttpStudioApi({ baseUrl: 'http://fixture.test', runtime, observer: { observe() {} },
+    async fetch(url, init) {
+      const request = new URL(String(url));
+      if (request.pathname === '/api/media') {
+        const items = request.searchParams.get('status') === photo.status ? [photo] : [];
+        return Response.json({ ok: true, value: { items, cursor: null } });
+      }
+      if (request.pathname !== '/api/tools/call') throw new Error('Unexpected request');
+      const call = JSON.parse(String(init?.body)) as ToolCall;
+      calls.push(call);
+      photo = { ...photo, status: 'active' };
+      return Response.json({ ok: true, value: { status: 'completed', output: photo } });
+    } });
+  if (!api.media) throw new Error('Missing HTTP media port');
+  render(createElement(MediaLibrary, { api: { ...api, media: api.media }, runtime }));
+  fireEvent.click(await screen.findByRole('tab', { name: 'Trash' }));
+  await mediaAction({ action: 'Restore', title: 'poster' });
+  await waitFor(() => expect(calls).toEqual([{ name: 'om_media_restore', input: { assetId: 'poster' }, operationId: expect.any(String) }]));
+  await within(screen.getByRole('tabpanel')).findByText('No media found');
+  fireEvent.click(screen.getByRole('tab', { name: 'Library' }));
+  expect((await screen.findByRole('img', { name: 'Spring poster' })).getAttribute('src')).toBe('/api/media/poster/content');
+});

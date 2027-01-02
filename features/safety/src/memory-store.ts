@@ -1,6 +1,5 @@
 import { failedWithCause } from "@open-marketing/contracts";
 import type { SafetyCalendarPort } from "./ports.js";
-import type { Outcome } from "@open-marketing/contracts";
 import type { SafetyState, StateStore } from "./state.js";
 import { initialState, validTimezone } from "./state.js";
 import { failure, scopeKey } from "./rules.js";

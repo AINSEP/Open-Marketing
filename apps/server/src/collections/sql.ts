@@ -15,8 +15,6 @@ const entriesTable = 'om_collection_entries';
 const entryRevisionsTable = 'om_collection_entry_revisions';
 const eventsTable = 'om_collection_events';
 
-type ContentTypeRow = { id: string; workspace_id: string; key: string; label: string; fields_json: string;
-    status: string; version: number; tombstoned_at: string | null };
 type EntryRow = { id: string; workspace_id: string; type: string; slug: string; status: string; title: string; body_json: string | null;
     fields_json: string; published_at: string | null; created_at: string; updated_at: string; version: number; deleted_at: string | null };
 type EntryRevisionRow = { seq?: number; entry_id: string; workspace_id: string; op: string; state_json: string; actor_id: string;

@@ -868,7 +868,7 @@ async function openActivation(required: { dependencies: Dependencies; context: C
     connection: { connectionId: string; accountId: string }; billingProof: string }, options?: CallOptions): Promise<Outcome<ActivationBinding>> {
     const execution = await pluginExecution({ ...required, effects: ['read'] }, options);
     if (!execution) return localFailure({ message: 'Activation provider binding unavailable' });
-    const { state, pluginId } = execution;
+    const { state } = execution;
     const module: Namespace = { ...await required.dependencies.loadModule({ moduleUrl: pluginModuleUrl({ state }) + '?revision=' + state.revision }) };
     const declarations = activationDeclarations(execution);
     if (!declarations || typeof module.createCampaignActivationCapabilities !== 'function' || typeof module.decodeActivationMutation !== 'function')

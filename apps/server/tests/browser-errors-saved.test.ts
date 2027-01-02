@@ -86,11 +86,17 @@ it('saves an error that comes back after every send of its first report was lost
 });
 
 it('saves the calls, the page and the lost reports of a batch the page sends', async () => {
-    const observability = createStudioObservability({ host: window, url: 'http://localhost/api/observability/browser-spans', send: async (_url, init) => {
+    const deliveries: Promise<Response>[] = [];
+    const observability = createStudioObservability({ host: window, url: 'http://localhost/api/observability/browser-spans', send: (_url, init) => {
+        const delivery = deliver(init);
+        deliveries.push(delivery);
+        return delivery;
+    } });
+    async function deliver(init?: RequestInit) {
         const response = await handleObservabilityRequest({ services: { observability: recorder.observability.service }, request: { method: 'POST',
             path: '/api/observability/browser-spans', headers: {}, readBody: async () => ({ ok: true, value: JSON.parse(String(init?.body)) }) } as never });
         return new Response(JSON.stringify(response!.body), { status: response!.status });
-    } });
+    }
     const opened = observability.openPage({ page: 'reports', startedAt: observability.now() }, { documentLoad: true });
     const call = observability.trackOutboundCall({ method: 'GET', url: 'http://localhost/api/status?query=private' });
     call.end({ statusCode: 503 });
@@ -98,7 +104,7 @@ it('saves the calls, the page and the lost reports of a batch the page sends', a
     observability.metric({ name: 'lcpMs', value: 40 });
     opened.end({ outcome: 'ok', endedAt: observability.now() });
     observability.flush();
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await Promise.all(deliveries);
     const spans = await recorder.query({ sql: 'SELECT name, outcome, failed, attributes FROM spans ORDER BY name, rowid' });
     expect(spans.map(row => [row.name, row.outcome, row.failed, (row.attributes as Record<string, unknown>)['om.label']])).toEqual([
         ['api.call', 'error', 1, 'GET\u00b7/api/status'], ['page.open', 'ok', 0, 'reports'],

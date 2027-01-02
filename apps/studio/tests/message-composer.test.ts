@@ -43,7 +43,11 @@ it('previews segments, sends once with the exact text and maximum, then renders 
     return { ok: true as const, value: { status: 'pending' as const, operationId: input.call.operationId, cardId: 'send-card' } };
   });
   const approvalCard = vi.fn(async () => ({ ok: true as const, value: card! }));
-  const api: StudioApiPort = { ...createSampleStudioApi({ runtime: host.runtime }), tool, approvalCard };
+  const approve = vi.fn<StudioApiPort['approve']>(async () => ({ ok: true, value: { status: 'recorded' } }));
+  const operation = vi.fn<NonNullable<StudioApiPort['operation']>>(async () => ({
+    ok: true, value: { status: 'completed', operationId: card!.operationId, output: { status: 'delivered' } },
+  }));
+  const api: StudioApiPort = { ...createSampleStudioApi({ runtime: host.runtime }), tool, approvalCard, approve, operation };
   render(createElement(MessageComposer, { api, runtime: host.runtime, connections: [connection] }));
   const form = screen.getByRole('button', { name: 'Review and send' }).closest('form')!;
   const controls = [form, ...form.querySelectorAll<HTMLElement>('[data-agent-element]')];
@@ -71,12 +75,21 @@ it('previews segments, sends once with the exact text and maximum, then renders 
   const call = sends[0]![0].call;
   expect(call.input).toEqual({ operationId: call.operationId, pluginId: 'fixture-messaging', connectionId: 'connection', accountId: 'account', recipient: '+15555550100',
     purpose: 'promotions', intent: 'marketing', message: { content: text }, maxCost: { currency: 'USD', minorUnits: 25 } });
-  expect(within(review).getByRole('button', { name: /^Allow$/ })).toBeTruthy();
+  const allow = within(review).getByRole('button', { name: /^Allow$/ });
   expect(within(review).getByRole('button', { name: /^Cancel$/ })).toBeTruthy();
   expect(within(review).queryByRole('button', { name: 'Always allow' })).toBeNull();
   expect((screen.getByRole('button', { name: 'Review and send' }) as HTMLButtonElement).closest('fieldset')!.disabled).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Review and send' }));
   expect(tool.mock.calls.filter(([input]) => input.call.name === 'om_message_send')).toHaveLength(1);
+  fireEvent.click(allow);
+  await screen.findByText('Choice recorded · awaiting the server action result');
+  expect(approve.mock.calls.map(([{ response }]) => response)).toEqual([{
+    cardId: 'send-card', operationId: call.operationId, argumentsDigest: 'a'.repeat(64), choice: 'allow',
+  }]);
+  fireEvent.click(screen.getByRole('button', { name: 'Check send status' }));
+  await screen.findByText('Send delivered.');
+  expect(operation).toHaveBeenCalledWith(expect.objectContaining({ operationId: call.operationId }));
+  expect(screen.queryByRole('button', { name: 'Check send status' })).toBeNull();
 });
 
 it('shows the send tool unavailable reason as-is', async () => {

@@ -8,7 +8,6 @@ import { localFailure } from '../composition/local-auth.js';
 import { campaignEditReceiptSchema, campaignRefSchema, duplicateCampaignSchema, saveCampaignLocallySchema, updateCampaignSchema, type CampaignService } from '@open-marketing/campaigns';
 import type { OmToolDefinition } from '../om-tool-types.js';
 import type { OmFeatureServices } from './feature-services.js';
-import type { CallContext } from '@open-marketing/contracts';
 import { serviceDefinition, scopedReadContext, workspaceItemReview } from './service-definition.js';
 
 /** The wrapped save form names the local state `state`; the service calls it `localState`. */

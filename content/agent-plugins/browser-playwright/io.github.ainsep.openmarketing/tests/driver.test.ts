@@ -8,9 +8,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { beforeEach, describe, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { browserDriverSuite, driverSuiteHtml, DRIVER_SUITE_FRAME_HTML } from "@open-marketing/browser/testing";
-import { createBrowserBackend } from "../src/index.js";
+import { createBrowserBackend, inappCapabilities } from "../src/index.js";
 import type { CdpRelayCommand, CdpRelayEvent, CdpRelayPort, CdpRelayReply, OpenCdpRelay } from "../src/index.js";
 
 const electron = process.env.OM_INAPP_BROWSER_E2E;
@@ -128,5 +128,10 @@ async function start() {
   return { driver, url: page.origin + "/", frameUrl, close };
 }
 
-if (electron) browserDriverSuite({ name: "in-app browser driver (Electron + playwright-core)", create: start });
+const expectedMissing: string[] = [];
+it("advertises the complete in-app capability set before launch", () => {
+  expect(inappCapabilities.missing).toEqual(expectedMissing);
+});
+
+if (electron) browserDriverSuite({ expectedMissing, name: "in-app browser driver (Electron + playwright-core)", create: start });
 else describe.skip("in-app browser driver: set OM_INAPP_BROWSER_E2E to an Electron binary", () => { it("needs Electron", () => undefined); });

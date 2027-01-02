@@ -152,19 +152,21 @@ it('one accepted choice records duration; duplicate clicks and a late failure af
 it('reads the durable operation after a timed-out approval instead of reporting failure', async () => {
   const pending = Promise.withResolvers<Awaited<ReturnType<StudioApiPort['approve']>>>();
   const fixture = approvalTelemetry({ approve: () => pending.promise });
-  let reads = 0;
-  const operation: StudioApiPort['operation'] = async ({ operationId }) => {
-    const first = reads++ === 0;
+  const reads: string[] = [];
+  const operation: StudioApiPort['operation'] = async request => {
+    const operationId = fixture.card.operationId;
+    const first = reads.push(request.operationId) === 1;
     const value: ToolOperation = first ? { status: 'pending', operationId } : { status: 'completed', operationId, output: { saved: true } };
     return { ok: true, value };
   };
   const hook = renderHook(() => useApprovalCard({ card: fixture.card, api: { ...fixture.api, operation }, runtime: fixture.runtime, sample: false }));
   act(() => { void hook.result.current.buttons[0].onClick(); });
   await act(async () => { fixture.timer.advance({ ms: 15000 }); });
-  await waitFor(() => expect(reads).toBe(1));
+  await waitFor(() => expect(reads).toEqual([fixture.card.operationId]));
   expect(hook.result.current.statusText).toBe('Sending your choice…');
   await act(async () => { fixture.timer.advance({ ms: 1000 }); });
   await waitFor(() => expect(hook.result.current.statusText).toBe('Choice recorded · the server action finished'));
+  expect(reads).toEqual([fixture.card.operationId, fixture.card.operationId]);
   hook.unmount();
 });
 it('unanswered expiry emits once while a decision at the deadline sends no approval', async () => {
@@ -249,4 +251,20 @@ it('shows the selected native form before allowing a paused lead campaign', () =
   render(createElement(ApprovalCard, { card: requested, api: createSampleStudioApi({ runtime }), runtime, sample: false }));
   expect(screen.getByText('Lead form: Request a quote (789)')).toBeDefined();
   expect(screen.getByText('Form page ID: 456')).toBeDefined();
+});
+
+it('only submits a human-only choice for a trusted native event', async () => {
+  const approve = vi.fn<StudioApiPort['approve']>(async () => ({ ok: true, value: { status: 'recorded' } }));
+  const fixture = approvalTelemetry({ approve });
+  const { card, api, runtime } = fixture;
+  const hook = renderHook(() => useApprovalCard({ card, api, runtime, humanOnly: true, sample: false }));
+  const allow = hook.result.current.buttons.find(button => button.choice === 'allow')!;
+  const event = (isTrusted: boolean) => ({ nativeEvent: { isTrusted } }) as React.MouseEvent<HTMLButtonElement>;
+  await act(async () => { await allow.onClick(event(false)); });
+  expect(approve.mock.calls).toEqual([]);
+  await act(async () => { await allow.onClick(event(true)); });
+  expect(approve.mock.calls.map(([{ response }]) => response)).toEqual([{
+    cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow',
+  }]);
+  hook.unmount();
 });

@@ -1,7 +1,7 @@
 /** Pure synchronous analytics codec; no summation, FX, or inferred account total. */
 import { z } from "zod";
 import { metricValuesSchema, metricBatchSchema } from "@open-marketing/contracts";
-import type { Outcome, MetricValues, MetricMapping } from "@open-marketing/contracts";
+import type { Outcome, MetricMapping } from "@open-marketing/contracts";
 
 const entityId = z.string().max(64).regex(/^[a-z0-9]+$/);
 const hour = z.number().int().min(946684800000).max(4102444800000).refine(value => value % 3600000 === 0);

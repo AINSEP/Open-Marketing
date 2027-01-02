@@ -8,7 +8,6 @@ import { serviceDefinition, workspaceItemReview } from './service-definition.js'
 
 const { saveInput, membersInput, sendInput, segmentKey } = audienceSchemas;
 const contactPage = z.strictObject({ page: z.strictObject({ limit: z.number().int().min(1).max(100).describe('Maximum contacts to return.'), cursor: z.string().max(16).optional().describe('Continuation returned by the previous contact page.') }).describe('Pagination for the contact directory.') });
-export const audienceReadToolNames = ['om_contacts_list', 'om_audience_segments_list', 'om_audience_segment_members'] as const;
 
 /** Contacts list is metadata only: subject ID, created time, timezone and merge lineage, never addresses. */
 export function contactListDefinitions(required: { contacts?: ContactService }): OmToolDefinition[] {

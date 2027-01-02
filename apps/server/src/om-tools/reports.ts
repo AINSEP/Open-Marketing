@@ -4,7 +4,6 @@ import type { OmToolDefinition } from '../om-tool-types.js';
 import { serviceDefinition, workspaceItemReview } from './service-definition.js';
 
 const { saveInput, getInput, reportKey } = savedReportSchemas;
-export const savedReportReadToolNames = ['om_reports_list', 'om_reports_get'] as const;
 
 /** Saved reports: pin a chat chart, list, reopen refresh from saved ad results, export CSV, delete. */
 export function savedReportDefinitions(required: { savedReports?: SavedReports }): OmToolDefinition[] {
