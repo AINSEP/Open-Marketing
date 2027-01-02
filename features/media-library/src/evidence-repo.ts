@@ -1,6 +1,6 @@
 import { parseBoundary, idSchema } from '@open-marketing/contracts';
 import type { CallContext, Outcome, Scope, ObserverPort } from '@open-marketing/contracts';
-import type { AssetCost, AssetProvenance, PlacementCrop, ProvenanceLink } from './types.js';
+import type { AssetCost, AssetProvenance, ProvenanceLink } from './types.js';
 import type { MediaRepoPort } from './ports.js';
 import { boundary } from './boundary.js';
 import { checkContext, costSchema, cropSchema, fail, linkSchema, success } from './validation.js';
