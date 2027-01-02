@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { readFileSync } from 'node:fs';
 import { URL as FileUrl } from 'node:url';
 import type { ConnectorListing, ConnectorInstaller, ConnectResult } from '@jini-ai/connectors/ports';
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { WorkspaceConnectorsPage } from '../src/pages/addons/index.js';
 import { renderWithStudioUi as render } from './support/render.js';
@@ -131,18 +131,28 @@ it('shows a catalog failure that arrives without a connector code in plain words
 });
 
 it('lists a saved connector that waits for sign-in, with a way to sign in again and to remove it', async () => {
-  const connect = vi.fn(async (): Promise<ConnectResult> => ({ status: 'connected', serverId: 'mail' }));
-  render(createElement(WorkspaceConnectorsPage, {
-    ports: {
-      catalog: { list: async () => ({ listings: [listing], nextCursor: null, dropped: 0, stale: false }), find: async () => undefined },
-      installer: { list: async () => [{ id: 'mail', title: 'Fixture mail', listingId: listing.id, url: listing.remoteUrl!, transport: 'remote', auth: 'oauth', status: 'needs_auth' } as const],
-        disconnect: async () => undefined, connect },
-    },
-  }));
+  const { runtime } = testRuntime();
+  const installed = { id: 'mail', title: 'Fixture mail', listingId: listing.id, url: listing.remoteUrl!, transport: 'remote', auth: 'oauth', status: 'needs_auth' };
+  let removed = false;
+  const writes: unknown[] = [];
+  const tool: NonNullable<import('../src/shared/api/index.js').StudioApiPort['tool']> = async ({ call }) => {
+    if (call.name === 'om_connector_disconnect') removed = true;
+    if (!['om_connector_catalog', 'om_connectors_list'].includes(call.name)) writes.push({ name: call.name, input: call.input });
+    const output = call.name === 'om_connectors_list' ? (removed ? [] : [installed])
+      : call.name === 'om_connector_catalog' ? { listings: [listing], nextCursor: null, dropped: 0, stale: false }
+      : { status: 'connected', serverId: 'mail' };
+    return { ok: true, value: { status: 'completed', output } };
+  };
+  const api = { ...createSampleStudioApi({ runtime }), tool };
+  render(createElement(WorkspaceConnectorsPage, { host: { api, runtime } }));
   const row = await screen.findByRole('article');
-  expect(within(row).getByRole('button', { name: 'Disconnect' })).toBeDefined();
   fireEvent.click(await within(row).findByRole('button', { name: 'Sign in' }));
-  expect(connect).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(writes).toEqual([{ name: 'connect_connector', input: { id: listing.id } }]));
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Disconnect' }).disabled).toBe(false));
+  fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+  await screen.findByText('No connectors added yet');
+  expect(screen.queryByRole('article')).toBeNull();
+  expect(writes).toEqual([{ name: 'connect_connector', input: { id: listing.id } }, { name: 'om_connector_disconnect', input: { id: 'mail' } }]);
 });
 
 it('opens the grant panel and refreshes it after revocation', async () => {
