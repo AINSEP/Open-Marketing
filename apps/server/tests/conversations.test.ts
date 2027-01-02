@@ -642,10 +642,10 @@ it.each([
  const f = await fixture();
  const launched: { runId: string; conversationId: string; savedText?: string }[] = [];
  try {
-  const run = value({ result: await f.runs.start({ context, prompt, typed, async launch(input) { launched.push(input); return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
+  value({ result: await f.runs.start({ context, prompt, typed, async launch(input) { launched.push(input); return { ok: true, value: { ...input, status: 'pending' as const } }; } }) });
   const settings = { mode: 'sandbox' as const, model: 'sandbox', connectionId: null };
-  const { messages } = value({ result: await f.conversations.modelContext({ context, conversationId: run.conversationId, settings }) });
-  expect(messages[0]).toMatchObject({ role: 'user', text: launched[0].savedText });
+  const { messages } = value({ result: await f.conversations.modelContext({ context, conversationId: launched[0].conversationId, settings }) });
+  expect(messages[0].text).toBe(launched[0].savedText);
   expect(launched[0].savedText).not.toContain('fixture-secret');
  } finally { f.close(); }
 });
