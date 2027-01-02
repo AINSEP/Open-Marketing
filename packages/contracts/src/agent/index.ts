@@ -252,6 +252,20 @@ export const cliHostEnvironmentSchema = z.strictObject({
 });
 export type CliHostEnvironment = z.infer<typeof cliHostEnvironmentSchema>;
 
+/** Windows system variables the agent process and the engine it starts need: without SystemRoot, Winsock cannot load and the agent
+ * cannot listen; TEMP/TMP and the per-user folders keep tmpdir() and homedir() working. None carries a credential.
+ * Other platforms get nothing, so the POSIX child environment stays the strict projection above.
+ * @example windowsRuntimeEnvironment({ env: { SystemRoot: 'C:\\Windows' }, platform: 'win32' }) // { SystemRoot: 'C:\\Windows' }
+ */
+export function windowsRuntimeEnvironment(required: { env: Readonly<Record<string, string | undefined>>; platform: string }): Record<string, string> {
+ if (required.platform !== 'win32') return {};
+ return Object.fromEntries(windowsRuntimeKeys.flatMap(key => {
+  const value = required.env[key];
+  return value && /^[^\0\r\n]{1,32768}$/.test(value) ? [[key, value]] : [];
+ }));
+}
+const windowsRuntimeKeys = ['SystemRoot', 'windir', 'SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'ProgramData', 'ProgramFiles', 'PATHEXT', 'COMSPEC'] as const;
+
 /** Human-only ephemeral resource; never a run event or durable transcript payload. */
 export const mcpUiSurfaceFrameSchema = z.strictObject({ type: z.literal('mcp-ui'), runId: idSchema,
  frontendSessionId: idSchema, resource: z.strictObject({ type: z.literal('resource'), resource: z.object({

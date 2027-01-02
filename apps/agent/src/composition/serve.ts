@@ -27,7 +27,7 @@ import { callbackTrace, createOmModelClient, createSavedKeySource, readCallbackR
 import { createServer } from 'node:http';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { cliHostEnvironmentSchema, savedCliKeysTokenLabel } from '@open-marketing/contracts';
+import { cliHostEnvironmentSchema, savedCliKeysTokenLabel, windowsRuntimeEnvironment } from '@open-marketing/contracts';
 import type { ClockPort, ObserverPort, Outcome, StartRunRequest } from '@open-marketing/contracts';
 import { createAgentApp } from './index.js';
 import { takeProviderEnvironment } from './provider-env.js';
@@ -104,6 +104,11 @@ export function createNodeCliExecutorPorts(required: { hostEnv: NodeJS.ProcessEn
     };
 }
 
+/** What the engine and its shell commands may see. On Windows neither starts without the system's own variables. */
+export async function engineEnvironment({ env, platform, ...person }: { env: NodeJS.ProcessEnv; platform: string } & Parameters<typeof hostEnvironment>[0]): Promise<NodeJS.ProcessEnv> {
+    return { ...windowsRuntimeEnvironment({ env, platform }), ...await hostEnvironment(person) };
+}
+
 /** Compose one sandbox instance, verify the assigned instance on every run, and reap on signals. */
 export async function serveAgent({ host, fetch }: {
     host: Pick<NodeJS.Process, 'env' | 'exitCode'> & {
@@ -156,7 +161,7 @@ export async function serveAgent({ host, fetch }: {
             token: createHmac('sha256', config.value.OM_AGENT_GRANT_KEY).update(savedCliKeysTokenLabel).digest('hex') }),
         prepareBridge });
     const engine = createBuiltInEngine({ loadHarness: () => import('@jini-ai/agent-harness/opencode'), prepareBridge, fs: files, fetch,
-        environment: () => hostEnvironment({ base: native.hostEnv, loginEnvironment }),
+        environment: () => engineEnvironment({ env: host.env, platform: process.platform, base: native.hostEnv, loginEnvironment }),
         workspaceRoot: join(stateRoot, 'cli-workspaces'), sessionDirectory: join(stateRoot, 'engine-sessions') });
     const model = createModelRuntime({ reporter: { record({ error, operation, step }, options) {
         const runId = options?.attributes?.['om.run_id'];
