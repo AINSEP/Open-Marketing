@@ -14,7 +14,11 @@ it("saves a scoped image as local Paused without capability, safety, or outbox c
   const effects = [vi.spyOn(env.capabilities, "createPaused"), vi.spyOn(env.safety, "authorizeCreation"), vi.spyOn(env.jobs, "enqueue")];
   const localImage = vi.fn(async () => ({ ok: true as const, value: { sha256: campaign.creativeDigest } }));
   const service = createCampaignService({ ...env, localImage });
-  expect(await service.saveLocal({ context, campaign, localState: "paused" })).toMatchObject({ ok: true, value: { localState: "paused", campaign } });
+  const saved = await service.saveLocal({ context, campaign, localState: "paused" });
+  expect(saved).toMatchObject({ ok: true, value: { localState: "paused", campaign } });
+  if (!saved.ok) throw new Error(saved.error.message);
+  const { campaignId } = saved.value;
+  expect(await env.repo.getNeutral({ context, campaignId })).toMatchObject({ ok: true, value: { campaignId, localState: "paused", campaign } });
   expect(localImage).toHaveBeenCalledWith({ context, assetId: "workspace-image" }, undefined);
   for (const effect of effects) expect(effect).not.toHaveBeenCalled();
 });
@@ -35,11 +39,19 @@ it("saves image-free Draft and local Paused without Media and keeps launch stric
   const draft = { ...base, ads: [], targets: [{ pluginId: "fixture", connectionId: "c", accountId: "a",
     dailyBudget: { currency: "USD", minorUnits: 500 }, expectedExposure: { currency: "USD", minorUnits: 500 } }] };
   const paused = { ...base, operationId: "incomplete-paused", ads: [{ destinationUrl: "https://example.test/" }] };
-  const service = createCampaignService(await fixture());
+  const env = await fixture();
+  const service = createCampaignService(env);
   expect(saveCampaignLocallySchema.safeParse(draft).success).toBe(true);
   expect(saveCampaignLocallySchema.safeParse({ ...draft, targets: [] }).success).toBe(false);
-  expect(await service.saveLocal({ context, campaign: draft })).toMatchObject({ ok: true });
-  expect(await service.saveLocal({ context, campaign: paused, localState: "paused" })).toMatchObject({ ok: true });
+  for (const input of [{ campaign: draft }, { campaign: paused, localState: "paused" }] as const) {
+    const saved = await service.saveLocal({ context, ...input });
+    if (!saved.ok) throw new Error(saved.error.message);
+    const { campaignId } = saved.value;
+    const stored = await env.repo.getNeutral({ context, campaignId });
+    expect(stored).toMatchObject({ ok: true, value: { campaignId, campaign: input.campaign } });
+    if (!stored.ok || !stored.value) throw new Error("Missing campaign");
+    expect(stored.value.localState).toBe(input.campaign === draft ? undefined : "paused");
+  }
   expect(neutralCampaignLaunchSchema.safeParse(draft).success).toBe(false);
   expect(saveCampaignLocallySchema.safeParse({ ...draft, ads: [{}] }).success).toBe(false);
   expect(saveCampaignLocallySchema.safeParse({ ...draft, ads: [{ creativeId: "workspace-image" }] }).success).toBe(false);
