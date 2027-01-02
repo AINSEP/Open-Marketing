@@ -25,7 +25,7 @@ it('sends only field edits when publishing an updated lead form', async () => {
     ] } };
     if (call.name === 'om_forms_get') return { ok: true, value: { status: 'completed', output: current } };
     if (call.name === 'om_forms_submissions') return { ok: true, value: { status: 'completed', output: { items: [], cursor: null } } };
-    writes.push(call.input);
+    writes.push({ name: call.name, input: call.input });
     current = { ...publication, version: 2, fields: [{ ...publication.fields[0], label: 'Work email' }, publication.fields[1]] };
     return { ok: true, value: { status: 'completed', output: current } };
   };
@@ -34,9 +34,9 @@ it('sends only field edits when publishing an updated lead form', async () => {
   fireEvent.change(await screen.findByRole('textbox', { name: 'Field label for email' }), { target: { value: 'Work email' } });
   fireEvent.click(screen.getByRole('button', { name: 'Publish changes' }));
   expect((await screen.findByText('Form published.')).textContent).toBe('Form published.');
-  expect(writes).toEqual([{ slug: 'contact', expectedPublicationId: 'original', fields: [
+  expect(writes).toEqual([{ name: 'om_forms_edit', input: { slug: 'contact', expectedPublicationId: 'original', fields: [
     { id: 'email', label: 'Work email', required: true }, { id: 'updates', label: 'Email updates', required: false },
-  ] }]);
+  ] } }]);
 });
 
 it('shows the published form and its answers when asked', async () => {
