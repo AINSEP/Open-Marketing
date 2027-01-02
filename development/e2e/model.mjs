@@ -291,7 +291,7 @@ async function budgetAllows({ files, config }) {
   const spend = await until({ label: 'the receipt of the last model request', timeout: 2_000, check() {
     const read = usage({ db: files.db, pricing: config.model.pricing });
     return read.unpriced <= 1 && read;
-  } }).catch(() => /* No receipt came, so what was spent is unknown and the request is refused. */ undefined);
+  } }).catch(() => /* No cause is lost, because without a receipt the spending is unknown and the request is refused. */ undefined);
   return spend !== undefined && spend.micros + config.priorMicros < config.maxMicros;
 }
 
@@ -313,8 +313,10 @@ const titleFrames = {
 /** A title is no step of a turn, so no run sends, records or replays it. In a live run it would also wait for the
  * step beside it and be cut off at the end of a short turn, leaving a request without a receipt. */
 function titleReply({ protocol }) {
-  const frames = titleFrames[protocol].map(frame => 'data: ' + JSON.stringify(frame));
-  return new Response([...frames, ...(protocol === 'openai' ? ['data: [DONE]'] : [])].map(line => line + '\n\n').join(''), { headers: { 'content-type': 'text/event-stream' } });
+  let stream = '';
+  for (const frame of titleFrames[protocol]) stream += 'data: ' + JSON.stringify(frame) + '\n\n';
+  if (protocol === 'openai') stream += 'data: [DONE]\n\n';
+  return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
 }
 
 export function modelUpstream({ config, files, fault, release }) {
