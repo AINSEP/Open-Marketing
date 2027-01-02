@@ -10,6 +10,7 @@ import type { ApprovalResponse, ChatAttachmentRef, Outcome, PageQuery, RunEvent 
 import { answerApproval, readCard } from "./approval.js";
 import { createSession, failure, requestOm, routes, terminalText } from "./http.js";
 import type { HttpSession } from "./http.js";
+import { finishToolCall } from "./tool-receipt.js";
 
 const options = {
   json: { type: "boolean" }, help: { type: "boolean" }, limit: { type: "string" },
@@ -215,29 +216,7 @@ async function dispatchTool(required: { name: string; input: z.infer<typeof boun
   // An uncertain POST keeps this identity visible for reconciliation; it is never retried here.
   required.runtime.stderr.write({ text: 'Tool operation: ' + terminalText({ text: call.value.operationId }) + '\n' });
   const dispatched = await requestOm({ session: required.session, route: routes.callTool, body: call.value, signal: required.runtime.signal });
-  if (!dispatched.ok) return dispatched;
-  if (dispatched.value.status !== 'pending' || required.json) return dispatched;
-  return continueToolCall({ ...required, receipt: dispatched.value });
-}
-
-/** Exact Allow is chosen only after the injected terminal confirmation, never by --json.
- * A pending/unknown receipt remains queryable rather than becoming fabricated completion.
- */
-async function continueToolCall(required: { session: HttpSession; runtime: CliRuntime; receipt: Extract<z.infer<typeof routes.callTool.schema>, { status: 'pending' }> }): Promise<Outcome<unknown>> {
-  if (!required.receipt.cardId) return { ok: true, value: required.receipt };
-  const answered = await answerApproval({ session: required.session, runtime: required.runtime, cardId: required.receipt.cardId, choice: 'allow' });
-  if (!answered.ok) return answered;
-  const operation = await requestOm({ session: required.session, route: routes.toolOperation, id: required.receipt.operationId, signal: required.runtime.signal });
-  if (!operation.ok) return operation;
-  switch (operation.value.status) {
-    case 'completed': return { ok: true, value: { status: 'completed', output: operation.value.output } };
-    case 'pending': return { ok: true, value: operation.value };
-    case 'failed': return { ok: false, error: operation.value.error };
-    case 'unknown': return { ok: false, error: { ...operation.value.error, retryable: false } };
-    case 'cancelled': return failure({ code: 'cancelled', message: 'Tool operation cancelled' });
-    case 'interrupted': return failure({ code: 'expired', message: 'Tool operation interrupted; request fresh authority' });
-    default: { const exhaustive: never = operation.value; return exhaustive; }
-  }
+  return finishToolCall({ ...required, dispatched });
 }
 
 /** Upload explicit files sequentially; the server admits each original byte payload.

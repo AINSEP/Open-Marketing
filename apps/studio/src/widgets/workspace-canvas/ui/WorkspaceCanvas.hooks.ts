@@ -4,6 +4,7 @@ import { humanizeSkillCategory, useI18n, useT } from "@jini-ai/ui";
 import { z } from "zod";
 import { campaignActivationName } from "@open-marketing/contracts";
 import { isSafeUiValue } from "../../../shared/api/index.js";
+import { formatMoney } from "../../../shared/money/index.js";
 import type { ConfirmationCard, Money, NavigationTarget } from "@open-marketing/contracts";
 import type { StudioApiPort, StudioSnapshot, StudioRuntime, StudioRow } from "../../../shared/api/index.js";
 import type { ApprovalCardProps } from "../../../features/approve/index.js";
@@ -96,7 +97,7 @@ export function useWorkspaceCanvas(required: WorkspaceCanvasProps): WorkspaceCan
   };
 }
 function generationAllowanceView(required: Copy & { allowance: StudioSnapshot["allowance"] }): GenerationAllowanceView {
-  return { dailyText: formatMoney({ ...required, money: required.allowance.daily }), remainingText: formatMoney({ ...required, money: required.allowance.remaining }),
+  return { dailyText: costText({ ...required, money: required.allowance.daily }), remainingText: costText({ ...required, money: required.allowance.remaining }),
     timezone: required.allowance.timezone };
 }
 /** Retain identities for outcome reads after a session removes a resolved card; never retain authority.
@@ -130,12 +131,9 @@ function canvasEmptyState(required: { target: NavigationTarget; pages: StudioSna
     default: return null;
   }
 }
-/** Null money carries no evidence of zero cost; Intl handles currency precision. */
-export function formatMoney(required: Copy & { money: Money | null }): string {
-  if (required.money === null) return required.t("Unavailable · not confirmed free");
-  const format = new Intl.NumberFormat(required.locale, { style: "currency", currency: required.money.currency });
-  const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
-  return format.format(required.money.minorUnits / 10 ** digits);
+/** Null money carries no evidence of zero cost. */
+export function costText({ money, locale, t }: Copy & { money: Money | null }): string {
+  return money === null ? t("Unavailable · not confirmed free") : formatMoney({ money, locale });
 }
 /** Association is a lookup, not a policy decision; ApprovalCard validates server choices. */
 function approvalProps(required: { id: string | null; cards: ReadonlyMap<string, ConfirmationCard>; props: WorkspaceCanvasProps }): ApprovalCardProps | null {
@@ -148,11 +146,11 @@ function creativeView(required: Copy & { area: Pages["creative"]; cards: Readonl
   const { locale, t } = required;
   return {
     generations: required.area.generations.map(item => ({ ...item,
-      quoteText: formatMoney({ locale, t, money: item.quote }), estimatedText: formatMoney({ locale, t, money: item.estimated }), actualText: formatMoney({ locale, t, money: item.actual }),
+      quoteText: costText({ locale, t, money: item.quote }), estimatedText: costText({ locale, t, money: item.estimated }), actualText: costText({ locale, t, money: item.actual }),
       classificationText: t(allowanceLabels[item.allowanceClassification]),
       approval: item.status === "review" ? approvalProps({ id: item.approvalCardId, cards: required.cards, props: required.props }) : null,
     })),
-    assets: required.area.assets.map(item => ({ ...item, costText: formatMoney({ locale, t, money: item.cost }),
+    assets: required.area.assets.map(item => ({ ...item, costText: costText({ locale, t, money: item.cost }),
       originalTitle: item.originalId ? originals.get(item.originalId) ?? t("Original details unavailable") : t("Original asset"),
     })),
   };
@@ -163,12 +161,12 @@ function campaignView(required: Copy & { area: Pages["campaigns"]; cards: Readon
     drafts: required.area.drafts.map(item => ({ ...item, api: required.props.api, runtime: required.props.runtime,
       operationId: required.operations.get(item.approvalCardId ?? '') ?? null, approval: item.review === "ready" ? approvalProps({ id: item.approvalCardId, cards: required.cards, props: required.props }) : null })),
     halts: required.area.halts,
-    allowances: required.area.allowances.map(item => ({ ...item, dailyText: formatMoney({ locale, t, money: item.daily }), usedText: formatMoney({ locale, t, money: item.used }), reservedText: formatMoney({ locale, t, money: item.reserved }), remainingText: formatMoney({ locale, t, money: item.remaining }) })),
+    allowances: required.area.allowances.map(item => ({ ...item, dailyText: costText({ locale, t, money: item.daily }), usedText: costText({ locale, t, money: item.used }), reservedText: costText({ locale, t, money: item.reserved }), remainingText: costText({ locale, t, money: item.remaining }) })),
   };
 }
 function operationsView(required: Copy & { area: Pages["operations"] }): OperationsModel {
   const { locale, t } = required;
-  return { ...required.area, reports: required.area.reports.map(item => ({ ...item, sourceText: t(sourceLabels[item.source]), cacText: item.cac === null ? t("Unavailable") : formatMoney({ locale, t, money: item.cac }), restatementText: item.restates ? t("Restates {id}", { id: item.restates }) : t("No restatement recorded") })) };
+  return { ...required.area, reports: required.area.reports.map(item => ({ ...item, sourceText: t(sourceLabels[item.source]), cacText: item.cac === null ? t("Unavailable") : costText({ locale, t, money: item.cac }), restatementText: item.restates ? t("Restates {id}", { id: item.restates }) : t("No restatement recorded") })) };
 }
 const activationStatus = { active: 'Configured active · delivery unconfirmed', unchanged: 'Confirmed unchanged', unknown: 'Unknown · reconciling' };
 const operationStatusText = { pending: 'Awaiting server outcome', cancelled: 'Cancelled', interrupted: 'Interrupted · request a fresh review',

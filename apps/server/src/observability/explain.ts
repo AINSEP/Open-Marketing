@@ -27,8 +27,8 @@ function steps({ db, key }: { db: Database.Database; key: Lookup }) {
         SELECT e.occurred_at, e.operation || coalesce(' ' || e.label,''),
             CASE WHEN e.operation='model.catalog' AND instr(e.message,'fallback') THEN 'fallback'
                 WHEN e.operation='http.refusal' THEN 'refusal'
-                WHEN e.operation='routine.cancel' THEN 'cancelled'
-                WHEN s.failed=0 AND s.outcome IN ('ok','succeeded','completed') THEN 'recovered'
+                WHEN e.operation='routine.cancel' OR e.code='cancelled' OR s.outcome='cancelled' THEN 'cancelled'
+                WHEN s.failed=0 AND (s.outcome IN ('ok','succeeded','completed','responded') OR s.outcome GLOB '2[0-9][0-9]') THEN 'recovered'
                 WHEN s.failed=1 AND s.parent_span_id IS NULL AND (s.name=e.operation OR e.operation='http.request'
                     OR (SELECT count(*) FROM errors x WHERE x.trace_id=e.trace_id AND x.span_id=e.span_id)=1) THEN 'final failure'
                 ELSE 'failure' END,

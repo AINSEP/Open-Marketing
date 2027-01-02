@@ -9,8 +9,9 @@ import { localFailure } from '../composition/local-auth.js';
 import type { HttpRequest, HttpResponse } from '../ports.js';
 import type { OmTools } from '../om-tool-types.js';
 import type { ChatMedia } from '../composition/catalog.js';
+import { dispatchOwnerTool } from './owner-tool.js';
 
-export type OwnerMedia = Pick<MediaLibrary, 'list' | 'readImage' | 'updateDetails' | 'restore' | 'purge'> & Partial<Pick<ChatMedia, 'readPublishedAttachment'> & ReturnType<typeof createJiniLibraryFiles>>;
+export type OwnerMedia = Pick<MediaLibrary, 'list' | 'readImage' | 'updateDetails' | 'restore'> & Partial<Pick<ChatMedia, 'readPublishedAttachment'> & ReturnType<typeof createJiniLibraryFiles>>;
 type MediaInput = { request: HttpRequest; context: CallContext; media: OwnerMedia; tools?: OmTools; ids?: IdPort };
 
 const listQuerySchema = z.strictObject({ limit: z.coerce.number().pipe(pageQuerySchema.shape.limit).optional(), cursor: idSchema.optional(), status: mediaStatusSchema.optional() });
@@ -91,19 +92,14 @@ async function saveDetails(required: MediaInput & { assetId: string }): Promise<
     if (!details.ok) return reply({ outcome: details });
     return replyItem({ outcome: await required.media.updateDetails({ context: required.context, assetId: required.assetId, details: details.value }, { signal: required.request.signal }) });
 }
-async function purge(required: MediaInput & { assetId: string }): Promise<HttpResponse> {
-    const result = await required.media.purge({ context: required.context, assetId: required.assetId }, { signal: required.request.signal });
-    return reply({ outcome: result.ok ? { ok: true, value: { purged: true } } : result });
-}
-/** The retained Trash route is an alias for the same catalog request and approval card. */
-async function trash(required: MediaInput & { assetId: string }): Promise<HttpResponse> {
+/** The Trash and permanent delete routes are aliases for the same catalog request and approval card. */
+async function remove(required: MediaInput & { assetId: string; name: 'om_media_trash' | 'om_media_purge' }): Promise<HttpResponse> {
     if (!required.tools || !required.ids) return reply({ outcome: localFailure({ message: 'Media catalog unavailable' }) });
     const body = await required.request.readBody?.({});
     if (body && !body.ok) return reply({ outcome: body });
     const parsed = parseBoundary({ schema: z.strictObject({ operationId: idSchema.optional() }), input: (body ? body.value : required.request.body) ?? {} });
     if (!parsed.ok) return reply({ outcome: parsed });
-    const outcome = await required.tools.dispatch({ context: required.context, signal: required.request.signal,
-        call: { name: 'om_media_trash', input: { assetId: required.assetId }, operationId: parsed.value.operationId ?? required.ids.next({}) } });
+    const outcome = await dispatchOwnerTool({ ...required, input: { assetId: required.assetId } }, { operationId: parsed.value.operationId ?? required.ids.next({}) });
     return reply({ outcome: outcome.ok ? parseBoundary({ schema: toolResultSchema, input: outcome.value }) : outcome });
 }
 
@@ -118,9 +114,9 @@ export async function ownerMediaResource(required: MediaInput): Promise<HttpResp
         case mediaActions.content: return content({ ...required, assetId: id.value });
         case mediaActions.poster: return content({ ...required, assetId: id.value, poster: true });
         case mediaActions.details: return saveDetails({ ...required, assetId: id.value });
-        case mediaActions.trash: return trash({ ...required, assetId: id.value });
+        case mediaActions.trash: return remove({ ...required, assetId: id.value, name: 'om_media_trash' });
         case mediaActions.restore: return replyItem({ outcome: await required.media.restore(input, options) });
-        case mediaActions.purge: return purge({ ...required, assetId: id.value });
+        case mediaActions.purge: return remove({ ...required, assetId: id.value, name: 'om_media_purge' });
         default: return { status: 405, body: localFailure({ code: 'invalid_input', message: 'Method unavailable for media' }) };
     }
 }

@@ -4,12 +4,12 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import type { ObservabilitySignalSink } from '@jini-ai/core/contracts/observability-module';
 import type { Tracker } from '@jini-ai/core/contracts/site/diagnostics-observability';
-import { apiFailureOutcome, appErrorSchema, type BrowserSpan } from '@open-marketing/contracts';
+import { apiFailureOutcome, type BrowserSpan } from '@open-marketing/contracts';
 import { withEnqueueTraceparent } from '@open-marketing/jobs';
 import type { HttpRequest, HttpResponse } from '../ports.js';
-import { errorClass, keepError, namedError, keepFailure, keepThrown, raiseThrown, type Settled } from './errors.js';
+import { errorClass, failureOf, keepError, namedError, keepFailure, keepThrown, raiseThrown, type Settled } from './errors.js';
 import { routeLabel } from './route-label.js';
-import { jobSignals, paintSignal, startupSignal } from './signals.js';
+import { jobSignals, paintSignal, startupSignal, type JobOutcome } from './signals.js';
 import type { SpanOverrides } from './span-overrides.js';
 
 /** Any failed query or a successful query at least this slow gets its own span; faster ones are only counted on their request. */
@@ -76,7 +76,7 @@ function jobTrace({ kind, claim }: { kind: string; claim?: JobClaim }) {
 function responseOutcome({ response, label, port, local }: { port: ObservabilityPort; response: HttpResponse; label: string; local?: Sinks['local'] }) {
     if (response.status < 400) return 'responded';
     try {
-        const code = appErrorSchema.safeParse((response.body as { error?: unknown } | null)?.error).data?.code;
+        const { code } = failureOf({ reply: response.body });
         const outcome = apiFailureOutcome({ status: response.status, code });
         if (response.status < 500) keepError({ port, operation: 'http.refusal', error: namedError({ name: 'RefusalError' },
             { message: response.rule ?? code ?? 'http_' + response.status }) }, { label, attributes: { 'http.status_code': response.status } });
@@ -84,6 +84,42 @@ function responseOutcome({ response, label, port, local }: { port: Observability
             failed: outcome === 'error' }, { outcome });
         return outcome;
     } catch { /* Preserve even a response with throwing getters. */ return 'error'; }
+}
+
+/** A failed result whose code says more: somebody stopped the run, or it reached its own cap. */
+const jobOutcomes: Readonly<Record<string, JobOutcome>> = { cancelled: 'cancelled', limit_exceeded: 'limited' };
+
+function jobOutcome<T>({ settled, failed }: { settled: Settled<T>; failed: (required: { result: T }) => boolean }): JobOutcome {
+    if (settled.threw) return 'failed';
+    if (!failed({ result: settled.value })) return 'succeeded';
+    return jobOutcomes[failureOf({ reply: settled.value }).code ?? ''] ?? 'failed';
+}
+
+/** What the spans call a job's end; the other two outcomes keep their name. */
+const spanOutcomes: Readonly<Record<JobOutcome, string>> = { succeeded: 'ok', failed: 'error', cancelled: 'cancelled', limited: 'limited' };
+
+type FailedStream = { port: ObservabilityPort; local?: Sinks['local']; label: string; status: number; signal?: AbortSignal };
+
+/** The request's span has ended by the time its bytes are read, so a later fault is kept beside it, in its
+ * trace. A reader that left is not a fault. */
+function watchedStream({ response, ...required }: FailedStream & { response: HttpResponse }): HttpResponse {
+    const { stream } = response;
+    if (!stream) return response;
+    const inTrace = AsyncLocalStorage.snapshot();
+    async function* chunks(): AsyncGenerator<Uint8Array> {
+        try { yield* stream!.chunks; }
+        catch (error) {
+            if (!required.signal?.aborted) inTrace(() => failedStream({ ...required, error }));
+            throw error;
+        }
+    }
+    return { ...response, stream: { ...stream, chunks: chunks(), cancel: input => stream.cancel(input) } };
+}
+
+function failedStream({ port, local, label, status, error }: FailedStream & { error: unknown }): void {
+    const attributes = { 'http.status_code': status };
+    void keepError({ port, operation: 'http.request', error }, { label, attributes });
+    if (local) record({ port: local.port, name: 'http.outcome', attributes: { ...spanLabel({ label }), ...attributes }, failed: true });
 }
 
 export function createTiming(required: Sinks) {
@@ -111,7 +147,8 @@ export function createTiming(required: Sinks) {
                 { label, attributes: { 'http.status_code': response.status } });
             span.setOutcome({ outcome, failed: outcome === 'error', attributes: {
                 'http.status_code': response.status, 'om.db.count': stats.dbCount, 'om.db.ms': Math.round(stats.dbMs) } });
-            return settled;
+            return { threw: false, value: watchedStream({ response, port: required.port, local: required.local, label,
+                status: response.status, signal: input.request.signal }) };
         }) }, options);
         const read = activeParent({ port: required.port });
         // The reader is set outside the span and asked inside it, so it answers with the request's span.
@@ -173,11 +210,12 @@ export function createTiming(required: Sinks) {
         const traced = () => required.tracker.trace({ name: 'job.run', run: async (span): Promise<Settled<T>> => {
             row.started({ traceId: required.port.activeTraceIds?.()?.traceId });
             const settled = await keepThrown({ port: required.port, operation: 'job.run', run: input.run }, { label: input.kind });
-            const failed = settled.threw || input.failed({ result: settled.value });
+            const outcome = jobOutcome({ settled, failed: input.failed });
+            const failed = outcome === 'failed' || outcome === 'limited';
             if (!settled.threw && failed) keepFailure({ port: required.port, operation: 'job.run', errorName: 'JobError', result: settled.value },
                 { label: input.kind });
-            span.setOutcome({ outcome: failed ? 'error' : 'ok', failed });
-            row.ended({ failed }, { result: settled.threw ? { error: { code: errorClass(settled) } } : settled.value });
+            span.setOutcome({ outcome: spanOutcomes[outcome], failed });
+            row.ended({ outcome }, { result: settled.threw ? { error: { code: errorClass(settled) } } : settled.value });
             return settled;
         } }, options);
         const work = () => withEnqueueTraceparent({ read: activeParent({ port: required.port }), work: traced });

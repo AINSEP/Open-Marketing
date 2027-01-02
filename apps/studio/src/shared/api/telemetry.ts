@@ -7,6 +7,11 @@ import type { StudioApiPort, StudioRuntime, StudioTrace, StudioTrack } from './t
 /** Diagnostic dependencies may throw; they must never replace or repeat application work. */
 function attempt<T>(required: { run(): T }): T | undefined { try { return required.run(); } catch { /* Diagnostic failures must never interrupt application work. */ return undefined; } }
 
+/** The server may be restarting, so a lost error report is tried again after a pause. */
+const retryDelaysMs = [1000, 5000];
+/** Error reports being sent or waiting to be tried again. */
+const errorReportLimit = 20;
+
 /** Decorate the existing API once; inject the bound track function through its runtime.
  * The temporary click context is consumed synchronously by approve, before any await.
  * @example const { api, runtime } = instrumentStudioApi({ api: raw, runtime: host, observability });
@@ -18,29 +23,43 @@ export function instrumentStudioApi(required: { api: StudioApiPort; runtime: Stu
   const nextTrace = (): StudioTrace | undefined => attempt({ run: () => ({ correlationId: required.runtime.ids.next({}), traceId: required.runtime.ids.next({}) }) });
   const release = (): void => { inFlight--; };
   const dropped = () => attempt({ run: () => required.observability.metric?.({ name: 'capture.dropped', value: 1 }, { kind: 'counter' }) });
-  async function deliver(event: Parameters<NonNullable<StudioApiPort['captureEvent']>>[0]['event']) {
-    for (let tries = 0; tries < 3; tries++) {
-      try {
-        const result = await required.api.captureEvent?.({ event });
-        if (result?.ok) return;
-      } catch { /* Retry the same report, including its id, within this slot. */ }
+  type Event = Parameters<NonNullable<StudioApiPort['captureEvent']>>[0]['event'];
+  async function sendOnce(event: Event): Promise<boolean> {
+    inFlight++;
+    try { return (await required.api.captureEvent?.({ event }))?.ok ?? false; }
+    catch { /* The caller decides whether to retry, and counts the report as lost if not. */ return false; }
+    finally { release(); }
+  }
+  const pause = (input: { delayMs: number }) => new Promise<void>(resolve => { required.runtime.timers.schedule({ ...input, callback: resolve }); });
+  /** The same report with its one id, which the server uses to keep it once. It holds no slot while it waits. */
+  async function deliver(event: Event): Promise<boolean> {
+    if (await sendOnce(event)) return true;
+    for (const delayMs of retryDelaysMs) {
+      await pause({ delayMs });
+      if (await sendOnce(event)) return true;
     }
-    dropped();
+    return false;
+  }
+  let errorReports = 0;
+  function reportError(input: { event: Event; undelivered?: () => void }): void {
+    const lost = (): void => { dropped(); attempt({ run: () => input.undelivered?.() }); };
+    const eventId = errorReports < errorReportLimit ? attempt({ run: () => required.runtime.ids.next({}) }) : undefined;
+    if (!eventId) return lost();
+    errorReports++;
+    void deliver({ ...input.event, eventId } as Event).catch(() => /* A failed timer or clock cannot be reported from here, so the report counts as lost. */ false).then(kept => { errorReports--; if (!kept) lost(); });
   }
   /** Strict validation owns privacy and size; diagnostic endpoints bypass their own decorator. */
-  const capture = (input: { event: unknown }): void => {
+  const capture = (input: { event: unknown; undelivered?: () => void }): void => {
     attempt({ run: () => {
       const event = captureEventSchema.safeParse(input.event);
       if (!event.success || event.data.kind === 'trace' || !required.api.captureEvent) return;
       if (inFlight >= 4) {
-        required.observability.metric?.({ name: 'capture.capacity', value: 1 }, { kind: 'counter' });
+        attempt({ run: () => required.observability.metric?.({ name: 'capture.capacity', value: 1 }, { kind: 'counter' }) });
+        input.undelivered?.();
         return;
       }
       if (event.data.name === 'studio.render_crash' || event.data.name === 'studio.uncaught_error') {
-        const eventId = attempt({ run: () => required.runtime.ids.next({}) });
-        if (!eventId) { dropped(); return; }
-        inFlight++;
-        void deliver({ ...event.data, eventId }).finally(release);
+        reportError({ event: event.data, undelivered: input.undelivered });
         return;
       }
       const result = required.api.captureEvent({ event: event.data });
@@ -48,7 +67,7 @@ export function instrumentStudioApi(required: { api: StudioApiPort; runtime: Stu
       void Promise.resolve(result).then(release, release); // A failed diagnostic still frees its slot without retrying capture.
     } });
   };
-  const track: StudioTrack = ({ name }, { properties }) => {
+  const track: StudioTrack = ({ name }, { properties, undelivered }) => {
     attempt({ run: () => {
       const trace = name === 'approval.clicked' ? nextTrace() : undefined;
       const kind = ['approval.invalid_card', 'approval.submit_failed', 'studio.render_crash', 'studio.uncaught_error'].includes(name) ? 'error' : 'product';
@@ -56,7 +75,7 @@ export function instrumentStudioApi(required: { api: StudioApiPort; runtime: Stu
       if (!event.success) return;
       if (event.data.name === 'approval.clicked') click = { cardId: event.data.cardId, operationId: event.data.operationId, choice: event.data.choice,
         trace: { correlationId: event.data.correlationId, traceId: event.data.traceId } };
-      capture({ event: event.data });
+      capture({ event: event.data, undelivered });
     } });
   };
   /** Server diagnostic for a failed approval; only fixed codes and validated identifiers cross it.

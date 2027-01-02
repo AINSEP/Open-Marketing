@@ -654,18 +654,21 @@ function attachMediaCatalog(f: Awaited<ReturnType<typeof attachmentRunFixture>>)
     f.services.ui = { runtime: { clock: f.clock, ids: f.ids } };
     return tools;
 }
-async function approveTrash({ f, id }: { f: Awaited<ReturnType<typeof attachmentRunFixture>>; id: string }) {
-    const path = '/api/media/' + id + '/trash';
+async function approveRemoval({ f, id, action }: { f: Awaited<ReturnType<typeof attachmentRunFixture>>; id: string; action: 'trash' | 'purge' }) {
+    const path = '/api/media/' + id + '/' + action;
     const response = await f.post({ path, body: {} });
     expect(response.status).toBe(200);
     const pending = (await response.json()).value;
     expect(pending).toMatchObject({ status: 'pending', cardId: expect.any(String) });
-    const trashed = await f.get({ path: '/api/media?status=trashed' });
-    expect((await trashed.json()).value.items).not.toContainEqual(expect.objectContaining({ id }));
+    // Asking changes nothing yet.
+    if (action === 'trash') expect((await (await f.get({ path: '/api/media?status=trashed' })).json()).value.items).not.toContainEqual(expect.objectContaining({ id }));
+    const waiting = await f.services.tools!.operation({ context: f.context, operationId: pending.operationId });
+    expect(waiting).toMatchObject({ ok: true, value: { status: 'pending' } });
     const card = value({ result: await f.services.tools!.card({ context: f.context, operationId: pending.operationId }) })!;
-    expect(card.arguments).toMatchObject({ tool: 'om_media_trash', input: { assetId: id } });
+    expect(card.arguments).toMatchObject({ tool: 'om_media_' + action, input: { assetId: id } });
     expect((await f.post({ path: '/api/safety/approvals/' + card.cardId + '/answer',
         body: { cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow' } })).status).toBe(200);
+    return value({ result: await f.services.tools!.operation({ context: f.context, operationId: pending.operationId }) });
 }
 
 it('lets the owner browse, edit, trash, restore and delete media over HTTP', async () => {
@@ -690,13 +693,14 @@ it('lets the owner browse, edit, trash, restore and delete media over HTTP', asy
         const details = { title: 'Renamed', alt: 'Alt', caption: '', credit: '' };
         expect(await (await f.post({ path: '/api/media/' + id + '/details', body: details })).json()).toMatchObject({ ok: true, value: { title: 'Renamed', alt: 'Alt' } });
         expect((await f.post({ path: '/api/media/' + id + '/details', body: { ...details, title: ' ' } })).status).toBe(400);
-        await approveTrash({ f, id });
+        await approveRemoval({ f, id, action: 'trash' });
         expect((await get({ path: '/api/media/' + id + '/content' })).status).toBe(200);
         expect((await (await get({ path: '/api/media?status=trashed' })).json() as { value: { items: { id: string }[] } }).value.items.map(item => item.id)).toEqual([id]);
         expect(await (await f.post({ path: '/api/media/' + id + '/restore', body: {} })).json()).toMatchObject({ ok: true, value: { status: 'active' } });
-        expect((await f.post({ path: '/api/media/' + id + '/purge', body: {} })).status).not.toBe(200);
-        await approveTrash({ f, id });
-        expect(await (await f.post({ path: '/api/media/' + id + '/purge', body: {} })).json()).toEqual({ ok: true, value: { purged: true } });
+        expect((await (await f.post({ path: '/api/media/' + id + '/purge', body: {} })).json())).not.toMatchObject({ value: { status: 'completed' } });
+        expect((await get({ path: '/api/media/' + id + '/content' })).status).toBe(200);
+        await approveRemoval({ f, id, action: 'trash' });
+        expect(await approveRemoval({ f, id, action: 'purge' })).toMatchObject({ status: 'completed', output: { purged: true } });
         expect((await get({ path: '/api/media/' + id + '/content' })).status).toBe(404);
         expect((await f.post({ path: '/api/media/' + id + '/unknown', body: {} })).status).toBe(400);
     } finally { await tools.dispose({}); await f.close(); }
@@ -1049,8 +1053,7 @@ it('reopens original PDF bytes from persisted media and confines extracted text 
         } finally { reopened.close(); }
         f.services.mediaLibrary = f.media;
         const mediaTools = attachMediaCatalog(f);
-        try { await approveTrash({ f, id: ref.path }); } finally { await mediaTools.dispose({}); }
-        await f.post({ path: '/api/media/' + ref.path + '/purge', body: {} });
+        try { for (const action of ['trash', 'purge'] as const) await approveRemoval({ f, id: ref.path, action }); } finally { await mediaTools.dispose({}); }
         expect((await f.get({ path: '/api/media/' + ref.path + '/content' })).status).toBe(404);
         expect(JSON.stringify(f.events)).not.toContain(marker);
     } finally { await f.close(); }
@@ -1163,4 +1166,15 @@ it('selects the latest matching lead file beyond the first page of a saved chat'
         expect(first.path).not.toBe(latest.path);
         expect(await f.runs.leadAttachmentIdByName({ context, name })).toBe(latest.path);
     } finally { await f.close(); }
+});
+
+it.each([['stopped', 'completed'], ['partial', 'partial'], ['unknown', 'unknown'], ['pending', 'pending']] as const)(
+    'tells the terminal that a halt is %s, as the halt tool does', async (remoteStatus, status) => {
+    const fixture = await ownerFixture({});
+    try {
+        const halt = vi.spyOn(fixture.safety, 'halt').mockImplementation(async ({ adAccountId }) => ({ ok: true, value: { haltId: 'halt', adAccountId, epoch: 1, remoteStatus } }));
+        value({ result: await runOmCli({ argv: ['ads', 'halt', '--account', draft.accountId, '--json'], runtime: fixture.runtime }) });
+        expect(halt).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(fixture.output.join(''))).toEqual({ ok: true, value: { accountId: draft.accountId, status } });
+    } finally { await fixture.close(); }
 });

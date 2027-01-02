@@ -1,7 +1,7 @@
 /** HTTP-only add-ons CLI. Native reads are injected; credentials are accepted only from stdin. */
 import { parseArgs } from 'node:util';
 import { setConversionSettingsSchema, mailProviderSelectionSchema, pluginSecretQuerySchema, pluginSecretSetSchema, pluginSecretStatusSchema, addonKindSchema, addonListRequestSchema, installAddonSchema, connectIntegrationTokenSchema,
-  disconnectIntegrationSchema, setAddonEnabledSchema, uninstallAddonSchema, parseBoundary } from '@open-marketing/contracts';
+  disconnectIntegrationSchema, setAddonEnabledSchema, uninstallAddonSchema, toolResultSchema, parseBoundary } from '@open-marketing/contracts';
 import type { AddonUpload, MailProviderSelection, Outcome } from '@open-marketing/contracts';
 import type { CliRuntime } from './types.js';
 export type { AddonCliFiles } from './types.js';
@@ -9,6 +9,7 @@ import { createSession, failure, requestOm, routes, terminalText } from './http.
 import type { HttpSession } from './http.js';
 import { oauthClientQuerySchema, oauthCallbackSchema, oauthOperationSchema, oauthStartSchema, oauthStatusQuerySchema } from '../integration-oauth-contracts.js';
 import { answerApproval } from './approval.js';
+import { finishToolCall } from './tool-receipt.js';
 
 const options = { json: { type: 'boolean' }, help: { type: 'boolean' }, kind: { type: 'string' }, limit: { type: 'string' },
   cursor: { type: 'string' }, plugin: { type: 'string' }, connection: { type: 'string' }, 'token-stdin': { type: 'boolean' },
@@ -112,6 +113,13 @@ async function list(required: { args: Args; session: HttpSession; key: string })
   return requestOm({ session: required.session, route: routes.integrations, query: query.data });
 }
 
+/** A removal route answers with its tool's receipt: the card is shown and answered here, as for `om tools call`. */
+async function runReviewed(required: { args: Args; session: HttpSession; runtime: CliRuntime; route: { method: 'GET' | 'POST'; path: string }; body: unknown }): Promise<Outcome<unknown>> {
+  const route = { method: required.route.method, path: required.route.path, schema: toolResultSchema };
+  const dispatched = await requestOm({ session: required.session, route, body: required.body, signal: required.runtime.signal });
+  return finishToolCall({ ...required, json: required.args.values.json === true, dispatched });
+}
+
 /** Fixed endpoint parity for lifecycle operations, with validated bodies/receipts. */
 async function dispatch(required: { args: Args; session: HttpSession; runtime: CliRuntime }): Promise<Outcome<unknown>> {
   const key = required.args.positionals.slice(0, 2).join(' ');
@@ -129,12 +137,12 @@ async function dispatch(required: { args: Args; session: HttpSession; runtime: C
     }
     case 'addons uninstall': {
       const body = uninstallAddonSchema.safeParse({ kind: values.kind, id: required.args.positionals[2] });
-      return body.success ? requestOm({ session: required.session, route: routes.addonUninstall, body: body.data }) : failure({ code: 'invalid_input', message: 'Specify an ID and --kind' });
+      return body.success ? runReviewed({ ...required, route: routes.addonUninstall, body: body.data }) : failure({ code: 'invalid_input', message: 'Specify an ID and --kind' });
     }
     case 'integrations connect': return connect(required);
     case 'integrations disconnect': {
       const body = disconnectIntegrationSchema.safeParse({ connectionId: required.args.positionals[2] });
-      return body.success ? requestOm({ session: required.session, route: routes.integrationDisconnect, body: body.data }) : failure({ code: 'invalid_input', message: 'Specify a connection ID' });
+      return body.success ? runReviewed({ ...required, route: routes.integrationDisconnect, body: body.data }) : failure({ code: 'invalid_input', message: 'Specify a connection ID' });
     }
     default: return failure({ code: 'invalid_input', message: 'Unknown add-on command; use --help' });
   }
@@ -228,13 +236,12 @@ async function pluginSecret(required: { args: Args; runtime: CliRuntime; session
   if (!query.success || !['set', 'clear', 'status'].includes(action)) return failure({ code: 'invalid_input', message: 'Specify plugin-secret set|clear|status --plugin ID' });
   const route = { path: '/api/addons/v1/integrations/plugin-secret', schema: pluginSecretStatusSchema };
   if (action === 'status') return requestOm({ session: required.session, route: { ...route, method: 'GET' }, query: query.data });
-  let values: unknown = null;
-  if (action === 'set') {
-    const bytes = await readBytes({ runtime: required.runtime, path: '-', maxBytes: 65536 });
-    if (!bytes.ok) return bytes;
-    try { values = pluginSecretSetSchema.shape.values.unwrap().parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.value))); }
-    catch { return failure({ code: 'invalid_input', message: 'Secret stdin must be a JSON field map' }); }
-  }
+  if (action === 'clear') return runReviewed({ ...required, route: { ...route, method: 'POST' }, body: { ...query.data, values: null } });
+  const bytes = await readBytes({ runtime: required.runtime, path: '-', maxBytes: 65536 });
+  if (!bytes.ok) return bytes;
+  let values: unknown;
+  try { values = pluginSecretSetSchema.shape.values.unwrap().parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.value))); }
+  catch { /* The parse error cannot be shown, because it can quote the secret. */ return failure({ code: 'invalid_input', message: 'Secret stdin must be a JSON field map' }); }
   const body = pluginSecretSetSchema.safeParse({ ...query.data, values });
   return body.success ? requestOm({ session: required.session, route: { ...route, method: 'POST' }, body: body.data }) : failure({ code: 'invalid_input', message: 'Invalid secret field map' });
 }
@@ -271,7 +278,7 @@ async function oauthClient(required: { args: Args; runtime: CliRuntime; session:
   const plugin = oauthClientQuerySchema.safeParse({ pluginId: required.args.values.plugin });
   const action = required.args.positionals[3];
   if (!plugin.success || !['set', 'clear'].includes(action)) return failure({ code: 'invalid_input', message: 'Specify client set|clear --plugin ID' });
-  if (action === 'clear') return requestOm({ session: required.session, route: routes.integrationOAuthClient, body: { ...plugin.data, client: null } });
+  if (action === 'clear') return runReviewed({ ...required, route: routes.integrationOAuthClient, body: { ...plugin.data, client: null } });
   const bytes = await readBytes({ runtime: required.runtime, path: '-', maxBytes: 65536 });
   if (!bytes.ok) return bytes;
   try { return requestOm({ session: required.session, route: routes.integrationOAuthClient, body: { ...plugin.data, client: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.value)) } }); }

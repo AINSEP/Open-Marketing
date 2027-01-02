@@ -246,8 +246,8 @@ it('validates optional credential forms, preserving integer values in structured
   fireEvent.change(screen.getByLabelText('Application secret'), { target: { value: 'fixture-app-secret' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save token' }));
   await screen.findByText('Credentials saved on the server. Vendor access is unverified.');
-  expect(connect).toHaveBeenCalledExactlyOnceWith({ request: {
-    pluginId: 'sample-key-service', connectionId: expect.any(String),
+  expect(connect).toHaveBeenCalledExactlyOnceWith({ signal: expect.any(AbortSignal), request: {
+    pluginId: 'sample-key-service', connectionId: 'access', replace: true,
     plaintext: JSON.stringify({ applicationId: 32, applicationSecret: 'fixture-app-secret' }),
   } });
   view.unmount(); expect(host.pending()).toBe(0);
@@ -444,7 +444,7 @@ it('clears the token before a failed response and redacts tainted errors from th
   fireEvent.click(screen.getByRole('button', { name: 'Save token' }));
   expect(token.value).toBe('');
   expect(token.type).toBe('password');
-  expect(requests).toHaveLength(1);
+  await waitFor(() => expect(requests).toHaveLength(1));
   await act(async () => { pending.resolve({ ok: false, error: { code: 'unavailable', message: 'fixture-secret-never-in-chat', retryable: false } }); });
   const alerts = screen.getAllByRole('alert'); expect(alerts.length).toBeGreaterThan(0);
   for (const alert of alerts) expect(alert.textContent).not.toContain('fixture-secret');

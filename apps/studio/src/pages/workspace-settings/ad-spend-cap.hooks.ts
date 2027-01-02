@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { moneySchema, type Money } from '@open-marketing/contracts';
 import { z } from 'zod';
 import { useAddonOperation } from '../../shared/api/addon-operation.hooks.js';
+import { currencyDigits, decimalAmount } from '../../shared/money/index.js';
 import type { SettingsHost } from './forms-settings.hooks.js';
 
 const limits = z.object({ daily: moneySchema, weekly: moneySchema.optional(), monthly: moneySchema, revision: z.number().int().nonnegative() });
@@ -10,22 +11,12 @@ const writeReply = limits;
 type Limits = z.infer<typeof limits>;
 type Draft = { currency: string; daily: string; weekly: string; monthly: string };
 
-function digits({ currency }: { currency: string }): number {
-  return new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
-}
-
-function amountText({ amount, places }: { amount?: Money; places: number }): string {
-  if (!amount) return '';
-  const text = String(amount.minorUnits).padStart(places + 1, '0');
-  return places === 0 ? text : text.slice(0, -places) + '.' + text.slice(-places);
-}
+const amountText = ({ amount }: { amount?: Money }): string => amount ? decimalAmount({ money: amount }) : '';
 
 function capDraft({ cap }: { cap: Limits | null }): Draft {
   if (!cap) return { currency: '', daily: '', weekly: '', monthly: '' };
   const currency = cap.daily.currency;
-  const places = digits({ currency });
-  return { currency, daily: amountText({ amount: cap.daily, places }), weekly: amountText({ amount: cap.weekly, places }),
-    monthly: amountText({ amount: cap.monthly, places }) };
+  return { currency, daily: amountText({ amount: cap.daily }), weekly: amountText({ amount: cap.weekly }), monthly: amountText({ amount: cap.monthly }) };
 }
 
 function amountInput({ text, places, currency }: { text: string; places: number; currency: string }): Money | null {
@@ -40,7 +31,7 @@ function amountInput({ text, places, currency }: { text: string; places: number;
 function capInput({ draft, revision }: { draft: Draft; revision: number }) {
   const currency = draft.currency.trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) return null;
-  const places = digits({ currency });
+  const places = currencyDigits({ currency });
   const daily = amountInput({ text: draft.daily, places, currency });
   const weekly = amountInput({ text: draft.weekly, places, currency });
   const monthly = amountInput({ text: draft.monthly, places, currency });

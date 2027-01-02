@@ -15,6 +15,7 @@ import { createNodeBootIo } from '../src/composition/serve.js';
 import { readLocalOwner } from '../src/composition/local-auth.js';
 import type { ModelUpstream } from '../src/inbound/model.js';
 import { removeStateRoot } from './state-root.js';
+import { signedInStudio } from './studio-approval.js';
 
 async function collector() {
     const bodies: string[] = [];
@@ -193,7 +194,9 @@ it('sends nothing to Sentry, Langfuse, PostHog or an OpenTelemetry collector unt
         }
         expect(logs.join('\n')).not.toContain('mis-typed-key');
 
-        for (const connectionId of Object.keys(keys)) await post({ path: '/api/addons/v1/integrations/disconnect', body: { connectionId } });
+        const studio = await signedInStudio(boot.value);
+        for (const connectionId of Object.keys(keys))
+            await studio.allow((await post({ path: '/api/addons/v1/integrations/disconnect', body: { connectionId } })).value);
         await new Promise(resolve => setTimeout(resolve, 500));
         const counts = () => [sentry.bodies.length, langfuse.bodies.length, otel.bodies.length];
         const before = counts();

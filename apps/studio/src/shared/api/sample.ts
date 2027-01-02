@@ -166,7 +166,7 @@ function sampleAddons(required: { runtime: StudioRuntime }) {
     async connect(input) {
       const parsed = connectIntegrationTokenSchema.safeParse(input.request);
       if (!parsed.success || connections.size >= 100) return invalid();
-      if (connections.has(parsed.data.connectionId)) return { ok: false, error: { code: 'conflict', message: 'Use a new connection ID', retryable: false } };
+      if (connections.has(parsed.data.connectionId) && !parsed.data.replace) return { ok: false, error: { code: 'conflict', message: 'Use a new connection ID', retryable: false } };
       const row: IntegrationSummary = { connectionId: parsed.data.connectionId, pluginId: parsed.data.pluginId, status: 'saved' };
       connections.set(row.connectionId, row);
       return { ok: true, value: { ...row } };

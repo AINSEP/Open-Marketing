@@ -1,4 +1,4 @@
-import { addonPackageFilesSchema, conversionSettingsStatusSchema, mailProviderSelectionSchema, mailProviderSettingsSchema, pluginSecretStatusSchema, oauthClientStatusSchema, addonListSchema, addonSummarySchema, addonUninstallReceiptSchema, chartProviderListSchema, integrationListSchema, integrationSummarySchema } from '@open-marketing/contracts';
+import { addonPackageFilesSchema, conversionSettingsStatusSchema, mailProviderSelectionSchema, mailProviderSettingsSchema, pluginSecretStatusSchema, oauthClientStatusSchema, addonListSchema, addonSummarySchema, chartProviderListSchema, integrationListSchema, integrationSummarySchema } from '@open-marketing/contracts';
 import { readFetchResponseText, ResponseLimitExceededError } from '@jini-ai/platform/fetch-with-timeout';
 /** Owner HTTP mapping shared by the server and CLI. */
 import { z } from "zod";
@@ -37,7 +37,7 @@ export const routes = {
   addons: { method: 'GET', path: '/api/addons/v1/packages', schema: addonListSchema },
   addonInstall: { method: 'POST', path: '/api/addons/v1/install', schema: addonSummarySchema },
   addonSetEnabled: { method: 'POST', path: '/api/addons/v1/set-enabled', schema: addonSummarySchema },
-  addonUninstall: { method: 'POST', path: '/api/addons/v1/uninstall', schema: addonUninstallReceiptSchema },
+  addonUninstall: { method: 'POST', path: '/api/addons/v1/uninstall', schema: toolResultSchema },
   integrations: { method: 'GET', path: '/api/addons/v1/integrations', schema: integrationListSchema },
   mailProvider: { method: 'GET', path: '/api/addons/v1/provider-settings/mail', schema: mailProviderSettingsSchema },
   setMailProvider: { method: 'POST', path: '/api/addons/v1/provider-settings/mail', schema: mailProviderSelectionSchema },
@@ -46,7 +46,7 @@ export const routes = {
   integrationPluginSecretStatus: { method: 'GET', path: '/api/addons/v1/integrations/plugin-secret', schema: pluginSecretStatusSchema },
   chartProviders: { method: 'GET', path: '/api/addons/v1/chart-providers', schema: chartProviderListSchema },
   integrationConnect: { method: 'POST', path: '/api/addons/v1/integrations/token', schema: integrationSummarySchema },
-  integrationDisconnect: { method: 'POST', path: '/api/addons/v1/integrations/disconnect', schema: integrationSummarySchema },
+  integrationDisconnect: { method: 'POST', path: '/api/addons/v1/integrations/disconnect', schema: toolResultSchema },
   integrationOAuthStart: { method: 'POST', path: '/api/addons/v1/integrations/oauth/start', schema: oauthStartResultSchema },
   integrationOAuthCallback: { method: 'POST', path: '/api/addons/v1/integrations/oauth/callback', schema: integrationSummarySchema },
   integrationOAuthStatus: { method: 'GET', path: '/api/addons/v1/integrations/oauth/status', schema: oauthStatusSchema },
@@ -60,7 +60,7 @@ export const routes = {
   approval: { method: "GET", path: "/api/safety/approvals/:id", schema: confirmationCardSchema },
   answer: { method: "POST", path: "/api/safety/approvals/:id/answer", schema: z.strictObject({ status: z.literal("recorded") }) },
   halt: { method: "POST", path: "/api/safety/halt", schema: z.discriminatedUnion("status", [
-    z.strictObject({ accountId: idSchema, status: z.enum(["requested", "pending", "completed"]) }),
+    z.strictObject({ accountId: idSchema, status: z.enum(["requested", "pending", "completed", "partial", "unknown"]) }),
     z.strictObject({ accountId: idSchema, status: z.literal("failed"), error: appErrorSchema }),
   ]) },
   resume: { method: "POST", path: "/api/safety/resume", schema: z.strictObject({ accountId: idSchema, status: z.literal("resumed") }) },

@@ -48,7 +48,7 @@ export type StudioPayload = A2uiSurfacePayload
 export interface StudioTrace { readonly correlationId: string; readonly traceId: string }
 type BrowserEvent = Exclude<CaptureEvent, { kind: 'trace' }>;
 /** Bound track({ name }, { properties }) callback, mirroring Jini tracker capture(required, optional); injected per application instance. */
-export type StudioTrack = <N extends BrowserEvent['name']>(required: { name: N }, optional: { properties: Omit<Extract<BrowserEvent, { name: N }>, 'kind' | 'name' | 'at' | 'correlationId' | 'traceId'> }) => void;
+export type StudioTrack = <N extends BrowserEvent['name']>(required: { name: N }, optional: { properties: Omit<Extract<BrowserEvent, { name: N }>, 'kind' | 'name' | 'at' | 'correlationId' | 'traceId'>; /** Called when the event is given up on. */ undelivered?: () => void }) => void;
 /** `more` says further events of this page follow at once, so a consumer may hold rendering until the last. */
 export type RunEventDelivery = Outcome<RunEvent> & { readonly more?: boolean };
 /** The operation runner uses only the catalog call and its scoped reads. */

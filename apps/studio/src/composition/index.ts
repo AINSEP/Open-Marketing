@@ -164,7 +164,7 @@ export function createStudioApp(required: StudioAppDependencies) {
 function watchStudioErrors(required: { observability?: StudioObservability; doc: Document | undefined; track: StudioTrack; screen: ReturnType<typeof createNavigationController>['getSnapshot'] }): () => void {
   const host = required.doc?.defaultView;
   if (!host) return () => undefined;
-  return watchUncaughtErrors({ host, dropped: () => required.observability?.metric?.({ name: 'capture.dropped', value: 1 }, { kind: 'counter' }), report: error => required.track({ name: 'studio.uncaught_error' }, { properties: { screen: required.screen(), ...error } }) });
+  return watchUncaughtErrors({ host, dropped: () => required.observability?.metric?.({ name: 'capture.dropped', value: 1 }, { kind: 'counter' }), report: (error, { undelivered }) => required.track({ name: 'studio.uncaught_error' }, { properties: { screen: required.screen(), ...error }, undelivered }) });
 }
 
 function startTelemetry(required: { doc: Document | undefined; observability: StudioObservability | undefined;

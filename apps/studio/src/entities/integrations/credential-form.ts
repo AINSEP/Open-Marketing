@@ -6,6 +6,12 @@ export function resetCredentialForm(required: { form: HTMLFormElement | null }) 
   flushSync(() => required.form?.reset());
 }
 
+/** An API key card has one secret field. `token` is its usual name, and the card decides. */
+export function apiKeyValue(required: { card: CredentialCard; values: Record<string, string> }): string {
+  return required.values[apiKeyField(required)] ?? '';
+}
+export function apiKeyField({ card }: { card: CredentialCard }): string { return card.secretFields?.[0]?.name ?? 'token'; }
+
 /** Read declared names, omit blanks and reset synchronously before dispatch; O(f) time/space, f <=16. */
 export function readCardForm(required: { event: FormEvent<HTMLFormElement>; card: CredentialCard }) {
   required.event.preventDefault();
@@ -16,8 +22,7 @@ export function readCardForm(required: { event: FormEvent<HTMLFormElement>; card
   const values = Object.fromEntries(fields.map(field => [field.name, data.get(field.name)]).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== ''));
   const pattern = required.card.tokenPattern;
   return { values, valid: fields.every(field => validCredentialField({ field, value: values[field.name] }))
-      && (!pattern || new RegExp('^(?:' + pattern + ')$').test(values.token ?? '')),
-    connectionId: String(data.get('connectionId') ?? '') };
+      && (!pattern || new RegExp('^(?:' + pattern + ')$').test(apiKeyValue({ card: required.card, values }))) };
 }
 
 function validCredentialField(required: { field: ReturnType<typeof cardFields>[number]; value?: string }): boolean {
@@ -34,7 +39,7 @@ export function submitOAuthClient(required: { card: CredentialCard; saveClient(i
 }
 /** Only structured connection fields coerce integers; OAuth extras always remain strings. */
 export function connectionPlaintext(required: { card: CredentialCard; values: Record<string, string> }): string | null {
-  if (required.card.saveKind === 'api-key') return required.values.token ?? '';
+  if (required.card.saveKind === 'api-key') return apiKeyValue(required);
   const values: Record<string, string | number> = { ...required.values };
   for (const field of required.card.fields ?? []) {
     if (field.type !== 'integer' || !(field.name in values)) continue;

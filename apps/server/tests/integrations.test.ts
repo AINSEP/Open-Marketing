@@ -246,8 +246,17 @@ it('connects, lists, accesses a saved credential and disconnects with secret-fre
         expect(saved).toMatchObject({ status: 200, body: { ok: true, value: { connectionId: request.connectionId, pluginId: 'anthropic', status: 'saved' } } });
         expect(await f.http({ method: 'GET', path: '/api/addons/v1/integrations' })).toMatchObject({ status: 200, body: { ok: true, value: { items: [{ connectionId: request.connectionId, pluginId: 'anthropic', status: 'saved' }], cursor: null } } });
         expect(await f.integrations.access({ context: host, pluginId: 'anthropic', connectionId: request.connectionId })).toEqual({ ok: true, value: { accessToken: request.plaintext } });
-        const disconnected = await f.http({ method: 'POST', path: '/api/addons/v1/integrations/disconnect', body: { connectionId: request.connectionId } });
-        expect(disconnected).toMatchObject({ status: 200, body: { ok: true, value: { status: 'disconnected' } } });
+        const dispatch = vi.fn<NonNullable<NonNullable<Parameters<typeof handleIntegrationRequest>[0]['services']>['tools']>['dispatch']>(async () => ({ ok: true, value: { status: 'pending', operationId: 'disconnect', cardId: 'card' } }));
+        const body = { connectionId: request.connectionId };
+        const asked = { method: 'POST' as const, path: '/api/addons/v1/integrations/disconnect', headers: { 'idempotency-key': 'disconnect' }, body };
+        expect(await f.http(asked)).toMatchObject({ status: 503 });
+        expect(await handleIntegrationRequest({ context: owner, integrations: f.integrations, services: { tools: { dispatch } }, request: asked }))
+            .toMatchObject({ status: 200, body: { ok: true, value: { status: 'pending', cardId: 'card' } } });
+        expect(dispatch).toHaveBeenCalledExactlyOnceWith({ context: owner, signal: undefined, call: { name: 'integrations_disconnect', input: body, operationId: 'disconnect' } });
+        // Asking changes nothing; the reviewed tool does the work.
+        expect(await f.integrations.access({ context: host, pluginId: 'anthropic', connectionId: request.connectionId })).toMatchObject({ ok: true });
+        const disconnected = await f.integrations.disconnect({ context: owner, request: body });
+        expect(disconnected).toMatchObject({ ok: true, value: { status: 'disconnected' } });
         expect(f.native.prepare('SELECT ciphertext, status FROM om_credential_connection').get()).toEqual({ ciphertext: null, status: 'revoked' });
         expect(await f.integrations.access({ context: host, pluginId: 'anthropic', connectionId: request.connectionId })).toMatchObject({ ok: false, error: { code: 'unauthenticated' } });
         expect(await f.http({ method: 'GET', path: '/api/addons/v1/integrations' })).toMatchObject({ body: { value: { items: [{ status: 'disconnected' }] } } });

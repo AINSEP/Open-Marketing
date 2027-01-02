@@ -15,6 +15,7 @@ import { readLocalOwner } from '../src/composition/local-auth.js';
 import { createNodeBootIo } from '../src/composition/serve.js';
 import { oauthCallbackPath, oauthStartResultSchema } from '../src/integration-oauth-contracts.js';
 import { removeStateRoot } from './state-root.js';
+import { signedInStudio } from './studio-approval.js';
 
 const addons = '/api/addons/v1';
 const oauth = addons + '/integrations/oauth';
@@ -157,7 +158,8 @@ it('connects uploaded OAuth plugins live and expires only the callbacks for remo
         await api({ path: oauth + '/client', body: { pluginId: otherId, client: { clientId: 'other-client', clientSecret: 'fixture-secret' } } });
         const other = await begin({ api, pluginId: otherId, operationId: 'other' });
         await api({ path: addons + '/set-enabled', body: { kind: 'agent-plugin', id: otherId, enabled: true } });
-        await api({ path: addons + '/uninstall', body: { kind: 'agent-plugin', id: pluginId } });
+        const asked = await api({ path: addons + '/uninstall', body: { kind: 'agent-plugin', id: pluginId } });
+        await (await signedInStudio(server)).allow(asked as { cardId: string });
         expect(await api({ path: addons + '/packages?kind=agent-plugin' })).toMatchObject({ items: [{ id: otherId }] });
         const expired = await fetch(origin + oauthCallbackPath + '?' + removed.query);
         expect(expired.status).toBe(400);

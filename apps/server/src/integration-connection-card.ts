@@ -1,7 +1,8 @@
 /** Secure connection card and shared sealed save. Model inputs contain public metadata only. */
 import { z } from 'zod';
 import { defineSecretCardTool } from '@jini-ai/ui/mcp-ui/secret-card';
-import type { SecretCardField, SecretCardForm } from '@jini-ai/ui/mcp-ui/secret-card';
+import type { SecretCardForm } from '@jini-ai/ui/mcp-ui/secret-card';
+import { buildCredentialCard } from '@jini-ai/ui/mcp-ui/credential-card';
 import { askThenReport } from '@jini-ai/daemon/surface-exchanges';
 import type { SurfaceExchangeStore } from '@jini-ai/core';
 import { idSchema, oneWordLineRuns, tokenPasteSchema, parseBoundary, wrappedWordRuns } from '@open-marketing/contracts';
@@ -22,21 +23,18 @@ type Dependencies = { ids: IdPort; integrations: Pick<Integrations, 'connect' | 
     readCredentialCards(required: { context: CallContext; pluginId: string }): Promise<Outcome<CredentialCardManifest>>;
     frontend: Pick<FrontendSessions, 'surface'>; surfaceExchanges: SurfaceExchangeStore };
 
-/** Temporary declaration-to-SecretCardForm mapper. Replace when Jini ui/mcp-ui/credential-card ships.
+/** The declaration's fields as Jini's credential card.
  * No stored values are read; public integer fields retain native numeric types.
  */
 export function connectionCardForm(required: { card: CredentialCard }): SecretCardForm {
     const card = required.card;
-    const fields: SecretCardField[] = [
-        ...(card.fields ?? []).map<SecretCardField>(field => card.saveKind === 'app-credentials' && field.type === 'integer'
-            ? { kind: 'number', name: field.name, label: field.label, hint: field.hint, required: field.required, step: 1 }
-            : { kind: 'string', name: field.name, label: field.label, hint: field.hint, required: field.required }),
-        ...(card.secretFields ?? []).map(field => ({ kind: 'string' as const, secret: true as const,
-            name: field.name, label: field.label, hint: field.hint, required: field.required, allowBlank: !field.required })),
-    ];
-    if (card.saveKind === 'plugin-secret') return { title: card.title, description: card.intro, fields, submitLabel: 'Save secret' };
-    return { title: card.title, description: card.intro, fields, submitLabel: 'Save and enable plugin',
-        warning: 'Submitting saves these credentials sealed and turns this plugin on. Saved credentials are unverified until the assistant checks a read.' };
+    const copy = { title: card.title, description: card.intro,
+        publicFields: (card.fields ?? []).map(({ name, label, hint, required, type }) => ({ name, label, hint, required,
+            kind: card.saveKind === 'app-credentials' && type === 'integer' ? 'integer' as const : 'string' as const })),
+        secrets: (card.secretFields ?? []).map(({ name, label, hint, required }) => ({ name, label, hint, required, allowBlank: !required })) };
+    if (card.saveKind === 'plugin-secret') return buildCredentialCard({ ...copy, submitLabel: 'Save secret' });
+    return buildCredentialCard({ ...copy, submitLabel: 'Save and enable plugin',
+        warning: 'Submitting saves these credentials sealed and turns this plugin on. Saved credentials are unverified until the assistant checks a read.' });
 }
 
 /** Existing sealed-store use cases own validation, audit and persistence; no provider call here. */

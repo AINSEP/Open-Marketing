@@ -4,6 +4,7 @@ import type { ByokConfig, ProviderPreset } from '@jini-ai/core/contracts/executi
 import { PROTOCOL_OPTIONS } from '@jini-ai/ui';
 import type { StudioApiPort, StudioRuntime } from '../../shared/api/index.js';
 import { useHashSelection } from '../../shared/ui/hash-selection.hooks.js';
+import { apiKeyField } from '../../entities/integrations/index.js';
 import { readApiKeyCard, saveKey, type KeyCard, type Runtime } from '../../widgets/om-chat/index.js';
 
 export interface ModelKeysHost { api: StudioApiPort; runtime: StudioRuntime; refresh(): void }
@@ -53,14 +54,14 @@ export function useModelKeys({ runtimes, chosen, host }: { runtimes: readonly Ru
     event.preventDefault();
     const addons = host.api.addons;
     const row = current?.key;
-    const field = row?.card.secretFields?.[0]?.name ?? 'token';
     const value = draft.trim();
     if (!addons || !row || !id || !value || saving.current) return;
     const controller = host.runtime.abort();
     saving.current = controller;
     setBusy(true); setNotice(undefined);
     try {
-      if (!await saveKey({ api: host.api, addons, runtime: host.runtime, row, values: { [field]: value }, signal: controller.signal })) throw new Error('Save unconfirmed.');
+      const stored = await saveKey({ api: host.api, addons, runtime: host.runtime, row, values: { [apiKeyField(row)]: value }, signal: controller.signal });
+      if (!stored.ok) throw new Error('Save unconfirmed.');
       if (controller.signal.aborted) return;
       setTyped(undefined); setNotice({ id, ok: true, message: 'Credential saved.' });
       setAttempt(count => count + 1); host.refresh();
