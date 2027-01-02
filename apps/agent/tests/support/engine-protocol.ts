@@ -125,7 +125,7 @@ function engineProcesses({ root }: { root: string }): string[] {
 }
 function workingFolder({ pid }: { pid: string }): string {
  try { return execFileSync('readlink', ['/proc/' + pid + '/cwd'], { encoding: 'utf8' }).trim(); }
- catch { /* The process ended between the two calls. */ return ''; }
+ catch { /* The process ended between the two calls, so it cannot still be working in the folder. */ return ''; }
 }
 
 function storedText({ directory }: { directory: string }): string {

@@ -153,7 +153,7 @@ it('asks the engine again when its first message was lost on a stale connection,
   async run({ prompt, history, onEvent }) {
    const [record] = (await files.readdir(sessionDirectory!)).filter(name => name.endsWith('.chat.json'));
    const session = join(sessionDirectory!, record.replace('.chat.json', '.opencode.json'));
-   sessions = [...sessions, await files.readFile(session, 'utf8').catch(() => /* A new chat has no session yet. */ 'none')];
+   sessions = [...sessions, await files.readFile(session, 'utf8').catch(() => /* Expected on the first attempt, because a new chat has no session file yet. */ 'none')];
    attempts.push([prompt, ...history!.map(({ content }) => content)]);
    await files.writeFile(session, 'session ' + attempts.length);
    if (attempts.length !== 2) { onEvent?.({ event: 'agent', payload: { type: 'text_delta', delta: 'Here.' } }); return { reason: 'done' }; }

@@ -52,7 +52,7 @@ function continues({ shown, context }: { shown: string[]; context: Shown }): boo
 
 async function readRecord(required: Owned) {
  try { return recordSchema.safeParse(JSON.parse(await required.fs.readFile(recordFile(required), 'utf8'))).data; }
- catch { /* A missing or damaged record starts the session again from the saved chat. */ return undefined; }
+ catch { /* Safe to ignore because a missing or damaged record only starts the session again from the saved chat. */ return undefined; }
 }
 
 /** The history to give the engine, and how to store this turn once the engine has answered.
@@ -76,7 +76,7 @@ export async function openEngineChat(required: Owned & { context: Shown; note: s
   /** Put the session back as it was before the turn, to run the turn again. */
   async restore(): Promise<void> { await Promise.all(sessions.map(({ path, text }) => fs.writeFile(path, text, { mode: 0o600 }))); },
   async save({ text, prompt, reply, exactSecrets }: { text: string; prompt: string; reply: string; exactSecrets: readonly string[] }): Promise<void> {
-  if (!await fs.access(file).then(() => true, () => /* The chat was deleted during the turn. */ false)) return;
+  if (!await fs.access(file).then(() => true, () => /* The chat was deleted during the turn, so its session must not be written back. */ false)) return;
   const next = { shown: [...shown, ...fingerprint({ messages: [{ role: 'user', text }, { role: 'assistant', text: '' }] })],
    sent: [...history, { role: 'user', content: prompt }, { role: 'assistant', content: reply }] };
   await fs.writeFile(file, redactSecrets({ input: JSON.stringify(next) }, { policy: 'exact-only', exactSecrets }), { mode: 0o600 });

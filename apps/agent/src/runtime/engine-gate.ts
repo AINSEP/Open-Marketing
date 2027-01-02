@@ -84,7 +84,7 @@ async function forward({ gate, request, response, body, signal }: Exchange & { b
 }
 
 async function refusal({ reply }: { reply: Response }): Promise<string> {
- const parsed = refusalSchema.safeParse(await reply.json().catch(() => /* A reply that is not JSON has no message to show. */ undefined));
+ const parsed = refusalSchema.safeParse(await reply.json().catch(() => /* No cause is lost, because the message below gives the HTTP status instead. */ undefined));
  return parsed.data?.error.vendorMessage ?? parsed.data?.error.message ?? 'The model request was refused with HTTP ' + reply.status + '.';
 }
 

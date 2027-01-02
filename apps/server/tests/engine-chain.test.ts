@@ -48,7 +48,7 @@ function agentProcesses(): string[] {
    const command = readFileSync('/proc/' + pid + '/cmdline', 'utf8').split('\0');
    const ours = command.some(part => part.endsWith('/apps/agent/dist/composition/serve.js') || part.endsWith('/bin/opencode'));
    return ours ? [command.join(' ') + readFileSync('/proc/' + pid + '/environ', 'utf8')] : [];
-  } catch { /* The process ended while it was read. */ return []; }
+  } catch { /* The process ended while it was read, so it cannot be searched; its earlier reads are kept. */ return []; }
  });
 }
 

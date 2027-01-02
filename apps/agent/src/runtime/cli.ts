@@ -622,7 +622,7 @@ function planIsolatedHttpRun({ deps, current }: { deps: ExecutorDependencies; cu
 const subagentSafety = 'Subagents use the same tools and approvals; approval cards still go to the owner.';
 /** The person's own PATH, home and language, from their login shell when it can be read. Nothing else is passed on. */
 export async function hostEnvironment({ base, loginEnvironment }: { base: NodeJS.ProcessEnv } & Pick<Dependencies, 'loginEnvironment'>): Promise<CliHostEnvironment> {
- const env = await loginEnvironment?.({ env: base }).catch(() => /* The native environment remains available without login shell enrichment. */ base) ?? base;
+ const env = await loginEnvironment?.({ env: base }).catch(() => /* Safe to ignore because the app's own environment still has a path, home and language; the login shell only adds to it. */ base) ?? base;
  return cliHostEnvironmentSchema.parse(Object.fromEntries(Object.keys(cliHostEnvironmentSchema.shape).map(key => [key, env[key]])));
 }
 /** Launch env: the flat host projection plus ONLY the owner-selected provider names for this runtime.
