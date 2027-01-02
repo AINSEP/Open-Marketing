@@ -167,6 +167,64 @@ it('asks the engine again when its first message was lost on a stale connection,
  expect(sessions).toEqual(['none', 'session 1', 'session 1']);
 });
 
+const unfinished = ({ text }: { text: string }) => ({ messages: [{ id: 'm1', role: 'user' as const, text }, { id: 'm2', role: 'assistant' as const, text: '' }] });
+const look = { call: { name: 'bash', input: { command: 'echo first-tool-output', description: 'Look' } } };
+it.each([
+ { name: 'the service failed', reply: { status: 502, error: 'Overloaded' }, end: 'error' },
+ { name: 'the service broke off', reply: { breakOff: true, text: 'Partial' }, end: 'error' },
+ { name: 'the reply reached its length limit', reply: { text: 'word '.repeat(14_000) }, end: 'ended' },
+])('keeps the steps already done when $name', async ({ reply, end }) => {
+ const f = await fixture({ script: [look, reply, { text: 'Carried on.' }] });
+ expect((await f.ask({ prompt: 'First' })).end.kind).toBe(end);
+ expect(await f.ask({ prompt: 'Continue', context: unfinished({ text: 'First' }) })).toMatchObject({ text: 'Carried on.', end: { kind: 'ended' } });
+ expect(f.service.steps[2].text).toContain('first-tool-output');
+}, 60_000);
+
+it('keeps the steps already done when the person stops the reply and writes again at once', async () => {
+ const f = await fixture({ script: [look, { hold: true, text: 'Never finished' }, { text: 'Carried on.' }] });
+ const runId = await f.start({ prompt: 'First' });
+ await vi.waitFor(() => expect(f.service.steps).toHaveLength(2), { timeout: 20_000 });
+ await f.runtime.cancelRun({ protocolVersion: 1, runId, reason: 'owner' });
+ expect(await f.ask({ prompt: 'Continue', context: unfinished({ text: 'First' }) })).toMatchObject({ text: 'Carried on.', end: { kind: 'ended' } });
+ expect(f.service.steps[2].text).toContain('first-tool-output');
+}, 60_000);
+
+it('starts a chat again when the service twice refuses what its session holds', async () => {
+ const refusal = { status: 502, error: 'prompt is too long' };
+ const f = await fixture({ script: [look, refusal, refusal, { text: 'Started again.' }] });
+ await f.ask({ prompt: 'First' });
+ const first = unfinished({ text: 'First' });
+ expect((await f.ask({ prompt: 'Second', context: first })).end.kind).toBe('error');
+ expect(f.service.steps[2].text).toContain('first-tool-output');
+ await f.ask({ prompt: 'Third', context: { messages: [...first.messages, ...unfinished({ text: 'Second' }).messages] } });
+ expect(f.service.steps[3].text).not.toContain('first-tool-output');
+ for (const text of ['First', 'Second', 'Third']) expect(f.service.steps[3].text).toContain(text);
+}, 60_000);
+
+const endings = [{ name: 'step limit', asked: true, outcome: { reason: 'error' as const, limit: 'maxSteps' as const }, third: { prompt: 'Three', history: ['One', '', 'Two', 'So far.'] } },
+ // The engine never asked the model about "Two", so the session goes back to what it was and "Two" goes along with the next message.
+ { name: 'early stop', asked: false, outcome: { reason: 'cancelled' as const }, third: { prompt: 'Two\n\nThree', history: ['One', ''] } },
+ { name: 'failed start', asked: false, outcome: { reason: 'error' as const }, third: { prompt: 'Two\n\nThree', history: ['One', ''] } }];
+it.each(endings)('continues the session after a turn that ended with a $name', async ({ asked, outcome, third }) => {
+ const turns: { prompt: string; history: string[]; session: string }[] = [];
+ const f = await fixture({ script: [{ text: 'unused' }], loadHarness: async () => ({ createAgentHarness: ({ baseUrl, sessionDirectory }) => ({
+  async run({ prompt, history, onEvent }) {
+   const [record] = (await files.readdir(sessionDirectory!)).filter(name => name.endsWith('.chat.json'));
+   const session = join(sessionDirectory!, record.replace('.chat.json', '.opencode.json'));
+   turns.push({ prompt, history: history!.map(({ content }) => content), session: await files.readFile(session, 'utf8').catch(() => /* Expected on the first turn, because a new chat has no session file yet. */ 'none') });
+   await files.writeFile(session, 'session ' + turns.length);
+   if (turns.length !== 2) return { reason: 'done' };
+   if (asked) { await fetch(baseUrl!); onEvent?.({ event: 'agent', payload: { type: 'text_delta', delta: 'So far.' } }); }
+   return outcome;
+  } }) }) });
+ const one = unfinished({ text: 'One' }).messages;
+ await f.ask({ prompt: 'One' });
+ await f.ask({ prompt: 'Two', context: { messages: one } });
+ await f.ask({ prompt: 'Three', context: { messages: [...one, ...unfinished({ text: 'Two' }).messages] } });
+ expect(turns).toEqual([{ prompt: 'One', history: [], session: 'none' }, { prompt: 'Two', history: ['One', ''], session: 'session 1' },
+  { ...third, session: asked ? 'session 2' : 'session 1' }]);
+});
+
 it('says when a turn used all its tool steps', async () => {
  const f = await fixture({ script: [{ text: 'unused' }], loadHarness: async () => ({ createAgentHarness: () => ({
   async run({ limits, onEvent }) { expect(limits).toEqual({ maxSteps: 100 }); onEvent?.({ event: 'agent', payload: { type: 'text_delta', delta: 'So far.' } }); return { reason: 'error', limit: 'maxSteps' }; } }) }) });

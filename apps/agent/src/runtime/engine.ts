@@ -8,7 +8,7 @@ import type { ModelEngine, ModelEngineTurn } from '../ports.js';
 import { createCliApprovals, type CliApprovalRun } from './cli-approvals.js';
 import { prepareCliWorkspace, type AttachmentFiles } from './cli-attachments.js';
 import type { CliBridge, prepareCliBridge } from './cli-bridge.js';
-import { nativeErrorText } from './cli-failure.js';
+import { nativeErrorText, serviceFailure } from './cli-failure.js';
 import { startModelGate, type ModelGate } from './engine-gate.js';
 import { deleteEngineChat, openEngineChat, type SessionFiles } from './engine-sessions.js';
 import { toolStepLimitReason } from './reply-limit.js';
@@ -24,6 +24,7 @@ interface Dependencies {
  workspaceRoot: string; sessionDirectory: string;
 }
 type Turn = { deps: Dependencies; turn: ModelEngineTurn; approvals: Approvals; signal: AbortSignal; cwd: string; gate: ModelGate; bridge?: CliBridge };
+type Failure = { error: Error; refused?: boolean };
 type Approvals = ReturnType<typeof createCliApprovals>;
 
 /** The version part of each protocol's address below the broker's provider address. */
@@ -43,14 +44,26 @@ const engineSettings = JSON.stringify({ permission: { bash: 'ask', edit: 'ask' }
 export function createBuiltInEngine(deps: Dependencies): ModelEngine {
  const active = new Map<string, CliApprovalRun>();
  const approvals = createCliApprovals({ runFor: ({ runId }) => active.get(runId) });
+ /** The last turn of each chat. A stopped one is still storing its session when the person writes again. */
+ const turns = new Map<string, { signal: AbortSignal; ended: Promise<void> }>();
  return {
   async run(turn) {
    const { runId, context } = turn.run;
    const ended = new AbortController();
    const signal = AbortSignal.any([turn.signal, ended.signal]);
+   const chat = chatKey({ principalId: context.scope.ownerId, chatId: turn.run.conversationId });
+   const previous = turns.get(chat);
+   const { promise, resolve } = Promise.withResolvers<void>();
+   const current = { signal, ended: promise };
+   turns.set(chat, current);
    active.set(runId, { principalId: context.scope.ownerId, signal, executeTool: turn.executeTool });
-   try { return await runTurn({ deps, turn, approvals, signal, stop: () => ended.abort() }); }
-   finally { ended.abort(); active.delete(runId); }
+   try {
+    if (previous?.signal.aborted) await previous.ended;
+    return await runTurn({ deps, turn, approvals, signal, stop: () => ended.abort() });
+   } finally {
+    ended.abort(); active.delete(runId); resolve();
+    if (turns.get(chat) === current) turns.delete(chat);
+   }
   },
   closeChat: input => deleteEngineChat({ fs: deps.fs, directory: deps.sessionDirectory, chatId: chatKey(input) }),
  };
@@ -63,9 +76,11 @@ async function runTurn(required: Pick<Turn, 'deps' | 'turn' | 'approvals' | 'sig
  const provider = (Object.keys(versionPaths) as Provider[]).find(name => name === turn.protocol);
  if (!provider) throw new Error('The built-in assistant cannot use the ' + turn.protocol + ' protocol.');
  const cwd = await prepareCliWorkspace({ fs: deps.fs, root: deps.workspaceRoot, run: turn.run });
- let failure: Error | undefined;
- const failed = ({ error }: { error: Error }) => { failure ??= error; required.stop(); };
- const gate = await startModelGate({ target: turn.brokerUrl + versionPaths[provider], fetch: deps.fetch, signal, failed });
+ let failure: Failure | undefined;
+ const failed = (cause: Failure) => { failure ??= cause; required.stop(); };
+ const gate = await startModelGate({ target: turn.brokerUrl + versionPaths[provider], fetch: deps.fetch, signal,
+  // An overloaded service, a limit or a wrong key passes. Anything else may be about what the session holds.
+  failed: ({ error }) => failed({ error, refused: !serviceFailure({ text: error.message }) }) });
  // A refused tool answers with its reason. One that throws has no answer, such as an unknown outcome, and must not be tried again.
  const executeTool: ModelEngineTurn['executeTool'] = input => turn.executeTool(input).catch((error: Error) => { failed({ error }); throw error; });
  try {
@@ -75,7 +90,7 @@ async function runTurn(required: Pick<Turn, 'deps' | 'turn' | 'approvals' | 'sig
  } finally { await gate.close(); }
 }
 
-async function askEngine(required: Turn, { provider, failure }: { provider: Provider; failure(): Error | undefined }): Promise<{ stopReason: string }> {
+async function askEngine(required: Turn, { provider, failure }: { provider: Provider; failure(): Failure | undefined }): Promise<{ stopReason: string }> {
  const { deps, turn, signal, gate } = required;
  const { runId, conversationId, context: { scope } } = turn.run;
  const chatId = chatKey({ principalId: scope.ownerId, chatId: conversationId });
@@ -85,7 +100,7 @@ async function askEngine(required: Turn, { provider, failure }: { provider: Prov
  const agent = createAgentHarness({ ...await harnessOptions(required), provider });
  const events = engineEvents({ turn, exactSecrets: secrets(required) });
  try {
-  const ask = () => agent.run({ prompt: turn.prompt, systemPrompt: turn.system, history: chat.history, chatId, runId, signal,
+  const ask = () => agent.run({ prompt: chat.withUnsent(turn), systemPrompt: turn.system, history: chat.history, chatId, runId, signal,
    attachments: imageAttachments({ turn }), limits: { maxSteps }, onEvent: events.receive });
   let result = await ask();
   // JINI gap: every engine server takes the same port, so a turn's first message can go out on a connection left from the
@@ -95,11 +110,13 @@ async function askEngine(required: Turn, { provider, failure }: { provider: Prov
    events.forget();
    result = await ask();
   }
-  const refused = failure();
-  if (refused) throw refused;
+  // Kept however the turn ended, so the next message does not repeat steps already done.
+  await chat.save({ text: turn.run.savedText ?? turn.run.prompt, prompt: turn.prompt, reply: events.reply(), exactSecrets: secrets(required) },
+   { asked: gate.used() || result.reason === 'done', refused: failure()?.refused });
+  const failed = failure();
+  if (failed) throw failed.error;
   if (result.limit) return { stopReason: toolStepLimitReason };
   if (result.reason !== 'done') throw new Error(events.error());
-  await chat.save({ text: turn.run.savedText ?? turn.run.prompt, prompt: turn.prompt, reply: events.reply(), exactSecrets: secrets(required) });
   return { stopReason: gate.outputLimitReached() ? 'output_limit' : 'stop' };
  } finally { await agent.dispose?.(); }
 }

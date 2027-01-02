@@ -12,7 +12,8 @@ import { z } from 'zod';
 export type SessionFiles = Pick<typeof import('node:fs/promises'), 'access' | 'mkdir' | 'readFile' | 'readdir' | 'rm' | 'stat' | 'writeFile'>;
 const historySchema = z.array(z.object({ role: z.enum(['user', 'assistant']), content: z.string() }));
 type History = z.infer<typeof historySchema>;
-const recordSchema = z.object({ shown: z.array(z.string()), sent: historySchema });
+/** `unsent` holds messages of turns that ended before the model was asked anything. `refused` marks a last turn the service refused for no passing reason. */
+const recordSchema = z.object({ shown: z.array(z.string()), sent: historySchema, unsent: z.array(z.string()).default([]), refused: z.boolean().default(false) });
 type Shown = Pick<AssistantContext, 'messages' | 'earlierOmitted'>;
 type Chat = { directory: string; chatId: string };
 type Owned = Chat & { fs: SessionFiles };
@@ -55,7 +56,7 @@ async function readRecord(required: Owned) {
  catch { /* Safe to ignore because a missing or damaged record only starts the session again from the saved chat. */ return undefined; }
 }
 
-/** The history to give the engine, and how to store this turn once the engine has answered.
+/** The history to give the engine, and how to store this turn once it has ended, answered or not.
  * @example const chat = await openEngineChat({ fs, directory, chatId, context, note }); await chat.save({ ... });
  */
 export async function openEngineChat(required: Owned & { context: Shown; note: string; turnBytes?: number }) {
@@ -67,18 +68,28 @@ export async function openEngineChat(required: Owned & { context: Shown; note: s
  const seed: History = [...(note ? [{ role: 'user' as const, content: note }] : []), ...context.messages.map(({ role, text }) => ({ role, content: text }))];
  const history = resumed?.sent ?? seed;
  const shown = resumed?.shown ?? fingerprint(context);
+ const unsent = resumed?.unsent ?? [];
  const file = recordFile(required);
  // An empty record until the turn is stored. If the chat is deleted meanwhile, the file is gone and nothing is written back.
  await fs.writeFile(file, '{}', { mode: 0o600 });
  const sessions = await Promise.all((await chatFiles(required)).filter(name => !name.endsWith(recordSuffix))
   .map(async name => ({ path: join(directory, name), text: await fs.readFile(join(directory, name), 'utf8') })));
- return { history,
-  /** Put the session back as it was before the turn, to run the turn again. */
-  async restore(): Promise<void> { await Promise.all(sessions.map(({ path, text }) => fs.writeFile(path, text, { mode: 0o600 }))); },
-  async save({ text, prompt, reply, exactSecrets }: { text: string; prompt: string; reply: string; exactSecrets: readonly string[] }): Promise<void> {
+ /** Put the session back as it was before the turn, to run the turn again. */
+ async function restore(): Promise<void> { await Promise.all(sessions.map(({ path, text }) => fs.writeFile(path, text, { mode: 0o600 }))); }
+ const withUnsent = ({ prompt }: { prompt: string }) => [...unsent, prompt].join('\n\n');
+ return { history, restore,
+  /** The new message, after any earlier ones the model never got. */
+  withUnsent,
+  /** @param optional.asked False when the turn ended before the model was asked anything. Its message then goes along with the next one. */
+  async save({ text, prompt, reply, exactSecrets }: { text: string; prompt: string; reply: string; exactSecrets: readonly string[] },
+   { asked = true, refused = false }: { asked?: boolean; refused?: boolean } = {}): Promise<void> {
   if (!await fs.access(file).then(() => true, () => /* The chat was deleted during the turn, so its session must not be written back. */ false)) return;
-  const next = { shown: [...shown, ...fingerprint({ messages: [{ role: 'user', text }, { role: 'assistant', text: '' }] })],
-   sent: [...history, { role: 'user', content: prompt }, { role: 'assistant', content: reply }] };
+  // Refused twice in a row, perhaps for what the session holds. The record stays empty, so the chat starts again from its saved messages.
+  if (refused && resumed?.refused) return;
+  if (!asked) await restore();
+  const next = { refused, shown: [...shown, ...fingerprint({ messages: [{ role: 'user', text }, { role: 'assistant', text: '' }] })],
+   ...(asked ? { sent: [...history, { role: 'user', content: withUnsent({ prompt }) }, { role: 'assistant', content: reply }], unsent: [] }
+    : { sent: history, unsent: [...unsent, prompt] }) };
   await fs.writeFile(file, redactSecrets({ input: JSON.stringify(next) }, { policy: 'exact-only', exactSecrets }), { mode: 0o600 });
   await removeOldChats(required);
  } };
