@@ -18,9 +18,10 @@ const models = { anthropic: 'claude-sonnet-5-5', openai: 'gpt-5.2', google: 'gem
 /** The real broker with a recording upstream. */
 async function send({ protocol, body, effort, model = models[protocol] }: { protocol: Protocol; body: Body; effort?: string; model?: string }) {
  const sent: { headers: Readonly<Record<string, string>>; body: Body }[] = [];
+ const traced: unknown[] = [];
  const source = installedProvider({ provider: protocol });
  const declaration = { ...source, models: [{ ...source.models[0], id: model }] };
- const response = await handleModelRequest({ clock: { now: () => 1000 }, observer: { observe() {} },
+ const response = await handleModelRequest({ clock: { now: () => 1000 }, observer: { observe() {} }, trace(input) { traced.push(input); return undefined; },
   request: { method: 'POST', path: captured[protocol].path, headers: { authorization: 'Bearer ' + token, 'x-api-key': token, 'x-goog-api-key': token, 'anthropic-beta': 'caller-chosen' }, body },
   grants: { verify: async ({ authorization }) => authorization === 'Bearer ' + token
    ? { ok: true, value: { protocolVersion: 1, grantId: 'grant', agentInstanceId: 'agent', runId: 'run', conversationId: 'chat', scope: { ownerId: 'owner', workspaceId: 'workspace' },
@@ -33,7 +34,7 @@ async function send({ protocol, body, effort, model = models[protocol] }: { prot
   } },
  });
  if (response.stream) for await (const _chunk of response.stream.chunks) { /* Drain to the end, as the engine does. */ }
- return { status: response.status, body: response.body, sent };
+ return { status: response.status, body: response.body, sent, traced };
 }
 
 const protocols = ['anthropic', 'openai', 'google'] as const;
@@ -46,6 +47,8 @@ it.each(requests)('passes the $protocol $kind request of the built-in engine to 
  const content = protocol === 'google' ? ['contents', 'systemInstruction'] : ['messages', 'model'];
  for (const key of content) expect(upstream[key]).toEqual(body[key]);
  expect(upstream.system).toEqual(body.system);
+ // A title is no step of the turn, so the run keeps its failure apart.
+ expect(result.traced).toEqual([{ runId: 'run', title: kind === 'title' }]);
 });
 
 it('keeps the output limit chats had before, in the field each model accepts', async () => {

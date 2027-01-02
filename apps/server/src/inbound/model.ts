@@ -43,7 +43,8 @@ export interface ModelTrace {
 interface BrokerInput {
     request: HttpRequest; grants: RunGrantVerifierPort; credentials: ModelCredentials;
     upstream: ModelUpstream; clock: ClockPort; observer: ObserverPort; exactSecrets?: readonly string[]; usage?: { db: CampaignSqlPort; ids: IdPort };
-    trace?(required: { runId: string }): ModelTrace | undefined;
+    /** `title` marks a request without tools: the agent naming a new chat, which is no step of the turn. */
+    trace?(required: { runId: string; title: boolean }): ModelTrace | undefined;
 }
 
 function traceIdentifiers(required: { input: BrokerInput; grant: Pick<RunGrantMetadata, 'grantId'> }) {
@@ -164,7 +165,7 @@ async function modelSelection(required: { input: BrokerInput; grant: RunGrantMet
  */
 async function openModelStream(required: { input: BrokerInput; grant: RunGrantMetadata; authorization: string; token: string; route: NonNullable<ReturnType<typeof modelRoute>>; body: Record<string, unknown> }): Promise<HttpResponse> {
     const { input, grant } = required;
-    const modelTrace = input.trace?.({ runId: grant.runId });
+    const modelTrace = input.trace?.({ runId: grant.runId, title: !(Array.isArray(required.body.tools) && required.body.tools.length) });
     const admitted = await verifyModelGrant({ input, authorization: required.authorization });
     if (!admitted.ok) return { status: 403, body: admitted };
     const deadline = input.upstream.deadline({ timeoutMs: Math.min(300000, grant.expiresAt - input.clock.now({})) });

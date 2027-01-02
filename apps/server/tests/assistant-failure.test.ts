@@ -82,6 +82,34 @@ it.each([{ traceEnabled: true }, { traceEnabled: false }])('persists the termina
  } finally { await f.agent.stop({}); }
 });
 
+it.each([{ name: 'fails first', titleLast: false }, { name: 'starts and fails last', titleLast: true }])('names why the step failed when the title request $name', async ({ titleLast }) => {
+ const f = await fixture({ traceEnabled: true });
+ try {
+  const selection = { model: 'model', provider: 'vendor', apiKey: 'fixture-api-key' };
+  const fail = ({ title, vendorMessage }: { title: boolean; vendorMessage: string }) => {
+   const trace = f.agent.modelTrace({ runId: f.run.runId, title });
+   trace?.requesting(selection);
+   trace?.failed({ error: { status: 503, vendorMessage } });
+  };
+  const requests = [{ title: true, vendorMessage: 'No title' }, { title: false, vendorMessage: 'Provider temporarily unavailable' }];
+  for (const request of titleLast ? requests.toReversed() : requests) fail(request);
+  const event = await publishFailure({ ...f, payload: { code: 'unavailable' } });
+  expect(event.payload).toEqual({ code: 'unavailable', detail: 'Provider temporarily unavailable (HTTP 503)' });
+ } finally { await f.agent.stop({}); }
+});
+
+it('does not blame a failed title request for a turn that failed elsewhere', async () => {
+ const f = await fixture({ traceEnabled: true });
+ try {
+  const trace = f.agent.modelTrace({ runId: f.run.runId, title: true });
+  trace?.requesting({ model: 'model', provider: 'vendor', apiKey: 'fixture-api-key' });
+  trace?.failed({ error: { vendorMessage: 'No title' } });
+  const event = await publishFailure({ ...f, payload: { code: 'unavailable', detail: 'Disconnected fixture-api-key' } });
+  // The key the title used is still masked.
+  expect(event.payload).toEqual({ code: 'unavailable', detail: 'Disconnected [REDACTED:exact_secret]' });
+ } finally { await f.agent.stop({}); }
+});
+
 it('persists CLI error details with the run bearer redacted and the category intact', async () => {
  const f = await fixture({ traceEnabled: true, mode: 'cli' });
  try {

@@ -738,7 +738,7 @@ export function createLocalAgent(required: {
             if (!owned.ok || !owned.value.trace) return;
             return owned.value.trace;
         },
-        modelTrace: ({ runId }: { runId: string }) => runs.get(runId)?.failure.modelTrace,
+        modelTrace: ({ runId, title }: { runId: string; title?: boolean }) => runs.get(runId)?.failure[title ? 'titleTrace' : 'modelTrace'],
         /** The running agent's OS pid, or null before start and after stop. */
         pid(_input: Record<string, never>): number | null { return running ? child?.pid ?? null : null; },
         state(_input: Record<string, never>): AssistantHelperState { return state; },

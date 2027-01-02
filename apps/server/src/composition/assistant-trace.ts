@@ -93,13 +93,21 @@ export function createRunFailure({ exactSecrets, trace }: {
 }) {
     const secrets = [...exactSecrets];
     let attemptDetail: string | undefined;
-    const modelTrace: ModelTrace = {
+    /** The title request runs beside the turn's steps, so its failure says nothing about why the turn failed. */
+    const titleTrace: ModelTrace = {
         requesting(input) {
-            attemptDetail = undefined;
             if (!secrets.includes(input.apiKey)) secrets.push(input.apiKey);
             trace?.requesting(input);
         },
         usage(input) { trace?.usage(input); },
+        failed() {},
+    };
+    const modelTrace: ModelTrace = {
+        ...titleTrace,
+        requesting(input) {
+            attemptDetail = undefined;
+            titleTrace.requesting(input);
+        },
         failed({ error }) {
             const status = error.status === undefined ? '' : ' (HTTP ' + error.status + ')';
             const detail = redactFailureText({ text: error.vendorMessage, exactSecrets: secrets,
@@ -108,7 +116,7 @@ export function createRunFailure({ exactSecrets, trace }: {
         },
     };
     return {
-        modelTrace,
+        modelTrace, titleTrace,
         event({ event }: { event: RunEvent }): RunEvent {
             if (event.kind !== 'error') return event;
             const payload = terminalFailure({ payload: event.payload });
