@@ -109,12 +109,12 @@ it('unlocks budget after rejection and suppresses simultaneous saves', async () 
   const { result } = renderHook(() => useBudgetAlertSettings({ api, runtime }));
   await act(async () => result.current.changeSwitch({ checked: true }));
   expect.soft(result.current.busy).toBe(false);
-  expect.soft(result.current.error).toBeTruthy();
+  expect.soft(result.current.error).toBe('Could not save that change. Try again.');
   await act(async () => {
     result.current.changeSwitch({ checked: false });
     result.current.changeSwitch({ checked: false });
   });
-  expect(setSwitch).toHaveBeenCalledTimes(2);
+  expect(setSwitch.mock.calls).toEqual([[{ request: { pauseOnAlert: true } }], [{ request: { pauseOnAlert: false } }]]);
   expect(result.current.error).toBe('');
 });
 
