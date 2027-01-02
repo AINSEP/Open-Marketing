@@ -93,7 +93,8 @@ async function stream({ source, response, signal }: { source: ReadableStream<Uin
  const decoder = new TextDecoder();
  let tail = '';
  let cut = false;
- for await (const chunk of source) {
+ // Once only the body is kept, a garbage collection can cut fetch's own link to the signal, and a cancelled request would stay open.
+ for await (const chunk of source.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal })) {
   tail += decoder.decode(chunk, { stream: true });
   cut ||= outputLimit.test(tail);
   tail = tail.slice(-markerLength);
