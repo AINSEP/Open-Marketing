@@ -252,3 +252,19 @@ it('shows the selected native form before allowing a paused lead campaign', () =
   expect(screen.getByText('Lead form: Request a quote (789)')).toBeDefined();
   expect(screen.getByText('Form page ID: 456')).toBeDefined();
 });
+
+it('only submits a human-only choice for a trusted native event', async () => {
+  const approve = vi.fn<StudioApiPort['approve']>(async () => ({ ok: true, value: { status: 'recorded' } }));
+  const fixture = approvalTelemetry({ approve });
+  const { card, api, runtime } = fixture;
+  const hook = renderHook(() => useApprovalCard({ card, api, runtime, humanOnly: true, sample: false }));
+  const allow = hook.result.current.buttons.find(button => button.choice === 'allow')!;
+  const event = (isTrusted: boolean) => ({ nativeEvent: { isTrusted } }) as React.MouseEvent<HTMLButtonElement>;
+  await act(async () => { await allow.onClick(event(false)); });
+  expect(approve.mock.calls).toEqual([]);
+  await act(async () => { await allow.onClick(event(true)); });
+  expect(approve.mock.calls.map(([{ response }]) => response)).toEqual([{
+    cardId: card.cardId, operationId: card.operationId, argumentsDigest: card.argumentsDigest, choice: 'allow',
+  }]);
+  hook.unmount();
+});

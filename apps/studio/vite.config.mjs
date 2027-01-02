@@ -35,6 +35,8 @@ function sharedHyphenation() {
 export default defineConfig({
   plugins: [sharedHyphenation()],
   test: {
+    // Vitest workers do not inherit the file filters passed to the runner.
+    env: { OM_BROWSER_REQUIRED: process.argv.some(arg => /watch-mode\.browser/.test(arg)) ? 'yes' : 'no' },
     // Theme tests read the sheets from disk, so no import links them to a CSS change. Without this,
     // a pull request's changed-only run skips them. The first two entries are Vitest's defaults.
     forceRerunTriggers: ['**/package.json/**', '**/{vitest,vite}.config.*/**', '**/src/**/*.css'],

@@ -7,7 +7,7 @@ import type { watchFixture } from './support/watch-browser.js';
 
 declare global { interface Window { watchFixture: typeof watchFixture } }
 
-const binary = process.env.OM_STUDIO_WATCH_BROWSER ?? chromium.executablePath();
+const binary = process.env.OM_STUDIO_WATCH_BROWSER ?? process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ?? chromium.executablePath();
 const root = fileURLToPath(new URL('..', import.meta.url));
 const html = '<!doctype html><div id="root"></div><script type="module" src="/tests/support/watch-browser.ts"></script>';
 
@@ -48,7 +48,7 @@ async function send({ page, text }: { page: Page; text: string }): Promise<void>
   await page.waitForFunction(() => window.watchFixture.started());
 }
 
-it.skipIf(!existsSync(binary))('offers Jini Expand table for wide Markdown in the dock without squeezing words', async () => {
+it.skipIf(!process.env.CI && process.env.OM_BROWSER_REQUIRED !== 'yes' && !existsSync(binary))('offers Jini Expand table for wide Markdown in the dock without squeezing words', async () => {
   await browserJourney({ run: async page => {
     await send({ page, text: 'Show the fixture table.' });
     await page.evaluate(() => window.watchFixture.publishReply({ text: '| Impressions | Conversions | Campaign | Description | Destination |\n| --- | --- | --- | --- | --- |\n| 1200 | 14 | Spring rollout | First public announcement | https://example.test/campaigns/spring |' }));
@@ -58,7 +58,7 @@ it.skipIf(!existsSync(binary))('offers Jini Expand table for wide Markdown in th
   } });
 }, 30000);
 
-it.skipIf(!existsSync(binary))('stages the real brand form and resumes the exact granted call through Save draft', async () => {
+it.skipIf(!process.env.CI && process.env.OM_BROWSER_REQUIRED !== 'yes' && !existsSync(binary))('stages the real brand form and resumes the exact granted call through Save draft', async () => {
   await browserJourney({ run: async page => {
     await send({ page, text: 'Use short sentences and avoid superlatives.' });
     const staged = await page.evaluate(() => window.watchFixture.relay({ message: { phase: 'stage', runId: 'watch-run',
@@ -76,7 +76,7 @@ it.skipIf(!existsSync(binary))('stages the real brand form and resumes the exact
   } });
 }, 30000);
 
-it.skipIf(!existsSync(binary))('keeps one Trash card and accepts exactly one trusted browser click', async () => {
+it.skipIf(!process.env.CI && process.env.OM_BROWSER_REQUIRED !== 'yes' && !existsSync(binary))('keeps one Trash card and accepts exactly one trusted browser click', async () => {
   await browserJourney({ run: async page => {
     await send({ page, text: 'Move the spring photo to Trash.' });
     const staged = await page.evaluate(() => window.watchFixture.relay({ message: { phase: 'stage', runId: 'watch-run',
@@ -101,7 +101,7 @@ it.skipIf(!existsSync(binary))('keeps one Trash card and accepts exactly one tru
   } });
 }, 30000);
 
-it.skipIf(!existsSync(binary))('restores the checked work mode and applies a background override only to the current turn', async () => {
+it.skipIf(!process.env.CI && process.env.OM_BROWSER_REQUIRED !== 'yes' && !existsSync(binary))('restores the checked work mode and applies a background override only to the current turn', async () => {
   await browserJourney({ run: async page => {
     await page.getByRole('button', { name: 'Open assistant', exact: true }).click();
     const gear = page.getByRole('button', { name: 'Chat settings', exact: true });
@@ -157,7 +157,7 @@ it.skipIf(!existsSync(binary))('restores the checked work mode and applies a bac
   } });
 }, 30000);
 
-it.skipIf(!existsSync(binary))('stops before changing the form when the staged brand revision is stale', async () => {
+it.skipIf(!process.env.CI && process.env.OM_BROWSER_REQUIRED !== 'yes' && !existsSync(binary))('stops before changing the form when the staged brand revision is stale', async () => {
   await browserJourney({ run: async page => {
     await send({ page, text: 'Update the brand voice.' });
     const result = await page.evaluate(() => window.watchFixture.relay({ message: { phase: 'stage', runId: 'watch-run',
@@ -168,7 +168,7 @@ it.skipIf(!existsSync(binary))('stops before changing the form when the staged b
   } });
 }, 30000);
 
-it.skipIf(!existsSync(binary))('falls back before navigating when the attached Studio loses focus', async () => {
+it.skipIf(!process.env.CI && process.env.OM_BROWSER_REQUIRED !== 'yes' && !existsSync(binary))('falls back before navigating when the attached Studio loses focus', async () => {
   await browserJourney({ run: async page => {
     await send({ page, text: 'Update the brand voice.' });
     const route = await page.locator('[data-agent-page]').getAttribute('data-agent-page');
@@ -182,7 +182,7 @@ it.skipIf(!existsSync(binary))('falls back before navigating when the attached S
   } });
 }, 30000);
 
-it.skipIf(!existsSync(binary))('captures visible canvas context at send even when watching is off', async () => {
+it.skipIf(!process.env.CI && process.env.OM_BROWSER_REQUIRED !== 'yes' && !existsSync(binary))('captures visible canvas context at send even when watching is off', async () => {
   const row = '<button id="fixture-focus" data-agent-selection="row" data-agent-selection-id="row-1">Private row contents</button>';
   const addons = '<button id="fixture-focus" data-agent-selection="addon" data-agent-selection-id="addon-1">First</button><div data-agent-selection="addon" data-agent-selection-id="addon-2">Second</div>';
   const dialog = '<div role="dialog" aria-modal="true" data-agent-selection="dialog" data-agent-selection-id="inspector">Private dialog contents</div>';
