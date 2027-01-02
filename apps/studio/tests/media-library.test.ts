@@ -343,7 +343,8 @@ it('restores the selected asset through the tool API and displays it in Library'
       photo = { ...photo, status: 'active' };
       return Response.json({ ok: true, value: { status: 'completed', output: photo } });
     } });
-  render(createElement(MediaLibrary, { api, runtime }));
+  if (!api.media) throw new Error('Missing HTTP media port');
+  render(createElement(MediaLibrary, { api: { ...api, media: api.media }, runtime }));
   fireEvent.click(await screen.findByRole('tab', { name: 'Trash' }));
   await mediaAction({ action: 'Restore', title: 'poster' });
   await waitFor(() => expect(calls).toEqual([{ name: 'om_media_restore', input: { assetId: 'poster' }, operationId: expect.any(String) }]));
