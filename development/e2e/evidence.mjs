@@ -35,15 +35,15 @@ function requestMicros({ pricing, usage }) {
   return Math.ceil(parts.reduce((sum, [tokens, rate]) => sum + tokens * Number(rate ?? 0), 0));
 }
 
-export function usage({ db, pricing, inFlight }) {
+export function usage({ db, pricing }) {
   if (!existsSync(db)) return { micros: 0, unpriced: 0 };
-  const receipts = query({ db, sql: `SELECT i.request_id, c.evidence_json FROM om_model_usage i
+  const receipts = query({ db, sql: `SELECT c.evidence_json FROM om_model_usage i
     LEFT JOIN om_model_usage c ON c.request_id=i.request_id AND c.kind='completion' WHERE i.kind='intent'` });
   const total = { micros: 0, unpriced: 0 };
   for (const receipt of receipts) {
     const micros = requestMicros({ pricing, usage: JSON.parse(receipt.evidence_json ?? '{}').usage });
     if (micros !== undefined) total.micros += micros;
-    else if (receipt.request_id !== inFlight) total.unpriced += 1;
+    else total.unpriced += 1;
   }
   return total;
 }

@@ -285,12 +285,36 @@ function hasRates({ pricing }) {
     typeof rate === 'string' && /^\d+(?:\.\d+)?$/.test(rate) && Number.isFinite(Number(rate)));
 }
 
-function budgetAllows({ files, config, activeRun }) {
+/** The request asking is the one still without a receipt. Another that has just ended writes its own within moments. */
+async function budgetAllows({ files, config }) {
   if (!hasRates({ pricing: config.model.pricing })) return false;
-  const [current] = query({ db: files.db, sql: "SELECT request_id FROM om_model_usage WHERE run_id=? AND kind='intent' ORDER BY rowid DESC LIMIT 1",
-    params: [activeRun] });
-  const spend = usage({ db: files.db, pricing: config.model.pricing, inFlight: current?.request_id });
-  return spend.unpriced === 0 && spend.micros + config.priorMicros < config.maxMicros;
+  const spend = await until({ label: 'the receipt of the last model request', timeout: 2_000, check() {
+    const read = usage({ db: files.db, pricing: config.model.pricing });
+    return read.unpriced <= 1 && read;
+  } }).catch(() => /* No receipt came, so what was spent is unknown and the request is refused. */ undefined);
+  return spend !== undefined && spend.micros + config.priorMicros < config.maxMicros;
+}
+
+/** The engine names a new chat in a request of its own, without tools. Each protocol carries the instructions elsewhere. */
+function isTitle({ body }) {
+  return !body.tools?.length && JSON.stringify([body.system, body.systemInstruction, body.messages?.[0]]).includes('title generator');
+}
+
+const titleText = 'Fixture title';
+const titleFrames = {
+  openai: [{ choices: [{ index: 0, delta: { role: 'assistant', content: titleText }, finish_reason: null }] }, { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+    { choices: [], usage: { prompt_tokens: 100, completion_tokens: 20 } }],
+  anthropic: [{ type: 'message_start', message: { id: 'title', type: 'message', role: 'assistant', content: [], usage: { input_tokens: 100, output_tokens: 1 } } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: titleText } },
+    { type: 'content_block_stop', index: 0 }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 20 } }, { type: 'message_stop' }],
+  google: [{ candidates: [{ content: { role: 'model', parts: [{ text: titleText }] }, finishReason: 'STOP', index: 0 }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 20 } }],
+};
+
+/** A title is no step of a turn, so no run sends, records or replays it. In a live run it would also wait for the
+ * step beside it and be cut off at the end of a short turn, leaving a request without a receipt. */
+function titleReply({ protocol }) {
+  const frames = titleFrames[protocol].map(frame => 'data: ' + JSON.stringify(frame));
+  return new Response([...frames, ...(protocol === 'openai' ? ['data: [DONE]'] : [])].map(line => line + '\n\n').join(''), { headers: { 'content-type': 'text/event-stream' } });
 }
 
 export function modelUpstream({ config, files, fault, release }) {
@@ -299,10 +323,11 @@ export function modelUpstream({ config, files, fault, release }) {
   let liveRunning = false;
   const endpoint = upstreamUrl({ model: config.model });
   async function live({ input, body, digest }) {
-    if (liveRunning || !budgetAllows({ files, config, activeRun: input.headers['x-om-run-id'] }))
-      throw fault({ message: 'Recorded usage reached the ceiling or a prior request is unpriced', budget: true, kind: 'budget' });
+    const refused = () => fault({ message: 'Recorded usage reached the ceiling or a prior request is unpriced', budget: true, kind: 'budget' });
+    if (liveRunning) throw refused();
     liveRunning = true;
     try {
+      if (!await budgetAllows({ files, config })) throw refused();
       const response = await fetch(input.url, { method: 'POST', headers: input.headers, body: input.body,
         signal: input.signal, redirect: 'error' });
       return recordResponse({ response, input, body, config, files, digest });
@@ -322,12 +347,7 @@ export function modelUpstream({ config, files, fault, release }) {
     index += 1;
     return streamFrames({ frames: scriptedFrames({ turn, body, index, config }), signal, release });
   }
-  /** The engine names a new chat in a request of its own, without tools. It is no step of a scripted turn. */
-  function title({ body, signal }) {
-    return streamFrames({ frames: scriptedFrames({ turn: { text: ['Fixture title'] }, body, index: 0, config }), signal, release });
-  }
   async function scripted({ body, digest, signal }) {
-    if (!body.tools?.length && JSON.stringify(body.messages?.[0]).includes('title generator')) return title({ body, signal });
     if (config.byPrompt) return chosen({ body, signal });
     const turn = config.turns[index];
     const replay = config.replay?.[index];
@@ -357,6 +377,7 @@ export function modelUpstream({ config, files, fault, release }) {
       if (config.liveCli) throw fault({ message: 'Live CLI unexpectedly reached the scripted model broker' });
       const body = z.object({ messages: z.array(z.json()).optional(), contents: z.array(z.json()).optional() })
         .passthrough().parse(JSON.parse(input.body));
+      if (isTitle({ body })) return titleReply(config.model);
       const digest = requestDigest({ body });
       if (config.live) return live({ input, body, digest });
       try { return await scripted({ body, digest, signal: input.signal }); }
