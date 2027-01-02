@@ -1,6 +1,6 @@
 import { installedProvider } from './model-provider.fixture.js';
 import { readFileSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { handleModelRequest } from '../src/inbound/model.js';
 
 /** Bodies captured from OpenCode 1.19.6 on 2027-01-01 through the agent harness: one title request and two steps of a turn.
@@ -16,7 +16,7 @@ const frames = { anthropic: 'event: message_stop\ndata: {"type":"message_stop"}\
 const models = { anthropic: 'claude-sonnet-5-5', openai: 'gpt-5.2', google: 'gemini-3-pro-preview' };
 
 /** The real broker with a recording upstream. */
-async function send({ protocol, body, effort, model = models[protocol] }: { protocol: Protocol; body: Body; effort?: string; model?: string }) {
+async function send({ protocol, body, effort, model = models[protocol], refusedKey, requireReconnect }: { protocol: Protocol; body: Body; effort?: string; model?: string; refusedKey?: boolean; requireReconnect?(): Promise<{ ok: true; value: undefined }> }) {
  const sent: { headers: Readonly<Record<string, string>>; body: Body }[] = [];
  const traced: unknown[] = [];
  const source = installedProvider({ provider: protocol });
@@ -25,11 +25,12 @@ async function send({ protocol, body, effort, model = models[protocol] }: { prot
   request: { method: 'POST', path: captured[protocol].path, headers: { authorization: 'Bearer ' + token, 'x-api-key': token, 'x-goog-api-key': token, 'anthropic-beta': 'caller-chosen' }, body },
   grants: { verify: async ({ authorization }) => authorization === 'Bearer ' + token
    ? { ok: true, value: { protocolVersion: 1, grantId: 'grant', agentInstanceId: 'agent', runId: 'run', conversationId: 'chat', scope: { ownerId: 'owner', workspaceId: 'workspace' },
-    capabilities: ['model'], expiresAt: 10000, revoked: false, authenticationEpoch: 1000 } }
+    capabilities: ['model', 'tools'], expiresAt: 10000, revoked: false, authenticationEpoch: 1000 } }
    : { ok: false, error: { code: 'forbidden', message: 'Denied', retryable: false } } },
-  credentials: { resolveProviderKey: async () => ({ ok: true, value: { apiKey: 'saved-key', declaration, settings: { mode: 'model', provider: protocol, model, effort, connectionId: 'c' } } }) },
+  credentials: { resolveProviderKey: async () => ({ ok: true, value: { apiKey: 'saved-key', requireReconnect, declaration, settings: { mode: 'model', provider: protocol, model, effort, connectionId: 'c' } } }) },
   upstream: { deadline: () => ({ signal: new AbortController().signal, dispose() {} }), async send(input) {
    sent.push({ headers: input.headers, body: JSON.parse(input.body) as Body });
+   if (refusedKey) return Response.json({ error: { message: 'Key rejected' } }, { status: 401 });
    return new Response(frames[protocol], { headers: { 'content-type': 'text/event-stream' } });
   } },
  });
@@ -92,4 +93,13 @@ it('still refuses what neither chat path sends, and keeps every size bounded', a
   ['google', { ...google, cachedContent: 'x' }], ['google', { ...google, toolConfig: { functionCallingConfig: { mode: 'ANY' } } }], ['google', { ...google, tools: [{ googleSearch: {} }] }],
  ];
  for (const [protocol, body] of refused) expect(await send({ protocol, body })).toMatchObject({ status: 400, sent: [] });
+});
+
+it.each(protocols)('lets the step, not the title beside it, say that the %s key was rejected', async protocol => {
+ const requireReconnect = vi.fn(async () => ({ ok: true as const, value: undefined }));
+ // Marked by the title, the key would be refused to the step before the service could answer it.
+ expect((await send({ protocol, body: captured[protocol].title, refusedKey: true, requireReconnect })).status).toBe(401);
+ expect(requireReconnect).not.toHaveBeenCalled();
+ expect((await send({ protocol, body: captured[protocol].step, refusedKey: true, requireReconnect })).status).toBe(401);
+ expect(requireReconnect).toHaveBeenCalledOnce();
 });
