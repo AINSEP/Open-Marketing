@@ -96,7 +96,7 @@ function CreativeSections({ props, canvas }: { readonly props: WorkspaceCanvasPr
   return <PageTabs page="creative" tabs={[
     { id: 'brand-profile', label: t("Brand profile"), icon: <PageTabIcon path="M4 21V3h16v18 M8 7h8 M8 11h8 M8 15h4" />,
       content: <BrandProfile creative watch={props.watch} api={props.api} runtime={props.runtime} sample={props.snapshot.mode === 'sample'} onOpenChat={props.onOpenChat} /> },
-    { id: 'generations', label: t("Generations"), icon: <PageTabIcon path="m12 3 2 7 7 2-7 2-2 7-2-7-7-2 7-2z" />,
+    { id: 'generations', label: t("Generations"), soon: t('Soon'), icon: <PageTabIcon path="m12 3 2 7 7 2-7 2-2 7-2-7-7-2 7-2z" />,
       content: <><NewGeneration api={props.api} runtime={props.runtime} sample={props.snapshot.mode === 'sample'} />
         {canvas.emptyState ? <CanvasEmptyState model={canvas.emptyState} onOpenChat={props.onOpenChat} /> : <DomainCanvas model={canvas} target="creative" />}</> },
     { id: 'saved-text', label: t('Saved text'), content: tab === 'saved-text' && <SavedText api={props.api} runtime={props.runtime} /> },

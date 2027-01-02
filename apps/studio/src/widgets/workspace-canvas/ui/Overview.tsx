@@ -6,6 +6,7 @@ import { connectAction, imageAction, mediaLibraryHref, useOverview } from './Ove
 import type { OverviewProps } from './Overview.hooks.js';
 import { attachVideoPoster } from './MediaLibrary.hooks.js';
 import { GenerationAllowanceLink } from './GenerationLimit.js';
+import '../../../shared/ui/page-tabs.css';
 import './overview.css';
 
 export function Overview(props: OverviewProps) {
@@ -43,9 +44,9 @@ function renderAction(action: Action) {
   return <Button key={action.label} variant="secondary" className="overview-tile" onPress={action.press}><ActionCopy {...action} /></Button>;
 }
 
-function ActionCopy({ label, hint, icon }: Pick<Action, 'label' | 'hint' | 'icon'> | typeof connectAction | typeof imageAction) {
+function ActionCopy({ label, hint, icon, soon }: (Pick<Action, 'label' | 'hint' | 'icon'> | typeof connectAction | typeof imageAction) & { soon?: string }) {
   const t = useT();
-  return <><span className="overview-tile-icon" aria-hidden="true"><RemixIcon name={icon} size={24} /></span><strong>{t(label)}</strong><span>{t(hint)}</span></>;
+  return <><span className="overview-tile-icon" aria-hidden="true"><RemixIcon name={icon} size={24} /></span><strong>{t(label)}{soon && <> <span className="om-tab-soon">{t(soon)}</span></>}</strong><span>{t(hint)}</span></>;
 }
 
 function GettingStarted({ checklist }: { checklist: View['checklist'] }) {

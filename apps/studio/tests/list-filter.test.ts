@@ -21,7 +21,7 @@ async function host() {
 async function show({ target, snapshot }: { target: NavigationTarget; snapshot?: StudioSnapshot }) {
   const f = await host();
   render(createElement(WorkspaceCanvas, { ...f, target, snapshot: snapshot ?? f.snapshot }));
-  if (target === 'creative') fireEvent.click(screen.getByRole('tab', { name: 'Generations' }));
+  if (target === 'creative') fireEvent.click(screen.getByRole('tab', { name: /^Generations/ }));
   return f;
 }
 const search = () => screen.getByRole('textbox', { name: 'Search' });

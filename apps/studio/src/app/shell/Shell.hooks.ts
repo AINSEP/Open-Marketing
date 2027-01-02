@@ -37,7 +37,7 @@ import type { StudioOfficeHost } from "../../pages/office/index.js";
 import { goToRoute } from '../../shared/ui/route-location.js';
 import { useDockOpen } from './dock-open.hooks.js';
 export interface ShellProps { readonly watch?: WatchMode; readonly api: StudioApiPort; readonly runtime: StudioRuntime; readonly navigation: NavigationController; readonly session: ChatSession; readonly appearance?: AppearanceHost; readonly chatDisplay?: import('../../shared/ui/chat-display.js').ChatDisplay; readonly doc?: Document; readonly language?: WorkspaceLanguageProps; readonly charts?: { host: StudioChartHost; revision: number }; readonly calendar?: StudioCalendarHost; readonly connectorSignIn?: string; readonly connectorPorts?: Pick<ConnectorUiPorts, 'catalog' | 'installer'>; readonly scheduler?: StudioSchedulerHost; readonly office?: StudioOfficeHost; readonly online?: boolean; readonly reconnectVersion?: number; readonly quietReconnectVersion?: number; readonly addonRevision?: number }
-export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly icon: string; readonly active: boolean; readonly soon?: string; readonly title?: string; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
+export interface NavLink { readonly target: StudioNavigationTarget; readonly label: string; readonly name: string; readonly icon: string; readonly active: boolean; readonly soon?: string; readonly title?: string; readonly onClick?: (event: MouseEvent<HTMLAnchorElement>) => void }
 export interface NavGroup { readonly label: string; readonly id: string; readonly links: readonly NavLink[]; readonly open: boolean; readonly toggle: () => void }
 const emptyReview = { getSnapshot: () => emptyOperationReview, subscribe: () => () => undefined };
 
@@ -316,11 +316,17 @@ function useSidebar(required: ShellProps & { target: StudioNavigationTarget; cha
   }, [storage, rail]);
   useSidebarEmptyClickToggle({ doc: required.doc, matchMedia: required.appearance?.matchMedia, navId: "studio-sidebar", toggleRail });
   useActiveNavInView({ doc: required.doc, target: required.target, rail: effectiveRail });
-  const link = ({ route }: { route: StudioNavigationTarget }): NavLink => ({ target: route, icon: ROUTES[route].icon, label: t(ROUTES[route].label), active: route === required.target || (route === "/connect" && required.target === "connections"),
-    soon: SOON_TARGETS.has(route) ? t("Soon") : undefined,
-    title: effectiveRail ? t(ROUTES[route].label) : undefined,
-    onClick: navigationClick({ target: route, navigation: required.navigation, onCurrent: route === '/chat' ? required.focusChat : undefined }),
-  });
+  const link = ({ route }: { route: StudioNavigationTarget }): NavLink => {
+    const label = t(ROUTES[route].label);
+    const soon = SOON_TARGETS.has(route) ? t("Soon") : undefined;
+    // A collapsed icon shows no words, so its name and tooltip have to say Soon.
+    const name = effectiveRail && soon ? `${label} (${soon})` : label;
+    return {
+      target: route, icon: ROUTES[route].icon, label, name, soon, active: route === required.target || (route === "/connect" && required.target === "connections"),
+      title: effectiveRail ? name : undefined,
+      onClick: navigationClick({ target: route, navigation: required.navigation, onCurrent: route === '/chat' ? required.focusChat : undefined }),
+    };
+  };
   const navigation = navigationGroups({ contributions: required.contributions });
   // Publish the sidebar Settings link with its final layout. Add-on rows above it
   // can otherwise move it mid-click. The top-bar Settings link stays available.
