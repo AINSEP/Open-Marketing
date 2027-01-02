@@ -105,7 +105,7 @@ export function useKeyForm(required: KeysHost & { addons: KeysApi; row: KeyCard;
     setBusy(true); setOutcome(null);
     try {
       const result = await saveKey({ ...required, values, signal: controller.signal });
-      if (!result) throw new Error('Save unconfirmed.');
+      if (!result.ok) throw new Error('Save unconfirmed.');
       if (controller.signal.aborted) return;
       const refreshed = await refreshKeyStatus({ ...required, signal: controller.signal }).catch(() => /* Failure to refresh status does not undo a completed save. */ ({ ...required.row, saved: null }));
       if (controller.signal.aborted) return;

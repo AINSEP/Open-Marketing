@@ -220,7 +220,7 @@ it('fails closed without a frontend and refuses secret-bearing model input', asy
 });
 it('maps declared integer and password fields without defaults', () => {
     const form = connectionCardForm({ card: { ...card, saveKind: 'app-credentials', fields: [{ name: 'expiresAt', label: 'Expiry', type: 'integer' }] } });
-    expect(form.fields).toMatchObject([{ kind: 'number', step: 1 }, { kind: 'string', secret: true }]);
+    expect(form.fields).toMatchObject([{ kind: 'number', step: 1, integer: true }, { kind: 'string', secret: true }]);
     expect(form.fields.every(field => !('value' in field))).toBe(true);
 });
 it('keeps an attached stream alive while a later run binding is still live', async () => {

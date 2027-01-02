@@ -238,3 +238,14 @@ it('keeps refusals, limits, cancellations and faults distinct in delivered opera
   expect(spans.map(span => span.outcome)).toEqual(['refused', 'limited', 'cancelled', 'error']);
   expect(JSON.stringify(spans)).not.toContain('private-message');
 });
+
+it('keeps lost reports of both kinds, and a page whose metrics hold a name the server does not know', () => {
+  const { spans, observability } = setup();
+  const page = observability.openPage({ page: 'reports', startedAt: observability.now() }, { documentLoad: true });
+  observability.metric({ name: 'lcpMs', value: 40 });
+  for (const name of ['capture.dropped', 'capture.dropped', 'capture.capacity', 'invented.metric', 'toString']) observability.metric({ name, value: 1 }, { kind: 'counter' });
+  page.end({ outcome: 'ok', endedAt: observability.now() });
+  observability.flush();
+  expect(spans.filter(span => span.name === 'studio.dropped').map(span => [span.label, span.count])).toEqual([['capture.capacity', 1], ['capture.dropped', 2]]);
+  expect(spans.filter(span => span.name === 'page.open')).toEqual([expect.objectContaining({ label: 'reports', vitals: { lcpMs: 40 } })]);
+});

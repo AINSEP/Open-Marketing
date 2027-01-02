@@ -434,7 +434,7 @@ function streamLifetime(required: { session: Session; signal?: AbortSignal; sche
     return () => { cancelHeartbeat(); cancelLifetime(); required.signal?.removeEventListener('abort', close); };
 }
 
-// JINI gap: deliverSurfaceCallback cannot pass the explicit MCP UI channel to the exchange store.
+// JINI gap: deliverSurfaceCallback also restores closed cards, so it asks for a stream scheduler and a signal; this route only delivers.
 /** Terminal card answer delivery.
  * The answer route only delivers. It requires a non-empty string `params.__exchangeId`.
  * It refuses any body without one and any body containing `__typedAnswer`, with or without an id.

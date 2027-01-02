@@ -2,6 +2,7 @@ import { formatTimestamp } from '@jini-ai/core/text';
 import type { Money } from '@open-marketing/contracts';
 import { updateCampaignSchema } from '@open-marketing/campaign-wire';
 import type { StudioRow } from '../../../shared/api/index.js';
+import { currencyDigits, formatMoney } from '../../../shared/money/index.js';
 
 export const campaignsHref = '#campaigns';
 export const campaignHref = ({ id }: { id: string }) => campaignsHref + '?campaign=' + encodeURIComponent(id);
@@ -11,14 +12,9 @@ export const objectives = { traffic: 'Website visits', leads: 'Leads', sales: 'S
 type Ad = NonNullable<StudioRow['ads']>[number];
 export type EditFields = { name: string; objective: keyof typeof objectives; amount: string; currency: string; start: string; end: string; timezone: string; ads: Ad[]; targetAmount: string; offer: string };
 
-function currencyFormat({ currency, locale }: { currency: string; locale?: string }) {
-  return new Intl.NumberFormat(locale, { style: 'currency', currency, minimumFractionDigits: 0 });
-}
-function currencyUnits({ currency }: { currency: string }) {
-  return 10 ** (currencyFormat({ currency }).resolvedOptions().maximumFractionDigits ?? 2);
-}
+const currencyUnits = ({ currency }: { currency: string }): number => 10 ** currencyDigits({ currency });
 export function dailyAmount({ cap, locale }: { cap: Money; locale: string }): string {
-  return currencyFormat({ currency: cap.currency, locale }).format(cap.minorUnits / currencyUnits(cap));
+  return formatMoney({ money: cap, locale }, { trimZeros: true });
 }
 export function campaignDates({ schedule, locale }: { schedule: NonNullable<StudioRow['schedule']>; locale: string }) {
   const dates = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: schedule.timezone });

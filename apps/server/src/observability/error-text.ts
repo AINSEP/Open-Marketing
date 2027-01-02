@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import type { ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { appErrorSchema } from '@open-marketing/contracts';
 import { exportSafeName, redactSecrets } from '@jini-ai/core/redaction';
-import { errorClass } from './errors.js';
+import { errorClass, errorCode } from './errors.js';
 import { plainErrorLine } from './plain-error.js';
 
 type MaskOptions = { exactSecrets?: readonly string[]; home?: string };
@@ -17,7 +17,6 @@ export const savedAppRoot = '/app';
 const epoch = /(?<![\w.-])1[6-9]\d{8}(?:\d{3})?(?![\w-]|\.\d|:\w)/g;
 // The shared rules know North American numbers only. This adds any number written with a leading +.
 export const internationalPhone = { name: 'phone', regex: /\+\d(?:[\s().-]{0,2}\d){6,14}/g };
-const errorCode = /^[A-Za-z0-9_.-]{1,64}$/;
 // Any account's home folder, not only this one: the folder name is a person's name.
 const homeFolder = /(?<![\w.-])(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+(?:[^\\/:'"\s]+(?: [\w.'-]+){1,2}(?=[\\/])|[^\\/:\s'"()]+)/g;
 // A JSON parse error quotes the text it could not read, which may be chat text or a contact.

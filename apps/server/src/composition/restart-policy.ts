@@ -1,4 +1,5 @@
-// Temporary local policy until @jini-ai/platform exports the reusable restart policy.
+// JINI gap: createHelperProcessSupervisor counts restarts in a fixed window only. It does not forgive earlier crashes once
+// the helper has stayed up, and its restart does not say whether the start failed.
 export type RestartScheduler = (input: { delayMs: number; run(): Promise<void> }) => () => void;
 
 const backoffMs = [1000, 2000, 4000];

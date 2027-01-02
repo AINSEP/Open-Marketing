@@ -3,6 +3,8 @@ import { createNoopObservabilityPort } from '@jini-ai/core/contracts/observabili
 import type { RunEvent } from '@open-marketing/contracts';
 import { expect, it } from 'vitest';
 import { createAssistantTrace, type TraceRun } from '../src/composition/assistant-trace.js';
+import { explainFailure } from '../src/observability/reader.js';
+import { openRecorder } from './recorder.fixture.js';
 
 const context = { scope: { ownerId: 'owner', workspaceId: 'workspace' }, principal: { kind: 'owner' as const, ownerId: 'owner' },
     correlationId: 'correlation', traceId: 'trace' };
@@ -12,14 +14,13 @@ function fixture({ ai }: { ai?: TraceRun['ai'] }) {
     const records: Record<string, unknown>[] = [];
     const ends: { outcome: string; failed: boolean; attributes?: Record<string, unknown> }[] = [];
     const sink: AiTraceSink = { record(event) { records.push(event as unknown as Record<string, unknown>); } };
-    const incidents: unknown[] = [];
     const stages: { name: string; startedAt: number; endedAt: number }[] = [];
     const trace = createAssistantTrace({ clock: { now: () => now }, exactSecrets: [], onFailure() {}, sink,
         recordStage: stage => { stages.push(stage); },
         observability: { ...createNoopObservabilityPort({}), trackOperation: () => ({ run: work => work(), end: verdict => { ends.push(verdict as typeof ends[number]); } }) },
         reporter: {
             describe() { throw new Error('Unexpected refusal display'); },
-            record({ error }) { incidents.push(error); return { errorId: 'ERR-ABCD-ABCD-ABCD-ABCD' }; },
+            record() { return { errorId: 'ERR-ABCD-ABCD-ABCD-ABCD' }; },
             operationAttributes: ({ attributes }) => attributes,
         } });
     const run = trace.start({ runId: 'run', context, conversationId: 'chat', prompt: 'fixture', bearer: 'fixture-bearer', ...(ai ? { ai } : {}) });
@@ -31,7 +32,7 @@ function fixture({ ai }: { ai?: TraceRun['ai'] }) {
             traceId: context.traceId, payload: payload as RunEvent['payload'] });
     }
     const of = ({ kind }: { kind: string }) => records.filter(record => record.kind === kind);
-    return { observe, of, ends, run, stages, incidents };
+    return { observe, of, ends, run, stages };
 }
 
 it('dates the record and the first reply from admission and names the chosen AI', () => {
@@ -93,14 +94,49 @@ it('keeps the counts of a failed run in the turn that carries its error', () => 
     expect(f.of({ kind: 'model_turn' })).toEqual([expect.objectContaining({ error: 'model_error', usage: expect.objectContaining({ inputTokens: 7, outputTokens: null }) })]);
 });
 
+const terminal = ({ kind, payload }: { kind: RunEvent['kind']; payload: RunEvent['payload'] }): RunEvent => ({ protocolVersion: 1, eventId: 'terminal', sequence: 1,
+    kind, runId: 'run', correlationId: context.correlationId, traceId: context.traceId, payload });
+
+/** One run that ended this way, as the local store holds it. */
+async function storedRun({ event }: { event: RunEvent }) {
+    const recorder = await openRecorder();
+    try {
+        const run = recorder.assistant.start({ runId: 'run', context, conversationId: 'chat', prompt: 'fixture', bearer: 'fixture-bearer-token' });
+        const incidents = [run.incident(event), run.incident(event)];
+        run.observe(event);
+        const [stored] = await recorder.query({ sql: 'SELECT trace_id, outcome, error_code AS code, error_message AS message FROM runs' });
+        const spans = await recorder.spans({ name: 'server.assistant.run' });
+        const errors = await recorder.errors({});
+        return { incidents, run: stored!, spans: spans.map(row => [row.outcome, row.failed]), explained: explainFailure({ path: recorder.path, run: 'run' }),
+            errors: errors.filter(row => row.operation === 'server.assistant.run').map(row => [row.message, (row.attributes as Record<string, unknown>)['om.code']]), all: errors };
+    } finally { await recorder.close({}); }
+}
+
 it.each([
-    ['cancelled', {}, 'Assistant run cancelled', 'cancelled'],
-    ['error', { code: 'expired' }, 'Assistant run deadline reached', 'expired'],
-] as const)('records one incident for a %s terminal event', (kind, payload, message, code) => {
-    const f = fixture({});
-    const event = { protocolVersion: 1 as const, eventId: 'terminal', sequence: 1, kind, runId: 'run',
-        correlationId: context.correlationId, traceId: context.traceId, payload };
-    expect(f.run.incident(event)).toBe('ERR-ABCD-ABCD-ABCD-ABCD');
-    expect(f.run.incident(event)).toBe('ERR-ABCD-ABCD-ABCD-ABCD');
-    expect(f.incidents).toEqual([Object.assign(new Error(message), { code })]);
+    ['login_required', { code: 'unavailable', category: 'login_required', detail: 'Sign in to the CLI.' }, 'Sign in to the CLI.'],
+    ['RATE_LIMITED', { code: 'unavailable', category: 'RATE_LIMITED' }, 'Assistant run interrupted'],
+    ['unavailable', { code: 'unavailable' }, 'Assistant run interrupted'],
+    ['expired', { code: 'expired' }, 'Assistant run deadline reached'],
+    ['interrupted', { unexpected: true }, 'Assistant run interrupted'],
+] as const)('keeps the code %s of a failed run in its run, its one incident and its explanation', async (code, payload, message) => {
+    const stored = await storedRun({ event: terminal({ kind: 'error', payload }) });
+    expect(stored.incidents[0]).toMatch(/^ERR-/);
+    expect(stored.incidents[1]).toBe(stored.incidents[0]);
+    expect(stored.run).toMatchObject({ outcome: 'failed', code, message });
+    expect(stored.spans).toEqual([['failed', 1]]);
+    expect(stored.errors).toEqual([[message, code]]);
+    expect(stored.explained).toMatch(new RegExp('final failure +run +' + code));
+});
+
+it.each([
+    ['cancelled', {}],
+    ['error', { code: 'unavailable', category: 'cancelled', detail: 'Stopped.' }],
+] as const)('keeps a chat somebody stopped (%s) as cancelled, with no error', async (kind, payload) => {
+    const stored = await storedRun({ event: terminal({ kind, payload }) });
+    expect(stored.incidents).toEqual([undefined, undefined]);
+    expect(stored.run).toMatchObject({ outcome: 'cancelled' });
+    expect(stored.spans).toEqual([['cancelled', 0]]);
+    expect(stored.all).toEqual([]);
+    expect(stored.explained).toMatch(/cancelled +server\.assistant\.run/);
+    expect(stored.explained).not.toMatch(/fail/);
 });

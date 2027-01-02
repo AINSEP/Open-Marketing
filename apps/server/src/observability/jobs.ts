@@ -2,6 +2,8 @@
 import type { ClockPort, Outcome } from '@open-marketing/contracts';
 import type { ClaimedJob, Completion, JobDispatchPort, JobHandler, JobRepoPort, TransportResult } from '@open-marketing/jobs';
 import type { SchedulerPlugin } from '../composition/scheduler.js';
+import { errorCode } from './errors.js';
+import { routineStop, routineStops } from './routine-stop.js';
 import type { JobClaim, Timing } from './timing.js';
 
 /** Named through the plugin port, so only the scheduler's own files import its service package. */
@@ -78,22 +80,27 @@ export function timedJob({ name, handler }: { name: string; handler: ReasonedJob
 type RoutineResult = { status: string; errorCode?: string | null | undefined; error?: string | null | undefined };
 
 /** The scheduler names its codes in capitals; the job record keeps lower-case ones. */
-function routineRun<T extends RoutineResult>({ result }: { result: T }): { result: T; error?: JobReason } {
-    if (result.status !== 'failed') return { result };
-    const code = String(result.errorCode ?? '').toLowerCase();
-    return { result, error: { code: /^[a-z_]{1,40}$/.test(code) ? code : 'unavailable',
-        message: result.error || 'The scheduled run failed and gave no reason.' } };
+function routineRun<T extends RoutineResult>({ result, signal }: { result: T; signal?: AbortSignal | undefined }): { result: T; error?: JobReason } {
+    if (result.status === 'succeeded') return { result };
+    const stop = routineStop({ signal });
+    const code = stop?.code ?? String(result.errorCode ?? '');
+    return { result, error: { code: routineStops[code] ?? (errorCode.test(code) ? code.toLowerCase() : 'unavailable'),
+        message: stop?.message || result.error || 'The scheduled run failed and gave no reason.' } };
 }
 
-/** Scheduler runs end when their completion settles, so the span covers the whole run. */
+/** The span opens before the handler starts, so work the handler starts joins its trace and a handler that
+ * throws while starting is recorded. It ends when the completion settles, so it covers the whole run. */
 export function timedRoutine({ handler }: { handler: RoutineHandler }, optional: { job?: Timing['job'] } = {}): RoutineHandler {
     const { job } = optional;
     if (!job) return handler;
     return Object.assign(Object.create(handler) as RoutineHandler, {
         start(context: Parameters<RoutineHandler['start']>[0]) {
-            const started = handler.start(context);
-            const completion = job({ kind: handler.kind, run: async () => routineRun({ result: await started.completion }),
-                failed: ({ result }) => result.result.status === 'failed' });
+            let started: ReturnType<RoutineHandler['start']> | undefined;
+            const completion = job({ kind: handler.kind, run: async () => {
+                started = handler.start(context);
+                return routineRun({ result: await started.completion, signal: context.signal });
+            }, failed: ({ result }) => result.error !== undefined });
+            // The job runs its work at once, so a start that did not throw has returned by here.
             return { ...started, completion: completion.then(done => done.result) };
         },
     });

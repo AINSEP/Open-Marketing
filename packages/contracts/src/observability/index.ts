@@ -46,7 +46,7 @@ export const browserSpanSchema = z.discriminatedUnion('name', [
         label: z.string().regex(/^[a-z][a-z-]{0,63}$/), vitals: browserVitalsSchema.optional() }),
     z.strictObject({ ...browserSpan, name: z.literal('studio.operation'),
         label: z.string().regex(/^api\.(?:addons\.)?[a-z][a-zA-Z0-9]{0,63}$/) }),
-    z.strictObject({ ...browserSpan, name: z.literal('studio.dropped'), label: z.literal('capture.capacity'),
+    z.strictObject({ ...browserSpan, name: z.literal('studio.dropped'), label: z.enum(['capture.capacity', 'capture.dropped']),
         count: z.number().int().positive() }),
     z.strictObject({ ...browserSpan, name: z.literal('api.call'),
         /** `METHOD /api/path` without query. The server stores the matching route template, or `unmatched`. */

@@ -89,7 +89,7 @@ it('persists CLI error details with the run bearer redacted and the category int
   const detail = 'Usage limit reached for [REDACTED:exact_secret]';
   expect(event.payload).toEqual({ code: 'unavailable', category: 'cli_failed', detail });
   expect(event.incidentId).toBe(incidentId);
-  expect(f.incidents).toEqual([Object.assign(new Error(detail), { code: 'unavailable' })]);
+  expect(f.incidents).toEqual([Object.assign(new Error(detail), { code: 'cli_failed' })]);
  } finally { await f.agent.stop({}); }
 });
 

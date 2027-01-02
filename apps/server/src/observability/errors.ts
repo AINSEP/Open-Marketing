@@ -8,7 +8,15 @@ import { z } from 'zod';
 type Attributes = Record<string, string | number>;
 type Kept = { label?: string; attributes?: Attributes; origin?: 'page' };
 const classPattern = /^[A-Za-z]{0,48}(?:Error|Exception)$/;
-const failure = z.object({ error: z.object({ code: z.string().regex(/^[a-z_]{1,40}$/), message: z.string().optional().catch(undefined) }) });
+/** Any fixed code: OM's own words, a driver's `SQLITE_BUSY`, a service's `E-1042`. Never a sentence. */
+export const errorCode = /^[A-Za-z0-9_.-]{1,64}$/;
+const failure = z.object({ error: z.object({ code: z.string().regex(errorCode).optional().catch(undefined), message: z.string().optional().catch(undefined) }) });
+
+/** The code and message of a failure reply, whatever else the reply holds or gets wrong. */
+export function failureOf({ reply }: { reply: unknown }): { code?: string; message?: string } {
+    const { code, message } = failure.safeParse(reply).data?.error ?? {};
+    return { ...(code === undefined ? {} : { code }), ...(message === undefined ? {} : { message }) };
+}
 
 export function errorClass({ error }: { error: unknown }, { exactSecrets }: { exactSecrets?: readonly string[] } = {}): string {
     const name = error instanceof Error ? error.name : '';
@@ -33,11 +41,10 @@ export function keepError(required: { port: ObservabilityPort; operation: string
 
 /** A typed failure reply or job result, with its code and message. A cancelled one is not an error. */
 export function keepFailure(required: { port: ObservabilityPort; operation: string; errorName: string; result: unknown }, optional: Kept = {}): void {
-    const parsed = failure.safeParse(required.result);
-    const found = parsed.success ? parsed.data.error : undefined;
-    if (found?.code === 'cancelled') return;
-    const error = namedError({ name: required.errorName }, found?.message ? { message: found.message } : {});
-    keepError({ ...required, error: found ? Object.assign(error, { code: found.code }) : error }, optional);
+    const { code, message } = failureOf({ reply: required.result });
+    if (code === 'cancelled') return;
+    const error = namedError({ name: required.errorName }, message ? { message } : {});
+    keepError({ ...required, error: code ? Object.assign(error, { code }) : error }, optional);
 }
 
 export type Settled<T> = { threw: false; value: T } | { threw: true; error: unknown };

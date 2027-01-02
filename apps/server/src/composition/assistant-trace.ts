@@ -77,11 +77,12 @@ function assistantSignal({ event: { kind, payload }, tools }: { event: RunEvent;
     }
 }
 
-function runOutcome({ kind }: RunEvent) {
+function runOutcome({ kind, payload }: Pick<RunEvent, 'kind' | 'payload'>) {
     switch (kind) {
         case 'ended': return 'succeeded';
         case 'cancelled': return 'cancelled';
-        case 'error': return 'failed';
+        // A CLI that was stopped says so in an error event.
+        case 'error': return failureCode({ payload }) === 'cancelled' ? 'cancelled' : 'failed';
         default: return undefined;
     }
 }
@@ -124,6 +125,19 @@ function terminalFailure({ payload }: { payload: RunEvent['payload'] }) {
     return cliFailureSchema.safeParse(payload).data ?? modelFailureSchema.safeParse(payload).data ?? helperInterruptedSchema.safeParse(payload).data;
 }
 
+const expiredFailure = z.object({ code: z.literal('expired') });
+
+/** The most exact fixed word for why a run ended: a run failure's own code is always `unavailable`. */
+function failureCode({ payload }: Pick<RunEvent, 'payload'>): string {
+    if (expiredFailure.safeParse(payload).success) return 'expired';
+    const failure = terminalFailure({ payload });
+    return failure?.category ?? failure?.code ?? 'interrupted';
+}
+
+function failureText({ payload }: Pick<RunEvent, 'payload'>): string {
+    return expiredFailure.safeParse(payload).success ? 'Assistant run deadline reached' : terminalFailure({ payload })?.detail ?? 'Assistant run interrupted';
+}
+
 type Recorder = ReturnType<typeof createAiTraceRecorder>;
 
 const tokenFacts = { inputTokens: 'om.ai.input_tokens', outputTokens: 'om.ai.output_tokens', cacheReadTokens: 'om.ai.cache_read_tokens',
@@ -148,8 +162,7 @@ type RunTokens = ReturnType<typeof createRunTokens>;
 function observeTerminal({ recorder, tokens, event }: { recorder: Recorder; tokens: RunTokens; event: RunEvent }): CliRunReport | undefined {
     const { usage, cliRun } = terminalReport.safeParse(event.payload).data ?? {};
     if (cliRun?.model) recorder.observe({ type: 'status', model: cliRun.model });
-    if (event.kind === 'error') recorder.observe({ type: 'error',
-        message: terminalFailure(event)?.detail ?? 'Assistant run interrupted', code: 'unavailable' });
+    if (runOutcome(event) === 'failed') recorder.observe({ type: 'error', message: failureText(event), code: failureCode(event) });
     if (usage && Object.values(usage).some(count => count !== undefined)) {
         // Usage closes a CLI turn, and may be what opens it, so the stop reason travels with it.
         recorder.observe({ type: 'usage', usage, ...(event.kind === 'ended' ? { stopReason: 'stop' } : {}) });
@@ -231,15 +244,12 @@ function startAssistantTrace(required: Dependencies & TraceRun) {
             if (traceId !== undefined && required.observability.activeTraceIds?.()?.traceId === traceId) return work();
             return tracker.run(work);
         },
-        incident({ kind, payload }: RunEvent) {
-            if (kind !== 'error' && kind !== 'cancelled') return;
-            const expired = z.object({ code: z.literal('expired') }).safeParse(payload).success;
-            const detail = kind === 'cancelled' ? 'Assistant run cancelled' : expired ? 'Assistant run deadline reached'
-                : terminalFailure({ payload })?.detail ?? 'Assistant run interrupted';
+        /** A run somebody stopped is not an incident. */
+        incident(event: RunEvent) {
+            if (runOutcome(event) !== 'failed') return;
             // The recorder's own stack would group every run failure together; the failure's code keeps them apart.
-            const code = kind === 'cancelled' ? 'cancelled' : expired ? 'expired' : terminalFailure({ payload })?.code ?? 'interrupted';
             return incidentId ??= required.reporter.record({
-                error: Object.assign(new Error(detail), { code, stack: undefined }), step: 'Run assistant', operation, tracker,
+                error: Object.assign(new Error(failureText(event)), { code: failureCode(event), stack: undefined }), step: 'Run assistant', operation, tracker,
             }, { exactSecrets }).errorId;
         },
         observe(event: RunEvent) {

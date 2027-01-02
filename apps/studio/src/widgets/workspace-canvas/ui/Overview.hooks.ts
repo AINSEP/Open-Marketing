@@ -7,7 +7,7 @@ import type { StudioRow } from '../../../shared/api/index.js';
 import { useBrowserBackends } from '../../../shared/api/browser-backends.hooks.js';
 import { browserCompanion } from '../../../shared/ui/browser-onboarding.rules.js';
 import type { WorkspaceCanvasProps } from './WorkspaceCanvas.hooks.js';
-import { formatMoney } from './WorkspaceCanvas.hooks.js';
+import { costText } from './WorkspaceCanvas.hooks.js';
 import { readBrandRevision } from './BrandProfile.hooks.js';
 import { overviewMedia, readOverviewAddons, readOverviewMediaFirstPage, readOverviewMediaRemaining, readSavedConnections } from './overview-reads.js';
 import { newImageHref } from './NewGeneration.hooks.js';
@@ -136,5 +136,5 @@ export function useOverview(props: OverviewProps) {
   return { checklist: { ...checklist, steps }, campaigns, media,
     actions: actions.map(action => ({ ...action, press: () => onPrompt({ text: t(action.prompt) }) })),
     mediaError: recentMedia.error, mediaLoading: recentMedia.loading,
-    allowance: formatMoney({ locale, t, money: snapshot.allowance.remaining }) };
+    allowance: costText({ locale, t, money: snapshot.allowance.remaining }) };
 }

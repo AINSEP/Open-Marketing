@@ -5,6 +5,7 @@ import { campaignActivationInputSchema, campaignActivationName, campaignActivati
 import type { ApprovalResponse, ConfirmationCard, Outcome } from "@open-marketing/contracts";
 import { isSafeUiValue } from "../../../shared/api/index.js";
 import { formatDateTime } from '../../../shared/ui/format-date.js';
+import { formatMoney } from '../../../shared/money/index.js';
 
 function denied<T>({ code = "forbidden" }: { code?: "forbidden" | "expired" } = {}): Outcome<T> { return { ok: false, error: { code, message: "Card is unavailable, expired, or does not permit this choice", retryable: false } }; }
 /** Reject unsafe display data intact. Client checks add friction and never grant authority. */
@@ -131,10 +132,8 @@ function validationLabel({ evidence, compact, t }: { evidence: z.infer<typeof ca
 }
 /** Currency units are formatted independently; never combine destinations or imply a spending cap. */
 export function summaryMoney(required: { money: { currency: string; minorUnits: number }; locale?: string; t?: ReturnType<typeof useApprovalText> }): string {
-  try {
-    const format = new Intl.NumberFormat(required.locale === 'en' ? 'en-US' : required.locale ?? 'en-US', { style: 'currency', currency: required.money.currency });
-    return format.format(required.money.minorUnits / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));
-  } catch { /* Unsupported currencies still need the original amount and currency displayed. */ const args = { amount: new Intl.NumberFormat(required.locale ?? 'en-US').format(required.money.minorUnits), currency: required.money.currency };
+  try { return formatMoney({ money: required.money, locale: required.locale ?? 'en-US' }); }
+  catch { /* A currency that cannot be formatted still needs its original amount and code displayed. */ const args = { amount: new Intl.NumberFormat(required.locale ?? 'en-US').format(required.money.minorUnits), currency: required.money.currency };
     const t = required.t ?? approvalTranslator({ locale: required.locale });
     return t('{amount} minor units {currency}', args); }
 }

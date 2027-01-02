@@ -1,4 +1,5 @@
 import type { ChatPaneAgentSelection } from '@jini-ai/chat/react/chat-pane';
+import type { KitErrorBoundary } from '@jini-ai/ui';
 import type { PendingParts } from './pending-parts.hooks.js';
 import { pickerSelection, runtimeInventory, useStudioRuntimeInventory } from '../../widgets/om-chat/index.js';
 import { useInstalledAddons } from '../../shared/api/installed-addons.hooks.js';
@@ -11,7 +12,7 @@ import { useT } from "@jini-ai/ui";
 import { publishAssistantDockState, subscribeToAssistantDockRequests } from "@jini-ai/admin/shell/lib/assistant-dock-bus";
 import { useNativeDialog } from "@jini-ai/ui-kit/react/native";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Dispatch, MouseEvent, SetStateAction } from "react";
+import type { ComponentProps, Dispatch, MouseEvent, SetStateAction } from "react";
 import type { NavigationTarget, StudioNavigationTarget, AddonNavigationTarget, MarketplaceNavigationTarget, PlannedNavigationTarget, StudioContribution } from "@open-marketing/contracts";
 import type { ChatSession, ChatState } from "../../features/chat-run/index.js";
 import type { NavigationController } from "../../features/navigate/index.js";
@@ -21,6 +22,7 @@ import type { StudioApiPort, StudioSnapshot } from "../../shared/api/index.js";
 import type { StudioRuntime } from "../../shared/api/index.js";
 import type { StudioChartHost } from '../../features/chart-providers/index.js';
 import { NAV_GROUPS, NAV_TOP, ROUTES, SOON_TARGETS, isAddonTarget, isCanvasTarget, isMarketplaceTarget, isPlannedTarget, navigationGroups } from "../../shared/navigation/index.js";
+import { reportScreenCrash } from './screen-crash.js';
 import { useSidebarEmptyClickToggle } from "./sidebar-blank-click.hooks.js";
 import { stopBrowser } from '../../pages/browser/index.js';
 import { emptyOperationReview } from '../../shared/api/tool-operation.js';
@@ -107,9 +109,11 @@ export function useShell(required: ShellProps) {
   const canvasTarget: NavigationTarget | null = isCanvasTarget(route) ? route.target : null;
   const page = ROUTES[target];
   useTabTitle({ doc: required.doc, page: t(page.label) });
+  const reportCrash: ComponentProps<typeof KitErrorBoundary>['onError'] = error => reportScreenCrash({ track: required.runtime.track, screen: required.navigation.getSnapshot, error });
   const connection = connectionLabels({ snapshot, error, online: required.online });
   return { history, target, requestedTarget: originalTarget, addonTarget, marketplaceTarget, plannedTarget, connectorTarget, canvasTarget, snapshot, session, handoffOperationId, error: t(error), chatOpen, toggleChat, openChat, ...chatEntry, ...pageFocus, sidebar, appearance, page: { ...page, label: t(page.label), description: t(page.description) }, connection: { ...connection, badge: t(connection.badge), sidebar: t(connection.sidebar) }, ...assistant, chatRoute,
-    server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, retry, retrying, allowanceTab, settingsReady };
+    server: snapshot?.metrics.find(metric => metric.label === 'Server'), refreshSnapshot, retry, retrying, allowanceTab, settingsReady,
+    reportCrash };
 
 }
 

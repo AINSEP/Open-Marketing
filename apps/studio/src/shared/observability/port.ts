@@ -1,5 +1,5 @@
 /** Timed browser operations, API requests, page opens and vitals use the server's bounded span batches. */
-import { apiFailureOutcome, browserSpanSchema, type BrowserSpan, type BrowserVitals } from '@open-marketing/contracts';
+import { apiFailureOutcome, browserSpanSchema, browserVitalsSchema, type BrowserSpan, type BrowserVitals } from '@open-marketing/contracts';
 import { createNoopObservabilityPort, type ObservabilityPort } from '@jini-ai/core/contracts/observability';
 import { createSpanDelivery } from './delivery.js';
 
@@ -8,6 +8,9 @@ const maxMs = 3_600_000;
 const holdMs = 5000;
 /** The browser measures these once, from when the document was asked for. They say nothing about a page opened later. */
 const documentLoadOnly: ReadonlySet<string> = new Set(['ttfbMs', 'fcpMs', 'lcpMs']);
+/** Lost reports, counted apart: no free slot to send them in, or sending failed. */
+const dropNames = ['capture.capacity', 'capture.dropped'] as const;
+const vitalNames: ReadonlySet<string> = new Set(browserVitalsSchema.keyof().options);
 interface SpanIds { readonly traceId: string; readonly spanId: string }
 interface OpenPage extends SpanIds { pending: number }
 type Outcome = BrowserSpan['outcome'];
@@ -43,7 +46,7 @@ function callOutcome(required: { statusCode?: number; error?: unknown }): Outcom
 export function createStudioObservability(required: { host: Window; send: typeof fetch; url: string }): StudioObservability {
   const delivery = createSpanDelivery(required);
   const { host } = required;
-  let dropped = 0;
+  const dropped = { 'capture.capacity': 0, 'capture.dropped': 0 };
   let page: OpenPage | undefined;
   let active: SpanIds | undefined;
   /** A finished page open waits here, to carry the vitals seen while it showed. */
@@ -59,10 +62,11 @@ export function createStudioObservability(required: { host: Window; send: typeof
 
   /** One span the server would refuse rejects its whole batch, so each is checked first. */
   function emitDrops(): void {
-    if (dropped) {
-      const count = dropped;
-      dropped = 0;
-      delivery.add({ span: { name: 'studio.dropped', label: 'capture.capacity', count, startedAt: now(), durationMs: 0,
+    for (const label of dropNames) {
+      const count = dropped[label];
+      if (!count) continue;
+      dropped[label] = 0;
+      delivery.add({ span: { name: 'studio.dropped', label, count, startedAt: now(), durationMs: 0,
         traceparent: traceparent(ids({ traceId: page?.traceId })), outcome: 'ok' } });
     }
   }
@@ -119,9 +123,12 @@ export function createStudioObservability(required: { host: Window; send: typeof
       };
     },
     supportsMetric: true,
-    /** `counter` values add up (long tasks); the others keep the largest value seen. */
+    /** `counter` values add up (long tasks); the others keep the largest value seen. A name this port does not
+     * know is ignored: kept, it would make the server refuse the page's whole record. */
     metric({ name, value }, options) {
-      if (name === 'capture.capacity') { dropped++; return; }
+      const drop = dropNames.find(known => known === name);
+      if (drop) { dropped[drop]++; return; }
+      if (!vitalNames.has(name)) return;
       const key = name as keyof BrowserVitals;
       if (documentLoadOnly.has(key) && !latest.documentLoad) return;
       const before = vitals[key] ?? 0;
