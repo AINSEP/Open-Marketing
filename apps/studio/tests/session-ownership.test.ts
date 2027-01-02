@@ -13,6 +13,7 @@ function reply({ runId, sequence, text }: { runId: string; sequence: number; tex
 function fixture({ chat = 'original' }: { chat?: string } = {}) {
   const { runtime } = testRuntime();
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<void>();
   const fork = vi.fn<NonNullable<StudioApiPort['forkConversation']>>();
   let starts = 0;
   const api: StudioApiPort = {
@@ -26,15 +27,17 @@ function fixture({ chat = 'original' }: { chat?: string } = {}) {
     async cancel({ runId }) { return { ok: true, value: { runId, status: 'cancelled' } }; },
     async *events({ runId, after }) {
       entered.resolve();
-      await release.promise;
-      yield { ok: true, value: reply({ runId, sequence: after + 1, text: runId }) };
-      yield { ok: true, value: reply({ runId, sequence: after + 2 }) };
+      try {
+        await release.promise;
+        yield { ok: true, value: reply({ runId, sequence: after + 1, text: runId }) };
+        yield { ok: true, value: reply({ runId, sequence: after + 2 }) };
+      } finally { closed.resolve(); }
     },
   };
   const session = createChatSession({ api, runtime, async navigate() { throw new Error('Unexpected navigation'); } });
   const handlers: RunHandlers = { onDone: vi.fn(), onEvent: vi.fn(), onError: vi.fn(), onCheckpoint: vi.fn() };
   const send = () => session.send({ text: 'Hello' });
-  return { session, send, entered: entered.promise, release: release.resolve, handlers, fork };
+  return { session, send, closed: closed.promise, entered: entered.promise, release: release.resolve, handlers, fork };
 }
 
 it('ignores the cancelled stream after resending', async () => {
@@ -57,8 +60,8 @@ it('keeps a late reply from a previous chat out of the selected transcript', asy
   await f.session.selectConversation({ conversationId: 'other' });
   const reconnect = f.session.transport.reattachRun('original-1', f.handlers, { signal: new AbortController().signal });
   f.release();
-  await Promise.allSettled([first, reconnect]);
-  await new Promise(resolve => setTimeout(resolve, 0));
+  await expect(reconnect).rejects.toThrow('Invalid run.');
+  await Promise.all([first, f.closed]);
   expect(f.session.getSnapshot()).toMatchObject({ conversationId: 'other', messages: [], status: 'idle' });
   expect(f.handlers.onCheckpoint).not.toHaveBeenCalled();
   f.session.dispose();
