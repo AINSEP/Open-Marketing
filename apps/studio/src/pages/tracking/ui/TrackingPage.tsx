@@ -4,7 +4,7 @@ import { LoadFailureNotice } from '@jini-ai/ui/panel-kit';
 import { InlineCopy } from '../../../widgets/workspace-canvas/index.js';
 import { keepSelected, pluginOptions, AccountLink, AccountCheck, AdChoiceField } from '../../../entities/integrations/index.js';
 import { hasLinkedPlugin, useCampaignChoices, useTracking } from '../model/tracking.hooks.js';
-import type { TrackingCampaignKey, TrackingProps, TrackingTemplate } from '../model/tracking.hooks.js';
+import type { TrackingProps, TrackingTemplate } from '../model/tracking.hooks.js';
 
 const collectorStatuses = { missing: "missing", stale: "stale", ready: "ready" };
 
