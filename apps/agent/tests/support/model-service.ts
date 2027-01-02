@@ -5,7 +5,9 @@ import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 export type WireProtocol = 'anthropic' | 'openai' | 'google';
-export type ScriptedReply = { text?: string; call?: { name: string; input: Record<string, unknown> }; cut?: boolean;
+type Call = { name: string; input: Record<string, unknown> };
+/** `also` is a second call in the same reply, scripted for Anthropic only. */
+export type ScriptedReply = { text?: string; call?: Call; also?: Call; cut?: boolean;
  status?: number; error?: string; hold?: boolean; breakOff?: boolean };
 type Frame = Record<string, unknown>;
 export type ModelRequest = { url: string; headers: Record<string, string | undefined>; body: Record<string, unknown>; tools: string[]; text: string };
@@ -14,12 +16,13 @@ const usage = { in: 10, out: 5 };
 let calls = 0;
 const sse = ({ frames }: { frames: Frame[] }) => frames.map(data => (data.type ? 'event: ' + String(data.type) + '\n' : '') + 'data: ' + JSON.stringify(data) + '\n\n').join('');
 
-function anthropicReply({ text, call, cut }: ScriptedReply): string {
+function anthropicReply({ text, call, also, cut }: ScriptedReply): string {
  const block = ({ index, start, delta }: { index: number; start: Frame; delta: Frame }) => [{ type: 'content_block_start', index, content_block: start },
   { type: 'content_block_delta', index, delta }, { type: 'content_block_stop', index }];
  const frames: Frame[] = [{ type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', model: 'm', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: usage.in, output_tokens: 1 } } }];
  if (text) frames.push(...block({ index: 0, start: { type: 'text', text: '' }, delta: { type: 'text_delta', text } }));
- if (call) frames.push(...block({ index: text ? 1 : 0, start: { type: 'tool_use', id: 'toolu_' + ++calls, name: call.name, input: {} }, delta: { type: 'input_json_delta', partial_json: JSON.stringify(call.input) } }));
+ const tools = [call, also].filter(item => item !== undefined);
+ tools.forEach(({ name, input }, position) => frames.push(...block({ index: position + (text ? 1 : 0), start: { type: 'tool_use', id: 'toolu_' + ++calls, name, input: {} }, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } })));
  const stop_reason = cut ? 'max_tokens' : call ? 'tool_use' : 'end_turn';
  return sse({ frames: [...frames, { type: 'message_delta', delta: { stop_reason, stop_sequence: null }, usage: { output_tokens: usage.out } }, { type: 'message_stop' }] });
 }

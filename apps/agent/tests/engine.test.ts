@@ -62,6 +62,19 @@ it('ends the turn when a tool outcome is unknown, so nothing is tried twice', as
  expect(f.service.steps).toHaveLength(1);
 }, 60_000);
 
+it('adds no internal words when two tools of one step fail', async () => {
+ const call = ({ campaignId }: { campaignId: string }) => ({ name: appTool, input: { toolId: 'om_campaign_deploy_paused', input: { campaignId } } });
+ const f: Awaited<ReturnType<typeof engineFixture>> = await fixture({ script: [{ call: call({ campaignId: 'c1' }), also: call({ campaignId: 'c2' }) }, { text: 'Tried again.' }],
+  async tool() {
+   // Both are running before either fails.
+   await vi.waitFor(() => expect(f.calls).toHaveLength(2));
+   return { ok: false, unknownOutcome: true, error: { code: 'unavailable', message: 'The reply was lost', retryable: false } };
+  } });
+ const { end } = await f.ask();
+ expect(end).toMatchObject({ kind: 'error', payload: { code: 'unavailable' } });
+ expect(end.payload).not.toHaveProperty('detail');
+}, 60_000);
+
 it('keeps text already shown and does not repeat it when the service breaks off', async () => {
  const f = await fixture({ script: [{ breakOff: true, text: 'Partial' }] });
  expect((await f.ask()).end.kind).toBe('error');

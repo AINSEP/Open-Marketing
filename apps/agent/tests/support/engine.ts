@@ -17,7 +17,7 @@ type Overrides = { documents?: RunDocument[]; screen?: StartRunRequest['screen']
 
 /** @param required.owner What the person answers on an approval card. */
 export async function engineFixture(required: { protocol: WireProtocol; script: ScriptedReply[]; owner?: 'approve' | 'decline';
- tool?(call: ToolCall): ModelToolReply; loadHarness?: Parameters<typeof createBuiltInEngine>[0]['loadHarness'] }) {
+ tool?(call: ToolCall): ModelToolReply | Promise<ModelToolReply>; loadHarness?: Parameters<typeof createBuiltInEngine>[0]['loadHarness'] }) {
  const root = await files.realpath(await files.mkdtemp(join(tmpdir(), 'om-engine-')));
  const home = join(root, 'home');
  await files.mkdir(home);

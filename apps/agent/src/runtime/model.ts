@@ -392,11 +392,12 @@ async function performModelTurn(required: Turn): Promise<void> {
 /** Answer on the embedded coding agent. Its failures reach the chat the way a provider's do. */
 async function performEngineTurn(required: Turn & { engine: ModelEngine; system: string; prompt: string; historyNote: string }): Promise<string> {
     const { state, deps, context, engine, system, prompt, historyNote } = required;
+    /** The first one, like the failure the engine reports. Tools of one step run side by side, and a second can fail because the first ended the turn. */
     let toolFailure: unknown;
     try {
         const result = await engine.run({ run: state.request, protocol: context.protocol!, model: context.settings.model, system, prompt, historyNote, context,
             brokerUrl: deps.client.brokerBaseUrl + '/' + encodeURIComponent(context.settings.provider!), images: context.images ?? [], tools: state.tools, signal: state.signal,
-            executeTool: input => callOmTool({ ...required, ...input }).catch((error: unknown) => { toolFailure = error; throw error; }),
+            executeTool: input => callOmTool({ ...required, ...input }).catch((error: unknown) => { toolFailure ??= error; throw error; }),
             onText: ({ text, exactSecrets }) => providerEvent({ ...required, exactSecrets, event: { type: 'text_delta', delta: text } }),
             onTextBoundary: () => markTextBoundary(required) });
         return result.stopReason;
